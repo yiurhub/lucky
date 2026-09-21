@@ -341,9 +341,11 @@ app.post('/v1/responses', async (c) => {
 app.get('/v1/models', async (c) => {
   let id = 'lucky'
   try {
-    const { loadConfig } = await import('@lucky/settings/store.js')
-    id = loadConfig().defaults.model.primary.split('/').pop() || id
-  } catch {}
+    // dsh's global default, read through the one accessor — the id this
+    // OpenAI-compatible surface advertises is the model a turn would use.
+    const { getGlobalDefaultModel } = await import('@lucky/providers')
+    id = getGlobalDefaultModel().split('/').pop() || id
+  } catch { /* host still booting — the placeholder stands */ }
   return c.json({ object: 'list', data: [{ id, object: 'model', created: 0, owned_by: 'lucky' }] })
 })
 

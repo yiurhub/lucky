@@ -148,9 +148,9 @@ These limits describe what this package cannot do today and when it needs operat
 
 - **Budgets are code, not config** — `ENTRY_LIMITS` is a constant; changing a limit is a code change, and the prompt percentages move with it.
 - **Only facts reach the prompt** — every other document is a name in a hint line; reading one means the model issuing a read against `~/.lucky/knowledge/<charId>/<name>`.
-- **Nothing prunes** — session note files persist after their session is gone, and the knowledge catalog never drops an entry; this package has no delete path.
+- **Notes are pruned only through the callers** — `forgetSessionNotes(sid)` and `pruneSessionNotes(keep)` delete session note directories (session delete, agent removal and the boot prune call them), but the knowledge catalog never drops an entry: nothing in this package deletes one.
 - **Entries are single-line** — a newline inside an entry collapses to a space on serialize, so multi-line notes are not representable.
-- **One character's base per call** — `loadKnowledgeContext` defaults to `lucky` and the knowledge plugin always passes that default, so a non-default character's facts never reach the prompt.
+- **One character's base per call** — `loadKnowledgeContext(charId = 'lucky')` renders exactly one character's facts; the knowledge plugin passes the session's own persona binding, so the default applies only to a caller that names no character.
 - **The notes parse is textual** — duplicate detection is exact string equality after trimming; two entries that differ only in punctuation both survive.
 
 <a id="dev-note"></a>

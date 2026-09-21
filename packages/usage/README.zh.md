@@ -24,9 +24,9 @@ usage 域保存每次模型调用花费几何的记录。`~/.lucky/usage.db` 这
 
 | 包 | 作用 | ctx key |
 |---|---|---|
-| [`usage/`](usage/README.md) | `usage_log` schema 与写入路径、只读的聚合与分页查询、逐次调用成本，以及 provider 用量归一化 | —（普通模块：`writeUsageRow()`、`readUsageRows()` / `readUsagePage()`、`computeCallCost()`、`normalizeUsage()`） |
+| [`usage/`](usage/README.md) | `usage_log` schema 与写入路径、只读的聚合与分页查询，以及逐次调用成本 | —（普通模块：`writeUsageRow()`、`readUsageRows()` / `readUsagePage()`、`computeCallCost()`） |
 
-本域没有包注册 Cordis 服务：它是按名导入的工作区模块（`@lucky/usage/store.js`、`/read.js`、`/cost.js`、`/normalize.js`）。
+本域没有包注册 Cordis 服务：它是按名导入的工作区模块（`@lucky/usage/store.js`、`/read.js`、`/cost.js`）。
 
 -----
 
@@ -47,6 +47,6 @@ usage 域保存每次模型调用花费几何的记录。`~/.lucky/usage.db` 这
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本域只放一个包，是因为 schema、查询与成本模型描述的是同一组四个桶的表格；把成本从存储里拆出去，两半都只能靠猜总数。唯一悬而未决的是 `normalizeUsage`——今天没有调用方：dsh 路径写的是 dsh 自己的用量形状，翻译发生在 tap 处。
+本域只放一个包，是因为 schema、查询与成本模型描述的是同一组四个桶的表格；把成本从存储里拆出去，两半都只能靠猜总数。这里没有任何东西归一化 provider 的用量形状：dsh 路径在 tap 处直接写入该行。
 
 </details>

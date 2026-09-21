@@ -15,6 +15,9 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { tts, readTTSStream } from '@lucky/client-runtime/core/api-client.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { TOAST_DURATION_ERROR_MS } from '@lucky/client-runtime/core/config.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('tts')
 
 /** Analyser FFT size for the lip-sync waveform RMS computation. 256 →
  *  128 frequency-domain bins, fine enough for a per-frame mouth value. */
@@ -160,7 +163,7 @@ class TTSQueue {
         try {
           buf = await this.loadSegment(seg)
         } catch (e) {
-          console.warn('[tts] segment failed:', e)
+          log.warn({ err: e }, 'segment failed')
           continue
         }
         if (this.generation !== myGen) {
@@ -176,7 +179,7 @@ class TTSQueue {
         try {
           await this.playSegment(seg, buf, myGen)
         } catch (e) {
-          console.warn('[tts] playSegment failed:', e)
+          log.warn({ err: e }, 'playSegment failed')
         }
       }
     } finally {
@@ -246,7 +249,7 @@ class TTSQueue {
           text: `语音播放失败: ${errorMessage(e)}`,
           durationMs: TOAST_DURATION_ERROR_MS,
         })
-        console.warn('[tts] source.start failed:', e)
+        log.warn({ err: e }, 'source.start failed')
         source.disconnect()
         finish()
       }

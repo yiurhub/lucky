@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-当 `lucky` 需要替代 `dsh` 二进制时使用本包：启动 web profile、管理某个 profile 的插件，或打印组合后的 profile 树。`runHead(argv)` 先解析启动器自己的 flag，再把其后的全部内容原样交给被启动的树，由该 profile 的 app 插件解析各自的 flag 家族并打印各自的帮助。本包不启动任何 lucky 服务——没有配置、没有 HTTP API、没有 agent——因为在这条路径上，profile 组合出的树拥有整个进程。启动器模块本身不可导入（dsh 的 bin 把它们打进了哈希命名的 lib chunk），因此本包用同样的方式 glob 出这些 chunk，并在一个入口之后重新导出。
+当 `lucky` 需要替代 `dsh` 二进制时使用本包：启动 web profile、管理某个 profile 的插件，或打印组合后的 profile 树。`runHead(argv)` 先解析启动器自己的 flag，再把其后的全部内容原样交给被启动的树，由该 profile 的 app 插件解析各自的 flag 家族并打印各自的帮助。本包不启动任何 lucky 服务——没有配置、没有 HTTP API、没有 agent——因为在这条路径上，profile 组合出的树拥有整个进程。启动器模块本身不可导入（dsh 的 bin 把它们打进了哈希命名的 lib chunk），因此本包用同样的方式 glob 出这些 chunk，在一个入口之后载入所需名字所在的那一个。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-`runHead(argv)` 就是全部接口。`apps/server/src/index.ts` 的进程分发器剥掉权限 flag 对之后，若剩余内容既非空也不是 `serve`，就交给这里。
+`runHead(argv)` 就是全部接口。`apps/server/src/index.ts` 的进程分发器剥掉权限 flag 对之后，若剩余内容既非空也不是它自己的服务 token（`serve`、`web`），就交给这里。
 
 ### 何时选择
 
@@ -37,7 +37,7 @@ kind: "package-reference"
 - **`parseLuckyArgs(argv)`**——单独暴露的语法解析，返回 `LuckyInvocation`（`{ mode: 'profile' | 'plugin' | 'dump-config', … }`），供只想查看而不执行的调用方使用。
 - **启动器语法**，与 dsh bin 的定义一致：
   - `lucky --profile <name> [--patch <path>…] [args…]`——启动一个 profile，并依次应用每个 `--patch` 覆盖层（在 profile 自身层之后）。
-  - `lucky web […]`——`--profile web` 的硬编码别名，自带一对 `--patch` / `--dump-config`。
+  - `lucky web […]`——`--profile web` 的硬编码别名，自带一对 `--patch` / `--dump-config`。进程入口会遮蔽这个 token（在那里它指 lucky 自己的 web 头），因此该别名只能经 `parseLuckyArgs` 抵达。
   - `lucky --dump-config` / `--dump-default-config`——打印组合后的树（是否包含用户层与 `--patch` 覆盖层两种），不启动即退出。两者互斥，且都不接受 app 参数。
   - `lucky plugin --profile <name> <pnpm args…>`——在 profile 目录内转发给 pnpm。
 

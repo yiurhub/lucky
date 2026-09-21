@@ -12,7 +12,11 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { findPreloadScript } from './window-registry.js'
 import { appUrl } from './web-document.js'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('flyout')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 // Estimated creation size per kind. The renderer reports its real measured

@@ -8,13 +8,26 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 
 interface Options {
-  /** Pixel height of one real row (card height + grid gap). */
+  /** Pixel height of one real row (card height + grid gap) — the pitch used
+   *  until a row has been rendered and can be measured. */
   rowHeight: number
   min?: number
   max?: number
   /** 'row' variant lists are single-column — width never multiplies
    *  the count. */
   singleColumn?: boolean
+  /** How many skeletons divide the room they share. Zones of one panel stack
+   *  in a single scroll area: with every zone measuring the whole panel, the
+   *  first fills it and the rest render past its edge — the placeholder
+   *  becomes the scrollbar the panel was supposed to do without. The first of
+   *  N divides by N, the next by N-1, and the last takes what is left. */
+  share?: number
+  /** Read the row stride off the rendered cells instead of trusting
+   *  `rowHeight`. Only for a container whose CHILDREN are the cells — a
+   *  composition that wraps them (three groups, each rendering rows of its
+   *  own) would measure a group stride that GROWS with the count being
+   *  computed, and the loop between the two never settles. */
+  measurePitch?: boolean
 }
 
 /** Nearest scrolling ancestor of `el`, if any. */
@@ -25,19 +38,40 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
   return null
 }
 
-/** How tall the skeleton is allowed to grow. Its own box is circular
- *  evidence — the box IS its children — so in a scrolling panel a
- *  single-column list measures its own `min` rows and settles there,
- *  leaving the rest of the panel empty. Take the taller of that box and
- *  the panel's visible remainder: growth stops exactly when it has
- *  covered the viewport, so the count never oscillates. */
+/** How tall the skeleton is allowed to grow: from its own TOP to the panel's
+ *  content bottom — the box it has plus the room left below it.
+ *
+ *  Written as `own.height + contentBottom - own.bottom` because the box IS the
+ *  element's current content, so the sum is what the panel can hold from where
+ *  the element starts. The `max(0, …)` is the load-bearing half: a skeleton
+ *  whose top is already past the panel's bottom (a zone below the fold on a
+ *  short window) has no room at all, and must measure as none rather than as
+ *  the rows it happens to be showing.
+ *
+ *  No scroll parent (an unmeasured tree, or a panel that does not scroll) means
+ *  the element's own box is the whole answer. */
 function fillHeight(el: HTMLElement, own: DOMRect): number {
   const p = scrollParent(el)
   if (!p) return own.height
   const cs = getComputedStyle(p)
   const contentBottom =
     p.getBoundingClientRect().bottom - parseFloat(cs.borderBottomWidth || '0') - parseFloat(cs.paddingBottom || '0')
-  return Math.max(own.height, contentBottom - own.top)
+  return Math.max(0, own.height + contentBottom - own.bottom)
+}
+
+/** Vertical stride between one row and the next, as RENDERED.
+ *
+ *  A caller's constant is a snapshot of a box the stylesheet owns — a card's
+ *  padding, a list's gap, a `min-height` — and a snapshot even a few pixels
+ *  under the real pitch overflows the panel it was measured to fill. So read
+ *  the stride off the rows themselves: child `cols` sits one row below child
+ *  0. Falls back to the constant until a second row exists. */
+function measuredPitch(el: HTMLElement, cols: number, fallback: number): number {
+  const first = el.children.item(0)
+  const next = el.children.item(cols)
+  if (first === null || next === null) return fallback
+  const stride = next.getBoundingClientRect().top - first.getBoundingClientRect().top
+  return stride > 0 ? stride : fallback
 }
 
 /** Measures a container and returns how many complete cells fill it.
@@ -49,16 +83,23 @@ export function useAdaptiveCount({
   min = 2,
   max = 24,
   singleColumn = false,
-}: Options): readonly [number, React.MutableRefObject<HTMLDivElement | null>] {
+  share = 1,
+  measurePitch = false,
+}: Options): readonly [number, React.MutableRefObject<HTMLDivElement | null>, number] {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [n, setN] = useState<number>(min)
+  /** The room the last measurement found, in px. A composition whose cells are
+   *  not a uniform stack (three groups, each with a header and its own rows)
+   *  cannot be counted by a row pitch; it does its own arithmetic on this and
+   *  ignores the count. */
+  const [room, setRoom] = useState<number>(0)
 
   useLayoutEffect(() => {
     const el = containerRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const compute = (): void => {
       const r = el.getBoundingClientRect()
-      if (r.height <= 0 || r.width <= 0) return
+      if (r.width <= 0) return
       // Ask the browser for the resolved track count rather than
       // re-deriving `minmax()` arithmetic: the skeleton wears the real
       // grid's classes, so its own computed style is the ground truth.
@@ -67,21 +108,32 @@ export function useAdaptiveCount({
         .gridTemplateColumns.split(' ')
         .filter(t => t && t !== 'none').length
       const cols = singleColumn ? 1 : Math.max(1, tracks)
-      const rows = Math.max(1, Math.floor(fillHeight(el, r) / rowHeight))
-      // Round DOWN to whole rows only — no orphan on a partial last row.
-      setN(Math.max(min, Math.min(max, cols * rows)))
+      const room = fillHeight(el, r) / share
+      setRoom(room)
+      const pitch = measurePitch ? measuredPitch(el, cols, rowHeight) : rowHeight
+      // Round DOWN to whole rows only — no orphan on a partial last row. A
+      // share too small to hold one row renders none: a placeholder that
+      // cannot fit is a scrollbar, not a placeholder.
+      const rows = cols * Math.max(0, Math.floor(room / pitch))
+      // `min` is a floor for a panel that HAS room, not a licence to overflow
+      // one that does not: when the panel cannot hold `min`, what fits wins —
+      // otherwise the placeholder itself becomes the scrollbar.
+      setN(room < min * pitch ? rows : Math.max(min, Math.min(max, rows)))
     }
     compute()
     const ro = new ResizeObserver(compute)
     ro.observe(el)
     // The panel can change height without the skeleton changing width
-    // (a header appears, a tab strip wraps) — watch it too.
+    // (a header appears, a tab strip wraps) — watch it too. So can a SIBLING
+    // zone grow, which moves this skeleton's fill line without resizing the
+    // skeleton itself; the box they share is what moves, so watch that.
     const scroller = scrollParent(el)
     if (scroller) ro.observe(scroller)
+    if (el.parentElement) ro.observe(el.parentElement)
     return () => { ro.disconnect() }
-  }, [rowHeight, min, max, singleColumn])
+  }, [rowHeight, min, max, singleColumn, share, measurePitch])
 
-  return [n, containerRef] as const
+  return [n, containerRef, room] as const
 }
 
 interface Props {
@@ -103,6 +155,8 @@ interface Props {
   itemClassName?: string
   /** Stagger between rows in ms; first row gets 0, then +`staggerMs` each. */
   staggerMs?: number
+  /** How many skeletons share this panel's room — see `useAdaptiveCount`. */
+  share?: number
   /** Optional click-to-skip callback. When provided, rows become
    *  interactive (cursor pointer, role=button) and onClick fires this.
    *  Caller decides what skipping means — abort fetch, show stale
@@ -126,11 +180,21 @@ export function AdaptiveGridSkeleton({
   className,
   itemClassName,
   staggerMs = 35,
+  share,
   onSkip,
   skipHint,
 }: Props): React.JSX.Element {
   const row = variant === 'row'
-  const [n, containerRef] = useAdaptiveCount({ rowHeight, min, max, singleColumn: row })
+  // This skeleton renders the cells itself, so their stride is the honest
+  // pitch — a caller's `rowHeight` is only the seed for the first pass.
+  const [n, containerRef] = useAdaptiveCount({
+    rowHeight,
+    min,
+    max,
+    singleColumn: row,
+    measurePitch: true,
+    ...(share ? { share } : {}),
+  })
   return (
     <div
       ref={containerRef}

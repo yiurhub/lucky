@@ -19,6 +19,9 @@ import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/persona
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
 import { getSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('flyout')
 
 export function FlyoutRoot({ kind }: { kind: string }): React.JSX.Element {
   if (kind === 'personas') return <PersonaFlyout />
@@ -98,7 +101,7 @@ function PersonaFlyout(): React.JSX.Element {
         setCurrentId(c?.id ?? '')
         setSessionId(sid)
       } catch (e) {
-        console.warn('[flyout:personas] load failed', e)
+        log.warn({ err: e }, 'load failed')
       } finally {
         if (!isCancelled()) setLoaded(true)
       }
@@ -227,22 +230,14 @@ function TtsFlyout(): React.JSX.Element {
       if (typeof s.voiceSpeed === 'number') setSpeed(s.voiceSpeed)
       if (typeof s.activePresetId === 'string') setActivePresetId(s.activePresetId)
     })
-    // Live updates from any other window (settings panel) reach us
-    // here so the slider/toggle never reads stale.
-    const offUpdated = onShellEvent('settings:updated', (payload) => {
-      const s = payload as TtsInit | null
-      if (!s) return
-      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
-      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
-      if (s.ttsPresets || s.ttsActivePresetId) {
-        const presets = s.ttsPresets ?? []
-        const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets.at(0)
-        if (active) {
-          setActivePresetId(active.id)
-          setVolume(getVolume(active.body))
-          setSpeed(getSpeed(active.body))
-        }
-      }
+    // Live updates from any other window (settings panel) reach us here so
+    // the slider/toggle never reads stale. The payload's own preference fields
+    // are the host's copy of what this origin owns — whatever it held at boot,
+    // re-pushed on any host write (a 置顶 toggle, a session bind) — so the rows
+    // re-read through `getSettings()` rather than taking them, the same way
+    // `stores/init.ts` treats the broadcast.
+    const offUpdated = onShellEvent('settings:updated', () => {
+      void refreshFromDisk()
     })
     return () => {
       offInit()

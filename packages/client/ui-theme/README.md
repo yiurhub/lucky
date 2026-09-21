@@ -1,5 +1,5 @@
 ---
-description: "The desktop's theme: the dsh design-token stylesheet every window loads, and the runtime that flips body[data-ds-dark-theme] and mirrors the dsh page's token overrides."
+description: "The windows' theme: the dsh design-token stylesheet every window loads, and the runtime that flips body[data-ds-dark-theme] and mirrors the dsh page's token overrides."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-theme` is two things that always ship together. `dsh-theme.css` is the stylesheet every window imports first: the dsh design tokens (prepended at build time by the renderer's `lucky:dsh-token-sheets` plugin, because dsh ships them as strings inside its theme package rather than as CSS) followed by the map that projects the dsh semantic palette onto Lucky's legacy `--c-*` / `--ink-*` / `--mac-*` names. `theme.ts` is the runtime on top: it reads the window's mode preference, sets `body[data-ds-dark-theme]` the way dsh's own web UI does, and re-applies token overrides arriving from the dsh page so a community theme reaches every Lucky window.
+`@lucky/ui-theme` is two things that always ship together. `dsh-theme.css` is the stylesheet every window imports first: the dsh design tokens (prepended at build time by the web app's `lucky:dsh-token-sheets` plugin, because dsh ships them as strings inside its theme package rather than as CSS) followed by the map that projects the dsh semantic palette onto Lucky's legacy `--c-*` / `--ink-*` / `--mac-*` names. `theme.ts` is the runtime on top: it reads the window's mode preference, sets `body[data-ds-dark-theme]` the way dsh's own web UI does, and re-applies token overrides arriving from the dsh page so a community theme reaches every Lucky window.
 
 ## Table of Contents
 
@@ -77,7 +77,7 @@ The package separates *declaration* from *application*. `dsh-theme.css` only dec
 
 ### Why the sheets are prepended
 
-dsh ships no token stylesheets — `ui-theme/src/client/styles.ts` imports each sheet with `?inline`, so the published package carries them only as strings inside its client bundle. The renderer's vite config resolves that at build time and prepends the result to `dsh-theme.css`, which is the same job dsh's own client bundler does. `scripts/dsh-sheets/` overrides a sheet whose installed bundle revision lags dsh's source.
+dsh ships no token stylesheets — `ui-theme/src/client/styles.ts` imports each sheet with `?inline`, so the published package carries them only as strings inside its client bundle. `dsh-tokens.js` (`src/dsh-tokens.ts`) reads them back out of that bundle for both builds: the web app's vite config prepends the text to `dsh-theme.css`, and the desktop shell's `tsdown` pass inlines it into the main process, which injects it into the dsh page it hosts. A sheet whose installed bundle revision lags dsh's source is overridden by an entry in that module's own `OVERRIDES` table, keyed by sheet name.
 
 </details>
 

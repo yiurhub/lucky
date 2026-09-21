@@ -67,6 +67,7 @@ off(); offAny();
 | `SESSION_ADDED` | `session:added` | 会话加入列表（载荷中不含 sessionId） |
 | `SESSION_REMOVED` | `session:removed` | 会话离开列表（载荷中不含 sessionId） |
 | `CONFIG_CHANGED` | `config:changed` | 磁盘上的 `config.json` 变化 |
+| `PERSONAS_CHANGED` | `personas:changed` | 磁盘上的人格被新增、编辑或删除 |
 | `USAGE_RECORDED` | `usage:recorded` | 写入了一行用量记录 |
 | `PERMISSION_MODE_CHANGED` | `permission:mode-changed` | dsh 的权限默认预设变化 |
 

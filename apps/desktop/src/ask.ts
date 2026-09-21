@@ -28,7 +28,11 @@ import { BrowserWindow, ipcMain, screen } from 'electron'
 import { AskAnyRequestSchema, AskReplySchema, type AskAnyRequest } from '@lucky/contracts/ask-config.js'
 import { buildStandardWindow, getWindow, openWindow, registerWindow, type WindowFactory } from './window-registry.js'
 import { WINDOW_PRESETS } from './window-options.js'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('ask')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 let pendingReq: AskAnyRequest | null = null
@@ -149,7 +153,7 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
     const senderWin = BrowserWindow.fromWebContents(event.sender)
     currentOpener = senderWin ?? petWindowGetter?.() ?? null
     const optCount = req.questions.reduce((n, q) => n + (q.options?.length ?? 0), 0)
-    log.info(`[ask] open: ${req.questions.length} q, ${optCount} options, opener=${currentOpener?.id ?? 'none'}`)
+    log.info(`open: ${req.questions.length} q, ${optCount} options, opener=${currentOpener?.id ?? 'none'}`)
 
     // Notify the opener so it can flip askPending BEFORE the window shows
     // (a racing double-click must not sneak a new message in). Pet path uses

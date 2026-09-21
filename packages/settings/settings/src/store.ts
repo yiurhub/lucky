@@ -1,4 +1,5 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
+import logger from '@lucky/util-core/logger.js'
 /**
  * Config loader/orchestrator — hermes config-engine port (load + save pipelines).
  *
@@ -130,8 +131,9 @@ function recoverFromParseFailure(sig: string, phase: string): LuckyConfig {
     const how = lastKnownGood
       ? 'serving last-known-good config in-memory'
       : 'serving defaults — fix or restore config.json and it reloads'
-    console.error(
-      `[Config] config.json failed ${phase}; ${bak ? `backed up to ${bak}` : 'could not back up'} — ${how}.`,
+    logger('settings').error(
+      { phase, backup: bak ?? null, recovery: how },
+      'config.json failed — self-healing',
     )
   }
   const serve = lastKnownGood ?? expandEnvVars(LuckyConfigSchema.parse(createDefaultConfig()))

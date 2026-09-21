@@ -3,7 +3,8 @@
 // @lucky/contracts/ask-config. AskConfig is bound as `--ask-*` CSS vars on root;
 // the stylesheet only reads `var(--ask-*)`.
 //
-// Layout: 460×540 frameless + in-window Titlebar.
+// Layout: 460×540 frameless + in-window Titlebar (shell only — a browser
+// tab draws its own chrome).
 // CC AskUserQuestion parity — Tabs over question headers + per-question
 // option list with multi-select toggle + final Submit tab summarising
 // every answer. Single-question asks ride the same path with one tab.
@@ -25,6 +26,9 @@ import {
   type AskUserQuestionAnswerItem,
 } from '@lucky/contracts/ask-config.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('ask')
 
 /** Hash a string to a stable 3-digit "№" stamp shown in the titlebar.
  *  Same message → same № across reopens. Purely cosmetic. */
@@ -330,15 +334,15 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
     void shell?.ask.getPending().then((p) => {
       if (cancelled) return
       if (!p) {
-        console.log('[ask] getPending returned null')
+        log.debug('getPending returned null')
         return
       }
       const parsed = AskAnyRequestSchema.safeParse(p)
       if (!parsed.success) {
-        console.warn('[ask] getPending invalid:', JSON.stringify({ issues: parsed.error.issues, payload: p }, null, 2))
+        log.warn({ issues: parsed.error.issues, payload: p }, 'getPending invalid')
         return
       }
-      console.log('[ask] getPending ok:', parsed.data)
+      log.debug({ req: parsed.data }, 'getPending ok')
       setReq(parsed.data)
       setBusy(false)
       setNow(new Date())
@@ -346,10 +350,10 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
       setReqId(n => n + 1)
     })
     const off = onShellEvent('ask:request', (payload) => {
-      console.log('[ask] event received:', payload)
+      log.debug({ payload }, 'event received')
       const parsed = AskAnyRequestSchema.safeParse(payload)
       if (!parsed.success) {
-        console.warn('[ask] request invalid:', JSON.stringify({ issues: parsed.error.issues, payload }, null, 2))
+        log.warn({ issues: parsed.error.issues, payload }, 'request invalid')
         return
       }
       setReq(parsed.data)
@@ -388,7 +392,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
     // close can fire a cancel before the reply lands) and on a hideOnClose
     // window would only hide, never destroy. An empty answers array = cancel
     // (Esc / X), resuming the ask with no-answer.
-    void shell?.ask.reply(reply).catch((e: unknown) => { console.warn('[ask] reply IPC failed:', e) })
+    void shell?.ask.reply(reply).catch((e: unknown) => { log.warn({ err: e }, 'reply IPC failed') })
   }
 
   // Stable № stamp from the first question's text hash, padded to 3 digits.
@@ -405,6 +409,9 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
       onClose={() => { sendReply({ answers: [] }) }}
       bodyClassName="ask-body"
       className="ask-shell"
+      // The titlebar is the window's drag handle + close button — shell-only.
+      // A browser tab already has chrome, so the card fills the tab instead.
+      showTitlebar={shell !== null}
     >
       <div ref={rootRef} className="ask-stack">
         {req ? (

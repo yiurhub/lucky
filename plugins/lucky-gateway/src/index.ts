@@ -423,7 +423,17 @@ export async function deliver(target: DeliveryTarget, content: string, replyTo?:
 /** Progressive-edit sink for one inbound message's reply (streaming.ts). */
 export function streamSink(msg: InboundMessage): StreamedReply {
   const instanceId = msg.source.platform
-  return createStreamedReply(adapters.get(instanceId)?.kind ?? '', instanceId, msg.source.chatId, getAdapter)
+  const adapter = getAdapter(instanceId)
+  return createStreamedReply(
+    adapter?.kind ?? '',
+    instanceId,
+    msg.source.chatId,
+    getAdapter,
+    // Every settled segment is stripped exactly as the reply is: the media
+    // extraction below turns those references into attachments of their own,
+    // so a reference left in the text lands in the chat twice.
+    adapter ? text => extractMedia(adapter, text).remainder : undefined,
+  )
 }
 
 /** One outbound message's media references, split from its text. Only an
@@ -953,6 +963,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
             opts?: {
               onDelta?: (delta: string) => void
               images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
+              unattended?: boolean
             }
           ): Promise<{ sessionId: string; reply: string }>
         }
@@ -984,9 +995,14 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       noteTurn(instanceId, id, msg.source.chatId)
       let claimed = id
       try {
+        // The instance's unattended flag rides the turn: dsh's own establishment
+        // applies its `never` approval policy to the session, so no approval is
+        // put to a chat that cannot answer one.
+        const unattended = (await loadGatewayConfig()).platforms[instanceId]?.unattended
         const result = await bridge.turn(id, `${msg.text}${describeAttachments(msg.attachments)}`, {
           ...(onDelta ? { onDelta } : {}),
           ...(images ? { images } : {}),
+          ...(unattended ? { unattended } : {}),
         })
         // The bound session was deleted while the turn was being prepared and the
         // bridge answered from a fresh one — that id is the instance's now.

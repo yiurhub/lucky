@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/contracts` 承载 `apps/desktop` 三个运行时上下文必须共享的值。主进程打成 node 产物，渲染层打成浏览器产物，preload 沙箱化地跑在两者之间 —— 三张互不可见的模块图，因此任何它们必须达成一致的常量、schema 或类型都在这里声明一次，再按包名导入。本包是纯粹的数据与推导：窗口尺寸边界、渲染层解包的 `BackendEnvelope`、ask/approval IPC 两端共同校验的 Zod schema、以及 dsh host 桥使用的两个 IPC 通道名。它不注册任何东西、不持有状态、不做任何 I/O。
+`@lucky/contracts` 承载 `apps/desktop` 各运行时上下文与 Web 应用各窗口必须共享的值。主进程打成 node 产物，窗口打成浏览器产物，preload 沙箱化地跑在两者之间 —— 互不可见的模块图，因此任何它们必须达成一致的常量、schema 或类型都在这里声明一次，再按包名导入。本包是纯粹的数据与推导：窗口尺寸边界、API 客户端解包的 `BackendEnvelope`、ask/approval IPC 两端共同校验的 Zod schema、以及 dsh host 桥使用的两个 IPC 通道名。它不注册任何东西、不持有状态、不做任何 I/O。
 
 ## Table of Contents
 
@@ -82,7 +82,7 @@ Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边�
 
 ### Build shape
 
-本包遵循仓库唯一的约定：`exports` 把每个子路径映射到类型的 `src/*.ts` 与运行的 `lib/*.js`，`pnpm build:plugins` 产出 `lib/` 一侧。消费者是三个不同的打包器 —— 渲染层的 vite、主进程的 tsdown，以及 preload 自己的 CJS 通道 —— 它们都不解析本包源码，真正运行的是构建出的 `lib/`。
+本包遵循仓库唯一的约定：`exports` 把每个子路径映射到类型的 `src/*.ts` 与运行的 `lib/*.js`，`pnpm build:plugins` 产出 `lib/` 一侧。消费者是两个打包器 —— Web 应用的 vite，以及桌面外壳的 `tsdown` 产物（两个 entry 分别产出 ESM 主进程与 CJS preload）—— 它们都不解析本包源码，真正运行的是构建出的 `lib/`。
 
 </details>
 
@@ -91,7 +91,7 @@ Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边�
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [client/ 家族](../README.md) —— 本包是其全部的域，以及旁边的 `tsdown.client.ts` 预设。
+- [client/ 家族](../README.md) —— 本包所属的域。
 - [settings/ 家族](../../settings/README.md) —— 本包再导出的 `Live2DConfig`、`McpServerSpec` 与 persona schema 的归属方。
 - [session/ 包](../../session/session/README.md) —— `SessionMessage` 与 `MessageCursorPage` 所特化的分页形状的归属方。
 
@@ -108,7 +108,7 @@ Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边�
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
 - **它是一个集合包，不是单一 seam** —— 各模块消费者互不相关、没有共享契约；导入 barrel 会把 Zod schema 与语音目录一起拉进来。只需要一个常量的消费者应使用子路径。
-- **其中三个模块是窗口词汇而非应用词汇** —— `ask-config`、`approval-config` 以及 `app-config` 中 ask/approval 的那部分描述的是两个 MPA 窗口。将来不需要它们的窗口仍会带上它们。
+- **其中两个模块是窗口词汇而非应用词汇** —— `ask-config` 与 `approval-config` 描述的是两个 MPA 窗口。将来不需要它们的窗口仍会带上它们。
 - **再导出面会掩盖漂移** —— `types.ts` 从三个包再导出，那里的一次破坏性改动会以桌面端的类型错误呈现，而非在源头。
 - **这里没有任何构建期校验** —— 一个消费者不再使用的常量不会留下痕迹；只有 typecheck 关卡会发现不再存在的形状。
 

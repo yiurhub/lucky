@@ -16,13 +16,17 @@ import type { DesktopUpdateState } from '@lucky/contracts/update.js'
 import { stopBundledBackend } from './backend.js'
 import { DesktopUpdateCoordinator } from './update-coordinator.js'
 import { UpdateSchedule, resolveUpdateScheduleConfig } from './update-schedule.js'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('update')
 
 /** Channel main pushes update state on; the preload exposes it as an event. */
 export const UPDATE_STATE_CHANNEL = 'update:state'
 
 function publish(state: DesktopUpdateState): DesktopUpdateState {
-  log.info(`[update] ${state.phase}${state.version === undefined ? '' : ` ${state.version}`}${state.percent === undefined ? '' : ` ${Math.round(state.percent)}%`}`)
+  log.info(`${state.phase}${state.version === undefined ? '' : ` ${state.version}`}${state.percent === undefined ? '' : ` ${Math.round(state.percent)}%`}`)
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send(UPDATE_STATE_CHANNEL, state)
   }
@@ -33,12 +37,14 @@ function publish(state: DesktopUpdateState): DesktopUpdateState {
  * Start the packaged app's update loop.
  * @returns A disposer that stops polling and detaches the updater's listeners.
  */
-export function startAutoUpdate(): () => void {
+export function startAutoUpdate(baseUrl: string): () => void {
   const coordinator = new DesktopUpdateCoordinator(
     publish,
     // Installation replaces the app; the backend this shell spawned must be gone
     // first or its port and its database handle outlive the process that owns them.
-    () => { stopBundledBackend(); return Promise.resolve(true) },
+    // The stop is awaited: it asks the backend to put itself away (its embedded
+    // dsh host holds a port), and an install that raced that would leave it.
+    () => stopBundledBackend(baseUrl).then(() => true),
     undefined,
     undefined,
     undefined,
@@ -51,7 +57,7 @@ export function startAutoUpdate(): () => void {
     if (state.phase !== 'available' || state.version === undefined) return
     await coordinator.download(state.version)
   })().catch((error: unknown) => {
-    log.warn(`[update] startup check failed: ${error instanceof Error ? error.message : String(error)}`)
+    log.warn(`startup check failed: ${error instanceof Error ? error.message : String(error)}`)
   })
 
   return () => {

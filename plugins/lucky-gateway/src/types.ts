@@ -81,6 +81,14 @@ export interface PlatformConfig {
    *  and an automatic transport reconnect never announces — a flapping socket
    *  would otherwise turn the notice into spam. */
   gatewayRestartNotification: boolean
+  /** dsh's own unattended stance: this instance's session runs under the
+   *  `never` approval policy, so nothing waits on a human the chat cannot
+   *  reach. Unset → the session keeps whatever dsh gave it. */
+  unattended?: boolean
+  /** How long a relayed approval/ask waits for a chat reply, in minutes. Past
+   *  it the park settles as a refusal instead of holding the turn open for
+   *  someone who has gone to sleep. Unset → the transport's own default. */
+  parkTimeoutMinutes?: number
   typingIndicator: boolean
   typingStatusText?: string
   extra: Record<string, unknown>

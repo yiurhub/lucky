@@ -54,8 +54,8 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /** Recursive deep merge — port of hermes `_deep_merge` (config.py:6264).
- *  `overlay` wins; both-object recurses (so overriding `tts.primary` keeps
- *  the default `model.primary` intact); a `null` overlay of an object base is
+ *  `overlay` wins; both-object recurses (so overriding one nested key keeps
+ *  its siblings intact); a `null` overlay of an object base is
  *  ignored (an empty JSON section parses to null — don't let it clobber the
  *  default object); `undefined` keys are skipped. */
 export function deepMerge<T extends Plain>(base: T, overlay: Partial<T>): T {

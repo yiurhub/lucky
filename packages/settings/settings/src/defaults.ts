@@ -19,7 +19,7 @@ export function createDefaultConfig(): LuckyConfig {
     /** Empty `primary` = "not chosen yet"; the agent layer treats this as
      *  "no default, prompt the user". Empty `cwd` = conversations without
      *  their own working directory keep the backend process cwd. */
-    defaults: { model: { primary: '', fallback: [] }, tts: { primary: '' }, cwd: '' },
+    defaults: { tts: { primary: '' }, cwd: '' },
     compaction: {
       // Token budget for the kept-tail block — token-based (not message-count)
       // because one tool result can be 8K tokens and four messages can be 100.

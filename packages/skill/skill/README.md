@@ -73,7 +73,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 
 - **The directory is the store.** `~/.lucky/skills/<name>/SKILL.md` is what a user can read, edit and delete by hand; nothing is mirrored into a second format that can drift. The sidecar `.skill-source.json` records only what the file cannot carry (where it came from, when).
 - **Two read paths, one catalog.** With the host up, reads go through `ctx.skills` — the same registry the dsh loop's tool-skill serves, dsh-native entries included. The local scan is the CLI / no-host path and the pre-registration boot window. Lucky-owned entries always win a name collision.
-- **Adapters are the only source vocabulary.** `registry.ts` and this package both import `SKILL_ADAPTERS`, so adapter selection is never duplicated and a new source is one module plus one map entry.
+- **Adapters are the only source vocabulary.** `@lucky/registry` and this package both import `SKILL_ADAPTERS`, so adapter selection is never duplicated and a new source is one module plus one map entry.
 - **Quarantine before any write.** Both checks run over the whole bundle before the first byte lands, so a hostile bundle leaves no partial directory behind.
 
 ### Source map
@@ -154,7 +154,7 @@ These limits describe what this package cannot do today and when it needs operat
 - **One root only** — the store is exactly `~/.lucky/skills`; project-local or user-directory discovery is dsh's `skill-filesystem`, surfaced read-only through `registrySkills()`. The skills lucky's own tree carries (`.agents/skills` above the app package) reach the model as a second root of that same provider (`PROJECT_SKILLS_DIR`).
 - **Install refuses rather than repairs** — an existing directory, a quarantine hit, or an empty hub reply all abort the install; there is no merge, diff, or partial-install mode.
 - **Hub ids are positional** — `install()` derives the skill's directory name from the last path segment of the hub id, and `downloadHub` rejects anything that is not exactly `owner/repo/slug`.
-- **The listing budget is a hard truncation** — past 8,000 characters the index is cut mid-entry; nothing ranks or prunes the overflow.
+- **The agent-facing catalog is not built here** — this package supplies the store and the body loader; the listing the model reads is dsh's `ctx.skills`, whose own `catalogDescriptionMaxLength` (500 by default) is where a description gets truncated.
 - **Registry reads are best-effort** — a failing registry read logs and falls back to the local store, so a dsh-native skill can be missing from the panel for a turn without any visible error.
 
 <a id="dev-note"></a>

@@ -52,7 +52,7 @@ export interface ProviderBody {
   models: ProviderModel[]
 }
 
-/** Effective providers + the model defaults.model.primary currently names. */
+/** Effective providers + dsh's current global default model. */
 export async function listProviders(): Promise<{ providers: Provider[]; defaultModel: string }> {
   const r = await restGet<{ providers: Provider[]; defaultModel?: string }>('/api/v1/providers')
   return { providers: r?.providers ?? [], defaultModel: r?.defaultModel ?? '' }

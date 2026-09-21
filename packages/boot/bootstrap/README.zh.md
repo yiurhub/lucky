@@ -33,17 +33,17 @@ kind: "package-reference"
 
 ### @lucky/bootstrap 提供什么
 
-- **唯一初始化入口。** `initCoreServices()` 安装进程日志 sink 并 await `setup()`；`setup()` 从 `initOnce()` 起是同步的，阶段注册并触发后立即返回。
+- **唯一初始化入口。** `initCoreServices()` 安装进程日志 sink 并 await `setup()`；`setup()` 先 await `initOnce()` 与持久化 agent 的重新挂载，随后注册全部阶段并触发它们，自身不等待它们完成即返回。
 - **启动状态机。** `getBootState()` / `onBootState(fn)` 暴露 `{ status, startedAt, finishedAt, phases, message }`；`registerPhase` / `markPhaseRunning` / `markPhaseReady` / `markPhaseFailed` 驱动它；`awaitAllPhases(timeoutMs = 60_000)` 阻塞至无阶段处于 `pending`。`tryClaimCore()` 是幂等闩锁，`isCoreInitialised()` 是它的读侧。
 - **一次性初始化。** `initOnce()`（受闩锁保护，已被其他调用方执行时返回 `false`）先加载 `~/.lucky/.env` 再加载配置，好让 `${VAR}` 引用得以展开；随后加载并校验 `config.json`、初始化权限存储、hydrate 持久化的模式，并翻转 loaded 闸门。`initAndWait()` 在它之后执行 `awaitAllPhases()`，返回 `0` 或 `1` 供 CLI 传给 `process.exit()`。
-- **读取缓存。** `cachedJson(key, file, loader)`、`cachedByMtimes(key, files, loader)`、`cachedJsonString(key, files, loader)`（预先序列化，路由因此可以 `c.body(str, …)`，省掉 Hono 每次响应的 `JSON.stringify`），以及 `invalidate(key)` 与 `clearCache()`。
+- **读取缓存。** `cachedJson(key, file, loader)`、`cachedByMtimes(key, files, loader)`、`cachedJsonString(key, files, loader)`（预先序列化，路由因此可以 `c.body(str, …)`，省掉 Hono 每次响应的 `JSON.stringify`）、用于自身携带变更信号的键的 `cachedByKey(key, loader)`，以及 `invalidate(key)` 与 `clearCache()`。
 - **持久化 agent 存储。** `AgentDef`、`listAgentDefs()`（按目录 mtime 记忆）、`hydrateAgentFromDef()`、`writeAgent()`、`deleteAgentFile()`、`invalidateAgentStore()`、`markLoaded()` / `isLoaded()`。
 
 ### 可观察的成功与失败
 
 HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当最后一个阶段离开 `pending`，启动状态翻为 `ready`。`dsh` 阶段是所有“软失败”规则的例外：启动失败会标记启动失败、记录日志，并在 100 ms 后退出进程（没有降级模式——没有 host 就没有工具、没有 provider、没有回合）。`live2d`、`knowledge`、`skills` 失败只记一条警告并把该阶段标记为失败，进程继续服务。
 
-`initOnce()` 是幂等的：第一个调用方胜出，后续调用方得到 `false`。`cachedByMtimes` 把全零 mtime 行（文件尚不存在）视为无条件未命中，好让第一次写入落盘；而 `2_000` ms 的 TTL 为每个条目兜底，因此 mtime 信号漏掉的变化（原地重写、SQLite WAL checkpoint 未触及主 `.db` 的 mtime）也会在约两秒内被重新读取。
+`initOnce()` 是幂等的：第一个调用方胜出，后续调用方得到 `false`。`cachedByMtimes` 把全零 mtime 行（文件尚不存在）视为无条件未命中，好让第一次写入落盘；而 `2_000` ms 的 TTL 为每个按 mtime 索引的条目兜底（`cachedByKey` 除外——它的键本身就是变更信号），因此 mtime 信号漏掉的变化（原地重写、SQLite WAL checkpoint 未触及主 `.db` 的 mtime）也会在约两秒内被重新读取。
 
 -----
 
@@ -67,7 +67,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 | [`src/setup.ts`](src/setup.ts) | 阶段列表、即发即忘的驱动、ready 观察者、持久化 agent 重挂载，以及 dsh 启动钩子（`bootDshRuntime`） |
 | [`src/init.ts`](src/init.ts) | `initOnce()`（dotenv → 配置 → 权限 → 模式 → loaded 闸门）与 `initAndWait()` |
 | [`src/state.ts`](src/state.ts) | 启动状态机：`BootState`、阶段记录、各 mark、core 闩锁、`awaitAllPhases()` |
-| [`src/cache.ts`](src/cache.ts) | mtime 驱动的 LRU（256 条，2 s TTL 下限）与三个 loader 包装 |
+| [`src/cache.ts`](src/cache.ts) | mtime 驱动的 LRU（256 条，2 s TTL 下限）与四个 loader 包装 |
 | [`src/agent-store.ts`](src/agent-store.ts) | `~/.lucky/agents/<name>.json`——读取、写入、删除，以及旧字段向 session 门面的 hydrate |
 
 ### dsh 启动钩子
@@ -110,7 +110,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 - **失败策略按阶段写死**——`dsh` 阶段退出、其余阶段警告；没有第三种策略，也没有按阶段重试。
 - **缓存是进程内、按路径 mtime 索引的**——同用一个 `~/.lucky` 的两个进程不会互相失效，2 s 的 TTL 是漏掉的 mtime 能服务陈旧数据的唯一上界。
 - **状态机不留历史**——`getBootState()` 返回活动对象，因此阶段结束后才到达的订阅者只能看到最终状态，永远看不到转换过程。
-- **没有 barrel 模块**——`package.json` 声明了 `.` 导出，但包中没有 `src/index.ts`；每个消费方都导入子路径（`@lucky/bootstrap/cache.js`、`…/bootstrap.js` 等）。
+- **barrel 是唯一不走子路径的入口**——`src/index.ts` 导出 `initCoreServices()` 与状态机的各标记；缓存、agent 存储与阶段驱动都经子路径抵达（`@lucky/bootstrap/cache.js`、`@lucky/bootstrap/agent-store.js`）。
 
 <a id="dev-note"></a>
 ### 开发者备注
@@ -118,6 +118,6 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 <details>
 <summary>维护者工作上下文 — 点击展开</summary>
 
-阶段列表是这里唯一会随能力包落地而变化的东西：新的预热应加入 `setup.ts` 的 `phases` 数组，同步注册，并刻意选定其失败策略。待定问题：启动状态是否应保留每个阶段的转换记录（好让迟到的订阅者渲染已发生的事），还是在没有任何界面渲染启动树的当下，现有的“只看最终状态”已经足够。
+阶段列表是这里唯一会随能力包落地而变化的东西：新的预热应加入 `setup.ts` 的 `phases` 数组，同步注册，并刻意选定其失败策略。
 
 </details>

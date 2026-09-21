@@ -24,6 +24,7 @@ import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/ds
 import { matchPermissionPattern, rememberApproval } from '@lucky/permissions'
 import logger from './logger.js'
 import { getAdapter } from './index.js'
+import { loadGatewayConfig, parkTimeoutMs } from './config.js'
 
 const log = logger('gateway:parks')
 
@@ -52,6 +53,13 @@ export function clearTurn(sessionId: string): void {
 
 /** The one park an instance has in flight (its verdict consumer). */
 const pending = new Map<string, { chatId: string; take(text: string): Promise<boolean> }>()
+
+/** This instance's park deadline in ms, read from the config the rest of the
+ *  gateway obeys. A config it cannot read keeps the transport default rather
+ *  than parking forever on a typo'd value. */
+async function parkTimeoutOf(instanceId: string): Promise<number> {
+  return parkTimeoutMs(await loadGatewayConfig(), instanceId, PARK_TIMEOUT_MS)
+}
 
 /** Consume one inbound message as the pending park's verdict. False hands the
  *  message back to the ordinary path (no park, or a different chat of the same
@@ -186,11 +194,16 @@ function askAnswer(
 
 /** A relay in flight: `delivered` false means no question reached the chat
  *  (no adapter, a park already in flight, a refused send), so the caller
- *  delegates. `value` is the human's answer; a delivered relay without one
- *  ended on the deadline or the request's abort. */
+ *  delegates. `value` is the human's answer. A delivered relay without one
+ *  ended on the deadline (`timedOut`) or on the request's abort — the two need
+ *  different verdicts, and only the signal can tell them apart after the
+ *  fact. */
 interface Relay<T> {
   delivered: boolean
   value?: T
+  /** The park deadline passed with nobody answering — a decision the caller
+   *  makes itself rather than one dsh should wait on. */
+  timedOut?: boolean
 }
 
 /** Hold the instance's park slot until a reply parses. Every exit path settles
@@ -201,6 +214,7 @@ function hold<T>(
   prompt: string,
   parse: (text: string) => T | undefined,
   signal?: AbortSignal,
+  timeoutMs = PARK_TIMEOUT_MS,
 ): Promise<Relay<T>> {
   return new Promise((resolve) => {
     let settled = false
@@ -213,9 +227,9 @@ function hold<T>(
       resolve(result)
     }
     const timer = setTimeout(() => {
-      log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — settling')
-      finish({ delivered: true })
-    }, PARK_TIMEOUT_MS)
+      log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — rejecting')
+      finish({ delivered: true, timedOut: true })
+    }, timeoutMs)
     timer.unref()
     const onAbort = (): void => { finish({ delivered: true }) }
     signal?.addEventListener('abort', onAbort, { once: true })
@@ -247,6 +261,7 @@ async function relay<T>(
   prompt: string,
   parse: (text: string) => T | undefined,
   signal?: AbortSignal,
+  timeoutMs?: number,
 ): Promise<Relay<T>> {
   const adapter = getAdapter(instanceId)
   if (!adapter) {
@@ -263,7 +278,7 @@ async function relay<T>(
     return { delivered: false }
   }
   log.info({ instance: instanceId, chatId }, 'park relayed to the chat')
-  return hold(instanceId, chatId, prompt, parse, signal)
+  return hold(instanceId, chatId, prompt, parse, signal, timeoutMs)
 }
 
 /** Relay one ask question at a time, in order — the chat answers the question
@@ -275,6 +290,7 @@ async function relayQuestions(
   chatId: string,
   questions: AskUserQuestionItem[],
   signal?: AbortSignal,
+  timeoutMs?: number,
 ): Promise<AskUserQuestionAnswer['answers'] | undefined> {
   const answers: AskUserQuestionAnswer['answers'] = []
   for (let i = 0; i < questions.length; i++) {
@@ -285,6 +301,7 @@ async function relayQuestions(
       askPrompt(question, i, questions.length),
       askAnswer(question),
       signal,
+      timeoutMs,
     )
     if (result.value === undefined) return undefined
     answers.push(result.value)
@@ -316,14 +333,17 @@ export function installParkRelay(ctx: Context): void {
       if (rule?.behavior === 'deny') return 'rejected'
       if (rule?.behavior === 'allow') return 'allowed-once'
       const prompt = approvalPrompt(req.toolName, req.reason, args)
-      const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal)
+      const deadline = await parkTimeoutOf(target.instanceId)
+      const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal, deadline)
       if (!result.delivered) return next()
       // "允许始终" persists the rule the window's own verdict would —
       // the same call, so the rule it writes is the rule the rules layer reads.
       if (result.value?.remember) rememberApproval(req.toolName, args)
-      // The human was asked and did not decide: dsh's own outcome for an
-      // unanswered park. `decide()` races the signal too, so an abandoned
-      // request lands on 'cancelled' whatever this returns.
+      // Nobody awake to decide. `decide()` races the signal, so an abandoned
+      // request lands on 'cancelled' whatever this returns; the deadline is
+      // the case this answerer owns, and it is a refusal — the model is told
+      // no and gets on with the turn instead of holding it for the night.
+      if (result.timedOut) return 'rejected'
       return result.value?.outcome ?? (req.signal?.aborted ? 'cancelled' : 'unavailable')
     },
     { prepend: true },
@@ -333,7 +353,14 @@ export function installParkRelay(ctx: Context): void {
     async (request, next) => {
       const target = targetOf(request.agent)
       if (!target) return next()
-      const answers = await relayQuestions(target.instanceId, target.chatId, request.questions, request.signal)
+      const deadline = await parkTimeoutOf(target.instanceId)
+      const answers = await relayQuestions(
+        target.instanceId,
+        target.chatId,
+        request.questions,
+        request.signal,
+        deadline,
+      )
       if (answers) return { answers }
       // An abandoned ask is dsh's own ASK_ABORTED: ask() maps any other throw on
       // an aborted signal onto it. An ask that was merely never answered

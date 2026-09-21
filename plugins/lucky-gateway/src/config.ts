@@ -16,6 +16,22 @@ const LUCKY_DIR = join(homedir(), '.lucky')
 
 const GATEWAY_CONFIG_FILE = join(LUCKY_DIR, 'gateway.json')
 
+/** A positive whole number, or undefined. A park deadline read from a hand
+ *  edit must not become `NaN`/0/negative and park a turn forever. */
+export function coercePositiveInt(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : NaN
+  if (!Number.isFinite(n) || n <= 0) return undefined
+  return Math.floor(n)
+}
+
+/** The park deadline one instance's relay uses: `defaultMs` unless the
+ *  instance names its own — an unset or unusable value must never mean "wait
+ *  forever", which is the one answer that strands a turn overnight. */
+export function parkTimeoutMs(config: GatewayConfig, instanceId: string, defaultMs: number): number {
+  const minutes = config.platforms[instanceId]?.parkTimeoutMinutes
+  return minutes === undefined ? defaultMs : minutes * 60_000
+}
+
 function coerceBool(v: unknown, def: boolean): boolean {
   if (v === true || v === false) return v
   if (typeof v === 'string') {
@@ -62,6 +78,10 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
       data.gateway_restart_notification ?? extra.gateway_restart_notification,
       false,
     ),
+    unattended: coerceBool(data.unattended ?? extra.unattended, false),
+    // Minutes; anything that is not a positive number is "unset" so the
+    // transport default applies rather than a park that never expires.
+    parkTimeoutMinutes: coercePositiveInt(data.park_timeout_minutes ?? extra.park_timeout_minutes),
     typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,
     extra,

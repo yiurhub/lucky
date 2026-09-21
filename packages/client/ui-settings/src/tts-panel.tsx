@@ -29,9 +29,8 @@ import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 
 // Row pitch of a real `.ui-data-row` (its measured box — `.ui-group` stacks
-// them with no gap), for the adaptive count. The fill rule multiplies by the
-// ratio of real row height to this number, so a value below the real box makes
-// the count diverge to the skeleton's max instead of settling on the panel.
+// them with no gap), for the adaptive count until a row is rendered and its
+// real stride can be read off the DOM.
 const TTS_ROW_PX = 61
 
 export function TtsPanel(): React.JSX.Element {
@@ -192,6 +191,9 @@ export function TtsPanel(): React.JSX.Element {
           <AdaptiveGridSkeleton
             rowHeight={TTS_ROW_PX}
             staggerMs={35}
+            // This zone + the engine zone + the voice zone, all three taking
+            // their turn off the top of the one panel that holds them.
+            share={allEngines === null ? 3 : 1}
             className="ui-group"
             itemClassName="ui-data-row is-skeleton"
           />
@@ -261,6 +263,9 @@ export function TtsPanel(): React.JSX.Element {
           <AdaptiveGridSkeleton
             rowHeight={TTS_ROW_PX}
             staggerMs={35}
+            // Splits the room with the voice zone below, which loads on the
+            // same read.
+            share={2}
             className="ui-group"
             itemClassName="ui-data-row is-skeleton"
           />

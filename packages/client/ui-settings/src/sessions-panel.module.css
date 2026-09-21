@@ -291,33 +291,54 @@
   .session-card-foot { flex-direction: row; align-items: center; justify-content: space-between; }
   .session-card-actions { border-left: 0; padding-left: 0; justify-content: flex-end; }
 }
+/* The create dialog itself: one size, whatever the fields currently hold.
+   `.ui-modal` ships `min-width: 320px; max-width: 420px` and lets content
+   drive the height, so the dialog grew and shrank while the user typed and the
+   confirm button slid around under the cursor. Both dimensions are pinned
+   here — and to a shape the content actually fills: a 420px column holding two
+   fields and a four-row ledger left the lower half of the card empty. The
+   width override is the one that matters, since the primitive's own
+   `max-width` was silently capping every `width` a shell class asked for.
+
+   The body then has to SCROLL: a fixed height with no scroll simply clipped
+   whatever did not fit, which is how the footer — the actual create button —
+   ended up out of reach. `.ui-modal-body` sets no overflow of its own, so the
+   flex chain below gives it one and keeps the head and the footer in place. */
+.new-session-modal {
+  width: 520px;
+  max-width: 520px;
+  /* 480 = lead + two fields + the ledger, with the empty margins a dialog
+     wants and none it does not. The 100vh arm caps against the backdrop's
+     padded box, so a short window scrolls this body rather than letting the
+     card poke past the mask. */
+  height: min(480px, calc(100vh - var(--shell-titlebar-h, 0px) - 48px));
+  display: flex;
+  flex-direction: column;
+}
+.new-session-modal :global(.ui-modal-body) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.new-session-modal .new-session-form { flex: 1; }
+
+/* The create dialog's body. Same rhythm as .delete-session-body below —
+   14px between blocks, 12/14px block padding, r-md cards — so the two
+   dialogs read as one family. No horizontal inset: the title strip and
+   the footer CTA sit at the modal's 24px edge, and the fields line up
+   with them. */
 .new-session-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 6px 4px 4px;
-}
-.new-session-head {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.new-session-title {
-  font-family: var(--dsw-font-family);
-  font-size: 19px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-  letter-spacing: -0.2px;
-  margin: 0;
-  line-height: 1.2;
+  gap: 14px;
+  padding: 4px 0;
 }
 .new-session-desc {
   font-family: var(--dsw-font-family);
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
-  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
   margin: 0;
-  max-width: 48ch;
 }
 .new-session-fields {
   display: flex;
@@ -328,56 +349,86 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .new-session-field-label {
   font-family: var(--dsw-font-family);
   font-size: 12px;
   color: var(--dsw-alias-label-primary);
-  font-weight: 500;
+  font-weight: 600;
 }
-.new-session-persona-note {
+/* The persona picker is a form field here, not a filter pill: it takes
+   the .dsh-field geometry so both rows of the grid are one control
+   height (the trigger ships as a 36px r18 capsule). */
+.new-session-field :global(.ui-dropdown-trigger) {
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* The ledger: what the create will produce. Key column first so the four
+   keys scan as a column, values in the code face because they are machine
+   strings (an id, a path, a route) — the face says which half of the row a
+   person types and which half the backend decides. */
+.new-session-facts {
   display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+.new-session-fact {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
   align-items: baseline;
-  gap: 8px;
-  padding: 4px 4px 0;
+  gap: 12px;
+  padding: 7px 0;
+}
+.new-session-fact-key {
   font-family: var(--dsw-font-family);
   font-size: 11px;
+  letter-spacing: 0.02em;
   color: var(--dsw-alias-label-tertiary);
 }
-.new-session-persona-label { color: var(--dsw-alias-label-primary); font-weight: 500; }
-.new-session-persona-voice {
-  font-family: var(--ds-font-family-code);
-  font-size: 10px;
-  color: var(--dsw-alias-state-business-primary);
-  padding: 1px 6px;
-  background: var(--dsw-alias-state-business-tertiary);
-  border-radius: 999px;
-}
-.new-session-preview {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 12px 14px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.08%, transparent), color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.02%, transparent));
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.18%, transparent);
-  border-radius: var(--r-md);
-}
-.new-session-preview-label {
+.new-session-fact-value {
+  margin: 0;
   font-family: var(--dsw-font-family);
-  font-size: 11px;
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 600;
-  flex-shrink: 0;
-}
-.new-session-preview-id {
-  font-family: var(--ds-font-family-code);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--dsw-alias-label-primary);
-  background: transparent;
-  padding: 0;
-  letter-spacing: 0.2px;
-  word-break: break-all;
+  /* A long path or route is the row's whole content: one line, ellipsised,
+     with the full value on the title attribute rather than a wrapped block
+     that pushes the ledger rows out of alignment. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.new-session-fact-code {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+/* Same bound as the create dialog, for the same reason: this one is the taller
+   of the two, and an unbounded card clips against the backdrop's padded box —
+   its confirm button ends up under the mask on a short window. */
+.delete-session-modal {
+  display: flex;
+  flex-direction: column;
+  height: min(560px, calc(100vh - var(--shell-titlebar-h, 0px) - 48px));
+}
+.delete-session-modal :global(.ui-modal-body) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .delete-session-body {
   display: flex;
   flex-direction: column;

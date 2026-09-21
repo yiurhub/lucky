@@ -26,6 +26,8 @@ import css from './general-panel.module.css'
 import { makeScoped } from './scoped'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { bindSession, getSession, listSessions, type SessionRecord } from '@lucky/client-runtime/apis/sessions.js'
+import { eventsSocketUrl } from '@lucky/client-runtime/apis/events.js'
+import { shell } from '@lucky/client-runtime/host.js'
 
 const m = makeScoped(css)
 /** WS bridge reconnect delay (backend down / restarted). */
@@ -137,12 +139,16 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     let disposed = false
     let ws: WebSocket | null = null
     let retry: ReturnType<typeof setTimeout> | undefined
-    const connect = (): void => {
-      try {
-        ws = new WebSocket('ws://127.0.0.1:14521/api/v1/chat/events')
-      } catch {
-        return
-      }
+    // The URL is derived from the backend's own address: a spelled-out
+    // `ws://127.0.0.1:14521` is wrong the moment the backend is pointed
+    // elsewhere, and the socket then connects to nothing without saying so.
+    // No session filter: this panel follows whichever session is active, and
+    // the active one moves — a filtered socket would go deaf to the very
+    // event that announces the move.
+    const connect = async (): Promise<void> => {
+      const url = await eventsSocketUrl({ sessionFilter: false }).catch(() => null)
+      if (disposed || url === null) return
+      ws = new WebSocket(url)
       // Resync once on (re)connect — effort may have moved elsewhere while
       // the socket was down (backend restart, an effort change), and a session
       // created or deleted in that window was announced to nobody.
@@ -162,26 +168,28 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       }
       ws.onclose = () => {
         if (disposed) return
-        retry = setTimeout(connect, WS_RETRY_MS)
+        retry = setTimeout(() => { void connect() }, WS_RETRY_MS)
       }
     }
-    connect()
+    void connect()
     return () => {
       disposed = true
       if (retry) clearTimeout(retry)
       ws?.close()
     }
   }, [refreshStats, refreshSessions])
-  // Slider stops come from dsh's per-model reasoning metadata. No metadata
-  // (host down / model without adapter efforts) -> no slider at all — dsh
-  // renders no effort control either. The synthetic "Provider default" node
-  // appears only when dsh reports no defaultEffort.
+  // Slider stops are dsh's per-model reasoning metadata, by dsh's own rules:
+  // no metadata (host down / model without adapter efforts) -> no control at
+  // all, and the no-effort node exists only while dsh reports no
+  // `defaultEffort` — the same two conditions dsh's own effort menu applies.
+  // Its label is dsh's `effort.providerDefault`; that string lives in dsh's
+  // client bundle, so the rule is mirrored rather than imported.
   const effortStops = useMemo<EffortStop[] | undefined>(() => {
     if (!reasoning?.efforts.length) return undefined
     return [
       ...(reasoning.defaultEffort
         ? []
-        : [{ value: 'auto', label: 'Provider default', description: '跟随模型提供方自身的默认档位' }]),
+        : [{ value: 'auto', label: 'Default', description: '由模型提供方决定' }]),
       ...reasoning.efforts.map(e => ({ value: e.id, label: e.name, description: e.description ?? '' })),
     ]
   }, [reasoning])
@@ -548,8 +556,12 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         </GroupRow>
         {/* Offline model — pre-fetch so the first hotkey press doesn't wait
                 on the download. One multilingual Whisper model covers every
-                language, so there's no per-language picker. */}
-        <VoiceModelList activeId={vi.modelId} onActivate={handleVoiceActivate} onToast={handleVoiceToast} />
+                language, so there's no per-language picker. The models are the
+                shell's own (`shell.voice.models`), so a browser has none to
+                offer and gets no list. */}
+        {shell === null ? null : (
+          <VoiceModelList activeId={vi.modelId} onActivate={handleVoiceActivate} onToast={handleVoiceToast} />
+        )}
       </GroupCard>
     </div>
   )

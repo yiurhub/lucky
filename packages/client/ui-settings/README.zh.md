@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-settings` 是控制台窗口：十一个面板共用一个导航外壳。`panels.tsx` 声明这张表 —— id、label、icon、renderer —— 窗口渲染被选中的那个；每个面板是自己的目录或文件（`general/`、`providers/`、`tools/`、`sessions/`、`usage/`、`memory/`、`gateway/`、`tts/`），各带自己的 CSS module。`scoped.ts` 是让这件事成立的那一块：面板逐字保留原样式表的 class 文本，`makeScoped()` 在渲染时只把 module 自己的 token 换成哈希名，因此这些样式表在没有被改写的情况下度过了目录搬迁。
+`@lucky/ui-settings` 是控制台窗口：十二个面板共用一个导航外壳。`panels.tsx` 声明这张表 —— value、label、icon、render —— 窗口渲染被选中的那个，每个面板都是自己惰性导入的 chunk；面板是一个目录或文件（`general/`、`providers/`、`tools/`、`sessions/`、`usage/`、`memory/`、`gateway/`、`tts/`），各带自己的 CSS module。`scoped.ts` 是让这件事成立的那一块：面板逐字保留原样式表的 class 文本，`makeScoped()` 在渲染时只把 module 自己的 token 换成哈希名，因此这些样式表在没有被改写的情况下度过了目录搬迁。
 
 ## Table of Contents
 
@@ -35,23 +35,23 @@ PANELS.map(p => <NavButton icon={p.icon} label={p.label} onClick={() => { prefet
 await prefetchConsoleVendors();         // 打开前预热重型编辑器
 ```
 
-具名导出面被刻意做小 —— 窗口导入注册表、外观钩子与 vendor 预取器，所有面板保持内部，因此重组一个面板不必触碰调用方。控制台的**外壳**（标题栏、导航条、面板座位）属于窗口，在 `apps/desktop/renderer/pages/window/settings.tsx`；本包提供它承载的内容。
+具名导出面被刻意做小 —— 窗口导入注册表、外观钩子与 vendor 预取器，所有面板保持内部，因此重组一个面板不必触碰调用方。控制台的**外壳**（标题栏、导航条、面板座位）属于窗口，在 `apps/web/src/pages/window/settings.tsx`；本包提供它承载的内容。
 
 ### When to choose it
 
-从控制台窗口使用它。它不是组件库：一个面板就是一个完整页面，读运行时的 store 并经 `window.lucky` 与后端对话，并且它假定控制台的外框（共用标题栏、导航条）。这里没有东西能在宠物窗口复用，也没有任何原语 —— 那些在下面两层的包里。
+从控制台窗口使用它。它不是组件库：一个面板就是一个完整页面，读运行时的 store 并经 HTTP API 客户端与后端对话，并且它假定控制台的外框（共用标题栏、导航条）。这里没有东西能在宠物窗口复用，也没有任何原语 —— 那些在下面两层的包里。
 
 ### What `@lucky/ui-settings` gives you
 
-- **`panels.js`** —— `PANELS`（id、label、icon、renderer）、`Page` 联合、`HOME_PAGE`，以及在被选中前预热该面板 chunk 的 `prefetchPanel(page)`。
-- **`prefetch-vendors.js`** —— `prefetchConsoleVendors()`：在需要它们的面板打开前加载 CodeMirror 与 JSON 查看器的 chunk，使首次打开不会闪骨架。
+- **`panels.js`** —— `PANELS`（value、label、icon、render）、`Page` 联合、`HOME_PAGE`，以及在被选中前预热该面板 chunk 的 `prefetchPanel(page)`。
+- **`prefetch-vendors.js`** —— `prefetchConsoleVendors()`：在需要它们的面板打开前加载编辑器、图表与 diff 查看器的 chunk，使首次打开不会闪骨架。
 - **`appearance.js`** —— `useAppearance()` 与导航模式访问器：侧栏或顶部导航、折叠与否，按窗口持久化。
 - **`scoped.ts`** —— `makeScoped(styles)`，每个面板渲染时都经过的 class 名作用域器。
 - **各面板** —— `general/`（会话、力度、工作目录、热键、语音模型）、`personas/`、`memory/`（含力导向图）、`sessions/`（图表、diff 查看器、上下文占用）、`usage/`（KPI、热力图、趋势、表格）、`tools/`（MCP、技能、hub）、`providers/`（模型目录、增改弹窗、用量脚本）、`tts/`（引擎、预设、语音注册表）、`gateway/`（平台、日志、指标）、`backend/`、`permissions/`、`about/`。
 
 ### Observable success and failures
 
-每个面板遵守同一契约：读取失败会解析为 `null` 或 `ok: false` 信封，面板渲染它的 `EmptyState` 而不是抛错。它们共用的唯一闸门是后端就绪点 —— 控制台在后端回答之前就已隐藏创建并预热，因此挂载即读取的面板会在每次启动时打出一条失败日志。面板订阅 server-event socket，并在与己相关的事件上重读，因此别处做的改动无需手动刷新即可落地。
+每个面板遵守同一契约：读取失败会解析为 `null` 或 `ok: false` 信封，面板渲染它的 `EmptyState` 而不是抛错。它们共用的唯一闸门是 health store —— 挂载即读取的面板会在每次启动时打出一条失败日志，因为控制台在后端回答之前就已隐藏创建并预热，而后端的 HTTP 监听先于会话读取所需的 dsh host 落定。读会话的面板同时等 `live` 与 `hostReady`。面板订阅 server-event socket，并在与己相关的事件上重读，因此别处做的改动无需手动刷新即可落地。
 
 -----
 
@@ -65,7 +65,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 
 ### Design concept
 
-面板是叶子：它渲染、读运行时的 store、调用后端 —— 从不伸手进另一个面板。注册表是唯一知道全集的地方，因此新增一个面板就是一条数组项加一个 `render` 函数。重型依赖（CodeMirror、Shiki、ECharts、diff2html）由渲染层的分块按面板切开，这正是 `prefetch-vendors.ts` 以显式预热而非静态导入存在的原因。
+面板是叶子：它渲染、读运行时的 store、调用后端 —— 从不伸手进另一个面板。注册表是唯一知道全集的地方，因此新增一个面板就是一条数组项加一个 `render` 函数。每个面板本身就是一块 `lazy()` chunk，这正是 `prefetch-vendors.ts` 作为它们共用 vendor 的显式预热、而非静态导入存在的原因。
 
 ### Source map
 
@@ -86,7 +86,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 
 ### The readiness gate
 
-控制台在启动时隐藏创建、按需显示，因此它的面板在后端启动完成之前就挂载了。挂载即读取的面板因此会看到一个还不存在的后端 —— 早先的行为是每次启动都来一条 `GET /api/v1/sessions failed`。闸门是 health store 的 `live` 状态：面板在那个边上读取，并在与己相关的 server 事件上重读。
+控制台在启动时隐藏创建、按需显示，因此它的面板在后端启动完成之前就挂载了。挂载即读取的面板因此会看到一个还不存在的后端 —— 早先的行为是每次启动都来一条 `GET /api/v1/sessions failed`。闸门是 health store：`live` 代表后端至少在应答，`hostReady` —— 后端自己的 `host: 'ready'` 判决 —— 则是读会话所需 dsh host 的边，因为在那个窗口里的会话读取会返回空、bind 会 404。面板在那个边上读取，并在与己相关的 server 事件上重读。
 
 </details>
 
@@ -112,8 +112,8 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
 - **面板是大文件** —— `provider-add-modal.tsx` 与 `hub-search.tsx` 都接近一千行。它们是原样搬迁而非拆分，因此这个体量是继承来的，不是新引入的。
-- **注册表是静态的** —— 每个面板都被 `panels.tsx` 急加载，因此控制台自己的 chunk 把它们全带上；只有它们的 **vendor** 被切开。
-- **面板直接读后端** —— 经 `window.lucky`，这意味着没有桩 preload 就无法在 Electron 之外渲染一个面板。
+- **注册表是静态的** —— `panels.tsx` 急加载地命名了每个面板，因此这个**集合**在构建期就固定，尽管每个面板自己的 chunk 是惰性加载的。
+- **面板直接读后端** —— 走 HTTP，这正是同一个面板既能在浏览器标签页、也能在桌面窗口里渲染的原因。
 - **没有测试** —— 面板靠实跑控制台覆盖；没有渲染测试套件。
 
 <a id="dev-note"></a>

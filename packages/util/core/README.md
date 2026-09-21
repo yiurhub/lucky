@@ -32,7 +32,7 @@ import { hasInjectionPattern } from '@lucky/util-core/scan.js';
 import { decodeBuffer } from '@lucky/util-core/bash/decode.js';
 import { appPackageJson } from '@lucky/util-core/app-paths.js';
 
-const log = logger('registry');                            // records are named lucky:registry
+const log = logger('registry');                            // records carry scope:"registry"
 installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: false });
 ```
 
@@ -52,7 +52,7 @@ The logger reads its level and destination from the environment; nothing is writ
 
 ### What @lucky/util-core gives you
 
-- **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance), the named `LuckyLogger` type, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file, and `onceProcessOn(category, event, handler)` to register a process listener exactly once.
+- **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance whose records carry `scope: "<name>"`), the named `LuckyLogger` type, `scoped(instance, name)` — the only way to bind a scope, because pino concatenates a child's bindings rather than replacing them — `logOptions(level)` for a process that keeps its own destination, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file, and `onceProcessOn(category, event, handler)` to register a process listener exactly once.
 - **The injection scan** (`scan.ts`) — `hasInjectionPattern(content)`: a fixed pattern list; a tripping string is refused on write and rendered as a blocked placeholder on read.
 - **Buffer decoding** (`bash/decode.ts`) — `decodeBuffer(buf)`: UTF-8, with a GBK fallback when the UTF-8 decode produced replacement characters.
 - **Abort deadlines** (`abort.ts`) — `withTimeout(signal, ms)`: combines a parent signal with a deadline into one signal plus a `cancel()`, and `TimeoutError`.
@@ -91,7 +91,7 @@ Every module here is a pure function or a lazily-created singleton, with no cros
 
 ### Logger mechanics
 
-`logger(name)` resolves its level and destination in a fixed order: an explicit `LUCKY_WORKER_LOG_FILE`, then `LUCKY_LOG_STDOUT=1`, then the default file destination, then plain stdout as a last resort. The file destination is created on first use, and rotation happens there — oversized logs shift `.2`→`.3`, `.1`→`.2`, current→`.1` and truncate, all best-effort so logging can never block. `installProcessLog` keeps a per-category map of already-captured events and a per-category fatal latch; its captured record is always the same structured shape, while the category, destination and event set stay caller-chosen.
+`logger(name)` resolves its level and destination in a fixed order: an explicit `LUCKY_WORKER_LOG_FILE`, then `LUCKY_LOG_STDOUT=1`, then the default file destination, then plain stdout as a last resort. The file destination is created on first use, and rotation happens there — oversized logs shift `.2`→`.3`, `.1`→`.2`, current→`.1` and truncate, all best-effort so logging can never block. Every record carries exactly `level`, `ts`, `scope`, `fields` and `text`: `base` is off, so there is no pid, hostname or `name` field, and a call's own object nests under `fields` — the same shape `@lucky/contracts/log.ts` gives the renderer. `installProcessLog` keeps a per-category map of already-captured events and a per-category fatal latch; its captured record is always the same structured shape, while the category, destination and event set stay caller-chosen.
 
 </details>
 

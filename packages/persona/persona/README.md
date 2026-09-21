@@ -81,6 +81,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 |---|---|
 | [`src/index.ts`](src/index.ts) | The store: default seed, atomic write, mtime cache, lookup, binding resolution |
 | [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | The `edit_persona` tool: session→persona resolution, patch merge with `id` preserved, write-back |
+| [`src/watch.ts`](src/watch.ts) | The chokidar watcher on `~/.lucky/characters` — drops the cache and dispatches `personas:changed` for edits this process did not make |
 
 ### Resolution order
 
@@ -162,7 +163,7 @@ These limits describe what this package cannot do today and when it needs operat
 - **Two fields are unreachable from the tool** — `backstory` and `avatar` are part of the persona file and the routes, but not of the edit tool's schema.
 - **`live2d_config` is carried, not edited** — the tool preserves it verbatim, so expressions, idle motion groups and click actions can only be changed by hand or through the renderer.
 - **A deleted character dir strands its bindings** — `setSessionPersona` validates on write, but a persona removed later leaves its binding in `config.json`, and the session falls back to the default card silently.
-- **The list cache is invalidated by mtime only** — `writePersona` clears it explicitly, but a file replaced by an external tool with an unchanged mtime would keep serving the previous card.
+- **The list cache is mtime-keyed** — `writePersona` clears it explicitly and a chokidar watcher on `~/.lucky/characters` clears it on any `persona.json` add/change/unlink, so the only stale window is a write that lands before the watcher has come up (it starts with the first persona, not with the process).
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -170,6 +171,6 @@ These limits describe what this package cannot do today and when it needs operat
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. The two dsh plugins load the persona facade by dynamic import, so a change to the module's export shape breaks them at runtime, not at typecheck.
+This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. `@lucky/dsh-persona` loads the persona facade by dynamic import, so a change to the module's export shape breaks it at runtime, not at typecheck; `@lucky/dsh-tool-persona` imports it statically.
 
 </details>

@@ -47,7 +47,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 - **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：markdown 正文、思考行、工具状态 chip、文件引用 chip，以及窗口用来调整自身尺寸的高度回调。
 - **`input.js`** —— 输入框：文本输入、`/` 命令与 `@` 提及触发、语音听写接线，以及发送/中断控件。
 - **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：SSE 回合客户端、其帧规整与中断重连记账。
-- **`generative-ui/`** —— 卡片注册表及其样式表：工具可以返回一张带类型的卡片（action、info、key-value、unknown），气泡会用它替代文本渲染。
+- **`generative-ui/`** —— 卡片注册表：info、action、key-value 三种卡片，兜底的 `UnknownCard`，以及旁边的 part 合并辅助。它们所依赖的样式表 `gu.css` 是本目录对外导出的唯一一项，由各窗口导入。
 
 ### Observable success and failures
 
@@ -79,7 +79,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 ### The stream contract
 
-客户端 POST 到 `/api/v1/chat` 并读取 SSE body。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。返回带类型卡片的工具把卡片写进消息的 `anime` 字段而非文本 —— 那个 HTML 字符串由 `@lucky/client-runtime` 的 `tool-anime` 产出，气泡在挂载时播放它。
+客户端 POST 到 `/api/v1/chat` 并读取 SSE body。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。工具状态不是文本：`@lucky/client-runtime` 的 `tool-anime` 产出 `anime` HTML，气泡把它注入并在挂载时播放，调用结束帧到达时 chat store 会再推一次。
 
 </details>
 
@@ -97,7 +97,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 <a id="model-experience"></a>
 ## Model Experience
 
-间接但核心：每条流式回复都落在这个面上。气泡渲染模型产出的一切 —— markdown、思考、工具调用 —— 而生成式 UI 卡片是工具的结构化返回值唯一不以文本呈现的地方。
+间接但核心：每条流式回复都落在这个面上。气泡渲染模型产出的一切 —— markdown、思考、工具调用 —— 而工具自身的状态画成一张有动效的卡片，而不是一行文本。
 
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
@@ -115,6 +115,6 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 <details>
 <summary>维护者上下文 —— 点击展开</summary>
 
-这 18 个文件原本是 `apps/desktop/renderer/chat/`，通过 `@renderer/chat/*` 别名导入。其中两个邻居没有跟着搬：`bubble-api.ts`（气泡 IPC 写入器）与 `tool-anime.ts` 去了 `@lucky/client-runtime`，因为 runtime 依赖它们俩，而依赖方向是反的 —— store 产出气泡要渲染的那段动画工具状态 HTML。把这两个移走是让边界变成单向的代价，也正是 `stores/chat-store.ts` 不再伸手进渲染层的原因。
+这 18 个文件原本是 `apps/desktop/renderer/chat/`，通过 `@renderer/chat/*` 别名导入。其中两个邻居没有跟着搬：`bubble-api.ts`（气泡门面）与 `tool-anime.ts` 去了 `@lucky/client-runtime`，因为 runtime 依赖它们俩，而依赖方向是反的 —— store 产出气泡要渲染的那段动画工具状态 HTML。把这两个移走是让边界变成单向的代价，也正是 `stores/chat-store.ts` 不再伸手进渲染层的原因。
 
 </details>

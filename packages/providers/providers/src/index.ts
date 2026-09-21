@@ -116,6 +116,33 @@ interface DshCredentials {
 }
 
 let dshCtx: Context | null = null
+
+/** dsh's global default model, the one an unbound session's turn uses — the
+ *  agent-default-model settings section, read live. Lucky keeps NO copy: this
+ *  is the only accessor, so a picker, a health line and a turn can never
+ *  disagree about which model is default.
+ *
+ *  Returns `provider/model` (lucky's id form), or '' while the host boots. */
+export function getGlobalDefaultModel(): string {
+  const current = (dshCtx as { agentDefaultModel?: { currentSelection(): { provider: string; model: string } } } | null)
+    ?.agentDefaultModel?.currentSelection()
+  return current?.provider && current.model ? `${current.provider}/${current.model}` : ''
+}
+
+/** Move the global default to `provider/model` through dsh's OWN method
+ *  (`agentDefaultModel.saveSelection`) — the same call dsh's model picker
+ *  makes. Nothing is written lucky-side; there is nothing to keep in step. */
+export async function setGlobalDefaultModel(modelId: string): Promise<string> {
+  const idx = modelId.lastIndexOf('/')
+  const provider = idx === -1 ? '' : modelId.slice(0, idx)
+  const model = idx === -1 ? modelId : modelId.slice(idx + 1)
+  const target = (dshCtx as { agentDefaultModel?: { saveSelection(s: unknown): Promise<void> } } | null)
+    ?.agentDefaultModel
+  if (!provider || !model || !target) throw new Error('global default model unavailable — dsh host not ready')
+  await target.saveSelection({ provider, model })
+  return modelId
+}
+
 function settingsOf(ctx: Context): DshSettings {
   return (ctx as { settings: DshSettings }).settings
 }

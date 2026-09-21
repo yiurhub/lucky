@@ -80,8 +80,17 @@ export async function cachedJsonString(
   return cachedByMtimes(key, files, async () => JSON.stringify(await loader()))
 }
 
+/** Drop every entry whose key starts with `key`.
+ *
+ *  Handlers build their keys by APPENDING a change signal to a constant
+ *  (`${LIST_KEY}:${version()}:${default()}`), so an exact-match delete against
+ *  that constant removes nothing — the handler then keeps serving a body its
+ *  inputs have moved past, which reads as "I clicked it and nothing changed".
+ *  Pass a full key to drop exactly one entry; pass a stem to drop its family. */
 export function invalidate(key: string): void {
-  cache.delete(key)
+  for (const k of cache.keys()) {
+    if (k === key || k.startsWith(`${key}:`)) cache.delete(k)
+  }
 }
 
 export function clearCache(): void {

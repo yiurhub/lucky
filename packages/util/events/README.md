@@ -67,6 +67,7 @@ Use it when something must happen in another part of the process as a consequenc
 | `SESSION_ADDED` | `session:added` | A session joined the list (no sessionId in the payload) |
 | `SESSION_REMOVED` | `session:removed` | A session left the list (no sessionId in the payload) |
 | `CONFIG_CHANGED` | `config:changed` | `config.json` changed on disk |
+| `PERSONAS_CHANGED` | `personas:changed` | A persona on disk was added, edited or removed |
 | `USAGE_RECORDED` | `usage:recorded` | A usage-log row was written |
 | `PERMISSION_MODE_CHANGED` | `permission:mode-changed` | The dsh permission default preset changed |
 

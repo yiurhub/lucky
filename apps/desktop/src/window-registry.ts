@@ -8,7 +8,11 @@ import { existsSync } from 'node:fs'
 import { BrowserWindow, screen } from 'electron'
 import { WINDOW_PRESETS, chromeFor, type WindowPreset } from './window-options.js'
 import { appUrl } from './web-document.js'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('window-registry')
 
 // Resolved once per process - the preload script path is stable across the
 // app's lifetime, so re-resolving on every BrowserWindow construction is
@@ -20,8 +24,8 @@ export function findPreloadScript(): string {
   // artifacts land in `lib/` as flat files, so the path is a relative URL
   // rather than a directory scan.
   const path = fileURLToPath(new URL('./preload.cjs', import.meta.url))
-  if (!existsSync(path)) log.warn(`[window-registry] preload script missing: ${path}`)
-  else log.info(`[window-registry] preload script: ${path}`)
+  if (!existsSync(path)) log.warn(`preload script missing: ${path}`)
+  else log.info(`preload script: ${path}`)
   _cachedPreload = path
   return _cachedPreload
 }
@@ -62,7 +66,7 @@ export type WindowFactory = (preset: WindowPreset, opts: OpenOptions) => Browser
 // for the same name is ignored.
 export function registerWindow(name: string, factory: WindowFactory): void {
   if (factories.has(name)) {
-    log.warn(`[window-registry] re-registering ${name} ignored`)
+    log.warn(`re-registering ${name} ignored`)
     return
   }
   factories.set(name, factory)
@@ -84,11 +88,11 @@ export function openWindow(name: string, opts: OpenOptions = {}): boolean {
   }
   const factory = factories.get(name)
   if (!factory) {
-    log.error(`[window-registry] openWindow: unknown name=${name}`)
+    log.error(`openWindow: unknown name=${name}`)
     return false
   }
   if (!Object.hasOwn(WINDOW_PRESETS, name)) {
-    log.error(`[window-registry] openWindow: no preset for name=${name}`)
+    log.error(`openWindow: no preset for name=${name}`)
     return false
   }
   const win = factory(WINDOW_PRESETS[name], opts)
@@ -109,7 +113,7 @@ export function warmupWindow(name: string): boolean {
   if (existing && !existing.isDestroyed()) return false
   const factory = factories.get(name)
   if (!factory || !Object.hasOwn(WINDOW_PRESETS, name)) {
-    log.warn(`[window-registry] warmupWindow: unknown name=${name}`)
+    log.warn(`warmupWindow: unknown name=${name}`)
     return false
   }
   const win = factory(WINDOW_PRESETS[name], { hidden: true })
@@ -117,7 +121,7 @@ export function warmupWindow(name: string): boolean {
   win.on('closed', () => {
     if (windows.get(name) === win) windows.delete(name)
   })
-  log.info(`[window-registry] warmed up ${name} (hidden)`)
+  log.info(`warmed up ${name} (hidden)`)
   return true
 }
 
@@ -195,7 +199,7 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
   // document; the rest share index.html and are picked apart by `?window=`.
   const url = preset.entryHtml ? appUrl({}, preset.entryHtml) : appUrl({ window: name })
   void win.loadURL(url)
-  log.info(`[window-registry] ${name}: ${url}`)
+  log.info(`${name}: ${url}`)
   // DevTools is the main process's, not this registry's: `web-contents-created`
   // installs the shortcut on every webContents, so a window built here — and
   // any child view attached to it — needs nothing.

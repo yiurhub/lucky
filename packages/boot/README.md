@@ -47,6 +47,6 @@ Start with the package the entry point dispatches to, then read the family it dr
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The dispatch between the two paths lives in the app entry point, not here: it strips the permission flag pair and treats what remains as either `serve` or a launcher invocation. A third startup mode would go in that dispatcher and get its own leaf package in this family.
+The dispatch between the two paths lives in the app entry point, not here: it strips the permission flag pair and treats what remains as a service token (`serve` or `web`) or a launcher invocation. Another startup mode would go in that dispatcher and get its own leaf package in this family.
 
 </details>

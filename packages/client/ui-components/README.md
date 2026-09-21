@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome and its `InspectorSeal` wax stamp; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render from the curated icon index under `icons/`. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
+`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render from the curated icon index under `icons/`. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
 
 ## Table of Contents
 
@@ -39,7 +39,7 @@ Every specifier names a file; the package declares no barrel, because a barrel h
 
 ### When to choose it
 
-Reach for it when a widget is wanted by more than one window or by a package that cannot see the renderer. `form-modal` and `provider-icon` are the two that the console depends on; `action-panel`, `bubble-overlay` and `toast` are the pet window's. What does not belong here is a widget only one window uses — it stays in that window's tree — and nothing here is a primitive; those live one package down.
+Reach for it when a widget is wanted by more than one window or by a package that cannot see the app tree. `form-modal`, `provider-icon`, `icon-picker`, `inspector-seal` and `heartbeat-dot` are the five the console depends on; `action-panel`, `bubble-overlay` and `toast` are the pet window's; `diff.js` is the approval window's. Nothing here is a primitive; those live one package down.
 
 ### What `@lucky/ui-components` gives you
 
@@ -49,7 +49,7 @@ Reach for it when a widget is wanted by more than one window or by a package tha
 - **`bubble-overlay.tsx`** — the bubble stack's animated presentation layer.
 - **`provider-icon.tsx` / `icon-picker.tsx`** — provider art from the curated index, with a searchable picker.
 - **`inspector-seal.tsx`** — the wax-stamp motif the manifest modals use, with its `InspectorSealState` vocabulary (the state union itself lives in `@lucky/client-runtime`, so the save-phase machine and the stamp cannot drift).
-- **`diff.ts`** — `parseDiff`, the unified-diff parser shared by the approval window and the sessions panel.
+- **`diff.ts`** — `parseDiff`, the unified-diff parser behind the approval window's file header: one file's name, path and insertion/deletion counts.
 - **`icons/`** — the curated icon index and its metadata table, hand-maintained rather than generated.
 
 ### Observable success and failures
@@ -112,7 +112,7 @@ These limits define when the package is a poor fit or needs operational care. Th
 - **No barrel, by necessity** — every consumer imports a file path. Adding a barrel would drag the icon index into windows that do not need it; the cost is that the import surface is not discoverable from one place.
 - **The icon index is hand-maintained** — a new provider art does not appear until someone adds it to the table; there is no generator and none is planned.
 - **Two widgets read state, the rest do not** — the boundary between this package and the kit is a judgement call per component, not a rule a linter can check.
-- **The diff parser is minimal** — `parseDiff` covers what the approval window and the sessions panel show; a diff with unusual headers may parse to fewer rows rather than erroring.
+- **The diff parser is minimal** — `parseDiff` describes the whole diff as one file and counts lines by their leading character; a diff whose headers it does not recognize reports `Unknown file` rather than erroring.
 
 <a id="dev-note"></a>
 ### Dev Note

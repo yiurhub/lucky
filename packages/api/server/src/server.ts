@@ -1,6 +1,7 @@
 import { Server as HttpServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { serve as honoServe } from '@hono/node-server'
+import { getConnInfo } from '@hono/node-server/conninfo'
 import { Scalar } from '@scalar/hono-api-reference'
 import { Hono } from 'hono'
 import { faviconPath } from '@lucky/assets'
@@ -68,6 +69,67 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // Gateway inbound endpoints (webhook routes + feishu callback) moved into
   // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
+  /** The one shutdown path. A signal reaches it on a POSIX host; on Windows a
+   *  parent's `child.kill()` is an immediate TerminateProcess that no handler
+   *  ever sees, so the desktop calls it over HTTP instead (`POST /shutdown`) —
+   *  otherwise the process dies with its embedded dsh host still bound, and the
+   *  NEXT launch fails its dsh phase on EADDRINUSE and exits 1.
+   *
+   *  Registered HERE, before the web head mounts this app: Hono copies the
+   *  routes a router has at `route()` time, so a route added after that mount
+   *  exists on the API port alone — and the desktop asks for shutdown on
+   *  whichever base URL it was handed, which for an install that stored the web
+   *  head's is that port. A 404 there is not a throw, so the shell would fall
+   *  back to killing the child and orphan the host port. */
+  // The keep-alive the shutdown path releases, created HERE rather than after
+  // the listeners bind: a signal or an HTTP shutdown that lands while the
+  // second listener is still coming up must still be able to end the process.
+  // With the resolver assigned later, that early shutdown released nothing and
+  // the process then sat on a promise nobody could resolve, ignoring every
+  // later signal. `api` is bound once the first listener is up — a shutdown
+  // before that simply has no listener to drain.
+  const live: { api?: HttpServer; release: () => void } = { release: () => {} }
+  const keepAlive = new Promise<void>((resolve) => { live.release = resolve })
+  const shutdown = async (signal: string): Promise<void> => {
+    // Node registers a default SIGINT/SIGTERM handler that calls
+    // process.exit(130). Strip it BEFORE installing ours so the exit code stays
+    // 0 (set explicitly below) instead of being raced by Node's listener.
+    process.removeAllListeners('SIGINT')
+    process.removeAllListeners('SIGTERM')
+    process.exitCode = 0
+    logger('serve').info({ signal }, 'shutting down')
+    const drain = new Promise<void>(resolve => setTimeout(resolve, 500))
+    await Promise.race([drain, live.api?.close() ?? drain])
+    await cleanupMcpClients()
+    // Stop dsh host and dispose cordis fiber
+    try {
+      const { stopDshHost } = await import('@lucky/dsh-core/host.js')
+      await stopDshHost()
+    } catch (e) {
+      logger('serve').warn({ err: errorMessage(e) }, 'stopDshHost failed')
+    }
+    live.release()
+  }
+  app.post('/shutdown', (c) => {
+    // The API listens on every interface (the mobile shell and the gateway's
+    // webhooks reach it over the network) and carries no authentication, so
+    // the one route that acts on the PROCESS is the one route that asks where
+    // the request came from: only the machine itself may end it. The desktop
+    // calls this on `http://127.0.0.1:<port>`, which is a loopback peer.
+    const peer = getConnInfo(c).remote.address ?? ''
+    if (!/^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(peer)) {
+      return c.json({ error: 'shutdown is local-only' }, 403)
+    }
+    void shutdown('http')
+    return c.json({ ok: true })
+  })
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT')
+  })
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM')
+  })
+
   /** Bind one listener over this app. The bind is asynchronous and its failure
    *  arrives as an `error` event, so this waits for the socket to actually be
    *  listening — announcing first is what turned a taken port into one browser
@@ -102,6 +164,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
 
   // The backend's port serves the backend: the API, its docs, the dsh host.
   const served = await listen(port, app)
+  live.api = served
 
   // The web head also serves the application on its own port — the same API
   // plus the document, so the app and `/api` share an origin there. That is the
@@ -120,7 +183,11 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // animation, no "ready in Xs" card, no endpoint panel; background phases
   // (MCP/skills/memory) keep settling after this, exactly like Hermes.
   process.stdout.write(`[Lucky:prot] ${port}\n`)
-  process.stdout.write(`[Lucky:listening] http://localhost:${port}\n`)
+  // `127.0.0.1`, not `localhost`: the web head below announces the same form,
+  // and the two are DIFFERENT origins — `localhost` resolves through the
+  // hosts file and may answer on ::1, so a browser that stored its preferences
+  // at one would not find them at the other. One spelling everywhere.
+  process.stdout.write(`[Lucky:listening] http://127.0.0.1:${port}\n`)
 
   // The web head announces the canonical URL and hands it to the default
   // browser. `serve` deliberately does not: it is the head a supervisor (the
@@ -133,35 +200,8 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
 
   void prewarmHotCaches(sessions.map(s => s.id))
 
-  await new Promise<void>((resolve) => {
-    const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-      // Node registers a default SIGINT/SIGTERM handler that calls
-      // process.exit(130). Strip it BEFORE installing ours so the exit
-      // code stays 0 (set explicitly below) instead of being raced by
-      // Node's internal listener.
-      process.removeAllListeners('SIGINT')
-      process.removeAllListeners('SIGTERM')
-      process.exitCode = 0
-      logger('serve').info({ signal }, 'shutting down')
-      const drain = new Promise<void>(resolve => setTimeout(resolve, 500))
-      await Promise.race([drain, served?.close() ?? drain])
-      await cleanupMcpClients()
-      // Stop dsh host and dispose cordis fiber
-      try {
-        const { stopDshHost } = await import('@lucky/dsh-core/host.js')
-        await stopDshHost()
-      } catch (e) {
-        logger('serve').warn({ err: errorMessage(e) }, 'stopDshHost failed')
-      }
-      resolve()
-    }
-    process.on('SIGINT', () => {
-      void shutdown('SIGINT')
-    })
-    process.on('SIGTERM', () => {
-      void shutdown('SIGTERM')
-    })
-  })
+  // Keep the process alive until `shutdown` above releases it.
+  await keepAlive
   process.exit(0)
 }
 

@@ -11,6 +11,9 @@ import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/persona
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
 import { getSettings, setActiveSession } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '../host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('init')
 
 const INIT_TIMEOUT_MS = 10_000
 
@@ -91,10 +94,10 @@ export function useInit() {
         // No bridge check: a browser has no shell, and every value this flow
         // reads — personas, models, the active session — comes from the
         // backend over HTTP.
-        console.log('[init] start')
+        log.debug('start')
 
         const settings = await getSettings()
-        console.log('[init] settings loaded:', settings)
+        log.debug({ settings }, 'settings loaded')
         if (isCancelled()) return
         dispatchUI({ type: 'set-settings', settings })
         // Seed the in-memory chat TTS cache from the persisted values so
@@ -106,7 +109,7 @@ export function useInit() {
       } catch (e) {
         if (isCancelled()) return
         const msg = errorMessage(e) || String(e)
-        console.error('[init] failed:', e)
+        log.error({ err: e }, 'failed')
         dispatchUI({ type: 'set-init-error', error: msg })
         // Nothing will start the persona read now, so settle the skeleton
         // rather than leave it pending forever.
@@ -201,13 +204,13 @@ export function useInit() {
       }
       if (isCancelled()) return
       if (persona) {
-        console.log('[init] done')
+        log.info('done')
         return
       }
       // The backend answered and the read was retried to its deadline: the
       // persona really is missing, so say so instead of leaving the skeleton.
-      const msg = `初始化超时：persona 未在 ${INIT_TIMEOUT_MS / 1000}s 内加载。可打开 DevTools 看 console 详情`
-      console.error('[init] timeout:', msg)
+      const msg = `初始化超时：persona 未在 ${INIT_TIMEOUT_MS / 1000}s 内加载（详见日志）`
+      log.error({ ms: INIT_TIMEOUT_MS }, 'persona load timed out')
       dispatchUI({ type: 'set-init-error', error: msg })
       dispatchPersonas({ type: 'set-loading', loading: false })
     })()

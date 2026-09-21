@@ -3,13 +3,14 @@
 // `reasoning.efforts` — the caller passes none when the model reports no
 // efforts, and the panel renders nothing rather than inventing stops); dragging
 // glides freely and snaps on release, clicking the track jumps to the
-// nearest stop. At the last stop the field lights up — one block, the accent in
-// a left->right gradient, breathing as a whole and revealed right->left — and it
-// ends at the thumb, so dragging off the last node retracts it. The field is one
-// canvas painted by a rAF loop (a DOM element per cell cost a paint each), and
-// the drag writes the thumb at frame rate off a rect cached at pointer-down.
+// nearest stop. At the last stop the pixel field lights up per pixel: a
+// column alpha gradient (deep at the Smarter end) revealed right->left —
+// and snaps off instantly on any other node. The field is ONE canvas
+// repainted per frame — a `fillRect` per lit cell, its alpha a breath off a
+// precomputed cosine table, so no per-pixel style is ever recalced — and the
+// drag writes the thumb at frame rate off a rect cached at pointer-down.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import css from '../general-panel.module.css'
 import { makeScoped } from '../scoped'
 
@@ -22,7 +23,23 @@ export interface EffortStop {
 }
 
 const THUMB_W = 22
+const ROWS = 5
+const CELL = 5 // 4px pixel + 1px gap -> one column per 5px of track width
 const TRACK_H = 24 // the track's height, and the field's
+
+/** One breath cycle, in seconds, and that cosine sampled into {@link COS}. */
+const BREATH_S = 2.8
+/** `cos` at every 1/256 of a cycle. The breath is the frame's only
+ *  transcendental — ~2000 calls at 60 Hz on a wide track — and a pixel's exact
+ *  phase is invisible, so the curve is sampled once at a resolution no eye can
+ *  beat (max error 0.014 opacity, well under the darkest step a pixel shows). */
+const COS = new Float32Array(256)
+for (let i = 0; i < COS.length; i++) COS[i] = (1 - Math.cos((i / COS.length) * Math.PI * 2)) / 2
+/** Breath seconds -> table indices, and the mask that wraps a cycle. A pixel's
+ *  phase is stored pre-multiplied, so a frame adds the elapsed time and masks
+ *  instead of dividing and calling `cos` per pixel. */
+const PHASE_STEP = COS.length / BREATH_S
+const PHASE_MASK = COS.length - 1
 
 export const EffortUltracode = memo(function EffortUltracode({
   value,
@@ -65,9 +82,26 @@ export const EffortUltracode = memo(function EffortUltracode({
   /** The thumb's left edge, in track pixels — the lit field stops there. */
   const thumbXRef = useRef(0)
 
-  const [fieldW, setFieldW] = useState(0)
+  const [cols, setCols] = useState(0)
   const [helpOpen, setHelpOpen] = useState(false)
   const [paused, setPaused] = useState(false)
+
+  // Stable per-pixel breath phases - each pixel breathes on its own random
+  // delay. Stored already multiplied into {@link COS} indices and typed, so the
+  // draw loop reads an integer and adds instead of scaling a float per pixel.
+  const phases = useMemo<Int32Array>(() => {
+    const out = new Int32Array(cols * ROWS)
+    for (let i = 0; i < out.length; i++) out[i] = Math.floor(Math.random() * 2.5 * PHASE_STEP)
+    return out
+  }, [cols])
+  /** The column gradient, precomputed with the phases — a per-frame `col /
+   *  colMax` per column is 400 divisions a frame for a value that never moves. */
+  const gradients = useMemo<Float32Array>(() => {
+    const out = new Float32Array(Math.max(1, cols))
+    const colMax = Math.max(1, cols - 1)
+    for (let c = 0; c < cols; c++) out[c] = 0.05 + 0.95 * (c / colMax)
+    return out
+  }, [cols])
 
   const maxLeft = useCallback((): number => {
     const track = trackRef.current
@@ -110,18 +144,18 @@ export const EffortUltracode = memo(function EffortUltracode({
     [denom, maxIdx, measureTrack],
   )
 
-  // Mount + resize: recompute the field's width and re-seat the thumb without
-  // animating. useLayoutEffect so the thumb lands at its stop before first
-  // paint.
+  // Mount + resize: recompute columns and re-seat the thumb without animating.
+  // useLayoutEffect so the thumb lands at its stop before first paint.
   useLayoutEffect(() => {
     const track = trackRef.current
     if (!track) return
     const sync = (): void => {
-      // Hidden (display:none) cached panels report 0 width - skip.
+      // Hidden (display:none) cached panels report 0 width - skip, or the
+      // cols rebuild would recreate every pixel on each switch.
       if (track.clientWidth <= 0) return
-      // The field spans the thumb's travel, not the whole track: it never
-      // reaches under or beside the thumb.
-      setFieldW(Math.max(1, Math.floor(Math.max(0, track.clientWidth - THUMB_W))))
+      // The field spans the thumb's travel, not the whole track: no dot is ever
+      // left sitting under or beside the thumb.
+      setCols(Math.max(1, Math.floor(Math.max(0, track.clientWidth - THUMB_W) / CELL)))
       if (!dragRef.current.on) positionThumb(idxRef.current, false)
     }
     sync()
@@ -130,70 +164,63 @@ export const EffortUltracode = memo(function EffortUltracode({
     return () => { ro.disconnect() }
   }, [positionThumb])
 
-  // The lit field: one block, drawn. A DOM dot per 4px cell cost a paint per
-  // element per frame — thousands on a wide track — and a grid of them reads as
-  // texture rather than as the track lighting up. The block is the accent in a
-  // left->right gradient (deepest at the Smarter end), breathing as a whole and
-  // revealed right->left; it ends at the thumb, so dragging off the last node
-  // retracts it.
+  // The field is drawn, not built: one DOM dot per 4px cell costs a paint per
+  // element per frame — thousands on a wide track — where this costs one paint
+  // for the whole field. Same pixels, column gradient, per-pixel breath phases
+  // and right->left reveal as the CSS it replaces; the lit region ends at the
+  // thumb, so dragging off the last node retracts it.
   useEffect(() => {
     const canvas = fieldRef.current
     const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx || fieldW <= 0) return
+    if (!canvas || !ctx || cols <= 0) return
+    const width = cols * CELL - 1
     const dpr = window.devicePixelRatio || 1
-    canvas.width = Math.max(1, Math.round(fieldW * dpr))
+    canvas.width = Math.max(1, Math.round(width * dpr))
     canvas.height = Math.round(TRACK_H * dpr)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const clear = (): void => { ctx.clearRect(0, 0, fieldW, TRACK_H) }
+    const clear = (): void => { ctx.clearRect(0, 0, width, TRACK_H) }
     if (!isMax || paused) {
       clear()
       return
     }
     // Read once per activation rather than per frame: the token moves with the
     // theme, and a getComputedStyle per frame is the cost this exists to drop.
-    // The gradient's stops need the colour with an alpha, which a CSS string
-    // cannot carry — so the token is normalized through a 1px readback once.
+    // The dot is the accent at alpha = gradient × breath over the track's own
+    // fill, which is what the color-mix + opacity it replaces composed to.
     const style = getComputedStyle(canvas)
     const accent = style.getPropertyValue('--dsw-alias-state-business-primary').trim() || style.color
-    const probe = document.createElement('canvas')
-    probe.width = 1
-    probe.height = 1
-    const pctx = probe.getContext('2d')
-    if (!pctx) return
-    pctx.fillStyle = accent
-    pctx.fillRect(0, 0, 1, 1)
-    const [r, g, b] = pctx.getImageData(0, 0, 1, 1).data
-    const gradient = ctx.createLinearGradient(0, 0, fieldW, 0)
-    gradient.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.05)`)
-    gradient.addColorStop(1, `rgba(${r}, ${g}, ${b}, 1)`)
-
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const colMax = Math.max(1, cols - 1)
     const start = performance.now()
     let frame = 0
     const draw = (now: number): void => {
       const t = (now - start) / 1000
-      // The reveal wipes in from the right in 350ms; the breath runs on the
-      // whole block, so one paint carries the state.
-      const reveal = still ? 1 : Math.min(1, t / 0.35)
-      const breath = still ? 1 : (1 - Math.cos((t / 2.8) * Math.PI * 2)) / 2
-      const lit = Math.min(fieldW, Math.max(0, thumbXRef.current))
-      const from = fieldW - reveal * fieldW
+      const lit = Math.max(0, thumbXRef.current)
+      // The elapsed time as a table index, once a frame.
+      const tick = still ? 0 : Math.round(t * PHASE_STEP)
       clear()
-      if (lit > from) {
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(from, 0, lit - from, TRACK_H)
-        ctx.clip()
-        ctx.globalAlpha = breath
-        ctx.fillStyle = gradient
-        ctx.fillRect(0, 0, fieldW, TRACK_H)
-        ctx.restore()
+      ctx.fillStyle = accent
+      for (let col = 0; col < cols; col++) {
+        const x = col * CELL
+        if (x >= lit) break
+        const reveal = still ? 1 : Math.min(1, (t - (colMax - col) * 0.006) / 0.15)
+        if (reveal <= 0) continue
+        const base = gradients[col] * reveal
+        const row0 = col * ROWS
+        for (let row = 0; row < ROWS; row++) {
+          const breath = still ? 1 : COS[(tick + phases[row0 + row]) & PHASE_MASK]
+          const alpha = base * breath
+          if (alpha <= 0.002) continue
+          ctx.globalAlpha = alpha
+          ctx.fillRect(x, row * CELL, 4, 4)
+        }
       }
+      ctx.globalAlpha = 1
       if (!still) frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
     return () => { cancelAnimationFrame(frame) }
-  }, [isMax, paused, fieldW])
+  }, [isMax, paused, cols, phases, gradients])
 
   // External/value change: snap the thumb to the new level (skip while
   // dragging - the pointer owns the thumb until release).
@@ -334,7 +361,9 @@ export const EffortUltracode = memo(function EffortUltracode({
     >
       <div className={m('effort-uc-header')}>
         <div className={m('effort-uc-title')}>
-          <span className={m('effort-uc-title-dim')}>Effort</span>{' '}
+          {/* dsh's own name for this control (`menu.effort`); its client
+              bundle is not importable, so the rule is mirrored, not invented. */}
+          <span className={m('effort-uc-title-dim')}>推理等级</span>{' '}
           <span className={m('effort-uc-label-slot')}>
             <span key={active.value} className={m(`effort-uc-title-accent${isMax ? ' is-max' : ''}`)}>
               {active.label}
@@ -368,7 +397,7 @@ export const EffortUltracode = memo(function EffortUltracode({
           <canvas
             ref={fieldRef}
             className={m('effort-uc-field')}
-            style={{ width: `${fieldW}px` }}
+            style={{ width: `${cols * CELL - 1}px` }}
             aria-hidden="true"
           />
           {stops.map((lv, i) =>

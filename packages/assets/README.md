@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to get the app art without knowing where it lives. It exports the absolute URL and filesystem path of the favicon and of the PNG icon, resolved relative to the package's own location, so the backend can serve the icon, the Electron main process can stamp a window, the renderer can import the file as an asset, and the packager can hand electron-builder a path — all from one copy. The package carries no code beyond those four constants and no dependency; it is the one home for a file that used to exist twice, once per app.
+Use this package to get the app art without knowing where it lives. It exports the absolute URL and filesystem path of the favicon and of the PNG icon, resolved relative to the package's own location, so the backend can serve the icon, the Electron main process can stamp a window, the web app can import the file as an asset, and the packager can hand electron-builder a path — all from one copy. The package carries no code beyond those four constants and no dependency; it is the one home for a file that used to exist twice, once per app.
 
 ## Table of Contents
 
@@ -38,7 +38,7 @@ Use it whenever a file from this package is needed. Do not copy an asset into an
 - **`faviconPath`** — the absolute path of the `.ico`, for anything that takes a filesystem path: the backend's `/favicon.ico` route, the console-icon helper, `BrowserWindow`'s `icon`, electron-builder's target config.
 - **`faviconUrl`** — the same file as a `file:` URL, for APIs that take a URL.
 - **`iconPath`** / **`iconUrl`** — the same art as a PNG, which is the form the macOS and Linux electron-builder targets require; an `.ico` cannot be read there.
-- **`@lucky/assets/favicon.ico`** — the subpath export, so a bundler can treat the file as a static asset import (`renderer/brand.ts` imports it this way and gets a bundled URL back).
+- **`@lucky/assets/favicon.ico`** — the subpath export, so a bundler can treat the file as a static asset import (`apps/web/src/brand.ts` imports it this way and gets a bundled URL back).
 
 ### Observable success and failures
 
@@ -72,8 +72,8 @@ The package ships as hand-written JavaScript with a `.d.ts` beside it rather tha
 ## Further Exploration
 
 - [@lucky/api-server](../api/server/README.md) — serves the icon at `/favicon.ico`.
-- [`apps/server/src/index.ts`](../../apps/server/src/index.ts) — stamps the backend console window with it.
-- [`apps/desktop/src/main/window-options.ts`](../../apps/desktop/src/main/window-options.ts) and [`renderer/brand.ts`](../../apps/desktop/renderer/brand.ts) — the desktop's two consumers.
+- [`apps/server/src/index.ts`](../../apps/server/src/index.ts) — the process entry that boots that server.
+- [`apps/desktop/src/window-options.ts`](../../apps/desktop/src/window-options.ts) and [`apps/web/src/brand.ts`](../../apps/web/src/brand.ts) — Electron window chrome, and the web app's bundled brand icon.
 - [`apps/desktop/electron-builder.config.mjs`](../../apps/desktop/electron-builder.config.mjs) — the packaging consumer.
 
 -----
@@ -88,7 +88,7 @@ None — no prompt surface.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Two files, no lookup** — adding an asset means adding an export by hand; there is no directory scan or manifest.
-- **`import.meta.url` must survive the consumer's build** — a bundler that rewrites or inlines the expression breaks the resolution; the desktop imports the subpath form for that reason, and the main process imports the constants.
+- **`import.meta.url` must survive the consumer's build** — a bundler that rewrites or inlines the expression breaks the resolution; the web app imports the subpath form for that reason, and the Electron main process imports the constants.
 - **No Windows path normalisation is applied** — `fileURLToPath` handles the drive-letter form, but a consumer that string-concatenates onto `faviconPath` is on its own.
 - **The ICO is the only browser-served asset** — `/favicon.ico` is wired by hand in the API server, so a second web-served file needs its own route.
 
@@ -98,6 +98,6 @@ None — no prompt surface.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The rule to keep is one owner per file: if a second copy of this art appears in an app tree, the drift is invisible until a release shows the wrong icon. Open question: whether the ICO's web route belongs here as a helper (it currently lives in the API server, which is the only consumer that needs it).
+The rule to keep is one owner per file: if a second copy of this art appears in an app tree, the drift is invisible until a release shows the wrong icon. The ICO's web route lives in the API server, the only consumer that needs it.
 
 </details>

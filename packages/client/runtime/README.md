@@ -1,5 +1,5 @@
 ---
-description: "The desktop renderer's application layer: the backend API clients, the stores, the event bus, the TTS/voice engines and the cross-cutting helpers every Lucky window shares."
+description: "The windows' application layer: the backend API clients, the stores, the event bus, the TTS/voice engines and the cross-cutting helpers every Lucky window shares."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/client-runtime` is everything a Lucky window needs that is not a component. The API clients wrap the backend's HTTP surface (through the preload bridge, so every call goes main → backend rather than renderer → backend); the stores hold the chat transcript, personas, UI preferences and health; the event bus carries the backend's pushed frames to whichever window cares; and the TTS queue, voice engine, hotkey parsing and error-text helpers sit alongside them. A window imports the subpath it needs — `@lucky/client-runtime/stores.js` for state, `@lucky/client-runtime/apis.js` for a route — and never reaches into another window's files.
+`@lucky/client-runtime` is everything a Lucky window needs that is not a component. The API clients wrap the backend's HTTP surface — plain `fetch` against the page's own origin, so the same call runs in a browser tab and in a desktop window; the stores hold the chat transcript, personas, UI preferences and health; the event bus carries the backend's pushed frames to whichever window cares; and the TTS queue, voice engine, hotkey parsing and error-text helpers sit alongside them. A window imports the subpath it needs — `@lucky/client-runtime/stores/index.js` for state, `@lucky/client-runtime/apis/index.js` for the common routes — and never reaches into another window's files.
 
 ## Table of Contents
 
@@ -26,29 +26,30 @@ English | [中文](README.zh.md)
 ## Use this package
 
 ```ts
-import { useStores, useChatActions } from '@lucky/client-runtime/stores.js';
+import { useStores, useChatActions } from '@lucky/client-runtime/stores/index.js';
 import { streamChat, cancelActive } from '@lucky/client-runtime/apis/chat.js';
 import { bus } from '@lucky/client-runtime/events/event-bus.js';
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js';
 import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 ```
 
-Every specifier carries `.js`, and a directory import names its barrel (`stores.js`, `apis.js`) — the package exposes files through an `exports` map, which has no implicit directory-index resolution.
+Every specifier carries `.js`, and a directory import names its barrel file (`stores/index.js`, `apis/index.js`) — the package exposes files through an `exports` map, which has no implicit directory-index resolution.
 
 ### When to choose it
 
-Reach for it whenever a window needs to talk to the backend, read shared state or react to a pushed event. What does not belong here is anything a single window owns: the Live2D stage controller, the bubble renderer and the chat transcript view stay in `apps/desktop/renderer`, because they exist in exactly one window and moving them would make the package's surface a mirror of the app rather than a layer of it. The dividing line is reuse — if two windows need it, it lives here.
+Reach for it whenever a window needs to talk to the backend, read shared state or react to a pushed event. What does not belong here is anything a single window owns: the Live2D stage controller, the bubble renderer and the chat transcript view live in `@lucky/live2d-stage` and `@lucky/chat`, because they exist in exactly one window and moving them in would make the package's surface a mirror of the app rather than a layer of it. The dividing line is reuse — if two windows need it, it lives here.
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** — one module per backend resource (`chat`, `sessions`, `agents`, `config`, `gateway`, `health`, `live2d`, `permissions`, `tts`, `dsh`, `events`, `input-trigger`) over `base.ts`, which resolves the API base URL and the session id.
+- **`apis/`** — one module per backend resource (`agents`, `chat`, `config`, `dsh`, `events`, `gateway`, `health`, `input-trigger`, `live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over `rest.ts`, the shared transport, and `base.ts`, which re-exports the base URL and the session id from `stores/client-settings.ts`.
 - **`stores/`** — the React context (`StoresProvider`, `useStores`) plus the chat, personas, UI and health stores, their reducers and action hooks, and `init.ts` for the boot fetch.
-- **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble-IPC writer the stream feeds).
-- **`core/`** — `api-client` (the shared fetch wrapper, TTS streaming and the settings cache), `config` (the renderer's constants), `hotkey`, `types`, `code-highlighter`, the health probe hook, and the inspector-seal state vocabulary.
+- **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble facade the stream feeds).
+- **`core/`** — `config` (the client's constants), `hotkey`, `types`, `code-highlighter`, the health probe hook, the inspector-seal state vocabulary, and `api-client`, a deprecated re-export barrel kept for older call sites — new code imports `apis/*`.
 - **`tts/`** — `preset` and `queue`: the speech queue that plays a streamed reply segment by segment.
 - **`voice/`** — `audio-engine` (the AudioWorklet capture path and level meter) and `use-voice-dictation`.
-- **`utils/`** — `animations` (the shared enter/exit helpers, reduced-motion aware), `tool-anime`, `markdown`, `common`, `error-text`, `error-codes`, `error-titles`.
+- **`utils/`** — `animations` (the shared enter/exit helpers, reduced-motion aware), `tool-anime`, `markdown`, `error-text`, `error-codes`, `error-titles`.
 - **`hooks/`** — `use-save-action` (the modal save-phase machine) and the upload-state hook.
+- **`logging.js`** — `log(scope)`, the one logger a window uses. It writes the line `@lucky/contracts/log.js` defines, so a scope reads the same in the browser console as in the backend's `~/.lucky/logs/process.log`.
 
 ### Observable success and failures
 
@@ -75,16 +76,16 @@ The layer is split by *lifetime*, not by feature. The API modules are stateless 
 | [`src/apis/`](src/apis) | The backend resource clients over `base.ts`, plus `index.ts` for the common set |
 | [`src/stores/`](src/stores) | The React context, the four stores with their reducers/actions, and `init.ts` |
 | [`src/events/`](src/events) | `bus`, `dispatchServerEvent`, `bubble-api` |
-| [`src/core/`](src/core) | `api-client`, `config`, `hotkey`, `types`, `code-highlighter`, the health probe, the seal vocabulary |
+| [`src/core/`](src/core) | `config`, `hotkey`, `types`, `code-highlighter`, the health probe, the seal vocabulary, and the deprecated `api-client` barrel |
 | [`src/tts/`](src/tts) | The speech preset resolver and the playback queue |
 | [`src/voice/`](src/voice) | The AudioWorklet capture engine and the dictation hook |
 | [`src/utils/`](src/utils) | Animation helpers, tool-status animation, markdown, error copy |
 | [`src/hooks/`](src/hooks) | The save-phase machine and the upload-state hook |
 | [`src/env.d.ts`](src/env.d.ts) | Pulls the `window.lucky` ambient declaration in, so the package typechecks standalone |
 
-### The preload boundary
+### The host bridge
 
-Nothing here calls `fetch` against the backend directly for privileged work: the API modules go through `window.lucky.*`, which the preload exposes and the main process executes. That is why the ambient declaration matters — a component that reaches for `window.lucky.settings.get()` is calling across the context-isolation boundary, and the type comes from `@lucky/contracts/env`.
+Nothing here needs the shell to reach the backend: `apis/*` is plain `fetch` through `rest.ts` against the page's own origin, which is why the same window runs in a browser tab where no bridge exists. `host.ts` is the one module that knows a shell may be wrapping the document — it resolves `shell` (`globalThis.lucky ?? null`) once, and the UI reads it to decide what to offer. The type comes from `@lucky/contracts/env`, and a window-driving component (`WindowControls`, `useDragWindow`) calls across the context-isolation boundary through it.
 
 </details>
 
@@ -94,7 +95,7 @@ Nothing here calls `fetch` against the backend directly for privileged work: the
 ## Further Exploration
 
 - [client/ family](../README.md) — the domain this package belongs to.
-- [contracts package](../contracts/README.md) — the `window.lucky` surface every API module calls.
+- [contracts package](../contracts/README.md) — the `window.lucky` surface the bridge reads, and the envelope and domain types these clients speak.
 - [ui-primitives package](../ui-primitives/README.md) — the render half; the two are the client's state and its view.
 
 -----
@@ -111,7 +112,7 @@ These limits define when the package is a poor fit or needs operational care. Th
 
 - **The stores are module-level singletons** — one instance per window document, not per component tree. Two `StoresProvider`s in one document share state, which is fine today and would surprise a future multi-tree window.
 - **The API modules resolve failures instead of throwing** — a caller that forgets to check for `null` renders a skeleton forever rather than erroring. The contract is deliberate; the discipline is on the call site.
-- **It is consumed by path, not built** — `exports` point at `src/`, so vite compiles these sources directly and there is no `lib/`. A consumer outside the renderer's bundler cannot use it.
+- **It is consumed by path, not built** — `exports` point at `src/`, so vite compiles these sources directly and there is no `lib/`. A consumer outside the web app's bundler cannot use it.
 - **The barrel pulls a lot** — `src/index.ts` re-exports the API clients, the stores, the TTS preset and the voice engine together; the subpaths exist so a caller that needs one does not pay for the rest.
 - **No tests** — the layer is covered by the typecheck gate and by running the app; there is no unit suite for the reducers or the queue.
 

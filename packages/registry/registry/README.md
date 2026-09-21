@@ -101,7 +101,7 @@ The default adapter per kind is applied at query time (`skillsh` for skills, `of
 | `official` | mcp | `{baseUrl}/v0/servers` — paged, `isLatest` kept, capped at four pages of fifty |
 | `catalog` | mcp | In-memory filter over `BUILTIN_MCP_ENTRIES` |
 | `presets` | provider | In-memory search over the built-in presets and their curated model lists |
-| `modelsdev`, `openai`, `anthropic` | provider | Return no hits — the provider catalog search runs in the frontend against the fetched dump |
+| `modelsdev`, `openai`, `anthropic` | provider | Return no hits — the provider route fetches each source's dump with `fetchCatalogCached` and filters it there with `searchCatalog`, never through `search` |
 
 ### MCP spec derivation
 
@@ -131,7 +131,7 @@ None — no prompt surface. A registry hit reaches the model only after it is in
 
 These limits define when the router is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **Provider search is split across processes, by design** — the `openai` and `anthropic` sources carry no searchable index of their own and the models.dev catalog is a dump the frontend searches, so all three adapters contribute no hits to the fan-out by design: a provider source's catalog is read per source by the provider route's `fetchCatalogCached`, not through `search`. A backend caller of `search('provider', …)` therefore sees only the presets, and the two halves are not reconciled anywhere.
+- **Provider search is split across processes, by design** — the `openai` and `anthropic` sources carry no searchable index of their own and the models.dev catalog is a dump the provider route fetches and filters on the backend, so all three adapters contribute no hits to the fan-out by design: a provider source's catalog is read per source by the provider route's `fetchCatalogCached` and filtered by its `searchCatalog`, not through `search`. A backend caller of `search('provider', …)` therefore sees only the presets, and the two halves are not reconciled anywhere.
 - **No result cache** — every call re-queries every enabled source with a 15-second per-source budget; a slow or rate-limited source is paid for on each search, and there is no last-good list to fall back on.
 - **Failures are reported, not retried** — a source that errors or times out contributes an error string or nothing at all; the caller gets a partial list and no per-source completeness signal.
 - **Trust is the only dedupe criterion** — among equal-trust duplicates the first settled result wins, so which source produced a hit can change between calls.

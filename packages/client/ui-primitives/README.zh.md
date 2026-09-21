@@ -1,5 +1,5 @@
 ---
-description: "桌面渲染层共用的 UI 套件：每个窗口都从它组合的控件、布局原语、浮层与图标集 —— 面板不必再重写按钮样式。"
+description: "共用的 UI 套件：每个窗口都从它组合的控件、布局原语、浮层、窗口外框与图标集 —— 面板不必再重写按钮样式。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-primitives` 是每个 Lucky 窗口的构建基件 —— 宠物浮层、控制台、ask、approval、flyout 与 agents 外壳渲染的都是同一套控件、卡片、模态框与标题栏。它存在的意义是让面板去**组合** `Button`、`Section`、`Modal`，而不是重新给它们写样式：dsh 的 token 词汇（`--dsw-*`，由 `renderer/dsh-theme.css` 映射到 Lucky 的名称）在这里被消费一次，所有调用点自动继承主题、焦点环与动效。本包只做呈现 —— 不持有应用状态，只通过 `window.lucky` 访问后端，不拥有任何路由。
+`@lucky/ui-primitives` 是每个 Lucky 窗口的构建基件 —— 宠物浮层、控制台、ask、approval、flyout 与 agents 外壳渲染的都是同一套控件、卡片、模态框与标题栏。它存在的意义是让面板去**组合** `Button`、`Section`、`Modal`，而不是重新给它们写样式：dsh 的 token 词汇（`--dsw-*`，由 `@lucky/ui-theme/dsh-theme.css` 映射到 Lucky 的名称）在这里被消费一次，所有调用点自动继承主题、焦点环与动效。本包只做呈现 —— 不持有应用状态，不访问后端，不拥有任何路由；它唯一伸手去够的是外壳的 `window` API，用于它绘制的窗口外框。
 
 ## Table of Contents
 
@@ -37,7 +37,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 ### When to choose it
 
-在写任何别的窗口已经渲染过的元素之前，先用套件。新的视觉处理属于原语本身，而不是调用方：手写按钮的面板，就是下一次 token 变更时会与主题漂移的面板。**不**属于这里的是任何绑定应用状态的东西 —— `HeartbeatDot` 会读健康 store，所以它留在应用里（`@renderer/components/heartbeat-dot`），而不是把 store 拖进套件。
+在写任何别的窗口已经渲染过的元素之前，先用套件。新的视觉处理属于原语本身，而不是调用方：手写按钮的面板，就是下一次 token 变更时会与主题漂移的面板。**不**属于这里的是任何绑定应用状态的东西 —— `HeartbeatDot` 会读健康 store，所以它住在上一层包里，`@lucky/ui-components/heartbeat-dot.js`，而不是把 store 拖进套件。
 
 `CodeEditor` 与 `ConfigViewer` 刻意不在 barrel 中：它们会拉入 CodeMirror 与 `@uiw/react-json-view`，而 barrel 再导出会让每个导入了任意原语的窗口 —— 包括经由窗口外壳的 ask 与 approval —— 都下载这两者。请用子路径导入，上面的两个 specifier 就是这么写的。
 
@@ -45,15 +45,15 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 - **控件** —— `TextInput`、`TextArea`、`Toggle`、`Slider`、`Button`、`Link`（`controls.tsx`），以及用于从集合中选择的 `Dropdown`、`SearchableSelect`、`ChipInput`。
 - **布局** —— 带标题分组的 `Section`/`Field`、`Card`、`DataRow`、`ChannelStrip`、`NavTabs`/`Tabs`、`AdaptiveGridSkeleton` 及其 `useAdaptiveCount` 钩子。
-- **浮层** —— 负责进出场过渡的 `Modal`、`ModalShell`、`useModalPresence`，以及 `Toast`、气泡浮层。
-- **窗口外框** —— `Titlebar` 与 `WindowControls`（无边框窗口按钮，驱动 `window.lucky.window.windowControls`），以及用于拖动移动区域的 `useDragWindow`。
+- **浮层** —— 负责进出场过渡的 `Modal`、`ModalShell`、`useModalPresence`。
+- **窗口外框** —— `Titlebar` 与 `WindowControls`（无边框窗口按钮，走 `shell.window.windowControls`），以及用于拖动移动区域的 `useDragWindow`。
 - **状态占位** —— `EmptyState`、`Skeleton`、`AsyncContent`（一个包装里同时给 loading/error/empty）、`Badge`。
-- **图标集** —— `Icon` 与 `IconName` 联合类型，基于精选的 `icons/extracted` 索引。
+- **图标集** —— `Icon` 与 `IconName` 联合类型，基于 `icon.tsx` 里内联的 `paths` 映射。
 - **`code-editor.js` / `config-viewer.js`** —— CodeMirror 编辑器与 JSON 查看器，仅子路径可用。
 
 ### Observable success and failures
 
-套件从 token 渲染，因此窗口显示异常意味着 `--dsw-*` token 缺失或拼错，而不是 class 缺失。`WindowControls` 是唯一带运行时契约的组件：它调用 preload，在没有 `window.lucky` 的浏览器里是 no-op —— 这正是同一批组件能在纯 vite 页面里复用的原因。这里没有组件会因为缺少 prop 而抛错：没有 children 的组件照样渲染它的外框。
+套件从 token 渲染，因此窗口显示异常意味着 `--dsw-*` token 缺失或拼错，而不是 class 缺失。`WindowControls` 与 `useDragWindow` 是两个带运行时契约的组件：它们驱动外壳的窗口 API，在 `shell` 为 `null` 的浏览器里是 no-op —— 这正是同一批组件能在普通浏览器标签页里复用的原因。这里没有组件会因为缺少 prop 而抛错：没有 children 的组件照样渲染它的外框。
 
 -----
 
@@ -67,7 +67,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 ### Design concept
 
-套件是叶子节点：它只导入 `react`、`react-dom` 与图标资源，不导入应用的任何东西。正是这个属性让每个窗口 —— 包括两个轻量 MPA 入口 —— 都能依赖它而不把应用图一起拉进来，也正是那个绑定状态的组件被推回去的原因。样式是 token 优先的：组件携带解析为 `--dsw-*` 变量的类名，主题通过层叠而非 props 到达，社区 dsh 主题覆写别名 token 后无需改动即可影响这些组件。
+套件是叶子节点：它只导入 `react`、图标包与 `@lucky/client-runtime/host.js` 那个空安全的 `shell`，不导入任何携带应用状态的东西。正是这个属性让每个窗口 —— 包括两个轻量 MPA 入口 —— 都能依赖它而不把应用图一起拉进来，也正是那个绑定状态的组件被推回去的原因。样式是 token 优先的：组件携带解析为 `--dsw-*` 变量的类名，主题通过层叠而非 props 到达，社区 dsh 主题覆写别名 token 后无需改动即可影响这些组件。
 
 ### Source map
 
@@ -75,16 +75,16 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 |---|---|
 | [`src/index.ts`](src/index.ts) | barrel —— 除两个重编辑器外的全部 |
 | [`src/controls.tsx`](src/controls.tsx) | `TextInput`、`TextArea`、`Toggle`、`Slider`、`Button`、`Link` |
-| [`src/icon.tsx`](src/icon.tsx) | `Icon` 与 `IconName` 联合类型，基于提取出的索引 |
+| [`src/icon.tsx`](src/icon.tsx) | `Icon` 与 `IconName` 联合类型，基于内联的 `paths` 映射 |
 | [`src/titlebar.tsx`](src/titlebar.tsx) / [`src/window-controls.tsx`](src/window-controls.tsx) | 共用窗口外框与其无边框控件 |
 | [`src/modal.tsx`](src/modal.tsx) | `Modal`、`ModalShell`、`useModalPresence` |
 | [`src/async-content.tsx`](src/async-content.tsx) / [`src/skeleton.tsx`](src/skeleton.tsx) / [`src/empty-state.tsx`](src/empty-state.tsx) | 每个面板都在重复的 loading/error/empty 三件套 |
 | [`src/code-editor.tsx`](src/code-editor.tsx) / [`src/config-viewer.tsx`](src/config-viewer.tsx) | CodeMirror 编辑器与 JSON 查看器 —— 仅子路径 |
 | [`src/env.d.ts`](src/env.d.ts) | 拉入 `window.lucky` 环境声明，使套件可独立 typecheck |
 
-### The icon index
+### The icon set
 
-`icons/extracted/index.ts` 是手工维护的映射，不是构建产物：每个条目导入自己的资源（SVG 内联，PNG/WebP 走 URL），旁边的元数据表携带显示名与分类。重新生成是被刻意不支持的 —— 那些名字就是 API。
+`src/icon.tsx` 把每个字形都留作内联 `paths` 里的一条 —— 24×24 轮廓、1.6px 描边、用 `currentColor` 上色 —— `IconName` 由这些键推导而来，因此加一个图标就是加一条，不需要另外维护联合类型。精选的 111 个品牌资源索引是另一回事，它住在 `@lucky/ui-components`。
 
 </details>
 
@@ -93,9 +93,9 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [client/ 家族](../README.md) —— 本域，以及旁边的 `tsdown.client.ts` 预设。
-- [contracts 包](../contracts/README.md) —— 这些组件调用的 `window.lucky` 面，以及面板之间传递的与 `IconName` 相邻的形状。
-- [渲染层的 token 映射](../../../apps/desktop/renderer/dsh-theme.css) —— 这些组件消费的 `--dsw-*` token 绑定到 Lucky 名称的地方。
+- [client/ 家族](../README.md) —— 这些包所属的域。
+- [contracts 包](../contracts/README.md) —— `shell` 类型所来自的 `window.lucky` 面，以及面板之间传递的与 `IconName` 相邻的形状。
+- [ui-theme 包的 token 映射](../ui-theme/src/dsh-theme.css) —— 这些组件消费的 `--dsw-*` token 绑定到 Lucky 名称的地方。
 
 -----
 
@@ -110,9 +110,9 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
 - **barrel 不是免费的** —— 导入一个原语会加载整个套件的模块图。只需要一个控件、别无他求的窗口要为其余部分付出代价。
-- **它无法容纳绑定状态的组件** —— 任何读 store 的东西都会把应用图拖进来，因此这类组件住在应用里，套件也就失去了本可拥有的内聚性。
+- **它无法容纳绑定状态的组件** —— 任何读 store 的东西都会把应用图拖进来，因此这类组件住在上一层包里，套件也就失去了本可拥有的内聚性。
 - **token 只被消费，不被校验** —— 拼错的 `--dsw-*` 名字解析为空并渲染成无样式；构建期没有任何东西会发现它。
-- **它按路径被消费，不产出构建** —— 包的 `exports` 指向 `src/`，因此 vite 直接编译这些源码，没有 `lib/`。渲染层打包器之外的消费者无法使用它。
+- **它按路径被消费，不产出构建** —— 包的 `exports` 指向 `src/`，因此 vite 直接编译这些源码，没有 `lib/`。Web 应用打包器之外的消费者无法使用它。
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -120,6 +120,6 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 <details>
 <summary>维护者上下文 —— 点击展开</summary>
 
-这些组件原本是 `apps/desktop/renderer/components/primitives/` 加上 `components/icon.tsx`，通过一个 `@renderer/ui/primitives` barrel 访问，而那个 barrel 本身又是另一个再导出的再导出。这次抽离把三层别名跳转收敛成一个包名，更有用的是让套件的边界变得可检查：伸手去拿 store 的组件现在会解析失败，而不是悄悄把窗口和应用耦合起来。`HeartbeatDot` 是唯一没通过这项检查、留在原地的组件 —— 这正是这道边界存在的目的。
+这些组件原本是 `apps/desktop/renderer/components/primitives/` 加上 `components/icon.tsx`，通过一个 `@renderer/ui/primitives` barrel 访问，而那个 barrel 本身又是另一个再导出的再导出。这次抽离把三层别名跳转收敛成一个包名，更有用的是让套件的边界变得可检查：伸手去拿 store 的组件现在会解析失败，而不是悄悄把窗口和应用耦合起来。`HeartbeatDot` 是唯一没通过这项检查的组件，它落在上一层包 `@lucky/ui-components` 里 —— 这正是这道边界存在的目的。
 
 </details>

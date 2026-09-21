@@ -676,6 +676,32 @@ export function PlatformForm({
             />
             <span className={m('gw-field-hint')}>开启后，网关启动或手动重连成功时会往该实例的聊天发一条通知；掉线后的自动恢复不通知。</span>
           </div>
+          <div className={m('gw-field')}>
+            <Toggle
+              checked={current.unattended ?? false}
+              onChange={(v) => { patchCurrent({ unattended: v }) }}
+              label="免审批（dsh unattended）"
+            />
+            <span className={m('gw-field-hint')}>
+              开启后该实例的会话走 dsh 自己的 unattended：审批策略固定为 never，不会把审批/提问挂到聊天里等人回。代价是 dsh 按拒绝处理需要审批的调用——放行规则也不会被咨询。
+            </span>
+          </div>
+          <div className={m('gw-field')}>
+            <span className={m('gw-field-label')}>审批超时（分钟，可选）</span>
+            <TextInput
+              type="number"
+              min={1}
+              value={current.parkTimeoutMinutes === undefined ? '' : String(current.parkTimeoutMinutes)}
+              placeholder="10"
+              onChange={(raw) => {
+                const n = Math.floor(Number(raw))
+                patchCurrent({ parkTimeoutMinutes: raw.trim() === '' || !Number.isFinite(n) || n <= 0 ? undefined : n })
+              }}
+            />
+            <span className={m('gw-field-hint')}>
+              审批或提问发出后等这么久没人回复，就按「拒绝」处理并让模型继续，避免人睡着了任务一直卡在等待上。留空用默认 10 分钟。
+            </span>
+          </div>
           <Modal
             open={confirmReset}
             title={

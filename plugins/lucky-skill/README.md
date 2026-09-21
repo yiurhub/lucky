@@ -129,6 +129,6 @@ These limits describe what this row cannot do today and when it needs operationa
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This note is working context and is explicitly non-authoritative — shipped behavior lives in the sections above and in the code. The open tension is ownership: `includeDefaultRoots: false` is what keeps this row from double-registering the preset's roots, so a change to the preset's own filesystem row (or to which layer this row lives in) can silently drop a root rather than surface an error. A second is that the provider config mirrors dsh's field names one for one; a rename upstream is a compile-time miss at best and a silently defaulted watch at worst, which is why every field is filled explicitly instead of spread from a partial.
+This note is working context and is explicitly non-authoritative — shipped behavior lives in the sections above and in the code. `includeDefaultRoots: false` is what keeps this row from double-registering the preset's roots, so a change to the preset's own filesystem row (or to which layer this row lives in) can silently drop a root rather than surface an error. The provider config mirrors dsh's field names one for one; a rename upstream is a compile-time miss at best and a silently defaulted watch at worst, which is why every field is filled explicitly instead of spread from a partial.
 
 </details>

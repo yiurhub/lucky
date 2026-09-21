@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`），由后端在 `http://127.0.0.1:5173` 提供 —— 这个端口一直是本应用 dev server 用的，现在也是 web 头的，`/api` 同源。`lucky web` 启动该后端、打印 URL、交给默认浏览器——不涉及 Electron。桌面壳加载的是**同一个 URL**，所以两个宿主是同一个 origin —— 同一个文档、同一套存储偏好。
+Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`），由后端在 `http://127.0.0.1:5173` 提供 —— 这个端口一直是本应用 dev server 用的，现在也是 web 头的，`/api` 同源。`lucky web` 启动该后端、打印 URL、交给默认浏览器——不涉及 Electron。桌面壳经它自有的 `lucky-app://` 协议提供这**同一份** `dist/`，所以两个宿主跑的是同一份文档。
 
 应用是一个共享的 `index.html` 入口，按 `?window=` 分发（空 = 桌宠，另有 `console`、`agents`、`flyout`、`ask`、`approval`、`bubbles`），`ask.html` 与 `approval.html` 是独立的轻量入口，让这两个弹窗跳过共享 chunk。重型 vendor（pixi、CodeMirror、图表、shiki）按窗口切分，一个窗口只下载它真正 import 的部分。
 
@@ -14,7 +14,7 @@ pnpm --filter @lucky/web dev          # 只起 vite dev server
 pnpm --filter @lucky/web build        # 只构建，不启动
 ```
 
-`lucky web` 提供的是**构建产物**，所以改源码后要 `pnpm --filter @lucky/web build`（或 `pnpm web`，它会先构建）。`pnpm --filter @lucky/web dev` 起的是 vite 自己的 server，桌面壳可以用 `ELECTRON_RENDERER_URL` 指过去——`pnpm desktop` 就是这么做的。
+`lucky web` 提供的是**构建产物**，所以改源码后要 `pnpm --filter @lucky/web build`（或 `pnpm web`，它会先构建）。`pnpm --filter @lucky/web dev` 起的是 vite 自己的 server，桌面运行可以用 `ELECTRON_RENDERER_URL` 指过去。
 
 ## 目录
 

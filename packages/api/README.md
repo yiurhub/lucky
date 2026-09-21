@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The API family is the boundary between the backend and every client of it — the Live2D renderer, the desktop main process, an OpenAI-compatible client, and a messaging platform's webhook. Use `server/` for the listener itself: the middleware chain, the six resource routers, the OpenAI-compatible face and the WebSocket event bridge. Use `types/` for the usage wire shapes that both the answers and the console's parse targets are declared from. Handlers belong in `server/`'s route dirs and the logic they call belongs in the capability packages — a family leaf here should stay a contract or a mount, never a service.
+The API family is the boundary between the backend and every client of it — the web application's windows, the desktop shell's main process, an OpenAI-compatible client, and a messaging platform's webhook. Use `server/` for the listener itself: the middleware chain, the six resource routers, the OpenAI-compatible face and the WebSocket event bridge. Use `types/` for the usage wire shapes that both the answers and the console's parse targets are declared from. Handlers belong in `server/`'s route dirs and the logic they call belongs in the capability packages — a family leaf here should stay a contract or a mount, never a service.
 
 ## Table of Contents
 

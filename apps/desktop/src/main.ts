@@ -39,7 +39,11 @@ import {
   cancelVoiceDownload,
   pauseVoiceDownload,
 } from './stt.js'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('main')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 // Register the app scheme as privileged BEFORE app is ready — it is the origin
@@ -150,7 +154,7 @@ const bubbleVis = makeOverlayVisibility(() => bubbleOverlayWin)
 
 function createWindow(): void {
   const preloadPath = findPreloadScript()
-  log.info(`[boot] createWindow: begin, preload=${preloadPath}`)
+  log.info(`createWindow: begin, preload=${preloadPath}`)
   const display = screen.getPrimaryDisplay()
   const { width: sw, height: sh } = display.workAreaSize
   const x = Math.max(0, sw - WINDOW_DEFAULTS.width - WINDOW_LIMITS.edgeOffset)
@@ -180,7 +184,7 @@ function createWindow(): void {
     if (errorCode === -3) return // ABORTED — routine navigation cancel
     log.warn(`renderer load failed (${errorCode}): ${description} ${url}`)
   })
-  mainWindow.webContents.on('did-finish-load', () => { log.info('[boot] did-finish-load') })
+  mainWindow.webContents.on('did-finish-load', () => { log.info('did-finish-load') })
   // Preload parse/throw — the exact failure class that silently kills the
   // first paint. Without this hook it only surfaces as a missing show().
   mainWindow.webContents.on('preload-error', (_e, path, err) => {
@@ -190,10 +194,10 @@ function createWindow(): void {
   // renderer (or GPU helper) crashing before the first paint.
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     if (isAppQuitting()) return
-    log.warn(`[boot] render-process-gone: ${details.reason} exitCode=${details.exitCode}`)
+    log.warn(`render-process-gone: ${details.reason} exitCode=${details.exitCode}`)
   })
   mainWindow.on('ready-to-show', () => {
-    log.info('[boot] ready-to-show → show()')
+    log.info('ready-to-show → show()')
     mainWindow?.show()
     // visible=true + sane bounds while the user sees nothing = the window
     // IS on screen but paints nothing (transparent/empty) — the split
@@ -1163,7 +1167,7 @@ if (process.env.ELECTRON_RENDERER_URL) {
 app
   .whenReady()
   .then(async () => {
-    log.info('[boot] whenReady entered')
+    log.info('whenReady entered')
 
     // ── Content-Security-Policy ─────────────────────────────────────
     // Lucky's own documents only: every window shares the default session, and
@@ -1183,7 +1187,10 @@ app
       `img-src 'self' data: blob: ${settings.apiBaseUrl}`,
       "font-src 'self' data:",
       `media-src 'self' data: blob: ${settings.apiBaseUrl}`,
-      "connect-src 'self' data: blob: ws: http://localhost:* " + settings.apiBaseUrl,
+      // Both loopback spellings: the backend now announces `127.0.0.1`, an
+      // install upgrading from the `localhost` era still has that one stored,
+      // and the two are different origins to the CSP.
+      "connect-src 'self' data: blob: ws: http://localhost:* http://127.0.0.1:* " + settings.apiBaseUrl,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -1248,19 +1255,32 @@ app
     // downloads in the background, and installs on the next quit. A source run
     // has no feed and no prepared package, so the loop never starts.
     if (autoUpdateAvailable()) {
-      stopAutoUpdate = startAutoUpdate()
-      log.info('[boot] auto-update armed')
+      stopAutoUpdate = startAutoUpdate(settings.apiBaseUrl)
+      log.info('auto-update armed')
     }
   })
-  .catch(() => {
-    log.error('app init failed')
+  .catch((e: unknown) => {
+    // The cause, always: this is the only account of a boot that died before a
+    // window existed, and "app init failed" on its own left the operator —
+    // and the log — with nothing to act on.
+    log.error({ err: e }, 'app init failed')
   })
 
-app.on('before-quit', () => {
+let backendStopped = false
+app.on('before-quit', (e) => {
   // Let hideOnClose windows die instead of re-hiding — without this a hidden
   // console/agents window would keep the process alive and the app would hang.
   markAppQuitting()
-  stopBundledBackend()
+  // The backend gets a chance to put itself away FIRST: its embedded dsh host
+  // binds a port of its own, and a killed process leaves it held for the next
+  // launch. Deferred once — the quit is re-issued below after it settles.
+  if (!backendStopped) {
+    e.preventDefault()
+    void stopBundledBackend(settings.apiBaseUrl).finally(() => {
+      backendStopped = true
+      app.quit()
+    })
+  }
   // A prepared package installs during this quit; the disposer only detaches
   // listeners, so it must not run before the installer has been handed off.
   stopAutoUpdate?.()
@@ -1288,7 +1308,7 @@ app.on('web-contents-created', (_e, wc) => {
 // — paired with render-process-gone for the invisible-window forensics.
 app.on('child-process-gone', (_e, details) => {
   if (isAppQuitting()) return
-  log.warn(`[boot] child-process-gone (${details.type}): ${details.reason} exitCode=${details.exitCode}`)
+  log.warn(`child-process-gone (${details.type}): ${details.reason} exitCode=${details.exitCode}`)
 })
 
 app.on('activate', () => {

@@ -35,7 +35,7 @@ import { activeStage, createStage, setActiveStage } from '@lucky/live2d-stage/st
 activeStage?.playMotion('Tap');
 ```
 
-`activeStage` 是窗口事件处理器伸手去拿的进程级句柄。挂载前是 `null`，卸载后又是 `null`，因此每个读取方都必须容忍这一点。
+`activeStage` 是窗口事件处理器伸手去拿的文档级句柄。挂载前是 `null`，卸载后又是 `null`，因此每个读取方都必须容忍这一点。
 
 ### When to choose it
 
@@ -44,7 +44,7 @@ activeStage?.playMotion('Tap');
 ### What `@lucky/live2d-stage` gives you
 
 - **`stage-component.js`** —— `Stage`：挂载容器、为给定 persona 创建 stage、切换时拆除，并上报 `onReady`（模型已显示）与 `onAnchor`（模型头部位置，使气泡栈能坐落在其上方）。
-- **`stage.js`** —— `createStage(container)`、带 `setActiveStage` 的 `activeStage` 句柄，以及供 inspector 列出部位的 `dumpActiveStageParts()`。
+- **`stage.js`** —— `createStage(container)`、带 `setActiveStage` 的 `activeStage` 句柄。
 - **`StageController`** —— 从 `@lucky/live2d/stage-types.js` 再导出：动作/表情派发、部位命中测试、锚点上报。
 
 ### Observable success and failures
@@ -69,7 +69,7 @@ activeStage?.playMotion('Tap');
 
 | File | Role |
 |---|---|
-| [`src/stage.ts`](src/stage.ts) | `createStage`、`activeStage` 句柄、部位导出 |
+| [`src/stage.ts`](src/stage.ts) | `createStage`、`activeStage` 句柄 |
 | [`src/stage-component.tsx`](src/stage-component.tsx) | `Stage` 组件：挂载、persona 切换、就绪与锚点上报 |
 
 ### Where the model comes from
@@ -102,7 +102,7 @@ activeStage?.playMotion('Tap');
 - **每个文档一个 stage** —— `activeStage` 是模块状态，挂载两个模型的窗口会让后者静默胜出。
 - **加载失败不会被呈现** —— 窗口显示背景并记录日志；没有任何东西告诉用户模型缺失，而 persona 仍显示为已选中。
 - **控制器接口在另一个包里** —— `StageController` 声明于 `@lucky/live2d` 并在此再导出，那里的改动就是本包公开类型的改动。
-- **Pixi 与 Cubism 运行时很重** —— 本包同时拉入两者，渲染层把它们隔离进 vendor chunk，正是为了让从不显示模型的窗口不必付这份代价。
+- **Pixi 与 Cubism 运行时很重** —— 本包同时拉入两者，Web 应用的构建把它们隔离进 vendor chunk，正是为了让从不显示模型的窗口不必付这份代价。
 
 <a id="dev-note"></a>
 ### Dev Note

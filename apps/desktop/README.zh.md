@@ -2,9 +2,9 @@
 
 [English](README.md) | 中文
 
-桌面应用是一层包住 Lucky **web 应用**的 Electron 外壳。这层外壳刻意做薄、自己不持有任何 UI、也不开端口：它在自带的 Node 上拉起 **web 头**（于是它连的后端就是浏览器在那个 URL 上够到的同一个实例 —— 一个实例、一个地址）、把 web 应用**按它自己的 URL 加载**（同一个 origin，因此桌面与浏览器共用一套偏好）、并拥有 OS 层那一半 —— 窗口控制（拖动、缩放、置顶、穿透）、原生对话框、离线识别器、气泡浮层，以及 dsh agents 视图。窗口**渲染**的一切都在 `apps/web` 与 `packages/client/*`，后端**做**的一切都在应用包里。
+桌面应用是一层包住 Lucky **web 应用**的 Electron 外壳。这层外壳刻意做薄、自己不持有任何 UI、也不开端口：它在自带的 Node 上拉起 **web 头**（于是它连的后端就是浏览器在那个 URL 上够到的同一个实例 —— 一个实例、一个地址）、把该应用的构建产物经 `lucky-app://` 协议发给每个窗口（一个外壳自己拥有的 standard + secure origin）、并拥有 OS 层那一半 —— 窗口控制（拖动、缩放、置顶、穿透）、原生对话框、离线识别器、气泡浮层，以及 dsh agents 视图。窗口**渲染**的一切都在 `apps/web` 与 `packages/client/*`，后端**做**的一切都在应用包里。
 
-这个自定义协议就是 dsh desktop 用来替代 `file://` 的东西：一个应用自己拥有的 standard + secure origin，于是窗口的 storage 与 CSP 属于应用，而不是属于一个 `file://` 文档。`src/web-document.ts:appUrl` 是构造窗口 URL 的唯一位置 —— dev 下指向 web 应用的 vite server，打包运行则解析后端所提供的那**同一份** `dist/`（随 backend closure 一起 stage，因此只有一份）。两个 origin 都用绝对 URL 访问 API，所以这里不需要任何转发。agents 窗口不是一个页面：它是一个 `WebContentsView`，导航到内嵌 dsh host 自己的 URL，并注入 dsh 的 token 样式表。
+这个自定义协议就是 dsh desktop 用来替代 `file://` 的东西：一个应用自己拥有的 standard + secure origin，于是窗口的 storage 与 CSP 属于应用，而不是属于一个 `file://` 文档。`src/web-document.ts:appUrl` 是构造窗口 URL 的唯一位置 —— 默认是 `lucky-app://app/…`（除非 `ELECTRON_RENDERER_URL` 把它指向某个 vite server）—— 而那份文档就是后端所提供的那**同一份** `dist/`（随 backend closure 一起 stage，因此只有一份）。两个 origin 都用绝对 URL 访问 API，所以这里不需要任何转发。agents 窗口不是一个页面：它是一个 `WebContentsView`，导航到内嵌 dsh host 自己的 URL，并注入 dsh 的 token 样式表。
 
 一条构建链产出外壳。`src/` 是一个扁平 TypeScript 程序，由 `tsc -b` 编译、`tsdown` 打包成 `lib/main.js`（ESM）与 `lib/preload.cjs`（CJS，因为沙箱化的 preload 即使身处 ESM 包中也是 CommonJS）。主进程把**所有第三方依赖**外部化 —— `pino`、`pino-pretty`、`sherpa-onnx-node` 是按名点出（它们的 worker 与原生绑定必须存在于产物旁边），其余则因为 staged app closure 本来就会随包发出 —— 只内联工作区包，它们是以 TypeScript 源码的形式被消费的。一旦有第三方模块进了 bundle，构建会直接失败，而不是悄悄多发一份副本。
 
@@ -17,9 +17,9 @@ pnpm desktop                          # 从仓库根
 pnpm --filter lucky-live2d start      # 跳过外壳构建，直接重启 electron
 ```
 
-`scripts/dev.ts` 构建外壳、在固定端口上启动 web 应用的 vite 服务、等它应答，然后带着 `ELECTRON_RENDERER_URL` 启动 Electron —— 打包运行时这个变量不设置。端口被钉住且 `strictPort` 打开，因为文档的 origin **就是**它的存储 origin：漂移到 5174 的开发服务器是另一个 origin、带着空的 `localStorage`，窗口保存的偏好会静默读成默认值。
+`scripts/dev.ts` 构建外壳（除非 `--skip-build`）、确认 Electron 要加载的两个产物都在盘上，然后启动 Electron；`pnpm desktop` 会先为它构建 `apps/web`。这里没有开发服务器：外壳自己提供构建后的应用，所以前端改动是「重新构建 + 重载窗口」，而不是多出一个带着自己存储的 origin。
 
-web 应用的改动经 vite 热重载。主进程的改动不会 —— `tsc -b` + `tsdown` 写的是 `lib/`，而 Electron 拿着旧 bundle —— 改了 `src/` 之后要重启 launcher。改动 `packages/client/*` 同样需要重启：那些包经 `exports` 映射被消费，映射指向 `src/`，所以 vite 会看到改动，但外壳的 `tsdown` 那一趟已经跑过了。
+web 应用的改动不会热重载 —— 外壳提供的是构建产物，所以要 `pnpm build:web` 加重载窗口。主进程的改动要重启 launcher：`tsc -b` + `tsdown` 写的是 `lib/`，而 Electron 拿着旧 bundle。改动 `packages/client/*` 会进入下一次 web 应用构建；只要主进程或 preload 引用了它，还得重建外壳 —— `tsdown` 会把工作区包内联进去。
 
 聊天走 SSE（`POST /api/v1/chat`）；请求不携带工具，因为 Live2D stage 工具与其他 Lucky 工具一样注册在 `ctx.tools` 里，而**宠物窗口**执行它在流上收到的调用（`client-tool:<name>` / `client-tool-end:<name>`）。
 
@@ -50,10 +50,10 @@ pnpm --filter lucky-live2d package    # 主机自身的目标，不跑根构建
 ## Known limitations
 
 - **macOS 签名与公证没有实现。** `electron-builder.config.mjs` 声明了 mac 目标及其图标，但没有 keychain 设置、没有双通道公证、也没有验签步骤。
-- **没有上传与自动更新。** `publish` 为 `null`，因此安装包是被刻意上传的，而不是打包的副作用。
+- **自动更新由 feed 驱动。** 打包后的外壳在启动时按 builder 配置声明的 feed 武装 `electron-updater`，检查、下载，并在下次退出时安装；`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），永远无法自我更新。
 - **Windows 签名只接了环境驱动的那条路。** unsigned 路径已接好（`package:win:x64:unsigned` 剥掉 `CSC_*` 并关闭身份自动发现）；证书那条路没接。
 - **没有测试。** 外壳靠实跑覆盖；窗口注册表与 IPC 面没有测试套件。
 
 ## Dev Note
 
-这个形状是 dsh 的 desktop，刻意采用：扁平的 `src/`、`tsc -b` + `tsdown` 的切分、外部化与内联的依赖规则、按 target 隔离的构建根、声明式的 electron-builder 配置，都来自 deepseek-harness 的 `apps/desktop`。有两处必然不同，因为产品不同：窗口加载的是应用被服务时的那个 URL，而不是壳子自有协议下的文档 —— lucky 的后端本身就在服务这个应用，壳子没有自己的文档要发，而共用这个 origin 正是桌面与浏览器保持一套偏好的原因；应用图标住在 `@lucky/assets` 而不是 `resources/` 目录，因此没有图标被复制进这棵树。
+这个形状是 dsh 的 desktop，刻意采用：扁平的 `src/`、`tsc -b` + `tsdown` 的切分、外部化与内联的依赖规则、按 target 隔离的构建根、声明式的 electron-builder 配置，都来自 deepseek-harness 的 `apps/desktop`。有两处必然不同，因为产品不同：协议是 `lucky-app://` 而不是 dsh 的 `dsh-app://`；应用图标住在 `@lucky/assets` 而不是 `resources/` 目录，因此没有图标被复制进这棵树。

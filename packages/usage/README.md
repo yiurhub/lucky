@@ -24,9 +24,9 @@ The usage family keeps the record of what every model call cost. One global SQLi
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`usage/`](usage/README.md) | The `usage_log` schema and write path, the read-only aggregation and paging queries, per-call cost, and provider-usage normalization | — (plain module: `writeUsageRow()`, `readUsageRows()` / `readUsagePage()`, `computeCallCost()`, `normalizeUsage()`) |
+| [`usage/`](usage/README.md) | The `usage_log` schema and write path, the read-only aggregation and paging queries, and per-call cost | — (plain module: `writeUsageRow()`, `readUsageRows()` / `readUsagePage()`, `computeCallCost()`) |
 
-No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/usage/store.js`, `/read.js`, `/cost.js`, `/normalize.js`).
+No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/usage/store.js`, `/read.js`, `/cost.js`).
 
 -----
 
@@ -47,6 +47,6 @@ No package in this family registers a Cordis service: it is a workspace module i
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The family holds one package because the schema, the queries and the cost model describe the same four tables of buckets; splitting cost from the store would leave both halves guessing at the totals. The one open question is `normalizeUsage`, which no caller uses today — the dsh path writes dsh's own usage shape and the translation lives at the tap.
+The family holds one package because the schema, the queries and the cost model describe the same four tables of buckets; splitting cost from the store would leave both halves guessing at the totals. Nothing normalizes a provider's usage shape here: the dsh path writes the row at the tap.
 
 </details>

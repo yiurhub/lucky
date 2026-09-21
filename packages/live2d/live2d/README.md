@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package for the two things about the pet that both the host and the renderer need: the Live2D tool contract — the declarations and bodies the dsh tool registry publishes and the renderer executes — and a dev-only seed that unpacks a bundled Cubism model into `~/.lucky/live2d/lucky` on first boot. A tool body drives the stage when the renderer has attached one and returns the host-side stub text when it has not, which is why this module carries no DOM and no PIXI and the host can register the tools without a renderer in sight. The stage itself, its controller implementation, the motions, the click reactions and per-model appearance stay in the desktop client: this package ships no runtime and no service.
+Use this package for the two things about the pet that both the host and the web app need: the Live2D tool contract — the declarations and bodies the dsh tool registry publishes and the web app executes — and a dev-only seed that unpacks a bundled Cubism model into `~/.lucky/live2d/lucky` on first boot. A tool body drives the stage when the web app has attached one and returns the host-side stub text when it has not, which is why this module carries no DOM and no PIXI and the host can register the tools without a stage in sight. The stage itself, its controller implementation, the motions, the click reactions and per-model appearance stay in the web app: this package ships no runtime and no service.
 
 ## Table of Contents
 
@@ -25,20 +25,21 @@ Use this package for the two things about the pet that both the host and the ren
 <a id="use-this-package"></a>
 ## Use this package
 
-The tool contract is what the host publishes: `@lucky/dsh-tools` builds every `ctx.tools` row from the exported consts, and the pet renderer's `client-tool:<name>` dispatcher looks a forwarded call up in the same `LIVE2D_TOOLS` list and runs the same body against its stage. Both sides import by package name — a relative path into the desktop app tree is no longer part of the contract.
+The tool contract is what the host publishes: `@lucky/dsh-tools` builds every `ctx.tools` row from the exported consts, and the pet window's `client-tool:<name>` dispatcher ([`apps/web/src/app.tsx`](../../../apps/web/src/app.tsx)) looks a forwarded call up in the same `LIVE2D_TOOLS` list and runs the same body against its stage. Both sides import by package name — a relative path into the desktop app tree is no longer part of the contract.
 
 `initDefaultLive2DModel()` is the other half and is registered as the `live2d` boot phase in `setup()`, so it runs fire-and-forget after the HTTP listener binds.
 
 ### When to choose it
 
-Choose it when a host must expose the stage tools to a model, when the renderer must execute a call it received on the chat stream, or when a first run needs a model seeded from the app's own assets. Do not choose it to render a model (the desktop renderer owns the stage and its implementation), to list or validate models (the `live2d` API route walks the model tree for the persona modal), or to store per-model appearance (`live2d-config.json` and `persona.json`'s `live2d_model` are elsewhere). A deployment that ships models another way — or none — simply does not call the seed.
+Choose it when a host must expose the stage tools to a model, when the web app must execute a call it received on the chat stream, when the on-disk model tree must be resolved, or when a first run needs a model seeded from the app's own assets. Do not choose it to render a model (`@lucky/live2d-stage` owns the stage and its implementation) or to store per-model appearance (`live2d-config.json` and `persona.json`'s `live2d_model` are elsewhere). A deployment that ships models another way — or none — simply does not call the seed.
 
 ### What @lucky/live2d gives you
 
 - **`LIVE2D_TOOLS`.** Every stage tool in declaration order — `live2d_expression`, `live2d_expression_stack_control`, `live2d_set_param`, `play_motion` — as `LuckyTool` rows built by `defineTool` and wrapped in `ToolMeta` for the card hint (`displayKeys`).
 - **The tool consts.** Each tool is also exported on its own, so a consumer can register or resolve one without walking the list. The declaration (name, description, argument schema) and the body live together in the const: there is no second place a tool is described.
-- **`attachStage(stage | null)`.** The module-local handle the bodies drive. The renderer's stage module calls it with its controller when one mounts and with `null` when it unmounts; while it is null every body skips its stage call and returns the stub text.
-- **The stage type surface.** `StageController` — model load/unload, the lip-sync parameter, expressions and the expression stack, motion playback, parameter read/write/blip, part hit-testing, and the listings (motions, expressions, parts) the pickers render — and `RuntimeModel` (`Live2DModel<Cubism4InternalModel>`), the types the tools and the renderer's implementation are both written against.
+- **`attachStage(stage | null)`.** The module-local handle the bodies drive. `@lucky/live2d-stage` calls it with its controller when one mounts and with `null` when it unmounts; while it is null every body skips its stage call and returns the stub text.
+- **The stage type surface.** `StageController` — model load/unload, the lip-sync parameter, expressions and the expression stack, motion playback, parameter read/write/blip, part hit-testing, and the listings (motions, expressions, parts) the pickers render — and `RuntimeModel` (`Live2DModel<Cubism4InternalModel>`), the types the tools and the stage implementation are both written against.
+- **The model resolver.** `resolveModel`, `listModels`, `readModelFile` and `modelResources` on `models.js` — the one resolver over the on-disk tree under `~/.lucky/live2d/`, which the `live2d` API route serves to both hosts.
 - **`initDefaultLive2DModel()`.** Unpacks the package's own `seed/model.zip` into `~/.lucky/live2d/lucky` when that directory is not already populated.
 
 ### Observable success and failures
@@ -61,27 +62,28 @@ This section explains why the contract and the seed are shaped the way they are;
 
 ### Design concept
 
-One contract, two runtimes. The tool declaration has to be visible to the host (which publishes it into `ctx.tools` and has no renderer) and the tool body has to be executable in the renderer (which has the stage). Rather than duplicating the declaration, the two live in one const — and the body reaches the stage through a module-local handle rather than by importing the stage module, which is what keeps this file compilable in a tree with no DOM, no PIXI and no renderer aliases. In the host the handle stays null, so the body degrades to the stub text instead of failing.
+One contract, two runtimes. The tool declaration has to be visible to the host (which publishes it into `ctx.tools` and has no stage) and the tool body has to be executable in the web app (which has the stage). Rather than duplicating the declaration, the two live in one const — and the body reaches the stage through a module-local handle rather than by importing the stage module, which is what keeps this file compilable in a tree with no DOM, no PIXI and no app aliases. In the host the handle stays null, so the body degrades to the stub text instead of failing.
 
 The second decision is that the type surface lives apart from the implementation it describes. `stage-types.ts` declares `StageController` and `RuntimeModel`; its only import from `pixi-live2d-display` is a type import, which is erased at build time, which is why the dependency can be a devDependency of this package rather than a runtime one.
 
-The seed is deliberately a boot step rather than a service. Nothing reads a seeded model through this package, nothing caches its result, and the API route that lists models reads the on-disk tree directly — so the filesystem stays the catalog and this package never grows a second, divergent view of what a model is.
+The seed is deliberately a boot step rather than a service. Its result is neither read back nor cached: `models.ts` re-derives the tree from disk on every call — so the filesystem stays the catalog and this package never grows a second, divergent view of what a model is.
 
 ### Source map
 
 | File | Role |
 |---|---|
 | [`src/tools.ts`](src/tools.ts) | The tool consts, `LIVE2D_TOOLS`, the stage handle and `attachStage`, the stub text |
-| [`src/stage-types.ts`](src/stage-types.ts) | `StageController` and `RuntimeModel` — the type surface the tools and the renderer share |
+| [`src/stage-types.ts`](src/stage-types.ts) | `StageController` and `RuntimeModel` — the type surface the tools and the stage share |
+| [`src/models.ts`](src/models.ts) | The model resolver over the on-disk tree under `~/.lucky/live2d/` |
 | [`src/index.ts`](src/index.ts) | The seed: destination check, zip location, Git Bash unzip |
 
 ### The tool contract
 
-Each tool is `ToolMeta({ displayKeys })(defineTool(body, declaration))`: `defineTool` carries the body plus the identity (name, description, argument Zod schema), `ToolMeta` carries what the settings cards render. Every body calls the stage through the module-local handle with optional chaining and returns a one-line result, so a host-side or stage-less execution is a successful no-op rather than a thrown error. `LIVE2D_TOOLS` is the declaration-order list both sides iterate — the host to register, the renderer to dispatch.
+Each tool is `ToolMeta({ displayKeys })(defineTool(body, declaration))`: `defineTool` carries the body plus the identity (name, description, argument Zod schema), `ToolMeta` carries what the settings cards render. Every body calls the stage through the module-local handle with optional chaining and returns a one-line result, so a host-side or stage-less execution is a successful no-op rather than a thrown error. `LIVE2D_TOOLS` is the declaration-order list both sides iterate — the host to register, the web app to dispatch.
 
 ### The stage type surface
 
-The interface is written as the renderer's contract, not as its implementation: it names what a caller may do (load a model, drive the lip-sync parameter, register expression names, play a motion group, read/write/blip a parameter, hit-test a part, list what the model exposes) and deliberately excludes what the `pixi-live2d-display` runtime owns — eye blink, breath, mouse tracking and physics are not configurable surface here. `RuntimeModel` fixes the Cubism 4 variant so `internalModel.coreModel` and the motion manager are typed without cast chains.
+The interface is written as the stage's contract, not as its implementation: it names what a caller may do (load a model, drive the lip-sync parameter, register expression names, play a motion group, read/write/blip a parameter, hit-test a part, list what the model exposes) and deliberately excludes what the `pixi-live2d-display` runtime owns — eye blink, breath, mouse tracking and physics are not configurable surface here. `RuntimeModel` fixes the Cubism 4 variant so `internalModel.coreModel` and the motion manager are typed without cast chains.
 
 ### The seed
 
@@ -96,19 +98,19 @@ The zip path is `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`, 
 
 - [Live2D domain](../README.md) — how this package sits beside the providers, TTS and usage domains.
 - [`plugins/lucky-tools/src/live2d.ts`](../../../plugins/lucky-tools/src/live2d.ts) — the dsh plugin that projects `LIVE2D_TOOLS` into `ctx.tools`.
-- [`apps/desktop/renderer/live2d/stage.ts`](../../../apps/desktop/renderer/live2d/stage.ts) — the `StageController` implementation and the `attachStage` call site.
-- [`apps/desktop/renderer/app.tsx`](../../../apps/desktop/renderer/app.tsx) — the `client-tool:<name>` dispatcher that runs a forwarded call.
-- [`api/routes/capability/live2d.ts`](../../api/server/src/routes/capability/live2d.ts) — `GET /api/v1/live2d/models` (the on-disk model tree the desktop dropdown binds to) and the persona prompt endpoints.
+- [`packages/client/live2d-stage/src/stage.ts`](../../client/live2d-stage/src/stage.ts) — the `StageController` implementation and the `attachStage` call site.
+- [`apps/web/src/app.tsx`](../../../apps/web/src/app.tsx) — the `client-tool:<name>` dispatcher that runs a forwarded call.
+- [`api/routes/capability/live2d.ts`](../../api/server/src/routes/capability/live2d.ts) — `GET /api/v1/live2d/models` (the on-disk model tree the console's dropdown binds to, through `models.js` above) and the persona prompt endpoints.
 - [`boot/bootstrap/setup.ts`](../../boot/bootstrap/src/setup.ts) — the phase registration and the soft-failure wrapper every non-dsh phase runs under.
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — the `live2d-config` schema the desktop drives.
-- [`apps/desktop/scripts/prepare-package.mjs`](../../../apps/desktop/scripts/prepare-package.mjs) — the packager that stages `{package.json, dist}` for the server package, so nothing of this package's seed ships.
+- [`apps/desktop/scripts/prepare-package.ts`](../../../apps/desktop/scripts/prepare-package.ts) — the packager that stages `{package.json, dist}` for the server package, so nothing of this package's seed ships.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the four tools this package declares: `@lucky/dsh-tools` registers them into `ctx.tools` — a tool disabled in `~/.lucky/tools.json` is simply not registered — so their names, descriptions and argument schemas reach the model in the tool catalog every turn, and a call runs its body in the renderer with the returned stub line as the tool result.
+Indirectly, through the four tools this package declares: `@lucky/dsh-tools` registers them into `ctx.tools` — a tool disabled in `~/.lucky/tools.json` is simply not registered — so their names, descriptions and argument schemas reach the model in the tool catalog every turn, and a call runs its body in the web app with the returned stub line as the tool result.
 
 #### KV Cache effect
 
@@ -120,13 +122,13 @@ Tool definitions are part of the request prefix: changing a tool's name, descrip
 
 These limits define what the contract and the seed do and do not do. They are current package constraints, not a task backlog.
 
-- **A tool body is inert without an attached stage** — the module-local handle is per module instance, so a host that registers the tools but runs no renderer returns the stub text for every call; nothing here detects the difference.
+- **A tool body is inert without an attached stage** — the module-local handle is per module instance, so a host that registers the tools but attaches no stage returns the stub text for every call; nothing here detects the difference.
 - **The tool result says nothing about what happened** — the stub line is fixed text plus the argument, so a model cannot tell a stage-driven success from a stage-less no-op, and a runtime that silently ignored an unknown id looks identical to one that acted.
 - **The stage type surface is type-only and dev-installed** — `pixi-live2d-display` is a devDependency whose type import is erased from the built lib, so the types resolve through the workspace's hoisted install rather than a consumer's own dependency.
 - **Windows-only in practice** — the seed's unzip runs through Git Bash and `findGitBash()` returns nothing on other platforms, so the seed throws there; the whole backend makes the same Windows-first assumption.
 - **A bundled install ships no seed** — `seed/**` is deliberately not in the package's `files` list and the packager stages nothing of it, so a bundled first run logs a missing zip and fails its phase until a model is installed another way.
 - **"Non-empty directory" is the only presence check** — a partial or interrupted extraction counts as seeded and is never repaired, overwritten or updated.
-- **The archive layout is trusted** — there is no validation that what was unpacked is a Cubism model; a wrong zip produces a directory the renderer simply cannot load.
+- **The archive layout is trusted** — there is no validation that what was unpacked is a Cubism model; a wrong zip produces a directory the stage simply cannot load.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -136,7 +138,7 @@ These limits define what the contract and the seed do and do not do. They are cu
 
 This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
 
-- The contract is shared by a host with no stage and a renderer with one: keep new work on the declaration/handle split, and never import the stage module from `tools.ts`, or the host build stops compiling.
+- The contract is shared by a host with no stage and a web app with one: keep new work on the declaration/handle split, and never import the stage module from `tools.ts`, or the host build stops compiling.
 - The `findGitBash` copy here is one of two in the tree and is kept in sync by hand; if the bash tool's version changes, this one is expected to follow in the same change.
 - The seed is a dev convenience and stays optional and soft-failing — it is not in the package's published `files` and a bundled install is expected to run without it.
 

@@ -37,7 +37,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → persists an
 
 ### When to choose it
 
-Use it wherever a tool call is about to run and nobody has approved it yet: the chat driver's approval answerer, the gateway's park flow, and the dsh answerer that fronts the native approval waterfall. Do not use it to decide *which* permissions exist — that is dsh's preset and policy layer, and this package deliberately carries no preset vocabulary. A caller that only needs to know whether a command is safe to run unattended should call `isReadOnlyBash` instead of the full verdict.
+Use it wherever a tool call is about to run and nobody has approved it yet: the chat driver's approval answerer, the gateway's park flow and the dsh answerer that fronts the native approval waterfall all decide through `matchPermissionPattern` and persist a grant through `rememberApproval`. Do not use it to decide *which* permissions exist — that is dsh's preset and policy layer, and this package deliberately carries no preset vocabulary. A caller that only needs to know whether a command is safe to run unattended should call `isReadOnlyBash` instead of the full verdict.
 
 ### Mount and configure
 
@@ -66,7 +66,7 @@ There is no composition row to mount — the package is imported by name. What y
 
 ### What @lucky/permissions gives you
 
-- **The verdict** (`match.ts`) — `evaluateToolApproval(toolName, args)` returns `{ verdict, layer?, reason }` and is the single decision entry point; `matchPermissionPattern` returns the winning rule and its layer for a call, without the bash fast paths.
+- **The verdict** (`match.ts`) — `evaluateToolApproval(toolName, args)` returns `{ verdict, layer?, reason }`: the winning rule composed with the bash fast paths. Nothing in-tree calls it today — the wired answerers use `matchPermissionPattern`, which returns the winning rule and its layer for a call without those bash paths.
 - **The store** (`store.ts`) — `loadPermissions` / `loadPermissionMode` (mtime-cached in-memory singletons), `writePermissions` / `writePermissionMode` (atomic with `.bak`), and `initPermissionStore` for boot.
 - **Persistence of a grant** — `rememberApproval(toolName, args, destination?)` turns an approved call into an allow rule, and `applyPermissionUpdates(updates)` applies CC-shaped `addRules` / `removeRules` to a destination-mapped layer.
 - **The bash classifier** (`readonly-bash.ts`) — `isReadOnlyBash(command)`: compound-aware, quote-aware, and pessimistic about anything whose runtime value it cannot know.
@@ -76,7 +76,7 @@ There is no composition row to mount — the package is imported by name. What y
 
 ### Observable success and failures
 
-A matching `deny` rule blocks the call from any layer — deny beats allow, ask, and the read-only fast path, so a rule can only ever tighten. A matching `ask` rule forces a prompt over an allow rule and over read-only auto-allow. With no rule, a bash command still gets three deny-fast-paths before anything else can allow it: a command/process substitution or other injection pattern, a zsh module builtin, or a compound `cd` followed by a write. After the safe wrappers are stripped, a command that classifies as read-only is allowed with the reason `Read-only command`; a compound `cd X && rm …` prompts instead; anything else without an allow rule returns `prompt`. `matchPermissionPattern` never throws on a hand-edited file: malformed rules are dropped at load, and a parse failure leaves the last good in-memory state in place.
+A matching `deny` rule blocks the call from any layer — deny beats allow, ask, and the read-only fast path, so a rule can only ever tighten. A matching `ask` rule forces a prompt over an allow rule and over read-only auto-allow. In the composed verdict, a bash command with no rule still gets three deny-fast-paths before anything else can allow it: a command/process substitution or other injection pattern, a zsh module builtin, or a compound `cd` followed by a write. After the safe wrappers are stripped, a command that classifies as read-only is allowed with the reason `Read-only command`; a compound `cd X && rm …` prompts instead; anything else without an allow rule returns `prompt`. Those last paths live in `evaluateToolApproval`, which no in-tree caller reaches today; a caller that goes through `matchPermissionPattern` sees only the rule layers. `matchPermissionPattern` never throws on a hand-edited file: malformed rules are dropped at load, and a parse failure leaves the last good in-memory state in place.
 
 -----
 
@@ -136,7 +136,7 @@ Indirectly. A `deny` verdict reaches the model as a refused tool call and a `pro
 
 These limits define when the rule engine is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **`ask` rules are not durable** — the type and the matcher accept an `ask` rule, but the loader keeps only `allow` and `deny` rules when it normalizes the file, so an `ask` rule written by `applyPermissionUpdates` lives in memory for the current process and disappears on the next reload. `evaluateToolApproval` maps `ask` to `prompt`, so the behavior is correct while it lasts.
+- **No `ask` rule ships by default** — the loader keeps `allow`, `deny` and `ask` rules, `matchPermissionPattern` returns an `ask` ahead of an `allow`, and `evaluateToolApproval` maps it to `prompt`; the console's add-rule row is what writes one, and the only in-tree `applyPermissionUpdates` call adds an `allow` rule.
 - **The bash classifier is a regex set, not a parser** — there is no AST, no per-flag validation and no sandbox (the CC pieces for those were deliberately not ported). Any command that is not in the read-only list prompts; a novel mutating spelling of a listed command is the failure mode this design accepts.
 - **Only `allowed-always` grants are remembered** — `rememberApproval` writes an allow rule for the destination the caller passes (default `localSettings`); `allowed-once` writes nothing and `reject` writes nothing.
 - **Guards cover specific shapes** — the injection scan, the zsh blocklist and the `cd`+write guard each catch their own pattern; they are targeted filters on top of the rule layers, not a general shell analysis.
@@ -148,6 +148,6 @@ These limits define when the rule engine is a poor fit or needs operational care
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The bash pieces are verbatim ports from Claude Code (`bashSecurity.ts`, `bashPermissions.ts`, `readOnlyValidation.ts`), and each file names the source lines it came from — when CC's behavior is the reference, port rather than re-derive. What was left out is as deliberate as what was taken: tree-sitter parsing, the ~2K-line per-flag allowlist and the sandbox checks have no lucky counterpart, so the read-only regex set carries that load alone. The interesting open question is whether the `ask` filter in the loader is a bug or a partial feature; nothing in-tree writes an `ask` rule today.
+The bash pieces are verbatim ports from Claude Code (`bashSecurity.ts`, `bashPermissions.ts`, `readOnlyValidation.ts`), and each file names the source lines it came from — when CC's behavior is the reference, port rather than re-derive. What was left out is as deliberate as what was taken: tree-sitter parsing, the ~2K-line per-flag allowlist and the sandbox checks have no lucky counterpart, so the read-only regex set carries that load alone. The loader and the matcher both accept an `ask` rule, and the console's add-rule row offers it; none ships by default.
 
 </details>

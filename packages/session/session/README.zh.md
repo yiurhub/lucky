@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-从会话与聊天路由、bootstrap、persona 服务与桌面里按包名引入。子路径引入（`@lucky/session/config.js`）直达某个模块；桶模块则导出面向路由的那一组。
+从会话与聊天路由、bootstrap、persona 服务、dsh 驱动与客户端 runtime 里按包名引入。子路径引入（`@lucky/session/config.js`）直达某个模块；桶模块则导出面向路由的那一组。
 
 ### 何时选择它
 
@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### session 给你什么
 
-- **生命周期。** `createSession`（幂等 —— 重复创建返回既有配置、不覆盖 `createdAt`）、`getSession`、`getOrCreateSession`、`listSessions`、`patchSession`、`deleteSession(id, caller)`、`resetSession`、`setSessionTitle`、`setSessionModel`、`setSessionEffort`、`setSessionCwd` / `getSessionCwd` / `clearSessionCwd`、`isArchived`，以及 `invalidateCacheFor`。`config.js` 上的 `splitModelId` 与 `resolveSessionCwd` 是路由直接引入的两个辅助函数。
+- **生命周期。** `createSession`（幂等 —— 重复创建返回既有配置、不覆盖 `createdAt`）、`getSession`、`getOrCreateSession`、`listSessions`、`patchSession`、`deleteSession(id, caller)`、`resetSession`、`setSessionTitle`、`setSessionModel`、`setSessionEffort`、`setSessionCwd` / `getSessionCwd` / `clearSessionCwd`、`isDeleted`，以及 `invalidateCacheFor`。`config.js` 上的 `splitModelId` 与 `resolveSessionCwd` 是消费方直接引入的两个辅助函数——dsh 驱动拆分模型 id，配置路由解析工作目录。
 - **会话记录。** `loadFullMessages`（当前表面 —— 替换之后的视图）、`loadAllHistoricalMessages`（追加来源的转录，其用量挂在 assistant 行上，因此跨压缩保持不变）、`loadArchivedMessages` 与 `loadArchivedMessagePage`（按游标或锚点分页的窗口）、`sliceMessagePage`（共用的分页规则）、`getFirstUserPrompt`，以及纯函数 `deriveFirstPrompt`。
 - **统计。** `computeSessionStats`（dsh 自己的投影 —— 提供方上报的累计 token 用量、上下文压力与轨迹种类计数 —— 外加由模型价格表推导的成本）、`sessionReasoning`（绑定模型的 dsh effort id 及其解析后的默认值），以及 `stats.js` 上的 `aggregateUsage`（汇总每一行 assistant 的用量字段）。
 - **契约。** `SessionConfigSchema` / `SessionConfig`、`SessionMessage`、`SessionAttachment`、`SessionStats`、`TrajectoryKind`、`MessagePage`、`SessionListItem` 与 `estimateTokens`；`token.js` 上的 `countTokens`、`countTokensAll` 与 gpt-tokenizer 自带的 `gptCountTokens`。
@@ -140,6 +140,6 @@ kind: "package-reference"
 <details>
 <summary>维护者工作上下文 —— 点击展开</summary>
 
-从构造上看，本包正处在迁移中途：会话记录读取器与配置折叠已是 dsh 原生，而逐条消息的三个变更函数与 read-state 追踪器的一部分，是已移除的 checkpoint 存储的遗留物，留着只是为了让它们的调用方还能编译。待解的问题是：逐条消息的删除/截断/替换，应该重新表达为经 dsh 压缩事务的一次表面替换，还是控制台应该干脆不再提供这些操作。`src/sessions.ts` 是一个兼容垫片，其头部注释仍在指一个已不存在的模块布局 —— 等没有调用方再引入旧路径时值得删掉。
+从构造上看，本包正处在迁移中途：会话记录读取器与配置折叠已是 dsh 原生，而逐条消息的三个变更函数与 read-state 追踪器的一部分，是已移除的 checkpoint 存储的遗留物，留着只是为了让它们的调用方还能编译。`src/sessions.ts` 是一个兼容垫片，其头部注释仍在指一个已不存在的模块布局。
 
 </details>

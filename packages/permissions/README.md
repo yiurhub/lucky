@@ -41,6 +41,6 @@ The permissions family decides whether a tool call may run without asking a huma
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The bash pieces are verbatim ports from Claude Code and are kept that way on purpose — when CC's behavior is the reference, port it and cite the source lines rather than re-deriving a lucky-specific rule. The engine's asymmetry is the design: it can deny and it can hand the question on, but granting stays with dsh, which is why an allow rule never claims an approval request on its own.
+The bash pieces are verbatim ports from Claude Code and are kept that way on purpose — when CC's behavior is the reference, port it and cite the source lines rather than re-deriving a lucky-specific rule. The engine's asymmetry is the design: it can deny and it can hand the question on, and an allow rule answers a request only as the grant the human already gave — the preset that lets an ungranted call run is still dsh's.
 
 </details>

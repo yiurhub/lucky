@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用本包把 dsh 托管在 lucky 后端进程内。`startDshHost()` 通过官方启动器启动用户自己的 dsh web profile，并以 `plugins/lucky-bundle/cordis.patch.yml` 作为 `--patch` 覆盖层——磁盘上从不存在 lucky 的 profile 层——然后交回一个活的 cordis `Context`；`invoke()` 在该树的原生 agent 层上驱动一个回合；`read.ts` 把 dsh 会话日志折回渲染器所需的消息形态；`fs.ts` 与 `credentials.ts` 是工具层与设置层写入所用的接缝。同一个模块还负责监督这棵树，因为树内没有任何东西能观察树本身。本包不含 HTTP 路由、不含工具声明、不含提示词段落：路由调用它，工具是 dsh 插件。
+用本包把 dsh 托管在 lucky 后端进程内。`startDshHost()` 通过官方启动器启动用户自己的 dsh web profile，并以 `plugins/lucky-bundle/cordis.patch.yml` 作为 `--patch` 覆盖层——磁盘上从不存在 lucky 的 profile 层——然后交回一个活的 cordis `Context`；`invoke()` 在该树的原生 agent 层上驱动一个回合；`read.ts` 把 dsh 会话日志折回客户端所需的消息形态；`fs.ts` 与 `credentials.ts` 是工具层与设置层写入所用的接缝。同一个模块还负责监督这棵树，因为树内没有任何东西能观察树本身。本包不含 HTTP 路由、不含工具声明、不含提示词段落：路由调用它，工具是 dsh 插件。
 
 ## 目录
 
@@ -130,6 +130,6 @@ lucky 的允许/拒绝规则位于该守卫之下、park 之上：拒绝规则�
 <details>
 <summary>维护者工作上下文 — 点击展开</summary>
 
-双重加载（`Symbol.for`）的安排是最容易让新维护者意外的地方：加到 `host.ts` 或 `loop.ts` 上、却**没有**放进该全局的模块级状态，会在源码加载副本与构建 lib 副本之间静默不一致，表现为某个检查经插件驱动时静默失效。待定问题：supervisor 驱动的重启能否缩小范围——只重跑启动钩子而不 dispose 整棵树——当前设计拒绝这一点，因为半销毁的树不是 dsh 内部任何东西能干净上报的状态。
+双重加载（`Symbol.for`）的安排是最容易让新维护者意外的地方：加到 `host.ts` 或 `loop.ts` 上、却**没有**放进该全局的模块级状态，会在源码加载副本与构建 lib 副本之间静默不一致，表现为某个检查经插件驱动时静默失效。supervisor 驱动的重启会 dispose 整棵树，而不是只重跑启动钩子：半销毁的树不是 dsh 内部任何东西能干净上报的状态。
 
 </details>

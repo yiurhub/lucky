@@ -13,6 +13,7 @@
 // panel is one entry there, not an edit here.
 
 import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
@@ -332,18 +333,26 @@ export function Settings(): React.JSX.Element {
         })}
       </div>
 
-      {/* Toasts - fixed overlay above the inline modals (z 200 > backdrop 100). */}
-      <div className="toast-stack toast-stack--window">
-        {uiState.toasts.map(t => (
-          <ToastItem
-            key={t.id}
-            toast={t}
-            fading={uiState.toastFading.has(t.id)}
-            onFadeOut={(id) => { dispatchUI({ type: 'mark-toast-fading', id }) }}
-            onRemove={(id) => { dispatchUI({ type: 'dismiss-toast', id }) }}
-          />
-        ))}
-      </div>
+      {/* Toasts — portalled to the body, where the modals are: the dialog
+          backdrop is a body-level fixed layer at z 1000, and a toast left
+          inside this window's tree stacks against whatever context the window
+          happens to create, so it painted UNDER the mask it was announcing
+          against. At the body level the stack's own 1100 wins, the same way
+          `.ui-dropdown-panel`'s does. */}
+      {createPortal(
+        <div className="toast-stack toast-stack--window">
+          {uiState.toasts.map(t => (
+            <ToastItem
+              key={t.id}
+              toast={t}
+              fading={uiState.toastFading.has(t.id)}
+              onFadeOut={(id) => { dispatchUI({ type: 'mark-toast-fading', id }) }}
+              onRemove={(id) => { dispatchUI({ type: 'dismiss-toast', id }) }}
+            />
+          ))}
+        </div>,
+        document.body,
+      )}
     </WindowShell>
   )
 }

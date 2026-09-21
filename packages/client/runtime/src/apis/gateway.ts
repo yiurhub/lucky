@@ -68,6 +68,12 @@ export interface PlatformConfig {
   replyToMode: 'off' | 'first' | 'all'
   /** Announce a cold (re)connect in the chat the instance talks to. */
   gatewayRestartNotification: boolean
+  /** dsh's unattended stance: the instance's session runs under the `never`
+   *  approval policy, so nothing waits on a human the chat cannot reach. */
+  unattended?: boolean
+  /** Minutes a relayed approval/ask waits for a chat reply before it settles as
+   *  a refusal instead of holding the turn open. Unset → the transport default. */
+  parkTimeoutMinutes?: number
   typingIndicator: boolean
   typingStatusText?: string
   extra: Record<string, unknown>
@@ -124,6 +130,8 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
   home_channel: p.homeChannel,
   reply_to_mode: p.replyToMode,
   gateway_restart_notification: p.gatewayRestartNotification,
+  unattended: p.unattended,
+  park_timeout_minutes: p.parkTimeoutMinutes,
   typing_indicator: p.typingIndicator,
   typing_status_text: p.typingStatusText || undefined,
   extra: p.extra,

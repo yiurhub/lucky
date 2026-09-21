@@ -81,6 +81,7 @@ dsh 插件行来自 bundle patch：
 |---|---|
 | [`src/index.ts`](src/index.ts) | 存储：默认播种、原子写入、mtime 缓存、查找、绑定解析 |
 | [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | `edit_persona` 工具：会话→人格解析、保留 `id` 的补丁合并、写回 |
+| [`src/watch.ts`](src/watch.ts) | `~/.lucky/characters` 上的 chokidar 监听器——为本进程之外的改动丢弃缓存并派发 `personas:changed` |
 
 ### 解析顺序
 
@@ -162,7 +163,7 @@ dsh 插件行来自 bundle patch：
 - **两个字段从工具不可达** —— `backstory` 与 `avatar` 是人格文件与路由的一部分，但不在编辑工具的 schema 里。
 - **`live2d_config` 只被携带、不被编辑** —— 工具原样保留它，因此表情、待机动作组与点击反应只能手改或经渲染器修改。
 - **删除角色目录会留下悬空绑定** —— `setSessionPersona` 在写入时校验，但此后被删掉的人格会在 `config.json` 里留下它的绑定，而会话会静默退回默认角色卡。
-- **列表缓存只由 mtime 失效** —— `writePersona` 会显式清除它，但若文件被外部工具替换而 mtime 未变，仍会继续提供上一张角色卡。
+- **列表缓存按 mtime 索引** —— `writePersona` 会显式清除它，且 `~/.lucky/characters` 上的 chokidar 监听器会在任何 `persona.json` 的 add/change/unlink 时清除它，因此唯一会读到陈旧的窗口是「监听器尚未起来时的写入」（它随第一个角色而非随进程启动）。
 
 <a id="dev-note"></a>
 ### 开发者注记
@@ -170,6 +171,6 @@ dsh 插件行来自 bundle patch：
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>
 
-本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。两个 dsh 插件都以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它们崩溃。
+本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。`@lucky/dsh-persona` 以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它崩溃；`@lucky/dsh-tool-persona` 则是静态 import。
 
 </details>

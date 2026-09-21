@@ -43,12 +43,16 @@ export interface StreamedReply {
 
 /** Progressive-edit sink for one reply in one chat. `kind` is the adapter type
  *  (reply caps are per type), `instanceId` is the instance the adapter
- *  registry is keyed by. */
+ *  registry is keyed by, and `strip` is what the platform should SHOW for a
+ *  SETTLED message — the caller's media extraction, which turned the
+ *  references it matched into attachments of their own, so a settled message
+ *  must not keep the reference as well. Live previews stream the raw text. */
 export function createStreamedReply(
   kind: string,
   instanceId: string,
   chatId: string,
   getAdapter: (id: string) => BasePlatformAdapter | undefined,
+  strip?: (text: string) => string,
 ): StreamedReply {
   const cap = CAPS[kind] ?? 4096
   let buffer = '' // the segment being streamed right now
@@ -63,10 +67,13 @@ export function createStreamedReply(
   /** Put one segment's text on screen — creating the message on the first
    *  write, editing it after. False means nothing landed (no edit seam, or the
    *  write failed); the caller keeps the text for the ordinary send. */
+  /** What the platform shows for a settled segment. */
+  const settled = (text: string): string => (strip ? strip(text) : text)
+
   const edit = async (text: string, finalize: boolean): Promise<boolean> => {
     const adapter = getAdapter(instanceId)
     if (!adapter?.editMessage) return false
-    const body = text.slice(0, cap)
+    const body = (finalize ? settled(text) : text).slice(0, cap)
     if (!messageId) {
       // A preview is one message the sink keeps editing, so it is flagged as
       // such: an adapter that rewrites the text (markdown → native) must not
@@ -129,7 +136,8 @@ export function createStreamedReply(
         messageId = undefined
         // A segment over the cap keeps its slice in the sealed message and the
         // rest follows as ordinary messages (lossless).
-        if (segment.length > cap) await getAdapter(instanceId)?.send(chatId, segment.slice(cap))
+        const whole = settled(segment)
+        if (whole.length > cap) await getAdapter(instanceId)?.send(chatId, whole.slice(cap))
       })
       .catch(() => undefined)
   }
@@ -154,19 +162,23 @@ export function createStreamedReply(
       // Await the pending writes first so they land in order.
       await tail
       if (collapsed) return false
+      const shown = settled(buffer)
       if (messageId) {
         // Over the cap: close the segment with its slice and chunk the rest as
         // ordinary messages (lossless); within the cap one closing edit ends it.
-        const closing = buffer.slice(0, cap)
-        if (!(await edit(closing, true))) return false
-        if (buffer.length > cap) await getAdapter(instanceId)?.send(chatId, buffer.slice(cap))
+        const closing = shown.slice(0, cap)
+        // A segment that was ALL media settles to nothing, and an empty edit is
+        // an API error everywhere — reporting it as a failed write would send
+        // the whole reply a second time below. The preview stands as streamed.
+        if (closing.trim() && !(await edit(closing, true))) return false
+        if (shown.length > cap) await getAdapter(instanceId)?.send(chatId, shown.slice(cap))
         return true
       }
       // A closing segment still inside the throttle window has no message of
       // its own: sent here rather than dropped, since the caller only owns
       // replies nothing was streamed for (Hermes `elif not self._already_sent`).
-      if (!sealed || !buffer.trim()) return sealed
-      return (await getAdapter(instanceId)?.send(chatId, buffer))?.success === true
+      if (!sealed || !shown.trim()) return sealed
+      return (await getAdapter(instanceId)?.send(chatId, shown))?.success === true
     },
   }
 }

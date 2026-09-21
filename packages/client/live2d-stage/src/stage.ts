@@ -15,7 +15,10 @@ import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-
 import type { Point } from 'pixi.js'
 import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
 export type { StageController } from '@lucky/live2d/stage-types.js'
+
+const log = createLog('stage')
 
 // Subset of EventEmitter surface we actually call on an ExpressionManager
 // (runtime types it as EventEmitter, but the d.ts only exposes a narrow
@@ -65,49 +68,6 @@ export let activeStage: StageController | null = null
 export function setActiveStage(s: StageController | null): void {
   activeStage = s
   attachStage(s)
-}
-
-/** Dev-only diagnostic: log every Part id + ancestor chain + drawable→part
- *  mapping for the current model. Trigger by adding `?luckyDumpParts=1` to
- *  the renderer URL, or `localStorage.luckyDumpParts = '1'` and reload.
- *  Returns silently when no stage is active. */
-export function dumpActiveStageParts(): void {
-  const model = activeStage?.getCurrentModel()
-  if (!model) return
-  try {
-    const internal = model.internalModel as unknown as {
-      coreModel?: {
-        _model?: {
-          drawables?: { parentPartIndices?: Int32Array | number[] }
-          parts?: { ids?: string[]; parentPartIndices?: Int32Array | number[] }
-        }
-      }
-    }
-    const raw = internal.coreModel?._model
-    const partIds = raw?.parts?.ids ?? []
-    const partParents = raw?.parts?.parentPartIndices
-    const drawParents = raw?.drawables?.parentPartIndices
-    const lines: string[] = [`[parts] total=${partIds.length}`]
-    for (let i = 0; i < partIds.length; i++) {
-      const ancestors: string[] = []
-      let cur: number = partParents ? partParents[i] : -1
-      while (typeof cur === 'number' && cur >= 0 && cur < partIds.length) {
-        ancestors.push(partIds[cur] ?? '?')
-        cur = partParents ? partParents[cur] : -1
-      }
-      lines.push(`[parts] ${i} ${partIds[i] ?? '?'} chain=[${ancestors.join(' < ')}]`)
-    }
-    if (drawParents) {
-      for (let i = 0; i < drawParents.length; i++) {
-        const pi = drawParents[i]
-        const pname = typeof pi === 'number' && pi >= 0 && pi < partIds.length ? partIds[pi] : '?'
-        lines.push(`[parts] drawable[${i}] -> part ${pi} (${pname})`)
-      }
-    }
-    console.log(lines.join('\n'))
-  } catch (e) {
-    console.warn('[parts] dump failed:', e)
-  }
 }
 
 export async function createStage(container: HTMLElement): Promise<StageController> {
@@ -284,7 +244,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       }
       return []
     } catch (e) {
-      console.warn('[stage] readMotionGroups threw', e)
+      log.warn({ err: e }, 'readMotionGroups threw')
       return []
     }
   }
@@ -415,15 +375,15 @@ export async function createStage(container: HTMLElement): Promise<StageControll
         expListenersBound.add(em);
         (em as unknown as EmitterLike).on?.('expressionLoaded', (index: number) => {
           const def = em.definitions[index] as RuntimeExpressionDef | undefined
-          console.log(`[exp] loaded name=${def?.Name ?? '?'} index=${index}`)
+          log.debug({ name: def?.Name, index }, 'expression loaded')
         });
         (em as unknown as EmitterLike).on?.('expressionLoadError', (index: number, e: unknown) => {
           const def = em.definitions[index] as RuntimeExpressionDef | undefined
-          console.warn(`[exp] FAILED name=${def?.Name ?? '?'} index=${index}`, e)
+          log.warn({ name: def?.Name, index, err: e }, 'expression load failed')
         })
       }
     } catch (e) {
-      console.warn('[exp] registerExpressions error', e)
+      log.warn({ err: e }, 'registerExpressions error')
     }
   }
 
@@ -438,18 +398,18 @@ export async function createStage(container: HTMLElement): Promise<StageControll
   // Catches its own errors so a bad name doesn't poison setExprChain.
   async function doSetExpression(name: string, mode: 'replace' | 'stack', file?: string): Promise<void> {
     if (!currentModel) {
-      console.warn('[stage] setExpression: no model loaded, dropping', name)
+      log.warn({ name }, 'setExpression: no model loaded, dropping')
       return
     }
     let em: ExpressionManager | undefined
     try {
       em = currentModel.internalModel.motionManager.expressionManager ?? undefined
     } catch (e) {
-      console.warn('[stage] setExpression: internal accessor threw', e)
+      log.warn({ err: e }, 'setExpression: internal accessor threw')
       return
     }
     if (!em?.setExpression) {
-      console.warn('[stage] setExpression: expressionManager.setExpression unavailable')
+      log.warn('setExpression: expressionManager.setExpression unavailable')
       return
     }
     const defs = em.definitions as RuntimeExpressionDef[]
@@ -488,14 +448,14 @@ export async function createStage(container: HTMLElement): Promise<StageControll
             motions[i]._isTriggeredFadeOut = false
           }
           stackMirror.push(name)
-          console.log(`[stage] setExpression name=${name} mode=stack queued=${motions.length} history=${stackHistory.length}`)
+          log.debug({ name, queued: motions.length, history: stackHistory.length }, 'setExpression mode=stack')
         }
         return
       }
       const ok = await Promise.resolve(ret)
-      console.log(`[stage] setExpression name=${name} mode=replace applied=${ok}`)
+      log.debug({ name, applied: ok }, 'setExpression mode=replace')
     } catch (e) {
-      console.warn('[stage] setExpression failed for', name, e)
+      log.warn({ name, err: e }, 'setExpression failed')
     }
   }
 
@@ -550,7 +510,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
         ticker: app.ticker,
         autoUpdate: true,
       })) as unknown as RuntimeModel
-      console.log('[stage] model loaded; size =', model.width, 'x', model.height)
+      log.info({ width: model.width, height: model.height }, 'model loaded')
       fitModel(model)
       app.stage.addChild(model)
       currentModel = model
@@ -705,7 +665,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       setExprChain = setExprChain
         .then(() => doSetExpression(name, mode, opts?.file))
         .catch((e: unknown) => {
-          console.warn('[stage] setExpression chain caught', e)
+          log.warn({ err: e }, 'setExpression chain caught')
         })
     },
     resetExpressionStack(): void {
@@ -732,7 +692,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
           }
         })
         .catch((e: unknown) => {
-          console.warn('[stage] resetExpressionStack chain caught', e)
+          log.warn({ err: e }, 'resetExpressionStack chain caught')
         })
     },
     restoreLastExpressionStack(): void {
@@ -748,7 +708,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       // (autoDelete, etc.) cleanly, then pop mirror / history to keep them
       // in sync. No re-enqueue, no fade, no re-play.
       if (stackHistory.length === 0) {
-        console.log('[stage] restoreLastExpressionStack: nothing to undo')
+        log.debug('restoreLastExpressionStack: nothing to undo')
         return
       }
       stackHistory.pop()
@@ -768,7 +728,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
         /* ignore */
       }
       motions.splice(motions.length - 1, 1)
-      console.log(`[stage] restoreLastExpressionStack: dropped ${poppedName} (queue now ${motions.length})`)
+      log.info({ name: poppedName, queue: motions.length }, 'restoreLastExpressionStack: dropped')
     },
     getStackedExpressionCount(): number {
       return stackMirror.length
@@ -793,7 +753,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       const internal = m.internalModel as typeof m.internalModel | undefined
       const toModelPosition = m.toModelPosition.bind(m)
       if (!internal || typeof internal.getDrawableBounds !== 'function') {
-        console.warn('[hitTest] API missing on runtime → click can never resolve a part')
+        log.warn('hitTest: API missing on runtime → click can never resolve a part')
         return []
       }
       // PIXI world coords → model canvas space.
@@ -853,7 +813,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
             pi = next
           }
           if (chain.length > 0) {
-            console.log('[hitTest] ancestor chain (leaf->root)=' + JSON.stringify(chain))
+            log.debug({ chain }, 'hitTest ancestor chain (leaf->root)')
             return chain
           }
         }

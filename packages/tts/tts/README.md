@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to turn text into an audio stream through whichever TTS engine the user configured. It keeps one registry of engines — Microsoft Edge TTS plus one generic HTTP engine per TTS model declared on any effective provider — and rebuilds that registry from config, so adding a model row is what adds a voice. Every engine returns a `ReadableStream` of audio bytes rather than a buffered payload, because the route pipes it straight to the client. The package synthesizes only: it ships no voice catalog, no playback, no speech-to-text, and no Live2D lip-sync — the desktop renderer owns all of that.
+Use this package to turn text into an audio stream through whichever TTS engine the user configured. It keeps one registry of engines — Microsoft Edge TTS plus one generic HTTP engine per TTS model declared on any effective provider — and rebuilds that registry from config, so adding a model row is what adds a voice. Every engine returns a `ReadableStream` of audio bytes rather than a buffered payload, because the route pipes it straight to the client. The package synthesizes only: it ships no voice catalog, no playback, no speech-to-text, and no Live2D lip-sync — the client tree owns all of that.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Use this package to turn text into an audio stream through whichever TTS engine 
 
 ### When to choose it
 
-Choose it when a surface needs audio bytes for text through the user's own provider credentials. Do not choose it for voice discovery (the engines it lists are exactly the TTS models the provider store knows), for playback or mouth movement (renderer-side), or for speech-to-text (the desktop owns its STT models under `~/.lucky/voice-models/`). The built-in `edge` engine needs no credentials at all, which makes it the working default when nothing else is configured.
+Choose it when a surface needs audio bytes for text through the user's own provider credentials. Do not choose it for voice discovery (the engines it lists are exactly the TTS models the provider store knows), for playback or mouth movement (client-side), or for speech-to-text (the desktop shell owns its STT models under `~/.lucky/voice-models/`). The built-in `edge` engine needs no credentials at all, which makes it the working default when nothing else is configured.
 
 ### Mount and configure
 
@@ -44,7 +44,7 @@ Import the module and call `initTTS()` once from the serve path — it rebuilds 
 ### What @lucky/tts gives you
 
 - **The engine contract.** `TTSEngine` — `id`, `displayName`, optional `url`, and `synthesize(data, signal) → Promise<ReadableStream<Uint8Array>>`. An engine that buffers its whole payload violates the contract, not just the perf guidance.
-- **`TTSRequest`.** The request body: `text`, `voice`, optional `speed` / `volume` / `pitch`, plus an index signature that carries the renderer's preset extras (`voice_setting`, `audio_setting`, …) straight through to the provider — the generic engine spreads the whole object into the request body.
+- **`TTSRequest`.** The request body: `text`, `voice`, optional `speed` / `volume` / `pitch`, plus an index signature that carries the client's preset extras (`voice_setting`, `audio_setting`, …) straight through to the provider — the generic engine spreads the whole object into the request body.
 - **The registry.** `ttsService.listEngines()` returns `{id, displayName, providerId, modelId, url}` rows (the ids split on the first `/`, so `edge` reports itself as its own provider and model); `getEngine(id)`; `register(engine)`; `rebuild()`.
 - **Synthesis.** `ttsService.synthesize(engineId, data, signal)` forwards to the engine, logs and rethrows an engine failure, and throws `Unknown TTS engine: <id>` for an id the registry does not hold.
 - **The generic HTTP engine.** `GenericHttpTTSEngine` builds `{...data, model: modelId}`, POSTs it with a Bearer key, and normalizes the response: an `audio/*` content type passes `res.body` straight through, a JSON envelope is buffered once and its hex audio field decoded, and anything else is re-emitted as a single-chunk stream.
@@ -72,9 +72,9 @@ This section explains why the registry looks the way it does; the observable beh
 
 The registry is a `Map<string, TTSEngine>` rebuilt wholesale from config rather than patched. That is the deliberate simplification: engine rows are derived state, so `rebuild()` deleting everything and re-registering is cheaper to reason about than incremental updates, and it makes config the only source of truth.
 
-The second decision is that the backend does not own the provider request shape. The generic engine sends the request body it was handed, with `model` injected from the model id, because the renderer's per-provider presets (`voice_setting`, `audio_setting`, …) are the source of truth for what each vendor expects — the schema's index signature exists to carry them through unexamined.
+The second decision is that the backend does not own the provider request shape. The generic engine sends the request body it was handed, with `model` injected from the model id, because the client's per-provider presets (`voice_setting`, `audio_setting`, …) are the source of truth for what each vendor expects — the schema's index signature exists to carry them through unexamined.
 
-Streaming is a contract, not a preference. `synthesize` returns a `ReadableStream` so the route can hand it to `new Response(stream)` and let the first bytes reach the renderer before synthesis finishes; the Node-to-Web adapter exists only for Edge TTS, whose library hands back a Node `Readable`.
+Streaming is a contract, not a preference. `synthesize` returns a `ReadableStream` so the route can hand it to `new Response(stream)` and let the first bytes reach the client before synthesis finishes; the Node-to-Web adapter exists only for Edge TTS, whose library hands back a Node `Readable`.
 
 ### Source map
 
@@ -103,16 +103,16 @@ Streaming is a contract, not a preference. `synthesize` returns a `ReadableStrea
 
 - [TTS domain](../README.md) — how this package sits beside the providers, usage and Live2D domains.
 - [`api/routes/capability/tts.ts`](../../api/server/src/routes/capability/tts.ts) — `GET/POST /api/v1/tts/engines`, `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`, and `POST /api/v1/tts` (the streaming synthesis).
-- [`providers/providers.ts`](../../providers/providers/src/providers.ts) — the merged provider view the registry iterates and the key it reads per call.
+- [`providers/index.ts`](../../providers/providers/src/index.ts) — the merged provider view the registry iterates and the key it reads per call.
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — the `Model` row (`input`, `url`) and the `defaults.tts.primary` config field.
-- [`desktop/renderer/apis/tts.ts`](../../../apps/desktop/renderer/apis/tts.ts) — the client that posts text and plays the returned stream.
+- [`packages/client/runtime/src/apis/tts.ts`](../../client/runtime/src/apis/tts.ts) — the client that posts text and plays the returned stream.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-None — no prompt surface. Synthesis is driven by the desktop, and no tool exposes the registry to a model.
+None — no prompt surface. Synthesis is driven by the client, and no tool exposes the registry to a model.
 
 #### KV Cache effect
 
@@ -140,7 +140,7 @@ These limits define when the registry is a poor fit or needs operational care. T
 This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
 
 - The registry is config-derived, so the cheapest way to reason about a voice bug is to read the merged provider view first: whether the model row has `input` containing `tts` and a `url`, and whether the provider key resolves.
-- The renderer's preset extras ride through the request body untouched by design; a new vendor quirk belongs in the renderer's preset, not in a per-vendor branch here.
+- The client's preset extras ride through the request body untouched by design; a new vendor quirk belongs in the client's preset, not in a per-vendor branch here.
 - `initTTS` lives in the serve path rather than in a bootstrap phase, because a registry with no listener is useful to nobody — keep it out of the dsh command head.
 
 </details>

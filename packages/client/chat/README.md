@@ -47,7 +47,7 @@ The named surface is deliberately small: `bubble.js`, `input.js`, `sse-client.js
 - **`bubble.js`** — `Bubble` and the `BubbleMessage` shape: markdown body, thinking row, tool-status chip, file-reference chips, and the height callback the window uses to resize itself.
 - **`input.js`** — the composer: text entry, the `/` command and `@` mention triggers, voice-dictation wiring and the send/interrupt control.
 - **`sse-client.js`** — `sendMessage`, `cancelActive` and `wasLastStreamInterrupted`: the SSE turn client, its frame normalization and the reconnect-on-interrupt bookkeeping.
-- **`generative-ui/`** — the card registry and its stylesheet: a tool can return a typed card (action, info, key-value, unknown) that the bubble renders in place of text.
+- **`generative-ui/`** — the card registry: the info, action and key-value cards, `UnknownCard` as the fallback, and the part-merge helpers beside them. `gu.css`, the stylesheet they are styled by, is the one entry the package exports from here, and the windows import it.
 
 ### Observable success and failures
 
@@ -79,7 +79,7 @@ The split is transport versus presentation. `sse-client.ts` knows the wire — t
 
 ### The stream contract
 
-The client posts to `/api/v1/chat` and reads an SSE body. Frames arrive as `client-tool:<name>` / `client-tool-end:<name>` pairs for tools the *renderer* executes (the Live2D stage tools) and as ordinary text deltas otherwise; the client's job is to fold both into one ordered `BubbleMessage` list. A tool that returns a typed card contributes its card to the message's `anime` field instead of text — that HTML string is produced by `@lucky/client-runtime`'s `tool-anime` and animated by the bubble on mount.
+The client posts to `/api/v1/chat` and reads an SSE body. Frames arrive as `client-tool:<name>` / `client-tool-end:<name>` pairs for tools the *renderer* executes (the Live2D stage tools) and as ordinary text deltas otherwise; the client's job is to fold both into one ordered `BubbleMessage` list. A tool's status is not text: `@lucky/client-runtime`'s `tool-anime` builds the `anime` HTML the bubble injects and then animates on mount, and the chat store re-pushes it when the call's end frame arrives.
 
 </details>
 
@@ -97,7 +97,7 @@ The client posts to `/api/v1/chat` and reads an SSE body. Frames arrive as `clie
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly and centrally: this is the surface every streamed reply lands on. The bubble renders whatever the model produced — markdown, thinking, tool calls — and the generated-UI cards are the one place a tool's structured return is shown as something other than text.
+Indirectly and centrally: this is the surface every streamed reply lands on. The bubble renders whatever the model produced — markdown, thinking, tool calls — with a tool's own status drawn as an animated card rather than a line of text.
 
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
@@ -115,6 +115,6 @@ These limits define when the package is a poor fit or needs operational care. Th
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-These 18 files were `apps/desktop/renderer/chat/`, imported through an `@renderer/chat/*` alias. Two of their neighbours did not move with them: `bubble-api.ts` (the bubble IPC writer) and `tool-anime.ts` went to `@lucky/client-runtime`, because the runtime *depends* on both and the dependency pointed the wrong way — the store produces the animated tool-status HTML the bubble renders. Moving them was the price of making the boundary one-directional, and it is the reason `stores/chat-store.ts` no longer reaches into the renderer.
+These 18 files were `apps/desktop/renderer/chat/`, imported through an `@renderer/chat/*` alias. Two of their neighbours did not move with them: `bubble-api.ts` (the bubble facade) and `tool-anime.ts` went to `@lucky/client-runtime`, because the runtime *depends* on both and the dependency pointed the wrong way — the store produces the animated tool-status HTML the bubble renders. Moving them was the price of making the boundary one-directional, and it is the reason `stores/chat-store.ts` no longer reaches into the renderer.
 
 </details>

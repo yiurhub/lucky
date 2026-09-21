@@ -8,6 +8,9 @@ import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/ind
 import type { Live2DConfig, Persona } from '@lucky/contracts/types.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('stage')
 
 interface Props {
   personaId: string | null
@@ -109,19 +112,15 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
 
     void (async () => {
       try {
-        console.log(
-          '[stage-comp] creating stage, personaId=',
-          personaId,
-          'container=',
-          containerRef.current?.clientWidth,
-          'x',
-          containerRef.current?.clientHeight,
+        log.info(
+          { personaId, width: containerRef.current?.clientWidth, height: containerRef.current?.clientHeight },
+          'creating stage',
         )
         setStatus('creating stage…')
         ctrl = await createStage(container)
-        console.log('[stage-comp] stage created')
+        log.info('stage created')
         if (!isAlive()) {
-          console.log('[stage-comp] unmounted during createStage, destroying ctrl')
+          log.info('unmounted during createStage, destroying ctrl')
           ctrl.destroy()
           return
         }
@@ -138,7 +137,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           await tryLoad(personaId, ctrl)
         }
       } catch (e) {
-        console.error('[stage-comp] error:', e)
+        log.error({ err: e }, 'error')
         if (isAlive()) {
           setError(errorMessage(e))
           setStatus(`stage error: ${errorMessage(e)}`)
@@ -283,7 +282,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       // were awaiting the modelUrl; bail before touching stage state so we
       // don't paint on a destroyed PIXI app.
       if (ctrlRef.current !== ctrl) {
-        console.log('[stage-comp] tryLoad: ctrl changed during await, aborting')
+        log.debug('tryLoad: ctrl changed during await, aborting')
         return
       }
       setStatus(`url = ${modelUrl ?? 'null'}`)
@@ -296,7 +295,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       }
       await ctrl.loadModel(modelUrl)
       if (ctrlRef.current !== ctrl) {
-        console.log('[stage-comp] tryLoad: ctrl changed during loadModel, aborting')
+        log.debug('tryLoad: ctrl changed during loadModel, aborting')
         return
       }
       loadedIdRef.current = id
@@ -381,7 +380,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
             try {
               ctrl.setExpression(name, { mode: 'stack' })
             } catch (err) {
-              console.warn('[stage-comp] setExpression threw', err)
+              log.warn({ err }, 'setExpression threw')
             }
           }
           acted = true
@@ -390,14 +389,14 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           try {
             ctrl.blipParams(action.params, action.value, action.durationMs ?? 0)
           } catch (err) {
-            console.warn('[stage-comp] blipParams threw', err)
+            log.warn({ err }, 'blipParams threw')
           }
           acted = true
         }
         if (acted) return
       }
     } catch (err) {
-      console.error('[stage-comp] onCanvasClick unhandled error', err)
+      log.error({ err }, 'onCanvasClick unhandled error')
     }
   }
 

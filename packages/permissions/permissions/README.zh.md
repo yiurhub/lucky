@@ -37,7 +37,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 
 ### 何时选择它
 
-凡是工具调用即将执行、而尚无人批准之处都使用它：聊天驱动的审批应答器、网关的挂起流程，以及位于 dsh 原生审批瀑布之前的应答器。不要用它决定*有哪些*权限——那是 dsh 的预设与策略层，本包刻意不携带任何预设词表。只需要判断命令能否无人值守运行而不需要完整裁决的调用方，应改用 `isReadOnlyBash`。
+凡是工具调用即将执行、而尚无人批准之处都使用它：聊天驱动的审批应答器、网关的挂起流程，以及位于 dsh 原生审批瀑布之前的应答器，都经 `matchPermissionPattern` 决策、经 `rememberApproval` 落下一份授权。不要用它决定*有哪些*权限——那是 dsh 的预设与策略层，本包刻意不携带任何预设词表。只需要判断命令能否无人值守运行而不需要完整裁决的调用方，应改用 `isReadOnlyBash`。
 
 ### 挂载与配置
 
@@ -66,7 +66,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 
 ### @lucky/permissions 提供什么
 
-- **裁决**（`match.ts`）—— `evaluateToolApproval(toolName, args)` 返回 `{ verdict, layer?, reason }`，是唯一的决策入口；`matchPermissionPattern` 返回命中的规则及其所在层，但不含 bash 快速路径。
+- **裁决**（`match.ts`）—— `evaluateToolApproval(toolName, args)` 返回 `{ verdict, layer?, reason }`：命中规则与 bash 快速路径的组合。当前树内无人调用它——已接线的应答器用的是 `matchPermissionPattern`，它返回命中的规则及其所在层，但不含那些 bash 路径。
 - **存储**（`store.ts`）—— `loadPermissions` / `loadPermissionMode`（按 mtime 缓存的内存单例）、`writePermissions` / `writePermissionMode`（原子写入并保留 `.bak`），以及启动时用的 `initPermissionStore`。
 - **授权落地**—— `rememberApproval(toolName, args, destination?)` 把一次已批准的调用变成 allow 规则，`applyPermissionUpdates(updates)` 把 CC 形状的 `addRules` / `removeRules` 应用到目标层。
 - **bash 分类器**（`readonly-bash.ts`）—— `isReadOnlyBash(command)`：理解复合命令与引号，且对任何运行时取值不可知的写法持悲观态度。
@@ -76,7 +76,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 
 ### 可观察的成功与失败
 
-任一层的 `deny` 规则都会拦下调用——deny 胜过 allow、ask 与只读快速路径，因此规则只可能收紧。命中的 `ask` 规则会强制弹窗，胜过 allow 规则与只读自动放行。没有规则命中时，bash 命令在其它任何路径放行之前仍会经过三道拒绝快速路径：命令替换或进程替换等注入模式、zsh 模块内建命令、以及 `cd` 之后紧跟写操作的复合命令。剥掉安全包装器后，被判定为只读的命令以 `Read-only command` 为由放行；`cd X && rm …` 这类复合命令转为弹窗；其余没有 allow 规则的情况返回 `prompt`。面对手工编辑的文件，`matchPermissionPattern` 永不抛错：畸形规则在加载时被丢弃，解析失败则保留内存中最近一次的良好状态。
+任一层的 `deny` 规则都会拦下调用——deny 胜过 allow、ask 与只读快速路径，因此规则只可能收紧。命中的 `ask` 规则会强制弹窗，胜过 allow 规则与只读自动放行。在组合后的裁决里，没有规则命中的 bash 命令在其它任何路径放行之前仍会经过三道拒绝快速路径：命令替换或进程替换等注入模式、zsh 模块内建命令、以及 `cd` 之后紧跟写操作的复合命令。剥掉安全包装器后，被判定为只读的命令以 `Read-only command` 为由放行；`cd X && rm …` 这类复合命令转为弹窗；其余没有 allow 规则的情况返回 `prompt`。这些路径都在 `evaluateToolApproval` 里，当前树内无调用方抵达；走 `matchPermissionPattern` 的调用方只看得到规则层。面对手工编辑的文件，`matchPermissionPattern` 永不抛错：畸形规则在加载时被丢弃，解析失败则保留内存中最近一次的良好状态。
 
 -----
 
@@ -136,7 +136,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 
 这些限制界定了规则引擎何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
-- **`ask` 规则不持久**——类型与匹配器都接受 `ask` 规则，但加载器在规范化文件时只保留 `allow` 与 `deny`，因此 `applyPermissionUpdates` 写入的 `ask` 规则只在当前进程的内存中有效，下一次重载即消失。`evaluateToolApproval` 把 `ask` 映射为 `prompt`，所以在它存在期间行为是正确的。
+- **默认不附带任何 `ask` 规则**——加载器保留 `allow`、`deny` 与 `ask` 三类规则，`matchPermissionPattern` 让 `ask` 优先于 `allow` 命中，`evaluateToolApproval` 把它映射为 `prompt`；写入它的是控制台的加规则行，而树内唯一一处 `applyPermissionUpdates` 调用加的是 `allow` 规则。
 - **bash 分类器是正则集合而非解析器**——没有 AST、没有逐 flag 校验、没有沙箱（这三块 CC 实现被刻意放弃）。凡不在只读清单中的命令一律弹窗；对清单中命令的某种新颖改写方式，正是这一设计接受的失效模式。
 - **只有 `allowed-always` 会被记住**—— `rememberApproval` 会按调用方给出的目标（默认 `localSettings`）写入 allow 规则；`allowed-once` 与 `reject` 都不写。
 - **守卫只覆盖特定形状**——注入扫描、zsh 黑名单与 `cd`+写操作守卫各自捕捉各自的模式；它们是叠加在规则层之上的定向过滤器，而不是通用的 shell 分析。
@@ -148,6 +148,6 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-bash 部分是来自 Claude Code 的逐字移植（`bashSecurity.ts`、`bashPermissions.ts`、`readOnlyValidation.ts`），每个文件都注明了来源行号——当 CC 的行为就是参照时，应当移植而不是重新推导。被舍弃的内容与被采纳的内容同样刻意：tree-sitter 解析、约两千行的逐 flag 白名单和沙箱检查在 lucky 没有对应物，因此只读正则集合独自承担了这部分负荷。值得留意的开放问题是加载器里那处 `ask` 过滤究竟算 bug 还是半成品功能；当前树内没有任何代码会写入 `ask` 规则。
+bash 部分是来自 Claude Code 的逐字移植（`bashSecurity.ts`、`bashPermissions.ts`、`readOnlyValidation.ts`），每个文件都注明了来源行号——当 CC 的行为就是参照时，应当移植而不是重新推导。被舍弃的内容与被采纳的内容同样刻意：tree-sitter 解析、约两千行的逐 flag 白名单和沙箱检查在 lucky 没有对应物，因此只读正则集合独自承担了这部分负荷。加载器与匹配器都接受 `ask` 规则，控制台的加规则行也提供它；默认不附带任何 `ask` 规则。
 
 </details>

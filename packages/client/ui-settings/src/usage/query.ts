@@ -11,6 +11,7 @@ import {
   usageRequestLogs,
   usageTrends,
 } from '@lucky/client-runtime/apis/usage.js'
+import { eventsSocketUrl } from '@lucky/client-runtime/apis/events.js'
 
 const DEFAULT_REFETCH_INTERVAL_MS = 30000
 
@@ -116,27 +117,36 @@ export function useUsageEventBridge() {
   const queryClient = useQueryClient()
   useEffect(() => {
     let ws: WebSocket | null = null
-    try {
-      ws = new WebSocket('ws://127.0.0.1:14521/api/v1/chat/events')
-      ws.onmessage = (e) => {
+    let disposed = false
+    // The URL comes from the backend's own address — never a spelled-out host,
+    // which is wrong the moment the backend is pointed elsewhere.
+    void eventsSocketUrl()
+      .then((url) => {
+        if (disposed) return
         try {
-          const msg = JSON.parse(e.data as string) as { event?: unknown; payload?: { type?: unknown } }
-          // The gateway envelopes bus events as { method:"event", payload:{ type } };
-          // accept both that and a bare { event } frame.
-          if (msg.event === 'usage:recorded' || msg.payload?.type === 'usage.recorded') {
-            void queryClient.invalidateQueries({ queryKey: usageKeys.all })
-          }
+          ws = new WebSocket(url)
         } catch {
-          /* malformed frame — ignore */
+          return /* WS unavailable — polling fallback */
         }
-      }
-      ws.onerror = () => {
-        /* polling fallback */
-      }
-    } catch {
-      /* WS unavailable — polling fallback */
-    }
+        ws.onmessage = (e) => {
+          try {
+            const msg = JSON.parse(e.data as string) as { event?: unknown; payload?: { type?: unknown } }
+            // The gateway envelopes bus events as { method:"event", payload:{ type } };
+            // accept both that and a bare { event } frame.
+            if (msg.event === 'usage:recorded' || msg.payload?.type === 'usage.recorded') {
+              void queryClient.invalidateQueries({ queryKey: usageKeys.all })
+            }
+          } catch {
+            /* malformed frame — ignore */
+          }
+        }
+        ws.onerror = () => {
+          /* polling fallback */
+        }
+      })
+      .catch(() => undefined)
     return () => {
+      disposed = true
       try {
         ws?.close()
       } catch {

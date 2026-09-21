@@ -91,6 +91,35 @@ void test('a closing segment still inside the throttle window is sent, not dropp
   assert.deepEqual(calls.map(c => c.content), ['前面一段', '前面一段', '尾'])
 })
 
+void test('a settled segment is stripped, a preview is not', async () => {
+  const { adapter, calls } = recorder(true)
+  const ref = '![cat](C:\\pics\\cat.png)'
+  const strip = (t: string): string => t.replace(ref, '').trim()
+  const sink = createStreamedReply('telegram', 'inst', 'chat', () => adapter, strip)
+  const text = `看这张图 ${ref}`
+  sink.onDelta(text)
+  sink.onDelta('') // the seal settles this segment
+  assert.equal(await sink.finalize(), true)
+  // The preview streamed the raw text (the reference is what the model wrote);
+  // both SETTLED writes — the seal's closing edit and the plain send — carry
+  // the stripped text, because the caller delivers the reference as an
+  // attachment and the chat must not show it twice.
+  assert.deepEqual(calls.map(c => `${c.op}:${c.finalize}:${c.content}`), [
+    `send:false:${text}`,
+    'edit:true:看这张图',
+  ])
+})
+
+void test('a segment the throttle never flushed is sent stripped too', async () => {
+  const { adapter, calls } = recorder(true)
+  const sink = createStreamedReply('telegram', 'inst', 'chat', () => adapter, t => t.replace(/附图[^\s]*/g, '').trim())
+  sink.onDelta('前面一段')
+  sink.onDelta('')
+  sink.onDelta('尾部附图C:\\a.png')
+  assert.equal(await sink.finalize(), true)
+  assert.deepEqual(calls.map(c => c.content), ['前面一段', '前面一段', '尾部'])
+})
+
 void test('without an edit seam the segments stay one reply for the caller', async () => {
   const { adapter, calls } = recorder(false)
   const sink = createStreamedReply('weixin', 'inst', 'chat', () => adapter)

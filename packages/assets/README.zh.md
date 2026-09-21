@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用本包获取 app 美术资源，而无须知道它存放在哪里。它导出 favicon 与 PNG 图标的绝对 URL 与文件系统路径，均相对包自身位置解析，于是后端可以服务该图标、Electron 主进程可以为窗口盖章、渲染器可以把该文件作为资源导入、打包器可以把路径交给 electron-builder——全部来自同一份拷贝。除这四个常量外本包不含代码，也不含依赖；它是一个曾按 app 各存一份的文件的唯一归属地。
+用本包获取 app 美术资源，而无须知道它存放在哪里。它导出 favicon 与 PNG 图标的绝对 URL 与文件系统路径，均相对包自身位置解析，于是后端可以服务该图标、Electron 主进程可以为窗口盖章、web 应用可以把该文件作为资源导入、打包器可以把路径交给 electron-builder——全部来自同一份拷贝。除这四个常量外本包不含代码，也不含依赖；它是一个曾按 app 各存一份的文件的唯一归属地。
 
 ## 目录
 
@@ -38,7 +38,7 @@ import { faviconPath, iconPath } from '@lucky/assets';
 - **`faviconPath`**——`.ico` 的绝对路径，供任何接受文件系统路径的地方使用：后端的 `/favicon.ico` 路由、控制台图标辅助脚本、`BrowserWindow` 的 `icon`、electron-builder 的目标配置。
 - **`faviconUrl`**——同一个文件的 `file:` URL，供接受 URL 的 API 使用。
 - **`iconPath`** / **`iconUrl`**——同一美术资源的 PNG 形态，即 macOS 与 Linux 的 electron-builder 目标所需的形态；那些目标无法读取 `.ico`。
-- **`@lucky/assets/favicon.ico`**——子路径导出，便于打包器把该文件当作静态资源导入（`renderer/brand.ts` 就是这样导入并拿回一个打包后的 URL）。
+- **`@lucky/assets/favicon.ico`**——子路径导出，便于打包器把该文件当作静态资源导入（`apps/web/src/brand.ts` 就是这样导入并拿回一个打包后的 URL）。
 
 ### 可观察的成功与失败
 
@@ -72,8 +72,8 @@ import { faviconPath, iconPath } from '@lucky/assets';
 ## 延伸阅读
 
 - [@lucky/api-server](../api/server/README.md)——在 `/favicon.ico` 服务该图标。
-- [`apps/server/src/index.ts`](../../apps/server/src/index.ts)——用它为后端控制台窗口盖章。
-- [`apps/desktop/src/main/window-options.ts`](../../apps/desktop/src/main/window-options.ts) 与 [`renderer/brand.ts`](../../apps/desktop/renderer/brand.ts)——桌面端的两个消费方。
+- [`apps/server/src/index.ts`](../../apps/server/src/index.ts)——启动该服务的进程入口。
+- [`apps/desktop/src/window-options.ts`](../../apps/desktop/src/window-options.ts) 与 [`apps/web/src/brand.ts`](../../apps/web/src/brand.ts)——Electron 窗口外观，与 web 应用打包后的品牌图标。
 - [`apps/desktop/electron-builder.config.mjs`](../../apps/desktop/electron-builder.config.mjs)——打包消费方。
 
 -----
@@ -88,7 +88,7 @@ import { faviconPath, iconPath } from '@lucky/assets';
 <a id="known-limitations-and-deferred-work"></a>
 
 - **两个文件，没有查找**——新增资源意味着手工加一个导出；没有目录扫描，也没有清单。
-- **`import.meta.url` 必须在消费方的构建中存活**——改写或内联该表达式的打包器会破坏解析；桌面端因此对子路径用导入形式、对主进程用常量形式。
+- **`import.meta.url` 必须在消费方的构建中存活**——改写或内联该表达式的打包器会破坏解析；web 应用因此对子路径用导入形式、Electron 主进程用常量形式。
 - **未施加 Windows 路径规范化**——`fileURLToPath` 已处理盘符形态，但把 `faviconPath` 拼进字符串的消费方得自己负责。
 - **ICO 是唯一由 web 服务的资源**——`/favicon.ico` 在 API 服务中手工接线，因此第二个由 web 服务的文件需要自己的路由。
 
@@ -98,6 +98,6 @@ import { faviconPath, iconPath } from '@lucky/assets';
 <details>
 <summary>维护者工作上下文 — 点击展开</summary>
 
-要守住的规则是一文件一归属：若这份美术资源在某个 app 树里出现第二份拷贝，漂移会在整个发布周期里隐形，直到发行版露出错误的图标。待定问题：ICO 的 web 路由是否应作为辅助函数搬到这里（它目前住在 API 服务中，而那是唯一需要它的消费方）。
+要守住的规则是一文件一归属：若这份美术资源在某个 app 树里出现第二份拷贝，漂移会在整个发布周期里隐形，直到发行版露出错误的图标。ICO 的 web 路由住在 API 服务里，那是唯一需要它的消费方。
 
 </details>

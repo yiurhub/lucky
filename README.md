@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 A Live2D desktop pet with a local agent behind it.
 
-`apps/desktop` is an Electron client — the pet window, the settings console, the ask/approval popups. It talks over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. `apps/mobile` is a Capacitor shell that opens the backend's own embedded web surface on a phone. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
+The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. `apps/mobile` is a Capacitor shell that opens the backend's own embedded web surface on a phone. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
 
 ## Requirements
 
@@ -25,7 +25,8 @@ The first run seeds a complete `~/.lucky/config.json` and the default persona. N
 
 ```
 apps/server/    backend: the run-mode dispatcher and its tsconfigs (package "lucky")
-apps/desktop/   Live2D Electron client (package "lucky-live2d")
+apps/web/       the web application (package "@lucky/web"), served by the backend
+apps/desktop/   Live2D Electron shell around the web application (package "lucky-live2d")
 apps/mobile/    Capacitor shell onto the backend's embedded web surface
 packages/       every capability, dsh-shaped as packages/<domain>/<name>
                 (core session settings permissions memory persona skill mcp providers tts
@@ -41,11 +42,12 @@ Nothing is reached across trees by path: a package is imported by name through i
 ```bash
 pnpm dev             # server + desktop (concurrently)
 pnpm serve           # backend only
-pnpm desktop         # Live2D client only
+pnpm web             # the web head: build apps/web, serve the app + its API at 127.0.0.1:5173, open the browser
+pnpm desktop         # builds apps/web, then the shell
 pnpm typecheck       # the static gates, part one
 pnpm lint            # part two (one root .oxlintrc.json)
 pnpm check           # typecheck + lint
-pnpm build           # server dist + plugin libs + desktop out/
+pnpm build           # server dist + plugin libs + web dist + desktop shell
 pnpm build:plugins   # plugin + shared package libs only
 pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows installer
 pnpm --filter lucky selfcheck  # the *.selfcheck.mts node:test files beside the modules they cover
@@ -53,7 +55,7 @@ pnpm --filter lucky selfcheck  # the *.selfcheck.mts node:test files beside the 
 
 ## The `lucky` command
 
-`lucky` doubles as the `dsh` command head: `lucky serve` runs the backend, and any other invocation (`web`, `plugin`, `--profile`, `--patch`, `--dump-config`) boots the underlying dsh profile with Lucky's composition patch applied. The patch (`plugins/lucky-bundle/cordis.patch.yml`) is the map of Lucky's dsh surface — tool aggregate, permissions, persona, knowledge, memory, skills, MCP, gateway and the session-navigation bridge.
+`lucky` doubles as the `dsh` command head: `lucky serve` runs the backend, `lucky web` runs the same backend with the web application mounted, and any other invocation (`plugin`, `--profile`, `--patch`, `--dump-config`) boots the underlying dsh profile with Lucky's composition patch applied. The patch (`plugins/lucky-bundle/cordis.patch.yml`) is the map of Lucky's dsh surface — tool aggregate, permissions, persona, knowledge, memory, skills, MCP, gateway and the session-navigation bridge.
 
 ## Configuration
 
@@ -64,4 +66,4 @@ Everything user-facing lives in `~/.lucky/` — `config.json` for models, provid
 - `CLAUDE.md` — the working contract: the monorepo layout, the dsh-first law, the conventions, the on-disk layout.
 - A README pair (`README.md` + `README.zh.md`) beside every package's source, describing its surface, implementation map, limits and dev notes.
 - The dsh tree (`deepseek-harness`) is the implementation standard — its `docs/development.md`, `docs/architecture.md` and `AGENTS.md` are required reading before touching anything dsh-facing.
-- The HTTP API documents itself in-process: `http://localhost:14521/docs`.
+- The HTTP API documents itself in-process: `http://127.0.0.1:14521/docs`.

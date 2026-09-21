@@ -5,8 +5,7 @@ import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
 import type { SessionMessage, SessionStats } from './types.js'
 import { getSession } from './config.js'
 import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from '@lucky/dsh-core/read.js'
-import { getEffectiveModelConfig } from '@lucky/providers'
-import { loadConfig } from '@lucky/settings/store.js'
+import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers'
 import { cachedByKey } from '@lucky/bootstrap/cache.js'
 
 /** Structural face of the host's llm facility (dsh types it generically). */
@@ -28,7 +27,7 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
     const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
     if (!isDshHostReady()) return null
     const { splitModelId } = await import('./config.js')
-    const route = await splitModelId(modelId || loadConfig().defaults.model.primary || '')
+    const route = await splitModelId(modelId || getGlobalDefaultModel())
     if (!route.model) return null
     const ctx = await getDshContext()
     const llm = (ctx as unknown as { llm?: LlmFace }).llm
@@ -72,7 +71,7 @@ export async function computeSessionStats(
   // expired on the wall clock while the version stood still would re-pay that
   // fold on every read of a page nobody had touched for a while.
   const version = await dshLogVersion(id).catch(() => null)
-  const modelId = session.config.model || loadConfig().defaults.model.primary || ''
+  const modelId = session.config.model || getGlobalDefaultModel()
   const key = `stats:${id}:${version != null ? `dsh${version}` : 'live'}:${modelId}`
   return cachedByKey(key, async () => {
     // Effective model: a session with an empty model follows the global

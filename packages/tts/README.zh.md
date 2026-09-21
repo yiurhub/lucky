@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 provider 视图里每个支持 TTS 的模型注册一个引擎，外加一个无需凭据的 Microsoft Edge 引擎，按配置重建该注册表，并把字节流式送给请求方。它只做合成：语音播放、口型同步与语音转文字都在桌面客户端，而 provider 端点与密钥来自 provider 域。
+TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 provider 视图里每个支持 TTS 的模型注册一个引擎，外加一个无需凭据的 Microsoft Edge 引擎，按配置重建该注册表，并把字节流式送给请求方。它只做合成：语音播放、口型同步与语音转文字都在客户端树，而 provider 端点与密钥来自 provider 域。
 
 ## 目录
 
@@ -37,7 +37,7 @@ TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 pr
 - [`providers/`](../providers/README.md)——TTS 模型行及其密钥的来源。
 - [`api/routes/capability/tts.ts`](../api/server/src/routes/capability/tts.ts)——`/api/v1/tts` 与本注册表之上的引擎 CRUD。
 - [`settings/`](../settings/settings/src/schemas.ts)——`defaults.tts.primary`，当前引擎 id。
-- [`desktop/renderer/apis/tts.ts`](../../apps/desktop/renderer/apis/tts.ts)——发送文本并播放返回流的客户端。
+- [`packages/client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts)——发送文本并播放返回流的客户端。
 
 -----
 
@@ -47,6 +47,6 @@ TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 pr
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本域只放一个包，是因为注册表是派生状态：引擎只作为 provider 存储的投影存在，另立一个包要么复制这份投影，要么反正还得依赖这个包。渲染器里各厂商的请求预设正是后端原样转发请求体的原因——厂商怪癖属于那里。
+本域只放一个包，是因为注册表是派生状态：引擎只作为 provider 存储的投影存在，另立一个包要么复制这份投影，要么反正还得依赖这个包。客户端里各厂商的请求预设正是后端原样转发请求体的原因——厂商怪癖属于那里。
 
 </details>

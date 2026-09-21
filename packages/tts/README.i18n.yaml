@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/tts/README.md packages/tts/README.zh.md
-README.md: 0ea2e4f6bcbbc0151e0a1a455d362649641da035
-README.zh.md: dfe1fb21c202bd7ac062334e4109bdcd2e128f2f
+README.md: 7fce2bc8fc0c301a813194f61df1dbf2218cc832
+README.zh.md: c33fc78ea5d2f707a4be40bc435be3fffc878af3

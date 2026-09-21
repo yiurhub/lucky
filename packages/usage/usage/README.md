@@ -83,7 +83,7 @@ Both readers build the same `WHERE` clause from the filter (a time range, plus t
 
 ### Cost
 
-`computeCallCost` resolves the model through the merged provider view and reads its catalog rates, accepting both camelCase and snake_case spellings of the cache rates because rows reach the store from more than one source. Every bucket is `tokens × rate / 1_000_000`, formatted to 6 decimals; `totalCostUsd` is the sum of the four formatted parts, not a re-derivation, so the total always equals what the columns show.
+`computeCallCost` resolves the model through the merged provider view and reads its catalog rates, accepting both camelCase and snake_case spellings of the cache rates because rows reach the store from more than one source. Every bucket is `tokens × rate / 1_000_000`, formatted to 6 decimals; `totalCostUsd` is `fmt` of the four parts summed before rounding, not a re-derivation from the rates, so it tracks what the columns show.
 
 </details>
 
@@ -95,7 +95,7 @@ Both readers build the same `WHERE` clause from the filter (a time range, plus t
 - [Usage domain](../README.md) — how this package sits beside the providers, TTS and Live2D domains.
 - [`api/routes/core/usage.ts`](../../api/server/src/routes/core/usage.ts) — `/api/v1/usage/{aggregate,session/:id,request-logs,provider-stats,model-stats,trends}`, the cached wire shapes on top of this store.
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) — the firehose tap that translates dsh's disjoint `TokenUsage` into the row written here.
-- [`providers/providers.ts`](../../providers/providers/src/providers.ts) — the merged view `computeCallCost` prices against.
+- [`providers/index.ts`](../../providers/providers/src/index.ts) — the merged view `computeCallCost` prices against.
 - [`events/index.ts`](../../util/events/src/index.ts) — the bus event dispatched when a row is actually written.
 
 -----

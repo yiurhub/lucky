@@ -10,9 +10,9 @@ English | [中文](README.zh.md)
 
 | Invocation | What boots |
 |---|---|
-| no arguments, or `serve` | `initCoreServices()` (`@lucky/bootstrap`) then `serve()` (`@lucky/api-server`) — the HTTP API on `http://localhost:14521` (`/docs`, `/openapi.json`) plus the embedded dsh web host on dsh's own default port |
+| no arguments, or `serve` | `initCoreServices()` (`@lucky/bootstrap`) then `serve()` (`@lucky/api-server`) — the HTTP API on `http://127.0.0.1:14521` (`/docs`, `/openapi.json`) plus the embedded dsh web host on dsh's own default port |
 | `web` | the same backend, bound to the web application's port (`5173`) as well as the configured one, with the app's document mounted at `/` |
-| anything else (`web`, `plugin`, `--profile`, `--patch`, `--dump-config`) | the dsh command head (`@lucky/boot-cli/head.js`) — `lucky` replaces the `dsh` binary, no lucky service boots, and the composed profile tree owns the process |
+| anything else (`plugin`, `--profile`, `--patch`, `--dump-config`) | the dsh command head (`@lucky/boot-cli/head.js`) — `lucky` replaces the `dsh` binary, no lucky service boots, and the composed profile tree owns the process |
 
 `--dangerously-skip-permissions` and `--permission-mode <default|plan|acceptEdits|bypassPermissions>` apply to both modes; the dispatcher strips that flag pair before deciding, and the arguments that remain reach whichever surface. Inner arguments after the launcher's own flags ride into `ctx.cmdlineArgs` for the profile's app plugins to parse.
 

@@ -9,13 +9,13 @@ import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-pro
 import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@lucky/chat/sse-client.js'
 import type { BubbleMessage } from '@lucky/chat/bubble.js'
 import { getSessionId } from '@lucky/client-runtime/apis/base.js'
-import { getSessionHistory } from '@lucky/client-runtime/apis/sessions.js'
+import { getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
-import { invalidateSettingsCache, connectEvents } from '@lucky/client-runtime/apis/index.js'
+import { connectEvents } from '@lucky/client-runtime/apis/index.js'
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { resumeParkedTurn } from '@lucky/client-runtime/apis/chat.js'
-import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
+import type { ChatMessage, ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { dispatchServerEvent, takePendingApprovalSession } from '@lucky/client-runtime/events/event-handlers.js'
 import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js'
 import { parseHotkey, matchesParsedHotkey } from '@lucky/client-runtime/core/hotkey.js'
@@ -27,6 +27,33 @@ import { warmVoiceAudio } from '@lucky/client-runtime/voice/audio-engine.js'
 import { resolvePreset } from '@lucky/client-runtime/tts/preset.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('pet')
+
+/** Seed the pet's bubble stack from a session's transcript. The store keeps
+ *  only the newest `CHAT_LIMITS.maxMessages`, so the read is the cursor page
+ *  asking for exactly those — the full-transcript route folded and shipped a
+ *  whole conversation (half a megabyte on a modest one) to drop all but the
+ *  tail. */
+async function seedBubbles(
+  sid: string,
+  dispatchChat: (action: { type: 'reset'; messages: ChatMessage[] }) => void,
+): Promise<void> {
+  const { items } = await getSessionMessages(sid, {
+    limit: CHAT_LIMITS.maxMessages,
+    contentMode: 'compact',
+  })
+  dispatchChat({
+    type: 'reset',
+    messages: items.map(m => ({
+      id: m.id || randomUUID(),
+      role: m.role === 'user' && m.kind !== 'agent_notification' ? 'user' : 'ai',
+      text: m.content,
+      createdAt: m.createdAt,
+    })),
+  })
+}
 
 export default function App(): React.JSX.Element {
   const { ui, chat, personas } = useStores()
@@ -529,36 +556,23 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     return connectEvents(
       (event, payload) => { dispatchServerEvent(event, payload) },
-      (err) => { console.warn('[events] stream error:', err.message) },
+      (err) => { log.warn({ message: err.message }, 'stream error') },
     )
   }, [])
 
-  // Active-session changed — user picked a different session in the Sessions
-  // panel and main broadcast `session:active-changed`. Drop the old session's
-  // messages and reload from the new session's checkpoint.
-  //
-  // Invalidate api-client's cached settings so the next /api/v1/chat reads
-  // the new sessionId. session:active-changed can also fire from backend-
-  // internal paths (cron rebind, IPC rebind from flyout) that don't emit
-  // settings:updated, so we can't rely on that broadcast alone.
+  // Active-session changed — user picked a different session and main
+  // broadcast `session:active-changed`. Drop the old session's bubble stack
+  // and seed it from the new session. The followed session itself is the store
+  // bootstrap's (`stores/init.ts` seeds the id off this same event), so this
+  // handler only owns the overlay.
   useEffect(() => {
     const onActiveChanged = async (payload: unknown): Promise<void> => {
       const p = payload as { sessionId?: string } | null
       if (!p?.sessionId) return
-      invalidateSettingsCache()
       try {
-        const messages = await getSessionHistory(p.sessionId)
-        dispatchChat({
-          type: 'reset',
-          messages: messages.map(m => ({
-            id: m.id || randomUUID(),
-            role: m.role === 'user' && m.kind !== 'agent_notification' ? 'user' : 'ai',
-            text: m.content,
-            createdAt: m.createdAt,
-          })),
-        })
+        await seedBubbles(p.sessionId, dispatchChat)
       } catch (e) {
-        console.warn('[session:active-changed] reload failed', e)
+        log.warn({ err: e }, 'reload failed')
       }
     }
     const handler = (_event: string, payload: unknown): void => { void onActiveChanged(payload) }
@@ -617,23 +631,12 @@ export default function App(): React.JSX.Element {
       // confusing "I thought I cleared this" experience.
       try {
         const sid = await getSessionId()
-        if (sid) {
-          const messages = await getSessionHistory(sid)
-          dispatchChat({
-            type: 'reset',
-            messages: messages.map(m => ({
-              id: m.id || randomUUID(),
-              role: m.role === 'user' && m.kind !== 'agent_notification' ? 'user' : 'ai',
-              text: m.content,
-              createdAt: m.createdAt,
-            })),
-          })
-        }
+        if (sid) await seedBubbles(sid, dispatchChat)
       } catch (e) {
         // Empty session is the only valid post-clear state — if the
         // history fetch fails the in-memory reset above already cleared
         // the UI, so just log and move on.
-        console.warn('[chat:clear-history] reload failed', e)
+        log.warn({ err: e }, 'reload failed')
       }
     }
     return bus.on('chat:clear-history', () => { void onClearHistory() })
@@ -650,7 +653,7 @@ export default function App(): React.JSX.Element {
     const onAskReply = async (payload: unknown): Promise<void> => {
       const parsed = AskAnyReplySchema.safeParse(payload)
       if (!parsed.success) {
-        console.warn('[ask] reply invalid:', parsed.error.issues[0]?.message)
+        log.warn({ message: parsed.error.issues[0]?.message }, 'reply invalid')
         return
       }
       const reply: AskAnyReply = parsed.data
@@ -698,7 +701,7 @@ export default function App(): React.JSX.Element {
         const parsed = tool.schema.safeParse(p?.input)
         if (!parsed.success) return
         void tool.invoke(parsed.data).catch((error: unknown) => {
-          console.warn(`[client-tool] ${tool.name} failed`, error)
+          log.warn({ err: error }, `${tool.name} failed`)
         })
       }),
       // Paired completion signal from sse-client's tool_call done branch.
@@ -758,10 +761,11 @@ export default function App(): React.JSX.Element {
   // owns the mirrored turn — the agents window owns the SSE + decision
   // surface; mirrored frames only paint the mascot's bubble overlay.
   useEffect(() => {
-    let sessionId: string | null = null
-    void getSessionId().then((sid) => {
-      sessionId = sid
-    })
+    // The followed session, read from the store the effect re-runs on — an id
+    // captured at mount goes stale the moment a bind moves the session in any
+    // window, which both drops the live turn's frames and lets the frames of
+    // the session the agents window is still on paint here.
+    const sessionId = uiState.settings?.sessionId ?? null
     const offMirror = onShellEvent('chat:mirror-chunk', (payload) => {
       const p = payload as {
         sessionId?: string
@@ -778,7 +782,7 @@ export default function App(): React.JSX.Element {
       offMirror()
       offMirrorUser()
     }
-  }, [dispatchChat])
+  }, [dispatchChat, uiState.settings?.sessionId])
 
   // Tool bubble tracking: tool_start records which message ID the
   // tool owns; tool_end appends the result to that specific message.

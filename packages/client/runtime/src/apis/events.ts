@@ -1,5 +1,19 @@
 import { getApiBaseUrl, getSessionId } from './base'
 
+/** The server-event socket's URL, resolved off the backend's own address.
+ *
+ *  Derive it — never spell the host out. A hardcoded `ws://127.0.0.1:14521`
+ *  is wrong the moment the backend is pointed elsewhere (the desktop's
+ *  `apiBaseUrl` is exactly that switch), and wrong on this origin the moment
+ *  the port moves: the socket then silently connects to nothing. */
+export async function eventsSocketUrl(opts?: { sessionFilter?: boolean }): Promise<string> {
+  const wsBase = (await getApiBaseUrl()).replace(/^http/, 'ws')
+  const sid = opts?.sessionFilter === false ? '' : await getSessionId().catch(() => '')
+  return sid
+    ? `${wsBase}/api/v1/chat/events?sessionId=${encodeURIComponent(sid)}`
+    : `${wsBase}/api/v1/chat/events`
+}
+
 /** Open the server-event WebSocket stream. Reconnects with back-off on
  *  close / error. No polling, no fetch overhead — single persistent
  *  socket. */
@@ -35,19 +49,12 @@ export function connectEvents(
 
   const connect = async (): Promise<void> => {
     if (closed || signal?.aborted) return
-    const base = await getApiBaseUrl()
-    const wsBase = base.replace(/^http/, 'ws')
-    // Tag the socket with sessionId so the backend's per-client filter can
-    // drop events scoped to other sessions (a cron/task result must not land
-    // here as an "agent reply"). Without it the server logs clientSessionId:
-    // null and forwards everything. `sessionFilter: false` opts out — the
-    // agents panel spans many agent sessions and filters client-side instead.
-    const sid = opts?.sessionFilter === false ? '' : await getSessionId().catch(() => '')
-    const url = sid
-      ? `${wsBase}/api/v1/chat/events?sessionId=${encodeURIComponent(sid)}`
-      : `${wsBase}/api/v1/chat/events`
-
-    const ws = new WebSocket(url)
+    // Tagged with sessionId so the backend's per-client filter can drop events
+    // scoped to other sessions (a cron/task result must not land here as an
+    // "agent reply"); without it the server logs clientSessionId: null and
+    // forwards everything. `sessionFilter: false` opts out — the agents panel
+    // spans many agent sessions and filters client-side instead.
+    const ws = new WebSocket(await eventsSocketUrl(opts))
     socket = ws
     ws.onmessage = (ev: MessageEvent): void => {
       try {

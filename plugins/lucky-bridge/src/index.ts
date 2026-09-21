@@ -81,6 +81,23 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       kind: 'exact',
       path: ROUTE,
       handler: (req: IncomingMessage, res: ServerResponse) => {
+        // On dsh's own web server, so it takes dsh's fence like every route
+        // under /api: the connection gate 403s a foreign Host/Origin and 401s
+        // a caller with no browser session cookie. The value here is a pending
+        // navigation id, but a route that answers a page the user never opened
+        // is not one to leave open.
+        const gate = ctx.get('connection') as
+          | { requestRejection(request: IncomingMessage): number | undefined }
+          | undefined
+        if (gate === undefined) {
+          reply(res, 503, { error: 'connection gate unavailable' })
+          return
+        }
+        const rejection = gate.requestRejection(req)
+        if (rejection !== undefined) {
+          reply(res, rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' })
+          return
+        }
         if (req.method !== 'GET') {
           reply(res, 405, { error: 'method not allowed' })
           return

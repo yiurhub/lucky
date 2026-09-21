@@ -8,7 +8,11 @@
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, net, protocol } from 'electron'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('web-document')
 
 /** The scheme every window's document comes from. */
 const APP_SCHEME = 'lucky-app'
@@ -38,7 +42,7 @@ export function appUrl(query: Record<string, string>, entry?: string): string {
 /** Register the app scheme and its handler. Must run after `app` is ready. */
 export function registerAppProtocol(): void {
   protocol.handle(APP_SCHEME, request => serveAppDocument(request))
-  log.info(`[app-protocol] ${APP_SCHEME}://${APP_HOST}/ → ${webDistRoot()}`)
+  log.info(`${APP_SCHEME}://${APP_HOST}/ → ${webDistRoot()}`)
 }
 
 /** Serve one request from the built web tree. No injection: the client reads

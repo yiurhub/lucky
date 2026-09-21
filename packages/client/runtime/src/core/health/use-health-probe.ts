@@ -23,7 +23,7 @@ export function useHealthProbe(): void {
     const base = apiBaseUrl
     // Empty baseUrl → immediately mark offline, no fetch, no polling.
     if (!base.trim()) {
-      dispatchHealth({ type: 'resolved', state: 'offline', baseUrl: '' })
+      dispatchHealth({ type: 'resolved', state: 'offline', baseUrl: '', hostReady: false })
       return
     }
 
@@ -37,7 +37,7 @@ export function useHealthProbe(): void {
       dispatchHealth({ type: 'probing', baseUrl: base })
       const res = await probeHealth(base)
       if (isCancelled()) return
-      dispatchHealth({ type: 'resolved', state: res.state, baseUrl: base })
+      dispatchHealth({ type: 'resolved', state: res.state, baseUrl: base, hostReady: res.hostReady })
       // Chase a down/degraded backend fast; ease off once live.
       timer = window.setTimeout(() => { void run() }, res.state === 'live' ? POLL_LIVE_MS : POLL_NOT_LIVE_MS)
     }

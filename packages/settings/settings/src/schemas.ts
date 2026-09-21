@@ -391,11 +391,10 @@ export const LuckyConfigSchema = z.object({
   /** Default selections. Empty `primary` means "not chosen yet" — the
    *  agent layer treats this as "no default, prompt the user". */
   defaults: z.object({
-    /** Optional fallback chain ("provider/modelId" ids) tried in order when
-     *  the primary fails with an auth / rate-limit / overflow / breaker-open
-     *  error (hermes `_fallback_chain` parity). The session model override
-     *  replaces the primary; the fallback list stays global. */
-    model: z.object({ primary: z.string(), fallback: z.array(z.string()).optional() }),
+    // No `model` here: the global default model is dsh's own
+    // (`ctx.agentDefaultModel`, the agent-default-model settings section), and
+    // lucky keeps no copy of it. Every reader goes through
+    // `getGlobalDefaultModel()`; every writer through dsh's `saveSelection`.
     /** TTS selection in "provider/model" format */
     tts: z.object({ primary: z.string() }),
     /** Working directory a conversation with no cwd of its own mounts into

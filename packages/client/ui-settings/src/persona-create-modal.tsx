@@ -15,6 +15,9 @@ import { listLive2dModels } from '@lucky/client-runtime/core/api-client.js'
 import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { createPersona, setPersonaAvatar, updatePersona } from '@lucky/client-runtime/apis/personas.js'
 import type { ClickAction, Persona, ModelInfo } from '@lucky/contracts/types.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('persona')
 
 interface Props {
   open: boolean
@@ -1060,7 +1063,7 @@ function ModelPreview({
         }
         measure()
       } catch (e) {
-        console.warn('[persona] model preview failed:', url, e)
+        log.warn({ url, err: e }, 'model preview failed')
         if (isAlive()) setFailed(true)
       }
     })()

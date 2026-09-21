@@ -9,6 +9,9 @@ import { ERROR_CODES, type ErrorCode } from '@lucky/client-runtime/utils/error-c
 import { getErrorCopy } from '@lucky/client-runtime/utils/error-titles.js'
 import { AskAnyRequestSchema, type AskAnyRequest, type AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('chat')
 
 let activeAbort: AbortController | null = null
 
@@ -23,19 +26,19 @@ export function wasLastStreamInterrupted(): boolean {
 }
 
 /**
- * Open the OS ask window. Logs every call so a user hitting "ask window
- * doesn't appear" can confirm the trigger fired; absence in the console
- * means the chunk never matched our detection shape.
+ * Open the OS ask window. Logs the call at debug so a user hitting "ask
+ * window doesn't appear" can confirm the trigger fired; absence with debug
+ * on means the chunk never matched our detection shape.
  *
  * Raw args come from the agent's interrupt stream and may carry values
  * Electron's structured-clone can't serialise. JSON round-trip strips them
  * while preserving the plain string / string[] / boolean fields we need.
  *
  * Validates against the shared Zod schema: a malformed interrupt chunk
- * is dropped with a console warn instead of opening an empty window.
+ * is dropped with a warn instead of opening an empty window.
  */
 function openAsk(req: AskAnyRequest): void {
-  console.log('[ask] open', req)
+  log.debug({ req }, 'open')
   const safe = JSON.parse(JSON.stringify(req)) as AskAnyRequest
   if (shell !== null) void shell.ask.open(safe)
 }
@@ -368,7 +371,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
               reason: conf?.reason ?? conf?.description ?? '',
               diff: conf?.diff,
             })
-            .catch((e: unknown) => { console.warn('[approval] open failed:', e) })
+            .catch((e: unknown) => { log.warn({ err: e }, 'open failed') })
           return
         }
 
@@ -378,7 +381,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
           const d = frame.data as { questions?: unknown } | undefined
           const parsed = AskAnyRequestSchema.safeParse({ questions: d?.questions ?? [] })
           if (parsed.success) openAsk(parsed.data)
-          else console.warn('[ask] frame invalid:', parsed.error.issues[0]?.message)
+          else log.warn({ message: parsed.error.issues[0]?.message }, 'frame invalid')
           return
         }
       },

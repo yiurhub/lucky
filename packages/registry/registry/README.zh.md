@@ -101,7 +101,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 | `official` | mcp | `{baseUrl}/v0/servers`——分页，保留 `isLatest`，最多四页、每页五十条 |
 | `catalog` | mcp | 对 `BUILTIN_MCP_ENTRIES` 的内存过滤 |
 | `presets` | provider | 对内置预设及其精选模型列表的内存搜索 |
-| `modelsdev`、`openai`、`anthropic` | provider | 不返回任何命中——provider 目录搜索在前端针对已抓取的转储执行 |
+| `modelsdev`、`openai`、`anthropic` | provider | 不返回任何命中——provider 路由用 `fetchCatalogCached` 抓取每个来源的转储，并在那里用 `searchCatalog` 过滤，从不走 `search` |
 
 ### MCP spec 推导
 
@@ -131,7 +131,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 这些限制界定了路由器何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
-- **provider 搜索按设计被拆到两个进程**—— `openai` 与 `anthropic` 来源自身没有可搜索的索引，models.dev 目录则是一份由前端搜索的转储，因此这三个适配器按设计不对扇出贡献任何命中：provider 来源的目录由 provider 路由的 `fetchCatalogCached` 逐来源读取，而不走 `search`。因此后端的 `search('provider', …)` 调用只会看到预设，两个半场之间没有任何地方做对账。
+- **provider 搜索按设计被拆到两个进程**—— `openai` 与 `anthropic` 来源自身没有可搜索的索引，models.dev 目录则是一份由 provider 路由在后端抓取并过滤的转储，因此这三个适配器按设计不对扇出贡献任何命中：provider 来源的目录由 provider 路由的 `fetchCatalogCached` 逐来源读取、由其 `searchCatalog` 过滤，而不走 `search`。因此后端的 `search('provider', …)` 调用只会看到预设，两个半场之间没有任何地方做对账。
 - **没有结果缓存**——每次调用都以 15 秒的每来源预算重新查询所有启用来源；缓慢或受限的来源每次搜索都要重新付出代价，也没有可回退的最近可用清单。
 - **失败只报告、不重试**——出错或超时的来源要么贡献一条错误字符串、要么什么都不贡献；调用方得到的是部分清单，没有任何按来源的完整性信号。
 - **查重只看信任度**——同为相同信任度的重复项中，最先落定的结果胜出，因此一个命中的产出方可能在不同调用之间变化。

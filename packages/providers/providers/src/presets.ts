@@ -30,7 +30,7 @@ import type { Provider } from '@lucky/settings'
 
 export interface ProviderPreset {
   /** Slug; doubles as the `config.models.providers` key and the provider half
-   *  of `defaults.model.primary` (`"<id>/<modelId>"`). */
+   *  of a `"<id>/<modelId>"` model id. */
   id: string
   /** Display name for the picker row. */
   name: string

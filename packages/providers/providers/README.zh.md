@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-所有消费方都通过合并视图读取 provider 与模型，而不是直接读文件：dsh 循环解析某个 session 的模型、chat 路由解析主模型、TTS 注册表构建引擎、用量账本解析模型价格、设置控制台渲染列表——全部来自 `getEffectiveProviders()` / `getEffectiveModelConfig()`。写入方向相反：`addProvider` / `updateProvider` / `deleteProvider` 更新内存存储，并把该行投影到 settings 区段与凭据存储，这正是 dsh 原生 Models 页面渲染和编辑的内容。
+所有消费方都通过合并视图读取 provider 与模型，而不是直接读文件：dsh 循环解析某个 session 的模型、chat 路由读取全局默认模型、TTS 注册表构建引擎、用量账本解析模型价格、设置控制台渲染列表——全部来自 `getEffectiveProviders()` / `getEffectiveModelConfig()`。写入方向相反：`addProvider` / `updateProvider` / `deleteProvider` 更新内存存储，并把该行投影到 settings 区段与凭据存储，这正是 dsh 原生 Models 页面渲染和编辑的内容。
 
 ### 何时选择
 
@@ -48,6 +48,7 @@ kind: "package-reference"
 ### 本包提供什么
 
 - **合并视图。** `getEffectiveProviders()` 按 key 合并 `config.json` 种子 → 内存存储（胜出）→ 宿主 adapter 自带路由（只读行，仅在没有任何 seed/local 行遮蔽该 id 时加入）。每一行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单个模型行，并报告它来自哪个 provider 与哪个来源。
+- **全局默认模型。** `getGlobalDefaultModel()` 读取 dsh 自己的 `agentDefaultModel` 选择（即 `agent-default-model` settings 区段，返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经由 dsh 的 `saveSelection` 移动它 —— 与 dsh 模型选择器调用的是同一个方法。lucky 不保留任何副本：选择器、健康行与未绑定 session 的回合都读这一个访问器，因此三者不可能各说各话。
 - **绝不发明容量。** 模型行只报告 provider 配置里声明过的容量，没声明的就是没有，默认值留给 dsh——它的 pi-ai 区段自己解析（`defaultContextWindow` / `defaultMaxTokens`）。消费方有数就读数（各路由本就写了 `?? 0` / `?? null` 兜底），控制台的容量框则保持为空，而不是显示一个人为填的数。遗留协议写法（`anthropic-messages`、`openai`、`ollama`）在此处别名到 cc-switch 词汇表，迁移前的行因此继续可用。
 - **带写穿的 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 通过 `ProvidersRecordSchema` 解析载荷（输入非法抛 `ZodError`，重复 id 抛 `Provider "x" already exists`），提交到内存、通知监听者，然后投影到区段 + 凭据存储。`deleteProvider(name)` 会移除区段中的对应行。
 - **变更通知。** `providersVersion()` 是单调递增的变更计数器，API 缓存把它折进缓存键（遗留的文件 mtime 随 `providers.json` 一起消失）；`onStoreChange(cb)` 同时订阅程序化写入与 Models 页面桥接带来的变更。
@@ -172,7 +173,6 @@ Volcengine 路径是一次用账号 AccessKey 对签名的控制面 OpenAPI 调�
 
 本开发备注是维护者的工作上下文，明确非权威——已发布的行为与限制以上文各节与代码为准。
 
-- `providers.ts` 的模块头注释仍写着 models.dev 目录「每次请求都重新抓取——无缓存」；而路由实际使用的是 `fetchCatalogCached`（1 小时 TTL、单飞），该注释已过时。
 - 投影是脆弱的一半：新增模型字段必须经由 `chatRows` 写出、再由 `adoptProfile` 读回，不能只存在于 lucky 自己的 schema 里——投影跳过的字段会在下次冷启动时静默丢失。投影从不写入的 provider 级字段（icon/category/website）仍在采纳时从内存重新附上。
 - `effort` 往返及其一次性修复的存在，是为了让存储的声明与投影保持同步；改动 `EFFORT_LEVELS` 或 `effortDeclaration` 时，应顺带确认该修复仍然收敛。
 

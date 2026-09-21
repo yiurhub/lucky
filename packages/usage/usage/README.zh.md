@@ -83,7 +83,7 @@ kind: "package-reference"
 
 ### 成本
 
-`computeCallCost` 通过合并 provider 视图解析模型并读取其目录费率，同时接受缓存费率的 camelCase 与 snake_case 两种写法，因为到达存储的行来自不止一个来源。每个桶是 `tokens × rate / 1_000_000`，格式化为 6 位小数；`totalCostUsd` 是四部分格式化结果之和，而不是重新推导，因此总数始终等于各列展示的值。
+`computeCallCost` 通过合并 provider 视图解析模型并读取其目录费率，同时接受缓存费率的 camelCase 与 snake_case 两种写法，因为到达存储的行来自不止一个来源。每个桶是 `tokens × rate / 1_000_000`，格式化为 6 位小数；`totalCostUsd` 是先求和再格式化的四部分结果，而不是从费率重新推导，因此它跟随各列展示的值。
 
 </details>
 
@@ -95,7 +95,7 @@ kind: "package-reference"
 - [Usage 域](../README.md)——本包与 providers、TTS、Live2D 域之间的关系。
 - [`api/routes/core/usage.ts`](../../api/server/src/routes/core/usage.ts)——`/api/v1/usage/{aggregate,session/:id,request-logs,provider-stats,model-stats,trends}`，本存储之上的缓存线上形状。
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts)——把 dsh 互斥口径的 `TokenUsage` 翻译成这里所写行的 firehose tap。
-- [`providers/providers.ts`](../../providers/providers/src/providers.ts)——`computeCallCost` 计价所依据的合并视图。
+- [`providers/index.ts`](../../providers/providers/src/index.ts)——`computeCallCost` 计价所依据的合并视图。
 - [`events/index.ts`](../../util/events/src/index.ts)——行确实写入时派发的事件总线事件。
 
 -----

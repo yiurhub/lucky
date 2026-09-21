@@ -33,6 +33,9 @@ import { useDragWindow } from '@lucky/ui-primitives'
 const ApprovalDiff = lazy(() => import('./approval-diff'))
 import { ApprovalRequestSchema, type ApprovalRequest, type ApprovalOption } from '@lucky/contracts/approval-config.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import createLog from '@lucky/client-runtime/logging.js'
+
+const log = createLog('approval')
 
 // ─── Structured args rendering ─────────────────────────────────────────
 // Tool args arrive as an opaque object. Render them as typed rows instead
@@ -228,7 +231,7 @@ export function ApprovalWindow(): React.JSX.Element {
       if (cancelled || !p) return
       const parsed = ApprovalRequestSchema.safeParse(p)
       if (!parsed.success) {
-        console.warn('[approval] getPending invalid:', parsed.error.issues[0]?.message)
+        log.warn({ message: parsed.error.issues[0]?.message }, 'getPending invalid')
         return
       }
       setReq(parsed.data)
@@ -238,7 +241,7 @@ export function ApprovalWindow(): React.JSX.Element {
     const off = onShellEvent('approval:request', (payload) => {
       const parsed = ApprovalRequestSchema.safeParse(payload)
       if (!parsed.success) {
-        console.warn('[approval] request invalid:', parsed.error.issues[0]?.message)
+        log.warn({ message: parsed.error.issues[0]?.message }, 'request invalid')
         return
       }
       setReq(parsed.data)
@@ -323,7 +326,7 @@ export function ApprovalWindow(): React.JSX.Element {
     if (option) reply.option = option
     shellRef.current?.classList.add('is-closing')
     window.setTimeout(() => {
-      void shell?.approval.reply(reply).catch((e: unknown) => { console.warn('[approval] reply IPC failed:', e) })
+      void shell?.approval.reply(reply).catch((e: unknown) => { log.warn({ err: e }, 'reply IPC failed') })
     }, EXIT_MS)
   }
 
@@ -342,6 +345,9 @@ export function ApprovalWindow(): React.JSX.Element {
         onClose={() => { decide('deny') }}
         bodyClassName="approval-body"
         className="approval-shell"
+        // The titlebar is the verdict window's drag handle + reject-X —
+        // shell-only. A browser tab draws its own chrome.
+        showTitlebar={shell !== null}
       >
         {req ? (
           <>

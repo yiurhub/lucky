@@ -25,7 +25,7 @@ Use `@lucky/session` whenever a module reads or mutates a conversation. It gives
 <a id="use-this-package"></a>
 ## Use this package
 
-Import it by name from the session and chat routes, bootstrap, the persona service and the desktop. Subpath imports (`@lucky/session/config.js`) reach a module directly; the barrel reaches the route-facing set.
+Import it by name from the session and chat routes, bootstrap, the persona service, the dsh driver and the client runtime. Subpath imports (`@lucky/session/config.js`) reach a module directly; the barrel reaches the route-facing set.
 
 ### When to choose it
 
@@ -33,7 +33,7 @@ Use it when a module needs a session's metadata, its transcript, its stats or it
 
 ### What session gives you
 
-- **Lifecycle.** `createSession` (idempotent — a re-create returns the existing config without clobbering `createdAt`), `getSession`, `getOrCreateSession`, `listSessions`, `patchSession`, `deleteSession(id, caller)`, `resetSession`, `setSessionTitle`, `setSessionModel`, `setSessionEffort`, `setSessionCwd` / `getSessionCwd` / `clearSessionCwd`, `isArchived`, and `invalidateCacheFor`. `splitModelId` and `resolveSessionCwd` on `config.js` are the two helpers the routes import directly.
+- **Lifecycle.** `createSession` (idempotent — a re-create returns the existing config without clobbering `createdAt`), `getSession`, `getOrCreateSession`, `listSessions`, `patchSession`, `deleteSession(id, caller)`, `resetSession`, `setSessionTitle`, `setSessionModel`, `setSessionEffort`, `setSessionCwd` / `getSessionCwd` / `clearSessionCwd`, `isDeleted`, and `invalidateCacheFor`. `splitModelId` and `resolveSessionCwd` on `config.js` are the two helpers consumers import directly — the dsh driver splits a model id, the config route resolves a working directory.
 - **Transcripts.** `loadFullMessages` (the current surface — the post-replacement view), `loadAllHistoricalMessages` (the append-origin transcript, whose usage rides the assistant rows and is therefore immutable across compaction), `loadArchivedMessages` and `loadArchivedMessagePage` (cursor- or anchor-paged windows), `sliceMessagePage` (the shared paging rule), `getFirstUserPrompt` and the pure `deriveFirstPrompt`.
 - **Stats.** `computeSessionStats` (dsh's own projections — cumulative provider-reported token usage, context pressure and the trajectory-kind counts — plus a cost derived from the model's cost table), `sessionReasoning` (the bound model's dsh effort ids and its resolved default), and `aggregateUsage` on `stats.js` (sums every assistant row's usage fields).
 - **The contract.** `SessionConfigSchema` / `SessionConfig`, `SessionMessage`, `SessionAttachment`, `SessionStats`, `TrajectoryKind`, `MessagePage`, `SessionListItem`, and `estimateTokens`; `countTokens`, `countTokensAll` and gpt-tokenizer's own `gptCountTokens` from `token.js`.
@@ -140,6 +140,6 @@ These limits define when the facade needs special care. They are current package
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The package is mid-migration by construction: the transcript readers and the config fold are dsh-native, while the per-message mutation trio and parts of the read-state tracker are leftovers of the removed checkpoint store, kept so their callers compile. The open question is whether per-message delete/truncate/replace should be re-expressed as a surface replace through dsh's compaction transaction, or whether the console should stop offering those actions. `src/sessions.ts` is a compatibility shim whose header comment still names a module layout that no longer exists — worth deleting once no caller imports the old path.
+The package is mid-migration by construction: the transcript readers and the config fold are dsh-native, while the per-message mutation trio and parts of the read-state tracker are leftovers of the removed checkpoint store, kept so their callers compile. `src/sessions.ts` is a compatibility shim whose header comment still names a module layout that no longer exists.
 
 </details>

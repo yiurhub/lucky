@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The session family owns the conversation data surface: the facade over dsh's session log (lifecycle, transcripts, stats) and the shapes, zod schemas and token counting the API routes and the desktop both import. Use `session/` when a module reads or mutates a conversation or needs one of those shapes. The log itself is dsh's and lives under the dsh home; the fields the log cannot carry ride `~/.lucky/config.json` maps, so nothing in this family is a store of its own.
+The session family owns the conversation data surface: the facade over dsh's session log (lifecycle, transcripts, stats) and the shapes, zod schemas and token counting the API routes and the client runtime both import. Use `session/` when a module reads or mutates a conversation or needs one of those shapes. The log itself is dsh's and lives under the dsh home; the fields the log cannot carry ride `~/.lucky/config.json` maps, so nothing in this family is a store of its own.
 
 ## Table of Contents
 
@@ -47,6 +47,6 @@ Start with the package README, then the monorepo guide for which stores live whe
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The family has one package because a capability owns its contract: the shapes the routes serve and the desktop renders must not be declared twice. It is mid-migration by construction — the readers and the config fold are dsh-native, while the per-message mutation trio and parts of the post-compact tracker are leftovers of the removed checkpoint store, kept so their callers compile. Whether those become a real surface-replace path through dsh's compaction transaction is the open question.
+The family has one package because a capability owns its contract: the shapes the routes serve and the client renders must not be declared twice. It is mid-migration by construction — the readers and the config fold are dsh-native, while the per-message mutation trio and parts of the post-compact tracker are leftovers of the removed checkpoint store, kept so their callers compile.
 
 </details>

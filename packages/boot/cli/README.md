@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package when `lucky` must stand in for the `dsh` binary: boot the web profile, manage a profile's plugins, or print a composed profile tree. `runHead(argv)` parses the launcher's own flags and then hands everything after them to the booted tree verbatim, where the profile's app plugins parse their own flag families and print their own help. It boots no lucky service — no config, no HTTP API, no agent — because on this path the profile's composed tree owns the process. The launcher modules themselves are not importable (dsh's bin bundles them into hash-named lib chunks), so this package globs those chunks and re-exports them behind one entry.
+Use this package when `lucky` must stand in for the `dsh` binary: boot the web profile, manage a profile's plugins, or print a composed profile tree. `runHead(argv)` parses the launcher's own flags and then hands everything after them to the booted tree verbatim, where the profile's app plugins parse their own flag families and print their own help. It boots no lucky service — no config, no HTTP API, no agent — because on this path the profile's composed tree owns the process. The launcher modules themselves are not importable (dsh's bin bundles them into hash-named lib chunks), so this package globs those chunks and loads the one exporting the name it needs, behind one entry.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Use this package when `lucky` must stand in for the `dsh` binary: boot the web p
 <a id="use-this-package"></a>
 ## Use this package
 
-`runHead(argv)` is the whole surface. The process dispatcher in `apps/server/src/index.ts` strips the permission flag pair, and if what remains is neither empty nor `serve`, passes it here.
+`runHead(argv)` is the whole surface. The process dispatcher in `apps/server/src/index.ts` strips the permission flag pair, and if what remains is neither empty nor one of its own service tokens (`serve`, `web`), passes it here.
 
 ### When to choose it
 
@@ -37,7 +37,7 @@ Use it when the invocation is a dsh launcher one — `web`, `plugin`, `--profile
 - **`parseLuckyArgs(argv)`** — the grammar on its own, returning `LuckyInvocation` (`{ mode: 'profile' | 'plugin' | 'dump-config', … }`) for callers that want to inspect rather than run.
 - **The launcher grammar** as the dsh bin defines it:
   - `lucky --profile <name> [--patch <path>…] [args…]` — boot a profile, applying each `--patch` overlay after the profile's own layer.
-  - `lucky web […]` — a hardcoded alias for `--profile web`, with its own `--patch` / `--dump-config` pair.
+  - `lucky web […]` — a hardcoded alias for `--profile web`, with its own `--patch` / `--dump-config` pair. The process entry shadows this token (it means lucky's own web head there), so the alias is reachable only through `parseLuckyArgs`.
   - `lucky --dump-config` / `--dump-default-config` — print the composed tree (with or without the user layer and `--patch` overlays) and exit without booting. Mutually exclusive, and neither takes app arguments.
   - `lucky plugin --profile <name> <pnpm args…>` — forward to pnpm inside the profile directory.
 

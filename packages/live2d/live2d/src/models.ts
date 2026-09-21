@@ -52,8 +52,9 @@ async function walk(rootDir: string, currentDir: string): Promise<string | null>
  *  Rejects anything that escapes it — the value comes from a persona file. */
 function modelRoot(value: string): string | null {
   const root = join(LIVE2D_DIR, value)
-  // `join` already collapses `..`, so containment is a plain prefix test.
-  return root.startsWith(LIVE2D_DIR) ? root : null
+  // `join` already collapses `..`, so containment is the root plus a separator —
+  // a bare prefix would let a sibling sharing it (`live2d-backup`) through.
+  return root === LIVE2D_DIR || root.startsWith(LIVE2D_DIR + sep) ? root : null
 }
 
 /** The manifest a `live2d_model` value resolves to, relative to the model root. */

@@ -12,9 +12,12 @@ import { SessionId, type Session as SessionType, type SessionEvent } from '@deep
 import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-questions'
+// Type-only, load-bearing: the `permission/preset` SessionEvent this module
+// switches on rides the presets package's declaration merge.
+import type {} from '@deepseek-ai/dsh-permission-presets'
 import logger from '@lucky/util-core/logger.js'
-import { loadConfig, getDefaultCwd } from '@lucky/settings/store.js'
-import { getEffectiveModelConfig } from '@lucky/providers'
+import { getDefaultCwd } from '@lucky/settings/store.js'
+import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers'
 import { dispatch, EVENTS } from '@lucky/events'
 import { writeUsageRow } from '@lucky/usage/store.js'
 import { computeCallCost } from '@lucky/usage/cost.js'
@@ -102,7 +105,9 @@ async function agentOptionsFor(sid: string): Promise<AgentOptions> {
     /* session fold unreadable — the global default stands */
   }
   try {
-    const modelId = loadConfig().defaults.model.primary
+    // dsh's own global default, through the one accessor — a session with no
+    // bound model follows it, exactly as dsh's own selector would.
+    const modelId = getGlobalDefaultModel()
     const cfg = getEffectiveModelConfig(modelId)
     const bare = modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId
     if (cfg?.provider && bare) return { provider: cfg.provider, model: bare }
@@ -215,6 +220,16 @@ async function composePreset(
  *  binding the character card's prompt section reads. The persona bind skips a
  *  session that already carries one. A twin created through dsh's own session
  *  seam therefore gets established here. */
+/** The session's own `approval/policy` override, read through dsh's own
+ *  service (`ApprovalService.overrideOf`) — the fold is dsh's, so a lucky copy
+ *  could only drift from it. */
+function approvalPolicyOf(ctx: Context, session: SessionType): string | undefined {
+  const approval = ctx.get('approval') as
+    | { overrideOf(target: SessionType): string | undefined }
+    | undefined
+  return approval?.overrideOf(session)
+}
+
 function establish(sid: string, session: SessionType, opts: { unattended?: boolean }): void {
   if (opts.unattended) setApprovalPolicy(session, 'never')
   void import('@lucky/persona')
@@ -286,6 +301,14 @@ export async function ensureDshAgent(
     // A twin this module never created (dsh's own session seam, the web UI)
     // never passed the establishment writes below — apply them here.
     if (!handles.has(sid)) establish(sid, existing.session, opts)
+    // A session this process has already driven still has to honour a caller
+    // that wants it unattended only now (a gateway instance switched over): the
+    // policy is durable log state, and `establish` above has already run. Only
+    // written when the log does not carry it, so the check costs a fold and
+    // never appends an event per turn.
+    if (opts.unattended && approvalPolicyOf(ctx, existing.session) !== 'never') {
+      setApprovalPolicy(existing.session, 'never')
+    }
     return existing
   }
   if (existing) {

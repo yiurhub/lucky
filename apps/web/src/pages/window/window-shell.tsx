@@ -4,9 +4,10 @@
 // (not `-webkit-app-region: drag`) so it works on Windows where
 // `modal-panel` z-order breaks the native drag region.
 //
-// When the OS draws its own title bar (frame: true), the in-window
+// When the OS draws its own title bar (frame: true) or no shell wraps the
+// document at all (a browser tab has its own chrome), the in-window
 // `Titlebar` is suppressed via `showTitlebar={false}` — the body sits
-// directly under the OS-drawn title bar without leaving a visual gap.
+// directly under that chrome without leaving a visual gap.
 
 import type { ReactNode } from 'react'
 import { Titlebar } from '@lucky/ui-primitives'

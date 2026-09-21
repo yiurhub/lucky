@@ -9,6 +9,15 @@ export interface HealthProbeResult {
   state: HealthState
   /** HTTP status when one was reached, or 0 for transport errors. */
   httpStatus: number
+  /** Whether the dsh host the SESSION reads need has settled.
+   *
+   *  `live` says the backend answers; it does NOT say a session can be read.
+   *  The HTTP listener binds before the boot phases run, so a session route
+   *  reached in that window finds no log and reports the session missing —
+   *  `/bind` answers 404 for a session that exists. A client that lists or
+   *  switches sessions waits for THIS. `pending` covers both "still booting"
+   *  and "this backend is too old to say", which are the same instruction. */
+  hostReady: boolean
 }
 
 /** One-shot health probe against the configured backend.
@@ -20,7 +29,7 @@ export interface HealthProbeResult {
  *  Never throws — callers can treat the return value as a verdict. */
 export async function probeHealth(baseUrl: string, signal?: AbortSignal): Promise<HealthProbeResult> {
   const trimmed = baseUrl.trim()
-  if (!trimmed) return { state: 'offline', httpStatus: 0 }
+  if (!trimmed) return { state: 'offline', httpStatus: 0, hostReady: false }
   const ctrl = new AbortController()
   const timer = window.setTimeout(() => { ctrl.abort() }, HEALTH_PROBE_TIMEOUT_MS)
   // Chain any caller signal into our controller so a parent abort
@@ -36,12 +45,13 @@ export async function probeHealth(baseUrl: string, signal?: AbortSignal): Promis
       signal: ctrl.signal,
       headers: { Accept: 'application/json' },
     })
-    if (!res.ok) return { state: 'offline', httpStatus: res.status }
-    const body = (await res.json()) as { status?: string; agent?: string }
-    if (body.agent === 'ready') return { state: 'live', httpStatus: res.status }
-    return { state: 'degraded', httpStatus: res.status }
+    if (!res.ok) return { state: 'offline', httpStatus: res.status, hostReady: false }
+    const body = (await res.json()) as { status?: string; agent?: string; host?: string }
+    const hostReady = body.host === 'ready'
+    if (body.agent === 'ready') return { state: 'live', httpStatus: res.status, hostReady }
+    return { state: 'degraded', httpStatus: res.status, hostReady }
   } catch {
-    return { state: 'offline', httpStatus: 0 }
+    return { state: 'offline', httpStatus: 0, hostReady: false }
   } finally {
     window.clearTimeout(timer)
     if (signal) signal.removeEventListener('abort', onCallerAbort)

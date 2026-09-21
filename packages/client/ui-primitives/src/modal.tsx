@@ -152,6 +152,9 @@ interface ModalProps {
    *  Lands on the portaled backdrop — a JSX wrapper around <Modal> is
    *  NOT an ancestor of the portaled overlay and can't key styles. */
   dataPhase?: string
+  /** Extra class on the dialog element — the hook a caller needs to pin a
+   *  dialog's own size (ModalShell has taken one all along; this passes it). */
+  shellClassName?: string
   onConfirm: () => void
   onClose: () => void
 }
@@ -169,6 +172,7 @@ export function Modal({
   noEnterSubmit = false,
   error,
   dataPhase,
+  shellClassName,
   onConfirm,
   onClose,
 }: ModalProps): React.JSX.Element | null {
@@ -181,6 +185,7 @@ export function Modal({
       noEnterSubmit={noEnterSubmit}
       error={error}
       backdropDataPhase={dataPhase}
+      {...(shellClassName === undefined ? {} : { shellClassName })}
     >
       <header className="ui-modal-head">
         <h2 className="ui-modal-title">{title}</h2>

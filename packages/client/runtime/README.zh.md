@@ -1,5 +1,5 @@
 ---
-description: "桌面渲染层的应用层：后端 API 客户端、各 store、事件总线、TTS/语音引擎，以及每个 Lucky 窗口共用的横切辅助。"
+description: "各窗口的应用层：后端 API 客户端、各 store、事件总线、TTS/语音引擎，以及每个 Lucky 窗口共用的横切辅助。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 HTTP 面（经由 preload 桥，因此每次调用都是 main → backend 而非 renderer → backend）；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores.js`，某个路由用 `@lucky/client-runtime/apis.js` —— 绝不伸手去够别的窗口的文件。
+`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 HTTP 面 —— 对页面自身 origin 直接 `fetch`，因此同一个调用在浏览器标签页与桌面窗口里都成立；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores/index.js`，常用路由用 `@lucky/client-runtime/apis/index.js` —— 绝不伸手去够别的窗口的文件。
 
 ## Table of Contents
 
@@ -26,29 +26,30 @@ kind: "package-reference"
 ## Use this package
 
 ```ts
-import { useStores, useChatActions } from '@lucky/client-runtime/stores.js';
+import { useStores, useChatActions } from '@lucky/client-runtime/stores/index.js';
 import { streamChat, cancelActive } from '@lucky/client-runtime/apis/chat.js';
 import { bus } from '@lucky/client-runtime/events/event-bus.js';
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js';
 import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 ```
 
-每个 specifier 都带 `.js`，目录导入要写它的 barrel（`stores.js`、`apis.js`）—— 本包通过 `exports` 映射暴露文件，而该映射没有隐式的目录 index 解析。
+每个 specifier 都带 `.js`，目录导入要写它的 barrel 文件（`stores/index.js`、`apis/index.js`）—— 本包通过 `exports` 映射暴露文件，而该映射没有隐式的目录 index 解析。
 
 ### When to choose it
 
-当窗口需要访问后端、读取共享状态或响应推送事件时用它。**不**属于这里的是单个窗口自己拥有的东西：Live2D stage 控制器、气泡渲染器与聊天记录视图留在 `apps/desktop/renderer`，因为它们只存在于一个窗口里，搬过来只会让本包的表面变成应用的镜像而不是它的一个层次。分界线是复用 —— 两个窗口都要，就放这里。
+当窗口需要访问后端、读取共享状态或响应推送事件时用它。**不**属于这里的是单个窗口自己拥有的东西：Live2D stage 控制器、气泡渲染器与聊天记录视图住在 `@lucky/live2d-stage` 与 `@lucky/chat`，因为它们只存在于一个窗口里，搬进来只会让本包的表面变成应用的镜像而不是它的一个层次。分界线是复用 —— 两个窗口都要，就放这里。
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** —— 每个后端资源一个模块（`chat`、`sessions`、`agents`、`config`、`gateway`、`health`、`live2d`、`permissions`、`tts`、`dsh`、`events`、`input-trigger`），建立在 `base.ts` 之上 —— 后者解析 API base URL 与会话 id。
+- **`apis/`** —— 每个后端资源一个模块（`agents`、`chat`、`config`、`dsh`、`events`、`gateway`、`health`、`input-trigger`、`live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），建立在共用传输 `rest.ts` 与 `base.ts` 之上 —— 后者把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
 - **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
-- **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡 IPC 写入器）。
-- **`core/`** —— `api-client`（共用 fetch 包装、TTS 流与 settings 缓存）、`config`（渲染层常量）、`hotkey`、`types`、`code-highlighter`、健康探针钩子，以及 inspector seal 的状态词汇。
+- **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡门面）。
+- **`core/`** —— `config`（客户端常量）、`hotkey`、`types`、`code-highlighter`、健康探针钩子、inspector seal 的状态词汇，以及 `api-client` —— 为旧调用点保留的废弃再导出 barrel，新代码请直接导入 `apis/*`。
 - **`tts/`** —— `preset` 与 `queue`：把流式回复逐段播放的语音队列。
 - **`voice/`** —— `audio-engine`（AudioWorklet 采集链路与电平表）与 `use-voice-dictation`。
-- **`utils/`** —— `animations`（共用的进出场辅助，感知 reduced-motion）、`tool-anime`、`markdown`、`common`、`error-text`、`error-codes`、`error-titles`。
+- **`utils/`** —— `animations`（共用的进出场辅助，感知 reduced-motion）、`tool-anime`、`markdown`、`error-text`、`error-codes`、`error-titles`。
 - **`hooks/`** —— `use-save-action`（模态保存阶段机）与上传状态钩子。
+- **`logging.js`** —— `log(scope)`，窗口唯一使用的日志器。它写的行由 `@lucky/contracts/log.js` 定义，因此同一个 scope 在浏览器控制台与后端 `~/.lucky/logs/process.log` 里读起来一致。
 
 ### Observable success and failures
 
@@ -75,16 +76,16 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 | [`src/apis/`](src/apis) | 建立在 `base.ts` 上的后端资源客户端，以及常用集合的 `index.ts` |
 | [`src/stores/`](src/stores) | React context、四个 store 及其 reducer/action，以及 `init.ts` |
 | [`src/events/`](src/events) | `bus`、`dispatchServerEvent`、`bubble-api` |
-| [`src/core/`](src/core) | `api-client`、`config`、`hotkey`、`types`、`code-highlighter`、健康探针、seal 词汇 |
+| [`src/core/`](src/core) | `config`、`hotkey`、`types`、`code-highlighter`、健康探针、seal 词汇，以及废弃的 `api-client` barrel |
 | [`src/tts/`](src/tts) | 语音预设解析与播放队列 |
 | [`src/voice/`](src/voice) | AudioWorklet 采集引擎与听写钩子 |
 | [`src/utils/`](src/utils) | 动画辅助、工具状态动画、markdown、错误文案 |
 | [`src/hooks/`](src/hooks) | 保存阶段机与上传状态钩子 |
 | [`src/env.d.ts`](src/env.d.ts) | 拉入 `window.lucky` 环境声明，使本包可独立 typecheck |
 
-### The preload boundary
+### The host bridge
 
-这里没有任何东西为特权操作直接向后端发 `fetch`：API 模块走 `window.lucky.*`，由 preload 暴露、主进程执行。这就是环境声明的意义 —— 伸手去拿 `window.lucky.settings.get()` 的组件是在跨越上下文隔离边界调用，而类型来自 `@lucky/contracts/env`。
+这里没有任何东西需要靠外壳才能访问后端：`apis/*` 是经 `rest.ts` 对页面自身 origin 发的普通 `fetch`，这正是同一个窗口在没有桥的浏览器标签页里也成立的原因。`host.ts` 是唯一知道可能有外壳包着本文档的模块 —— 它一次性解析出 `shell`（`globalThis.lucky ?? null`），UI 读它来决定提供哪些能力。类型来自 `@lucky/contracts/env`；驱动窗口的组件（`WindowControls`、`useDragWindow`）经它跨越上下文隔离边界调用。
 
 </details>
 
@@ -94,7 +95,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 ## Further Exploration
 
 - [client/ 家族](../README.md) —— 本包所属的域。
-- [contracts 包](../contracts/README.md) —— 每个 API 模块调用的 `window.lucky` 面。
+- [contracts 包](../contracts/README.md) —— 桥读取的 `window.lucky` 面，以及这些客户端所说的信封与领域类型。
 - [ui-primitives 包](../ui-primitives/README.md) —— 渲染半边；两者合起来就是客户端的状态与视图。
 
 -----
@@ -111,7 +112,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 
 - **store 是模块级单例** —— 每个窗口文档一个实例，而不是每棵组件树一个。同一文档里两个 `StoresProvider` 共享状态，今天没问题，将来出现多树窗口时会让人意外。
 - **API 模块把失败解析掉而不是抛出** —— 忘记检查 `null` 的调用方会让骨架屏永远停在那里而不是报错。契约是刻意的；纪律在调用点。
-- **它按路径被消费，不产出构建** —— `exports` 指向 `src/`，因此 vite 直接编译这些源码，没有 `lib/`。渲染层打包器之外的消费者无法使用它。
+- **它按路径被消费，不产出构建** —— `exports` 指向 `src/`，因此 vite 直接编译这些源码，没有 `lib/`。Web 应用打包器之外的消费者无法使用它。
 - **barrel 拉的东西很多** —— `src/index.ts` 把 API 客户端、store、TTS 预设与语音引擎一起再导出；子路径的存在就是为了只要其一的调用方不必为其余付费。
 - **没有测试** —— 这一层由 typecheck 关卡与实跑应用覆盖；reducer 与队列没有单元测试。
 

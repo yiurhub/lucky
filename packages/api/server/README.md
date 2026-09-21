@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to serve lucky's HTTP API. `serve()` builds one Hono app, wires the four process-wide middlewares, mounts the six resource routers plus the OpenAI-compatible router, attaches the event WebSocket to the same HTTP server, prints the port sentinel the desktop spawns against, and warms the hot read caches. It is the backend's only listener: the desktop renderer, the gateway's inbound webhooks, any OpenAI-compatible client and the embedded dsh web host's own port all reach the process through different doors, and this is the one lucky owns. It includes no route logic beyond mounting — each route dir owns its handlers, and the capability they expose lives in the packages those handlers call.
+Use this package to serve lucky's HTTP API. `serve()` builds one Hono app, wires the four process-wide middlewares, mounts the six resource routers plus the OpenAI-compatible router, attaches the event WebSocket to the same HTTP server, prints the ready sentinels on stdout, and warms the hot read caches. It is the backend's only listener: the web application's windows, the gateway's inbound webhooks, any OpenAI-compatible client and the embedded dsh web host's own port all reach the process through different doors, and this is the one lucky owns. It includes no route logic beyond mounting — each route dir owns its handlers, and the capability they expose lives in the packages those handlers call.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ Use this package to serve lucky's HTTP API. `serve()` builds one Hono app, wires
 <a id="use-this-package"></a>
 ## Use this package
 
-One call: `import { serve } from '@lucky/api-server/server.js'; await serve()`. The process entry calls `initCoreServices()` first and then this; `serve()` keeps a guarded fallback so a direct call still initialises when nothing else has.
+One call: `import { serve } from '@lucky/api-server/server.js'; await serve()`. The process entry calls `initCoreServices()` first and then this; `serve()` keeps a guarded fallback so a direct call still initialises when nothing else has. `serve({ web: true })` is the web head: the same app bound to the configured port *and* to the web application's own (`WEB_PORT`, 5173), with the built `@lucky/web` document mounted last on the second listener so every API router keeps its path. The configured port serves the backend only — no document — and the web port serves the app and `/api` on one origin.
 
 ### When to choose it
 
-Use it when you are the backend entry point, or when you need one of the wire contracts it declares (the request schemas, the OpenAPI spec, the router set) rather than a running listener. A renderer or a client library should import the types it needs from `@lucky/api-types` or from a route module and talk to a running server over HTTP — mounting this package in another process gives you a second listener over the same `~/.lucky`, not a shortcut.
+Use it when you are the backend entry point, or when you need one of the wire contracts it declares (the request schemas, the OpenAPI spec, the router set) rather than a running listener. A client or a client library should import the types it needs from `@lucky/api-types` or from a route module and talk to a running server over HTTP — mounting this package in another process gives you a second listener over the same `~/.lucky`, not a shortcut.
 
 ### What api-server gives you
 
@@ -44,15 +44,15 @@ Use it when you are the backend entry point, or when you need one of the wire co
   | `capabilityRouter` | `/api/v1/tools`, `/api/v1/skills`, `/api/v1/mcp`, `/api/v1/tts`, `/api/v1/live2d`, `/api/v1/references` |
   | `orgRouter` | `/api/v1/personas`, `/api/v1/permissions`, `/api/v1/memory`, `/api/v1/gateway`, the webhook and feishu callback paths |
   | `openaiRouter` | `/v1/chat/completions`, `/v1/responses`, `/v1/models` |
-- **The documentation surface.** `openapiSpec` (OpenAPI 3.1, served at `/openapi.json`, rendered by Scalar at `/docs`, theme `purple`) with the chat and TTS request bodies generated from the same Zod objects the handlers validate against.
+- **The documentation surface.** `openapiSpec` (OpenAPI 3.1, served at `/openapi.json`, rendered by Scalar at `/docs`, theme `purple`) with the chat and TTS request bodies generated from the same Zod objects the handlers validate against. It carries one entry per route the API mounts — the whole surface, not a sample — and `openapi.selfcheck.mts` fails the `selfcheck` run when a mounted route and the spec disagree in either direction.
 - **The request schemas.** `ChatRequestSchema` (message / content / stream / system / continue / resume, with the `resume` verdict vocabulary and the "one of message, content, resume, continue" refinement) and `TTSRequestSchema` (text, voice, speed, volume, pitch, passthrough).
 - **The event bridge.** `attachEventsWebSocket(httpServer)` serves `/api/v1/chat/events`.
-- **Type-only contracts other trees import.** The desktop renderer imports `DshPresetSpec` / `PermissionModeState` from `./routes/org/permissions.js` and `MemoryGraphBody` / `MemoryTarget` from `./routes/org/memory.js`, so the wire shapes are declared once.
+- **Type-only contracts other trees import.** The client tree imports `DshPresetSpec` / `PermissionModeState` from `./routes/org/permissions.js` (`@lucky/client-runtime/apis/permissions.js`) and `MemoryGraphBody` / `MemoryTarget` from `./routes/org/memory.js` (`@lucky/ui-settings`), so the wire shapes are declared once.
 - **The session helpers**, re-exported for entry points that used to import them: `createSession`, `getSession`, `listSessions`, `setActiveSession`, `getActiveSession`.
 
 ### Observable success and failures
 
-The socket binds before any background phase settles, and the process prints two lines the desktop parses: `[Lucky:prot] <port>` and `[Lucky:listening] http://localhost:<port>`. An `EADDRINUSE` on that port is fatal and prints the `netstat` / `taskkill` recipe rather than retrying, because the other holder is probably another `lucky serve`.
+The socket binds before any background phase settles, and only then does the process print its ready lines: `[Lucky:prot] <port>`, `[Lucky:listening] http://127.0.0.1:<port>`, and — on the web head — `[Lucky:web] <url>`, which is the address the default browser is handed unless `--no-open` suppressed it. Those lines are for a human or a launcher; a client learns the address from its own settings and polls `/health`. An `EADDRINUSE` on either port is fatal and prints the `netstat` / `taskkill` recipe rather than retrying, because the other holder is probably another `lucky serve`.
 
 Slot overflow answers `503 { error: "Server busy, retry shortly" }`; the chat path is exempt so a long stream can never 503 a read-only poll. Any request that takes more than 50 ms or returns ≥ 400 logs one `slow/err` warning. `SIGINT` / `SIGTERM` remove Node's own handlers first (so the exit code stays 0), drain up to 500 ms racing the server close, clean up MCP clients, and stop the dsh host.
 
@@ -85,13 +85,14 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/schemas.ts`](src/schemas.ts) | `ChatRequestSchema` and `TTSRequestSchema` — the runtime and documentation contract in one place |
 | [`src/ws-events.ts`](src/ws-events.ts) | The `/api/v1/chat/events` bridge: the gateway envelope, the `gateway.ready` greeting and the per-client session filter |
 | [`src/routes/core/index.ts`](src/routes/core/index.ts) | Health and the admin surface: config, registries, models, providers, usage, dsh host info |
-| [`src/routes/core/health.ts`](src/routes/core/health.ts) | `/health`, and the fire-and-forget agent warm-up on the first probe |
+| [`src/routes/core/health.ts`](src/routes/core/health.ts) | `/health` — `status`, lucky's `agent` state, and the dsh `host` phase (`pending` / `ready` / `failed`) a session read must wait for — plus the fire-and-forget agent warm-up on the first probe |
 | [`src/routes/core/config.ts`](src/routes/core/config.ts) | Read and targeted write of `~/.lucky/config.json` for the settings UI |
 | [`src/routes/core/registry.ts`](src/routes/core/registry.ts) | Install sources, unified across skills and MCP |
 | [`src/routes/core/model.ts`](src/routes/core/model.ts) | Configured models with context window and max output tokens |
 | [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | Provider CRUD over the dsh settings store, plus the models.dev catalog |
 | [`src/routes/core/usage.ts`](src/routes/core/usage.ts) | The usage aggregate over `~/.lucky/usage.db`, and the dashboard's wire shapes |
 | [`src/routes/core/dsh.ts`](src/routes/core/dsh.ts) | Host info (port, version, `generation`, the tokened URL) and `POST /restart` |
+| [`src/routes/core/web.ts`](src/routes/core/web.ts) | The built `@lucky/web` document, mounted last and only on the web head: SPA fallback, the extension→MIME table, and the default-browser handoff |
 | [`src/routes/chat/index.ts`](src/routes/chat/index.ts) | The chat and per-agent mounts |
 | [`src/routes/chat/chat.ts`](src/routes/chat/chat.ts) | `POST /api/v1/chat` — one route for a normal turn, a streaming turn and a resume |
 | [`src/routes/chat/agents.ts`](src/routes/chat/agents.ts) | The agent registry as HTTP: list, create, update, delete |
@@ -102,7 +103,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/routes/capability/skills.ts`](src/routes/capability/skills.ts) | Installed skills: list, install, uninstall, search |
 | [`src/routes/capability/mcp.ts`](src/routes/capability/mcp.ts) | MCP servers: list, add, remove, test |
 | [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | Synthesis, with the JSON envelope decoded to raw audio |
-| [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | The Live2D model tree the desktop's persona modal populates from |
+| [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | The Live2D model tree the persona modal (`@lucky/ui-settings`) populates from |
 | [`src/routes/capability/references.ts`](src/routes/capability/references.ts) | The `@` file / session and `/` command candidates for the input trigger |
 | [`src/routes/org/index.ts`](src/routes/org/index.ts) | The org-of-self mounts |
 | [`src/routes/org/persona.ts`](src/routes/org/persona.ts) | Persona lifecycle over the characters directory |
@@ -154,7 +155,7 @@ No direct effect. The routes forward whole prompts; what a provider caches is de
 - **The chat exemption is path-based** — `withSlotMiddleware` exempts everything under `/api/v1/chat`, including a non-streaming call, so the exemption is broader than the stream it exists for.
 - **CORS is `*`** — accepted because the API is loopback-only and the routes carry no credentials; a deployment that binds a routable interface would need to revisit it.
 - **The OpenAI face reports zero usage** — the completion objects carry `prompt_tokens` / `completion_tokens` / `total_tokens` all `0`; the real per-call numbers land in the global usage store instead.
-- **No barrel module exists** — `package.json` declares a `.` export, but the package has no `src/index.ts`; consumers import subpaths (`@lucky/api-server/server.js`, `…/routes/org/permissions.js`).
+- **No barrel module exists** — the manifest declares subpath patterns (`./*.js`, `./**/*.js`) and no `.` entry, and the package has no `src/index.ts`; consumers import subpaths (`@lucky/api-server/server.js`, `…/routes/org/permissions.js`).
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -162,6 +163,6 @@ No direct effect. The routes forward whole prompts; what a provider caches is de
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-New endpoints have a checklist rather than a gate: sub-second, `fs/promises` only, wrapped in the bootstrap cache when the loader reads files, `AbortSignal` plumbed through anything long-running, and no per-route concurrency limit. The middleware order is the other thing to keep in mind — `withSlot` runs last so a rejection never skips the slow-request log. Open question: whether the chat exemption should be narrowed to streaming requests only.
+New endpoints have a checklist rather than a gate: sub-second, `fs/promises` only, wrapped in the bootstrap cache when the loader reads files, `AbortSignal` plumbed through anything long-running, and no per-route concurrency limit. The middleware order is the other thing to keep in mind — `withSlot` runs last so a rejection never skips the slow-request log.
 
 </details>

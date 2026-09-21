@@ -34,6 +34,11 @@ interface Props {
    *  next request follow. */
   onBindModel: (modelId: string) => void
   onRemove: () => void
+  /** dsh's global default (`ctx.agentDefaultModel`) as `provider/model`, empty
+   *  when none is set. A session with no selection of its own resolves this per
+   *  request — dsh binds nothing at create — so the control says as much
+   *  instead of leaving an empty value that reads as unbound. */
+  defaultModel?: string
 }
 
 export function SessionCard({
@@ -46,6 +51,7 @@ export function SessionCard({
   onBindPersona,
   onBindModel,
   onRemove,
+  defaultModel,
 }: Props): React.JSX.Element {
   // Ring fill = dsh's context occupancy — its token-meter pressure run through
   // dsh's own `contextOccupancy`, not a lucky-side fold.
@@ -98,7 +104,7 @@ export function SessionCard({
                 value={s.model}
                 onChange={onBindModel}
                 items={modelItems}
-                placeholder="默认"
+                placeholder={defaultModel ? `跟随全局 · ${defaultModel}` : '跟随全局默认'}
               />
             </span>
           </div>

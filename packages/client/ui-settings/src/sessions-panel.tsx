@@ -6,9 +6,10 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { openSessionInDsh, visibleSessions } from '@lucky/client-runtime/apis/sessions.js'
+import { openSessionInDsh } from '@lucky/client-runtime/apis/sessions.js'
 import { openShellWindow } from '@lucky/client-runtime/host.js'
-import { connectEvents, getModelCatalog, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { connectEvents, getCwdConfig, getModelCatalog, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
 import type { Persona } from '@lucky/contracts/types.js'
 import { SessionCard } from './sessions/session-card'
 import type { Session } from './sessions/shared'
@@ -17,6 +18,7 @@ import css from './sessions-panel.module.css'
 import { makeScoped } from './scoped'
 import {
   bindSession,
+  bindSessionPersona as bindSessionPersonaApi,
   createSession as createSessionApi,
   deleteSession,
   listSessions,
@@ -128,11 +130,17 @@ export function SessionsPanel(): React.JSX.Element {
   // window: a panel that mounts before `lucky serve` answers asks it nothing.
   // `probing` is a transient pre-resolved state on each poll cycle, so the
   // effect re-runs on a settled verdict only.
+  //
+  // `hostReady` is the second gate, and it is the one that matters here: the
+  // listener binds before the boot phases run, so `live` alone can still be a
+  // backend whose dsh host is booting — a list read then comes back empty and
+  // a bind 404s. Waiting for the host's own verdict is what keeps the first
+  // read from being the empty one that never gets retried.
   useEffect(() => {
-    if (healthState.state !== 'live') return
+    if (healthState.state !== 'live' || !healthState.hostReady) return
     void refresh()
-    // refresh() is re-created per render; the health verdict is the trigger.
-  }, [healthState.state])
+    // refresh() is re-created per render; the two verdicts are the trigger.
+  }, [healthState.state, healthState.hostReady])
 
   // Model choices for the per-session pickers: dsh's own catalog, the list its
   // picker renders. Only routes dsh reports — a session's selection is a
@@ -140,9 +148,19 @@ export function SessionsPanel(): React.JSX.Element {
   // default is a separate setting. Re-read when a provider config or the host
   // moves; a failed read keeps the last known list rather than emptying it.
   const [modelItems, setModelItems] = useState<{ value: string; label: string; sub?: string }[]>([])
+  // Two facts the create dialog states but does not own: where a new session is
+  // born (the configured default working directory) and the model it starts on
+  // (dsh's global default). Both are read from the same places the backend
+  // reads, so the dialog cannot promise a directory or a model the create would
+  // not use.
+  const [cwdConfig, setCwdConfig] = useState('')
+  const [defaultModel, setDefaultModel] = useState('')
   async function loadCatalog(): Promise<void> {
-    const catalog = await getModelCatalog()
+    const [catalog, cwd] = await Promise.all([getModelCatalog(), getCwdConfig().catch(() => null)])
+    if (cwd) setCwdConfig(cwd.cwd)
     if (!catalog) return
+    const selection = catalog.default
+    if (selection.provider && selection.model) setDefaultModel(`${selection.provider}/${selection.model}`)
     setModelItems(
       catalog.groups.flatMap(g => g.models.map(mm => ({ value: `${g.id}/${mm.id}`, label: mm.name, sub: g.name }))),
     )
@@ -206,12 +224,23 @@ export function SessionsPanel(): React.JSX.Element {
   async function createSession(): Promise<void> {
     const id = newId.trim()
     if (!id) return
-    await createSessionApi({ id, persona: newPersona })
+    // The dialog stays open on a refusal — the backend's message names what to
+    // change (a spent id), and closing on it would read as "nothing happened".
+    const r = await createSessionApi({ id, persona: newPersona }).catch((e: unknown) => ({
+      ok: false as const,
+      status: 0,
+      error: e instanceof Error ? errorMessage(e) : String(e),
+    }))
+    if (!r.ok) {
+      bus.emit('ui:toast', { text: r.error ?? `创建失败（HTTP ${r.status}）`, durationMs: 6000 })
+      return
+    }
     setShowNew(false)
     setNewId('')
-    // dsh's create flow opens what it created; a fresh session holds no turn,
-    // so without the same step dsh's visibility rule would hide it immediately.
-    await bind(id)
+    // Creating is not switching: the new row is in the list on its own (the
+    // list shows what exists), and which session the windows follow is the
+    // user's bind.
+    await refresh(true)
   }
 
   async function bind(id: string): Promise<void> {
@@ -225,7 +254,7 @@ export function SessionsPanel(): React.JSX.Element {
    *  the session's own card row in config.json's personas map is the only
    *  thing that moves. */
   async function bindSessionPersona(id: string, personaId: string): Promise<void> {
-    await bindSessionPersona(id, personaId)
+    await bindSessionPersonaApi(id, personaId)
     await refresh(true)
   }
 
@@ -266,11 +295,12 @@ export function SessionsPanel(): React.JSX.Element {
   // the backend's `s.active` is always false in this code path.
   const ordered = useMemo(() => {
     if (!sessions) return null
-    // dsh's own visibility rule — dsh opened a session that never started a
-    // turn as its "new session" row, so it does not surface here as a
-    // conversation that never happened.
-    const listed = visibleSessions(sessions, activeSessionId)
-    const enriched = listed.map(s => ({
+    // Every session dsh holds, exactly as dsh lists it — dsh's own list
+    // reports a turn-less session as `blank` rather than dropping it (its
+    // sidebar renders it as that workspace's "new conversation" slot). A
+    // filter here hid a session the moment it was created, which is what the
+    // create flow used to answer by switching to it.
+    const enriched = sessions.map(s => ({
       ...s,
       active: s.id === activeSessionId,
     }))
@@ -333,6 +363,7 @@ export function SessionsPanel(): React.JSX.Element {
                     onBindPersona={personaId => void bindSessionPersona(s.id, personaId)}
                     onBindModel={modelId => void bindSessionModel(s.id, modelId)}
                     onRemove={() => { remove(s.id) }}
+                    defaultModel={defaultModel}
                   />
                 </div>
               ))}
@@ -343,9 +374,20 @@ export function SessionsPanel(): React.JSX.Element {
 
       <Modal
         open={showNew}
-        title=""
+        title={
+          <span className="shell-header">
+            <span className="shell-header-eyebrow">NEW</span>
+            <span className="shell-header-id">新建会话</span>
+          </span>
+        }
         confirmLabel="创建会话"
         confirmVariant="primary"
+        // Fixed box: the ledger below the fields swaps values as the user
+        // types, and a dialog that resizes under the cursor moves the button
+        // they are aiming at. The size itself is content-shaped — wide enough
+        // for the two fields and the four-row ledger, tall enough for the
+        // rhythm they make together.
+        shellClassName={m('new-session-modal')}
         onConfirm={() => void createSession()}
         onClose={() => { setShowNew(false) }}
       >
@@ -355,6 +397,8 @@ export function SessionsPanel(): React.JSX.Element {
           newPersona={newPersona}
           setNewPersona={setNewPersona}
           personas={personas}
+          cwd={cwdConfig}
+          defaultModel={defaultModel}
         />
       </Modal>
 
@@ -368,6 +412,12 @@ export function SessionsPanel(): React.JSX.Element {
         }
         confirmLabel={deleting ? '删除中…' : '确认删除'}
         confirmVariant="danger"
+        // The confirmation is the tallest dialog in the console (subject card,
+        // active-session banner, consequences). `.ui-modal` sizes itself to its
+        // content and the backdrop clips what does not fit, so on a short
+        // window the footer — the actual delete button — fell outside the mask.
+        // The shell bounds the height and the body scrolls.
+        shellClassName={m('delete-session-modal')}
         onConfirm={() => void confirmDelete()}
         onClose={() => {
           if (!deleting) setPendingDelete(null)
@@ -379,30 +429,43 @@ export function SessionsPanel(): React.JSX.Element {
   )
 }
 
-/** "新建会话" modal — header + two stacked fields + a live preview
- *  line. The Modal primitive provides the confirm / cancel pair. */
+/** "新建会话" modal body — the lead line, the two fields, then a ledger of
+ *  what the create will actually produce. The title lives in the Modal's own
+ *  head strip (the same shell-header the delete modal wears), so the body
+ *  opens on the fields. The ledger is the dialog's reason to be this tall:
+ *  every row is a fact the backend decides when the create lands (the id, the
+ *  persona binding, the working directory the session is born in, the model it
+ *  starts on), and the three the user did not type are read from the same
+ *  config the backend obeys. */
 function NewSessionForm({
   newId,
   setNewId,
   newPersona,
   setNewPersona,
   personas,
+  cwd,
+  defaultModel,
 }: {
   newId: string
   setNewId: (v: string) => void
   newPersona: string
   setNewPersona: (v: string) => void
   personas: Persona[]
+  cwd: string
+  defaultModel: string
 }): React.JSX.Element {
   const trimmed = newId.trim()
   const selectedPersona = personas.find(p => p.id === newPersona)
+  const facts: Array<{ key: string; value: string; mono?: boolean }> = [
+    { key: '会话', value: trimmed || '（待填 ID）', mono: true },
+    { key: 'Persona', value: selectedPersona ? `${selectedPersona.name} · ${selectedPersona.id}` : '不绑定' },
+    { key: '工作目录', value: cwd || '后端进程目录', mono: true },
+    { key: '模型', value: defaultModel || '跟随全局默认', mono: true },
+  ]
 
   return (
     <div className={m('new-session-form')}>
-      <header className={m('new-session-head')}>
-        <h2 className={m('new-session-title')}>新建会话</h2>
-        <p className={m('new-session-desc')}>给 LLM 一个独立的对话线程。可以绑定 persona,也可以不绑。</p>
-      </header>
+      <p className={m('new-session-desc')}>给 LLM 一个独立的对话线程，persona 可以不绑。</p>
 
       <div className={m('new-session-fields')}>
         <label className={m('new-session-field')} htmlFor="new-session-id">
@@ -425,21 +488,19 @@ function NewSessionForm({
             placeholder={personas.length === 0 ? '（后端暂无 persona）' : '不绑定 persona'}
             items={personas.map(p => ({ value: p.id, label: p.name, sub: p.id }))}
           />
-          {selectedPersona ? (
-            <div className={m('new-session-persona-note')}>
-              <span className={m('new-session-persona-label')}>{selectedPersona.name}</span>
-              {selectedPersona.voice ? (
-                <span className={m('new-session-persona-voice')}>声音 · {selectedPersona.voice}</span>
-              ) : null}
-            </div>
-          ) : null}
         </label>
       </div>
 
-      <div className={m('new-session-preview')}>
-        <span className={m('new-session-preview-label')}>将创建会话</span>
-        <code className={m('new-session-preview-id')}>{trimmed || '—'}</code>
-      </div>
+      <dl className={m('new-session-facts')}>
+        {facts.map(f => (
+          <div key={f.key} className={m('new-session-fact')}>
+            <dt className={m('new-session-fact-key')}>{f.key}</dt>
+            <dd className={m('new-session-fact-value')} title={f.value}>
+              {f.mono ? <code className={m('new-session-fact-code')}>{f.value}</code> : f.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </div>
   )
 }

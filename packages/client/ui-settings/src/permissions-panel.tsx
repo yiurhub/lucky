@@ -40,9 +40,31 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
 const sc = makeScoped(css)
 
-// Row pitch of a rule row (its box + the hairline between rows), for the
-// adaptive count that keeps the loading list the height of the panel.
-const PERM_ROW_PX = 49
+// The rule groups the list always renders, in order — the skeleton mirrors
+// them so the placeholder and the list have the same shape.
+const PERM_LAYERS = ['allow', 'ask', 'deny'] as const
+
+// The three layer groups are what the panel's height is made of, so the
+// placeholder count is arithmetic over GROUPS, not rows: one more rule per
+// group costs the same in all three (its own box plus the hairline under it),
+// and the furniture — three headers plus the two gaps between groups — is paid
+// once. Counting rows by a row pitch instead left that furniture out of the
+// budget, which is exactly the overflow it was meant to prevent.
+const PERM_ROW_PX = 52 // a rule row's box (its hairline included)
+const PERM_ROW_RULE_PX = 2 // the hairline under a row, inside the list
+const PERM_HEAD_PX = 14 // a group header
+const PERM_GROUP_GAP_PX = 24 // between two groups
+const PERM_CHROME_PX = PERM_LAYERS.length * PERM_HEAD_PX + (PERM_LAYERS.length - 1) * PERM_GROUP_GAP_PX
+const PERM_STEP_PX = PERM_LAYERS.length * (PERM_ROW_PX + PERM_ROW_RULE_PX)
+
+/** How many rules each of the three groups shows so the whole placeholder
+ *  fills `room` exactly: the furniture comes off the top, and every extra rule
+ *  is one step (a row in each group). Zero is a real answer — on a panel too
+ *  short for a single step, the three headers alone are the placeholder, which
+ *  is a great deal better than rows that scroll. */
+function permissionsPerGroup(room: number): number {
+  return Math.max(0, Math.floor((room - PERM_CHROME_PX) / PERM_STEP_PX))
+}
 
 // Layers the user can write to. local is the default for "don't ask
 // again" (runtime-added allow rules land here); session is cleared on
@@ -79,7 +101,7 @@ const PRESET_LABEL_EN: Record<string, string> = {
   'danger-full-access': 'Full access',
 }
 
-function presetLabel(p: DshPresetSpec): string {
+export function presetLabel(p: DshPresetSpec): string {
   const zh = PRESET_ZH[p.id]
   if (zh && (p.name === undefined || p.name === p.id || p.name === PRESET_LABEL_EN[p.id])) return zh
   return p.name ?? p.id
@@ -234,8 +256,6 @@ export function PermissionsPanel(): React.JSX.Element {
   }
 
   const flat = byLayer ? flatten(byLayer) : []
-  const allowRules = flat.filter(r => r.behavior === 'allow')
-  const denyRules = flat.filter(r => r.behavior === 'deny')
 
   return (
     // No wrapping Card — flat page: header row + rules on canvas.
@@ -337,15 +357,16 @@ export function PermissionsPanel(): React.JSX.Element {
         />
       ) : (
         <div className={sc('perm-groups')}>
-          <RuleGroup title="Allow" rules={allowRules} removing={removing} onRemove={(r) => { void remove(r) }} variant="allow" />
-          <RuleGroup
-            title="Ask"
-            rules={flat.filter(r => r.behavior === 'ask')}
-            removing={removing}
-            onRemove={(r) => { void remove(r) }}
-            variant="ask"
-          />
-          <RuleGroup title="Deny" rules={denyRules} removing={removing} onRemove={(r) => { void remove(r) }} variant="deny" />
+          {PERM_LAYERS.map(layer => (
+            <RuleGroup
+              key={layer}
+              title={layer[0].toUpperCase() + layer.slice(1)}
+              rules={flat.filter(r => r.behavior === layer)}
+              removing={removing}
+              onRemove={(r) => { void remove(r) }}
+              variant={layer}
+            />
+          ))}
         </div>
       )}
     </section>
@@ -356,38 +377,57 @@ export function PermissionsPanel(): React.JSX.Element {
  *  structure (glyph circle · mono pattern · layer badge · delete) so the
  *  loading → loaded swap never reflows. Each bone is the shared
  *  `.ui-skeleton` (shimmer + rise); `--skel-delay` on the row staggers the
- *  cascade, and the row count follows the visible panel height so a tall
- *  panel never shows three bones above a block of empty space. */
+ *  cascade, and the row count is the panel's own height — split across the
+ *  same three layer groups the list renders — so a tall panel is covered
+ *  without the skeleton itself scrolling. */
 function PermSkeleton(): React.JSX.Element {
   // Pattern-line widths vary so the list reads organic instead of as a
   // stack of identical bars.
   const widths = ['44%', '61%', '36%']
-  const [rows, ref] = useAdaptiveCount({ rowHeight: PERM_ROW_PX, min: 3, singleColumn: true })
+  // The real list is three layer groups (Allow / Ask / Deny) with a 24px gap
+  // between them, so the placeholder wears the same three: a single group
+  // measured the panel as one long run and then reflowed by two group headers
+  // plus two gaps the moment the rules landed.
+  // The count is the hook's, but the SHAPE is this panel's: rows arrive in
+  // threes (one per layer) under a fixed head-and-gap budget, which no single
+  // row pitch describes. So the room it measured drives the arithmetic here.
+  const [, ref, room] = useAdaptiveCount({ rowHeight: PERM_ROW_PX, min: 0, singleColumn: true })
+  const perGroup = permissionsPerGroup(room)
+  // Too short for even the three headers: an empty box is the honest
+  // placeholder, where rows (or bare headers past the edge) would scroll.
+  const layers = room < PERM_CHROME_PX ? [] : PERM_LAYERS
   return (
     <div ref={ref} className={sc('perm-groups')} role="status" aria-label="加载权限规则">
-      <div className={sc('perm-group')}>
-        <div className={sc('perm-group-head')}>
-          <span className="ui-skeleton" style={{ width: 46, height: 10 }} />
-          <span className="ui-skeleton" style={{ width: 16, height: 10 }} />
+      {layers.map((layer, group) => (
+        <div key={layer} className={sc('perm-group')}>
+          <div className={sc('perm-group-head')}>
+            <span className="ui-skeleton" style={{ width: 46, height: 10 }} />
+            <span className="ui-skeleton" style={{ width: 16, height: 10 }} />
+          </div>
+          <div className={sc('perm-list')}>
+            {Array.from({ length: perGroup }, (_, i) => {
+              // Cascade across the whole list, not per group — the three groups
+              // are one shimmer, the way the rows are one list.
+              const at = group * perGroup + i
+              return (
+                <div
+                  key={i}
+                  className={sc('perm-row is-skeleton')}
+                  aria-hidden
+                  style={{ '--skel-delay': `${at * 55}ms` } as CSSProperties}
+                >
+                  <span className={sc('ui-skeleton perm-sk-glyph')} />
+                  <span className={sc('perm-sk-pattern')}>
+                    <span className="ui-skeleton" style={{ width: widths[at % widths.length], height: 11 }} />
+                  </span>
+                  <span className={sc('ui-skeleton perm-sk-badge')} />
+                  <span className={sc('ui-skeleton perm-sk-del')} />
+                </div>
+              )
+            })}
+          </div>
         </div>
-        <div className={sc('perm-list')}>
-          {Array.from({ length: rows }, (_, i) => (
-            <div
-              key={i}
-              className={sc('perm-row is-skeleton')}
-              aria-hidden
-              style={{ '--skel-delay': `${i * 55}ms` } as CSSProperties}
-            >
-              <span className={sc('ui-skeleton perm-sk-glyph')} />
-              <span className={sc('perm-sk-pattern')}>
-                <span className="ui-skeleton" style={{ width: widths[i % widths.length], height: 11 }} />
-              </span>
-              <span className={sc('ui-skeleton perm-sk-badge')} />
-              <span className={sc('ui-skeleton perm-sk-del')} />
-            </div>
-          ))}
-        </div>
-      </div>
+      ))}
     </div>
   )
 }

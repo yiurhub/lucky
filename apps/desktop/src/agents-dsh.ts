@@ -29,7 +29,11 @@ import { AGENTS_TITLEBAR_CHANNEL, DSH_HOST_STATE_CHANNEL, type DshHostState } fr
 // is answered by the build's own reader (`scripts/dsh-token-sheets.mjs`), shared
 // with the renderer's dsh-theme.css.
 import dshTokenSheet from 'virtual:dsh-tokens.css?raw'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('agents-dsh')
 
 /** How often the main process re-reads the backend's dsh host state. */
 const POLL_INTERVAL_MS = 2000
@@ -77,9 +81,9 @@ function watchDshHost(
     if (win.isDestroyed()) return
     port = listening
     if (state === null) {
-      if (current !== null) log.info('[agents-dsh] dsh host not ready')
+      if (current !== null) log.info('dsh host not ready')
     } else if (current?.generation !== state.generation) {
-      log.info(`[agents-dsh] dsh host ready at port ${listening}, generation ${state.generation}`)
+      log.info(`dsh host ready at port ${listening}, generation ${state.generation}`)
     }
     current = state
     // Published every tick, not only on change: this watch's first read can
@@ -315,9 +319,9 @@ function startTokenBridge(appWc: WebContents): void {
       lastTokenHash = hash
 
       broadcastTokens(tokens)
-      log.debug(`[dsh-theme-bridge] broadcast ${Object.keys(tokens).length} token overrides`)
+      log.debug(`broadcast ${Object.keys(tokens).length} token overrides`)
     } catch (e) {
-      log.debug(`[dsh-theme-bridge] sample failed: ${(e as Error).message}`)
+      log.debug(`sample failed: ${(e as Error).message}`)
     }
   }
 

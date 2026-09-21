@@ -4,7 +4,7 @@
 
 一只背后站着本地 agent 的 Live2D 桌面宠物。
 
-`apps/desktop` 是 Electron 客户端 —— 宠物窗口、设置控制台、ask/approval 弹窗。它通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。`apps/mobile` 是一个 Capacitor 外壳，在手机上打开后端自己内嵌的 web 界面。agent 运行时是 `deepseek-harness`（`dsh`）—— Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径，也没有自己的 profile 层。
+应用本体是 `apps/web` —— 宠物窗口、设置控制台、ask/approval 弹窗，一次 vite 构建覆盖 `packages/client/*` —— 而 `apps/desktop` 是它外面的 Electron 外壳：自己没有 UI、不开端口，只做 OS 层那一半，并把构建产物交给自己的窗口。二者都通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。`apps/mobile` 是一个 Capacitor 外壳，在手机上打开后端自己内嵌的 web 界面。agent 运行时是 `deepseek-harness`（`dsh`）—— Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径，也没有自己的 profile 层。
 
 ## 环境要求
 
@@ -25,7 +25,8 @@ pnpm dev     # 后端 :14521 + Live2D 客户端
 
 ```
 apps/server/    后端：运行模式分派器及其 tsconfig（包名 "lucky"）
-apps/desktop/   Live2D Electron 客户端（包名 "lucky-live2d"）
+apps/web/       web 应用（包名 "@lucky/web"），由后端提供
+apps/desktop/   web 应用外面的 Live2D Electron 外壳（包名 "lucky-live2d"）
 apps/mobile/    Capacitor 外壳，打开后端内嵌的 web 界面
 packages/       每一项能力，按 dsh 的形状组织为 packages/<domain>/<name>
                 （core session settings permissions memory persona skill mcp providers tts
@@ -41,11 +42,12 @@ scripts/        lucky.mjs（全局 `lucky` 命令）、build-plugins.mjs
 ```bash
 pnpm dev             # 后端 + 桌面端（并发）
 pnpm serve           # 仅后端
-pnpm desktop         # 仅 Live2D 客户端
+pnpm web             # web head：构建 apps/web，在 127.0.0.1:5173 提供应用与其 API，并打开浏览器
+pnpm desktop         # 先构建 apps/web，再构建外壳
 pnpm typecheck       # 静态门禁之一
 pnpm lint            # 之二（根目录单一 .oxlintrc.json）
 pnpm check           # typecheck + lint
-pnpm build           # 后端 dist + 插件 lib + 桌面端产物
+pnpm build           # 后端 dist + 插件 lib + web dist + 桌面端外壳
 pnpm build:plugins   # 仅插件与共享包的 lib
 pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装包
 pnpm --filter lucky selfcheck  # 与模块同目录的 *.selfcheck.mts（node:test）
@@ -53,7 +55,7 @@ pnpm --filter lucky selfcheck  # 与模块同目录的 *.selfcheck.mts（node:te
 
 ## `lucky` 命令
 
-`lucky` 同时充当 `dsh` 命令头：`lucky serve` 运行后端，其它任何调用（`web`、`plugin`、`--profile`、`--patch`、`--dump-config`）都会在应用 Lucky 的组合补丁的前提下启动底层 dsh profile。那份补丁（`plugins/lucky-bundle/cordis.patch.yml`）就是 Lucky 的 dsh 界面地图 —— 工具聚合、权限、persona、知识、记忆、技能、MCP、网关与会话导航桥。
+`lucky` 同时充当 `dsh` 命令头：`lucky serve` 运行后端，`lucky web` 运行同一个后端并挂载 web 应用，其它任何调用（`plugin`、`--profile`、`--patch`、`--dump-config`）都会在应用 Lucky 的组合补丁的前提下启动底层 dsh profile。那份补丁（`plugins/lucky-bundle/cordis.patch.yml`）就是 Lucky 的 dsh 界面地图 —— 工具聚合、权限、persona、知识、记忆、技能、MCP、网关与会话导航桥。
 
 ## 配置
 
@@ -64,4 +66,4 @@ pnpm --filter lucky selfcheck  # 与模块同目录的 *.selfcheck.mts（node:te
 - `CLAUDE.md` —— 工作契约：monorepo 布局、dsh 优先法则、约定、磁盘布局。
 - 每个包的源码旁都有一对 README（`README.md` + `README.zh.md`），描述其对外界面、实现地图、限制与开发笔记。
 - dsh 树（`deepseek-harness`）是实现标准 —— 其中 `docs/development.md`、`docs/architecture.md` 与 `AGENTS.md` 是动手前的必读。
-- HTTP API 自带文档：`http://localhost:14521/docs`。
+- HTTP API 自带文档：`http://127.0.0.1:14521/docs`。

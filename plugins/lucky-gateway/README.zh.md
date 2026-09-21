@@ -101,7 +101,7 @@ kind: "package-reference"
 | [`src/media.ts`](src/media.ts) | 从回复文本抽取出站媒体、带大小上限的字节加载，以及附件降级为提示词文本 |
 | [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` —— 每个平台都要实现的连接器契约，以及 `PlatformAdapterFactory` |
 | [`src/crypto.ts`](src/crypto.ts) | `secretEquals` —— 用于回调与 webhook 签名的常量时间比较 |
-| [`src/logger.ts`](src/logger.ts) | 带作用域的日志器与 400 条的内存环，控制台日志查看器读的就是它 |
+| [`src/logger.ts`](src/logger.ts) | 带作用域的日志器：控制台日志查看器读的 400 条内存环，且每条都转发进规范进程日志 |
 | [`src/platforms/telegram.ts`](src/platforms/telegram.ts) | Bot API 长轮询、带纯文本回退的 MarkdownV2 发送、媒体上传、`editMessageText` 流式编辑 |
 | [`src/platforms/discord.ts`](src/platforms/discord.ts) | 带心跳的 Gateway WebSocket、REST 发送、输入状态、消息编辑 |
 | [`src/platforms/feishu.ts`](src/platforms/feishu.ts) | webhook 模式回调与签名校验、`tenant_access_token` 刷新、媒体拉取、消息编辑 |

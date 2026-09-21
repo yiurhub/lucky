@@ -2,8 +2,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { invoke, initAgent, isAgentInitialized } from '@lucky/agent/index.js'
-import { loadConfig } from '@lucky/settings/store.js'
-import { getEffectiveModelConfig } from '@lucky/providers'
+import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers'
 import { setSessionCwd } from '@lucky/session/sessions.js'
 import { ChatRequestSchema } from '../../schemas.js'
 import logger from '@lucky/util-core/logger.js'
@@ -16,7 +15,7 @@ const app = new Hono()
 // The endpoint handles three call shapes through one route:
 //   - normal turn:   { sessionId, message, stream?, tools?, system? }
 //   - resume turn:   { sessionId, message, resume: { behavior: "allow"|"deny",
-//                      option?: "allowed-once"|"allowed-always"|"reject", feedback?, selected?, custom? } }
+//                      option?: "allowed-once"|"allowed-always"|"rejected", feedback?, selected?, custom? } }
 // When `resume` is present, the agent continues from its last interrupt
 // point (tool approval or ask tool) instead of starting a new turn.
 //
@@ -129,8 +128,9 @@ app.post('/', async (c) => {
 
 // GET /api/v1/chat/health — agent + model + db status
 app.get('/health', (c) => {
-  const config = loadConfig()
-  const modelId = config.defaults.model.primary || ''
+  // dsh's global default (the model an unbound session's turn uses) — read
+  // through the one accessor, never a lucky-side copy.
+  const modelId = getGlobalDefaultModel()
   const modelInfo = getEffectiveModelConfig(modelId)
 
   const health = {

@@ -35,7 +35,7 @@ import { activeStage, createStage, setActiveStage } from '@lucky/live2d-stage/st
 activeStage?.playMotion('Tap');
 ```
 
-`activeStage` is the process-wide handle the window's event handlers reach for. It is `null` until a stage mounts and again after one unmounts, so every reader has to tolerate that.
+`activeStage` is the document-wide handle the window's event handlers reach for. It is `null` until a stage mounts and again after one unmounts, so every reader has to tolerate that.
 
 ### When to choose it
 
@@ -44,7 +44,7 @@ Reach for it from the pet window, or from anywhere that needs to drive the model
 ### What `@lucky/live2d-stage` gives you
 
 - **`stage-component.js`** — `Stage`: mounts a container, creates the stage for the given persona, tears it down on switch, and reports `onReady` (the model is showing) and `onAnchor` (where the model's head is, so the bubble stack can sit above it).
-- **`stage.js`** — `createStage(container)`, the `activeStage` handle with `setActiveStage`, and `dumpActiveStageParts()` for the inspector's part listing.
+- **`stage.js`** — `createStage(container)`, the `activeStage` handle with `setActiveStage`.
 - **`StageController`** — re-exported from `@lucky/live2d/stage-types.js`: the motion/expression dispatch, the part hit test, the anchor report.
 
 ### Observable success and failures
@@ -69,7 +69,7 @@ The module is deliberately split between a singleton handle and a React binding.
 
 | File | Role |
 |---|---|
-| [`src/stage.ts`](src/stage.ts) | `createStage`, the `activeStage` handle, the part dump |
+| [`src/stage.ts`](src/stage.ts) | `createStage`, the `activeStage` handle |
 | [`src/stage-component.tsx`](src/stage-component.tsx) | The `Stage` component: mount, persona switch, readiness and anchor reporting |
 
 ### Where the model comes from
@@ -102,7 +102,7 @@ These limits define when the package is a poor fit or needs operational care. Th
 - **One stage per document** — `activeStage` is module state, so a window that mounted two models would have the second silently win.
 - **A failed load is not surfaced** — the window shows its background and logs; nothing tells the user the model is missing, and the persona still reads as selected.
 - **The controller interface lives in another package** — `StageController` is declared in `@lucky/live2d` and re-exported here, so a change there is a change to this package's public type.
-- **Pixi and the Cubism runtime are heavy** — the package pulls both, and the renderer isolates them in a vendor chunk precisely so windows that never show a model do not pay for it.
+- **Pixi and the Cubism runtime are heavy** — the package pulls both, and the web app's build isolates them in a vendor chunk precisely so windows that never show a model do not pay for it.
 
 <a id="dev-note"></a>
 ### Dev Note

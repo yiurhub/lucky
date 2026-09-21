@@ -4,6 +4,7 @@
  *  plugin rows — cron engine lifecycle + gateway engine live there now.
  *  Both the serve entry (`src/index.ts`) and the HTTP API (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
+import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
 // Type-only, load-bearing: the ambient `ctx.sessionController` typing rides
@@ -17,7 +18,7 @@ import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/mem
 import { initDefaultSkills } from '@lucky/skill'
 import { loadExternalMcpTools } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
-import { createSession, forgetMissingSessions, isArchived, listSessionIds } from '@lucky/session/sessions.js'
+import { createSession, forgetMissingSessions, isDeleted, listSessionIds } from '@lucky/session/sessions.js'
 import logger from '@lucky/util-core/logger.js'
 import {
   registerPhase,
@@ -41,12 +42,17 @@ const log = logger('scheduler')
 interface BridgeTurnOptions {
   onDelta?: (delta: string) => void
   images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
+  /** The instance asked for dsh's unattended stance: the turn's session is
+   *  established under the `never` approval policy, so no approval is put to a
+   *  chat that cannot answer one. Absent leaves the session as dsh has it. */
+  unattended?: boolean
 }
 
 /** Drive one gateway turn (streaming consumption, same seam as the
  *  non-streaming chat branch) so a failed turn's error tips-frame surfaces as
  *  the reply instead of collapsing to an empty string. Permissions are dsh's
- *  own: the session runs under the preset dsh pinned at creation. `chat:
+ *  own: the session runs under the preset dsh pinned at creation, unless the
+ *  instance runs unattended (see {@link BridgeTurnOptions.unattended}). `chat:
  *  false` keeps the session off lucky's chat surface — a platform chat has no
  *  window to answer a park, so approval requests stay on dsh's answerer
  *  chain, which fails closed. */
@@ -58,6 +64,7 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
       sessionId,
       streaming: true,
       chat: false,
+      unattended: opts.unattended,
       images: opts.images,
     })) as AsyncGenerator<{ type: string; data: unknown }>
     let out = ''
@@ -174,15 +181,48 @@ async function rewriteSessionMentions(sid: string, text: string): Promise<string
  *  boot hook (`setDshBootHook`) rather than inlined in the dsh phase, so the
  *  host supervisor re-runs it after a restart — a rebooted tree ends up wired
  *  exactly like the first one. */
+/** Apply the launch's permission mode to every session this host serves.
+ *
+ *  `DSH_PERMISSION_MODE` is what dsh COMPOSES its sandbox and approval rows
+ *  from, but a persisted `permission.defaultPreset` (dsh's own settings, which
+ *  its picker writes) outranks the composed default when a session is pinned —
+ *  so a launch flag that only set the env would still run every session at
+ *  whatever preset was last chosen. This is dsh's own switch on each session —
+ *  the call `PUT /api/v1/permissions/mode` and dsh's `/permission` command
+ *  make — applied to the sessions that exist now and to each one created
+ *  after. */
+function applyLaunchPermissionMode(ctx: Context): void {
+  // Only a launch that NAMED a mode carries the env at all, so a plain start
+  // leaves every session's own preset alone.
+  const preset = process.env.DSH_PERMISSION_MODE
+  if (!preset) return
+  const pp = ctx.get('permissionPresets') as { set(session: unknown, name: string): void } | undefined
+  if (pp === undefined) return
+  const apply = (session: unknown): void => {
+    try {
+      pp.set(session, preset)
+    } catch (e) {
+      log.warn({ err: errorMessage(e), preset }, 'launch permission mode not applied to a session')
+    }
+  }
+  for (const session of ctx.sessions.list()) apply(session)
+  ctx.on('session/created', (session: unknown) => { apply(session) })
+}
+
 async function bootDshRuntime(): Promise<void> {
   const { getDshContext } = await import('@lucky/dsh-core/host.js')
+  const bridgeCtx = await getDshContext()
   // Ensure the default "main" session exists in the dsh store so the
   // session list has one immediately (idempotent — a legacy row or an
   // existing log is left alone). Anchored to the configured default
   // working directory, else the backend's cwd: the dsh sidebar groups
   // sessions by workspace, and a cwd-less session never appears in any
   // workspace list.
-  await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd())
+  // A deleted `main` stays deleted: materializing the default seat is not a
+  // reason to bring back a session somebody removed.
+  if (!(await isDeleted('main'))) {
+    await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd())
+  }
   // Now that the store lists what exists, drop what sessions that are gone
   // left behind: their config bindings (persona + list UI state) and their own
   // notes files. A removal lucky never saw announce itself leaves both — dsh
@@ -204,10 +244,12 @@ async function bootDshRuntime(): Promise<void> {
   // `luckyAgentBridge` per platform message and drives the SAME turn
   // seam the chat route uses (dsh/loop invoke). Permissions are dsh's:
   // the session keeps the preset dsh pinned at creation.
-  const bridgeCtx = await getDshContext()
   // A disposal is the only removal dsh announces: drop that session's own
-  // notes with it, or they outlive the session they belong to. Its config
-  // bindings go the same way, from the tap the firehose installs.
+  // notes with it, or they outlive the session they belong to. Config
+  // bindings are NOT dropped here — a disposed session is not always a
+  // deleted one (a host restart disposes every session it held), so they go
+  // with lucky's own delete path, and the missing-session sweep collects
+  // whatever a removal from another surface left behind.
   bridgeCtx.on('session/disposed', (session: { header: { id: unknown } }) => {
     void forgetSessionNotes(String(session.header.id))
   })
@@ -221,7 +263,7 @@ async function bootDshRuntime(): Promise<void> {
       // The instance's session while it still exists — a bound
       // conversation deleted mid-flight gets a fresh one instead of
       // answering from a session no surface lists.
-      const sid = (await isArchived(sessionId)) ? await createGwSession() : sessionId
+      const sid = (await isDeleted(sessionId)) ? await createGwSession() : sessionId
       return { sessionId: sid, reply: await gatewayTurn(sid, text, opts) }
     },
   })
@@ -230,6 +272,8 @@ async function bootDshRuntime(): Promise<void> {
   // turn can bind its tool catalog. A broken MCP server fails its boot,
   // never the agent. Never throws.
   await loadExternalMcpTools()
+  // The launch's own permission mode, if it named one.
+  applyLaunchPermissionMode(bridgeCtx)
 }
 
 /** Async hot-load phase. Each phase runs fire-and-forget after registration

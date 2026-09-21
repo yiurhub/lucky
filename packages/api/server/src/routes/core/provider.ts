@@ -11,8 +11,10 @@ import {
   fetchCatalogCached,
   getEffectiveProvider,
   getEffectiveProviders,
+  getGlobalDefaultModel,
   providersVersion,
   searchCatalog,
+  setGlobalDefaultModel,
   updateProvider,
 } from '@lucky/providers'
 import { codingPlanUsageFor } from '@lucky/providers/coding-plan.js'
@@ -50,7 +52,13 @@ function writeUsageConfig(name: string, config: UsageScript | undefined): void {
 }
 
 app.get('/', async (c) => {
-  const body = await cachedJsonString(`${LIST_KEY}:${providersVersion()}`, [CONFIG_FILE], () => {    const cfg = loadConfig()
+  // The global default rides the KEY as well as the body: it is dsh's value,
+  // live off `ctx.agentDefaultModel`, so no file mtime moves when a picker
+  // changes it — an entry keyed on the config mtime alone would keep answering
+  // the badge with the model it just replaced.
+  const key = `${LIST_KEY}:${providersVersion()}:${getGlobalDefaultModel()}`
+  const body = await cachedJsonString(key, [CONFIG_FILE], () => {
+    const cfg = loadConfig()
     const usageConfigs = (cfg.providerUsage ?? {}) as Record<string, UsageScript | undefined>
     const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
       id: name,
@@ -80,12 +88,10 @@ app.get('/', async (c) => {
       })),
     }))
     // Surface the live default so the list can badge the card that currently
-    // holds it. The cache is keyed off CONFIG_FILE, so a setDefault write
-    // (which mutates config.json) invalidates this row on the next read.
-    // This is lucky's OWN default (`config.defaults.model.primary`, the one
-    // its off-session turns use) — a session's bound model is a different
-    // thing and never moves it.
-    return { providers, defaultModel: cfg.defaults.model.primary }
+    // holds it. It IS dsh's global default (`ctx.agentDefaultModel`) — there is
+    // no lucky-side one; a session's bound model is a different thing and never
+    // moves it.
+    return { providers, defaultModel: getGlobalDefaultModel() }
   })
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
@@ -367,11 +373,11 @@ app.post('/:name/default', async (c) => {
   if (!(name in cfg.models.providers) && getEffectiveProvider(name) === undefined) {
     return c.json({ error: `Provider "${name}" not found` }, 404)
   }
-  cfg.defaults.model.primary = `${name}/${parsed.data.modelId}`
-  writeConfig(cfg)
-  reloadConfig()
+  // Through the ONE writer: dsh's own `agentDefaultModel.saveSelection` is
+  // what moves the global default.
+  const primary = await setGlobalDefaultModel(`${name}/${parsed.data.modelId}`)
   invalidate(LIST_KEY)
-  return c.json({ ok: true, primary: cfg.defaults.model.primary })
+  return c.json({ ok: true, primary })
 })
 
 export default app

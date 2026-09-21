@@ -18,9 +18,17 @@ export const WINDOW_DEFAULTS = {
 } as const
 
 /** The port the web application is served on, beside the backend's own. The web
- *  head binds it too, so the document and `/api` share an origin there; it is
- *  the address the desktop's dev server has always used. */
-export const WEB_PORT = 5173
+ *  head binds it too, so the document and `/api` share an origin there.
+ *
+ *  Read from the environment so the BUILD and the SERVER agree: apps/web's vite
+ *  config pins its dev server to this value, and the backend binds it — two
+ *  readers of one number, which must move together. `LUCKY_WEB_PORT` moves both;
+ *  the default is the address the desktop has always used.
+ *
+ *  (The API's own port is the separate `config.api.port` — this is the
+ *  document's, and it is deliberately not read from config.json: vite needs it
+ *  at build time, when no config file is in play.) */
+export const WEB_PORT = Number(process.env.LUCKY_WEB_PORT) || 5173
 
 /** Filename pattern for the preload entry point. */
 export const PRELOAD_GLOB = 'index.*'

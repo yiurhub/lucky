@@ -101,7 +101,7 @@ One broken platform never blocks the others: every connect runs in its own try/c
 | [`src/media.ts`](src/media.ts) | Outbound media extraction from reply text, byte loading with the size cap, and the attachment-to-prompt-text degradation |
 | [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` — the connector contract every platform implements, and `PlatformAdapterFactory` |
 | [`src/crypto.ts`](src/crypto.ts) | `secretEquals` — constant-time comparison for callback and webhook signatures |
-| [`src/logger.ts`](src/logger.ts) | The scoped logger and its 400-entry in-memory ring, which is what the console's log viewer reads |
+| [`src/logger.ts`](src/logger.ts) | The scoped logger: a 400-entry in-memory ring the console's log viewer reads, and every entry forwarded into the canonical process logger |
 | [`src/platforms/telegram.ts`](src/platforms/telegram.ts) | Bot API long-polling, MarkdownV2 sends with a plain-text fallback, media upload, `editMessageText` streaming |
 | [`src/platforms/discord.ts`](src/platforms/discord.ts) | Gateway WebSocket with heartbeat, REST sends, typing, message edits |
 | [`src/platforms/feishu.ts`](src/platforms/feishu.ts) | Webhook-mode callbacks with signature verification, `tenant_access_token` refresh, media pulls, message edits |

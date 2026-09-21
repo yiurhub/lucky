@@ -1,5 +1,5 @@
 ---
-description: "The usage wire shapes the lucky backend answers with and the console parses — declared once, dependency-free, for the server, the desktop main process, the preload bridge and the renderer."
+description: "The usage wire shapes the lucky backend answers with and the console parses — declared once, dependency-free, for the server and the client tree."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package when a shape crosses between the backend's usage answers and the desktop's reads of them. It holds the aggregate, trend, request-log and provider-stat records for the usage dashboards, plus the provider quota result the settings panel renders. Everything is a type: the package ships no runtime value and declares no dependency, so importing it costs nothing at build time and adds nothing to a bundle. It is not the home of lucky's other wire contracts — the request bodies the routes validate live beside their routes in `@lucky/api-server`, and the session/permission shapes are declared by the packages that own them.
+Use this package when a shape crosses between the backend's usage answers and the client's reads of them. It holds the aggregate, trend, request-log and provider-stat records for the usage dashboards, plus the provider quota result the settings panel renders. Everything is a type: the package ships no runtime value and declares no dependency, so importing it costs nothing at build time and adds nothing to a bundle. It is not the home of lucky's other wire contracts — the request bodies the routes validate live beside their routes in `@lucky/api-server`, and the session/permission shapes are declared by the packages that own them.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Import the type you need, type-only: `import type { AggregateBody } from '@lucky
 
 ### When to choose it
 
-Use it when a value crosses the usage API boundary — the backend producing it, the desktop main process ferrying it, the renderer rendering it. Do not move a shape here because two files share it: this package is the usage contract, and a type that neither the usage routes nor the usage panels touch belongs in the package that owns the data.
+Use it when a value crosses the usage API boundary — the backend producing it, the client's API layer fetching it, the console panels rendering it. Do not move a shape here because two files share it: this package is the usage contract, and a type that neither the usage routes nor the usage panels touch belongs in the package that owns the data.
 
 ### What api-types gives you
 
@@ -58,7 +58,6 @@ One file per concern, one barrel, no runtime. `index.ts` re-exports `usage.ts` a
 |---|---|
 | [`src/index.ts`](src/index.ts) | The barrel: re-exports the usage shapes |
 | [`src/usage.ts`](src/usage.ts) | Every usage type: `Block`, `Bucket`, `TrendPoint`, `RequestLogRow`, `RequestLogsBody`, `AggregateBody`, `ModelStatRow`, `ProviderStatRow`, `UsageResult`, `UsageData` |
-| [`src/croner.d.ts`](src/croner.d.ts) | An ambient `croner` declaration carried over from the removed cron engine; no module in the repo imports `croner` today |
 
 </details>
 
@@ -83,8 +82,7 @@ None — no prompt surface.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Types only, and only usage** — the package cannot carry a runtime helper, and a contract that is not a usage shape belongs somewhere else.
-- **The usage route re-declares its own copies** — `@lucky/api-server/routes/core/usage.ts` exports interfaces with the same names (`Block`, `Bucket`, `TrendPoint`, …) for the answers it builds; the two are structurally compatible but are not one declaration.
-- **The croner declaration is dead weight** — nothing imports `croner`; the ambient declaration goes as soon as the dependency is dropped from the app manifest.
+- **The usage route re-declares part of the contract** — `@lucky/api-server/routes/core/usage.ts` imports `Block`, `Bucket` and `TrendPoint` from here but declares its own `AggregateBody`, `RequestLogRow`, `RequestLogsBody`, `ProviderStatRow` and `ModelStatRow`; the two are structurally compatible but are not one declaration.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -92,6 +90,6 @@ None — no prompt surface.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The one decision worth preserving is keeping this package dependency-free: a shape that needs a runtime value (a default, a parser) is a signal that it belongs in the package producing it, not here. Open question: whether the usage route should import these types instead of declaring its own, which is a mechanical change but touches every handler in that file.
+The one decision worth preserving is keeping this package dependency-free: a shape that needs a runtime value (a default, a parser) is a signal that it belongs in the package producing it, not here.
 
 </details>

@@ -12,12 +12,16 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 // The ambient `ctx.sessionPersistence` typing rides this module's cordis merge.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- type-only, load-bearing for the cordis merge
 import type SessionPersistence from '@deepseek-ai/dsh-session-persistence'
+// Type-only, load-bearing: the ambient `ctx.sessionController` typing rides
+// this module's declaration merge, and a program that reaches this file
+// without it reads the seat as absent.
+import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionConfig } from './types.js'
 import { SessionConfigSchema } from './types.js'
 import { invalidate } from '@lucky/bootstrap/cache.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import { getLuckyDir } from '@lucky/home-paths'
-import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
+import { getDefaultCwd, loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from '@lucky/dsh-core/read.js'
 import { foldSelection, nextSelection, routeOf, type Route } from './selection.js'
 import logger from '@lucky/util-core/logger.js'
@@ -141,7 +145,10 @@ function readMeta(id: string): Partial<Record<MetaKey, unknown>> {
   return loadConfig().sessionMeta?.[id] ?? {}
 }
 
-function writeMeta(id: string, patch: Partial<Record<MetaKey, unknown>>): void {
+/** Merge one patch into a session's own config entry. The lifecycle stamps
+ *  ride the same writer as the list-UI keys ({@link META_KEYS} stays the
+ *  whitelist the PATCH route accepts). */
+function writeMeta(id: string, patch: Record<string, unknown>): void {
   const cfg = loadConfig()
   writeConfig({
     ...cfg,
@@ -155,10 +162,23 @@ function writeMeta(id: string, patch: Partial<Record<MetaKey, unknown>>): void {
  *  entry, route polls) refold only when the session's log moved. */
 const metaMemo = new Map<string, { ver: number | string; config: SessionConfig }>()
 
-/** Whether the dsh workspace registry archived `id` (dsh-deleted — hidden
- *  from every lucky read, matching the deleted-session semantics of the
- *  legacy dir removal). False when the host is down. */
-export async function isArchived(id: string): Promise<boolean> {
+/** Whether `id` is one lucky hides: dsh archived it, and an archive IS dsh's
+ *  delete — its own surfaces stop showing the id, and it has no inverse
+ *  (`archiveSession` is the whole API; the "unarchiving restores its position"
+ *  note in @deepseek-ai/dsh-workspace describes a capability that does not
+ *  exist yet). So this is exactly dsh's own rule, read from dsh's own registry:
+ *  lucky's list and dsh's sidebar cannot disagree about which sessions exist.
+ *  A consequence worth stating plainly: an id that was deleted is spent —
+ *  dsh's `create` adopts an existing identity rather than minting a second log
+ *  under it, so re-creating that id produces a session dsh still hides. The
+ *  create route refuses it instead of handing back a row nobody lists. */
+export async function isDeleted(id: string): Promise<boolean> {
+  return isArchived(id)
+}
+
+/** Whether the dsh workspace registry archived `id`. False when the host is
+ *  down. */
+async function isArchived(id: string): Promise<boolean> {
   try {
     const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
     if (!isDshHostReady()) return false
@@ -176,7 +196,7 @@ export async function isArchived(id: string): Promise<boolean> {
  *  the session was deleted (dsh-archived). */
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
-    if (await isArchived(id)) return null
+    if (await isDeleted(id)) return null
     const live = await attachedRoute(id)
     const version = await dshLogVersion(id)
     const cached = version !== null ? metaMemo.get(id) : undefined
@@ -248,6 +268,50 @@ async function selectDshModel(sessionId: string, route: Route): Promise<boolean>
   }
 }
 
+/** Establish the session in dsh's own store — the call dsh's own client makes
+ *  for a new conversation (`SessionController.create`), idempotent on the id it
+ *  is handed. The cwd lands as the log header, and the workspace membership is
+ *  the second write dsh's own workspaceId route performs. Best-effort: with the
+ *  host still booting the row stays lucky-side, and the twin forms on the
+ *  session's first turn (`ensureDshAgent`). */
+async function createDshSession(sid: string, cwd?: string): Promise<void> {
+  try {
+    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
+    if (!isDshHostReady()) {
+      log.warn({ sessionId: sid }, 'dsh session create skipped: host not ready')
+      return
+    }
+    const ctx = await getDshContext()
+    // Already established: nothing to create. Asking anyway is not harmless —
+    // a session whose header carries a DIFFERENT cwd is refused
+    // (`session "<id>" belongs to "<dir>"`, dsh's own conflict guard), and
+    // swallowing that left a session that exists in lucky's config but that
+    // dsh cannot read back: every route 404s it, `/bind` included.
+    const known = (await ctx.sessionPersistence.list()).some(h => h.header.id === sid)
+    if (known) return
+    // The cwd MUST ride this call: dsh writes it into the log header, the
+    // header is immutable, and it is what every tool of the session runs in.
+    // Omitted, dsh falls back to ITS OWN process directory — `process.cwd()` of
+    // this backend (the install dir), not the caller's project — and the
+    // workspace attach below then refuses the mismatch in silence. Same policy
+    // the twin applies (`ensureDshAgent`): the caller's pin, else the
+    // configured default workspace, else this process's directory.
+    const workspaceCwd = cwd ?? getDefaultCwd()
+    await ctx.sessionController.create({ sessionId: sid as never, cwd: workspaceCwd ?? process.cwd() })
+    // The workspace membership is the create's second half (dsh's own
+    // workspaceId route writes both), and the twin attaches for the same
+    // `opts.cwd ?? getDefaultCwd()` it resolved. Without it a session whose
+    // header points into the default workspace is grouped nowhere in dsh's
+    // sidebar.
+    const { attachWorkspace } = await import('@lucky/dsh-core/loop.js')
+    await attachWorkspace(ctx, sid, workspaceCwd)
+  } catch (e) {
+    // Loud: a session dsh never learned about is unreadable by every route,
+    // so this is not a detail to bury in a debug line.
+    log.error({ err: errorMessage(e), sessionId: sid }, 'dsh session create failed')
+  }
+}
+
 /** Idempotent: a re-create returns the existing config without clobbering createdAt. */
 export async function createSession(
   sessionId: string,
@@ -266,8 +330,8 @@ export async function createSession(
   const config = SessionConfigSchema.parse({
     id: sid,
     persona: persona || 'lucky',
-    // Empty = follow the global default (config.defaults.model.primary) via
-    // resolveModelId. Only pin a concrete model when the caller explicitly
+    // Empty = follow dsh's global default (`agentDefaultModel`) the way an
+    // unbound session does. Only pin a concrete model when the caller explicitly
     // chose one, so switching the default in Providers takes effect at once.
     model: model || '',
     // Hermes `session_cwd` / CC `cwd` parity: an explicitly provided (and
@@ -282,6 +346,12 @@ export async function createSession(
   // through dsh's own API so the tree, its UI and the next request all agree.
   // Best-effort: when the host is down the row stays ephemeral (the twin + log
   // form on the first host-up entry).
+  // The row exists dsh-side before anything reads it back: a created session IS
+  // a dsh session, so the store dsh lists from carries it from the first poll.
+  await createDshSession(sid, resolvedCwd)
+  // dsh's own create binds nothing: a session with no selection of its own
+  // resolves dsh's global default per request. lucky adds no step here — an
+  // explicit create-time model is the only thing that writes a selection.
   if (config.model) await selectDshModel(sid, await splitModelId(config.model))
   // An explicit create-time persona binds through config.json's personas map
   // (the log cannot carry it — without this the binding would evaporate with
@@ -373,8 +443,8 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
 
 /** Set the per-session model through dsh's own selection API. The model must
  *  be a concrete route: dsh's selection is durable and append-only, so there
- *  is no "clear it" — and lucky's global default (`config.defaults.model
- *  .primary`) is a different setting, never a session binding. Takes effect on
+ *  is no "clear it" — and the global default (dsh's `agentDefaultModel`) is a
+ *  different setting, never a session binding. Takes effect on
  *  the NEXT invoke (the in-flight call, if any, finishes with the old model).
  *  Returns false for an unknown session, an empty id, or a route dsh refuses. */
 export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
@@ -438,7 +508,10 @@ export async function listSessions(): Promise<SessionConfig[]> {
       const listed = new Set<string>()
       for (const { header } of await ctx.sessionPersistence.list()) {
         listed.add(header.id)
-        if (archived.has(header.id) || header.origin === 'subagent') continue
+        if (header.origin === 'subagent') continue
+        // See isDeleted: dsh's archive hides the id, lucky's own marks
+        // decide whether it still should. Only archived ids pay the read.
+        if (archived.has(header.id) && (await isDeleted(header.id))) continue
         const cached = metaMemo.get(header.id)
         const version = await dshLogVersion(header.id)
         if (cached && version !== null && cached.ver === version) {
@@ -525,7 +598,9 @@ export function forgetSession(id: string): void {
   if (!id) return
   try {
     const cfg = loadConfig()
-    if (cfg.personas?.[id] === undefined && cfg.sessionMeta?.[id] === undefined) return
+    // The hide is dsh's own archive (`isDeleted` reads it and nothing else);
+    // this drops the id's lucky-side entries so nothing of the deleted session
+    // is left for a DIFFERENT session to be created onto.
     writeConfig({
       ...cfg,
       personas: pruneSessionKeys(cfg.personas, key => key !== id),
@@ -538,18 +613,15 @@ export function forgetSession(id: string): void {
 }
 
 /** The ids of the sessions that exist: dsh's own persistence list, minus the
- *  ones archived (an archive IS a delete). Headers only — the session row list
+ *  ones lucky hides ({@link isDeleted}). Headers only — the session row list
  *  folds every transcript, which is far too much work for a sweep. */
 export async function listSessionIds(): Promise<string[]> {
   const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
   if (!isDshHostReady()) return []
   const ctx = await getDshContext()
-  const archived = new Set(
-    (ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ?? [],
-  )
-  return (await ctx.sessionPersistence.list())
-    .map(h => h.header.id)
-    .filter(id => !archived.has(id))
+  const ids = (await ctx.sessionPersistence.list()).map(h => h.header.id)
+  const hidden = await Promise.all(ids.map(id => isDeleted(id)))
+  return ids.filter((_, i) => !hidden[i])
 }
 
 /** Drop every binding whose session no longer exists — the sweep for entries an

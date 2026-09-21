@@ -1,5 +1,5 @@
 ---
-description: "The tool contract shared by the backend, the desktop renderer and the dsh tool plugins, for tool authors declaring a tool once and for maintainers keeping the declaration and its rendering in step."
+description: "The tool contract shared by the backend, the client tree and the dsh tool plugins, for tool authors declaring a tool once and for maintainers keeping the declaration and its rendering in step."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `@lucky/tools` to declare a tool once and have every tree read the same declaration. It gives you `defineTool` — a body plus identity over a zod schema, with the argument type inferred from that schema — and the `ToolMeta` render-hint side-table the clients' tool cards read. It contains no tool bodies, no registration, no execution and no dsh dependency: a dsh tool plugin projects a `LuckyTool` onto a dsh `ToolDefinition` and registers it into `ctx.tools`, the backend keeps its tool bodies in `*.tool.ts` modules, and the desktop declares the Live2D stage tools here because their bodies run in the pet renderer.
+Use `@lucky/tools` to declare a tool once and have every tree read the same declaration. It gives you `defineTool` — a body plus identity over a zod schema, with the argument type inferred from that schema — and the `ToolMeta` render-hint side-table the clients' tool cards read. It contains no tool bodies, no registration, no execution and no dsh dependency: a dsh tool plugin projects a `LuckyTool` onto a dsh `ToolDefinition` and registers it into `ctx.tools`, the backend keeps its tool bodies in `*.tool.ts` modules, and the Live2D stage tools are declared in `@lucky/live2d` because their bodies run in the pet window.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Use `@lucky/tools` to declare a tool once and have every tree read the same decl
 <a id="use-this-package"></a>
 ## Use this package
 
-Import it by name wherever a tool is declared. Three trees do: the backend's `*.tool.ts` modules (`@lucky/mcp`, `@lucky/persona`), the Live2D stage tool declarations in `@lucky/live2d` — whose bodies run in the desktop renderer — and the `@lucky/dsh-tool-*` plugins that own the registration.
+Import it by name wherever a tool is declared. Three trees do: the backend's `*.tool.ts` modules (`@lucky/mcp`, `@lucky/persona`), the Live2D stage tool declarations in `@lucky/live2d` — whose bodies run in the web app — and the `@lucky/dsh-tool-*` plugins that own the registration.
 
 ### When to choose it
 
@@ -62,7 +62,7 @@ This section explains how one declaration reaches three consumers; the observabl
 
 ### Design concept
 
-The split is by owner. The contract owns identity, the zod schema and the render hints; a host owns schema projection, registration and execution; a client owns the card. That is why the package has a single runtime dependency (`zod`) and no dsh dependency at all — the desktop renderer, which has no dsh and no host, imports the same module the plugins do. A tool's *body* therefore sits where it can run: the backend's module graph for server-side tools, the pet renderer for stage tools whose host-side body returns a stub.
+The split is by owner. The contract owns identity, the zod schema and the render hints; a host owns schema projection, registration and execution; a client owns the card. That is why the package has a single runtime dependency (`zod`) and no dsh dependency at all — the client tree, which has no dsh and no host, imports the same module the plugins do. A tool's *body* therefore sits where it can run: the backend's module graph for server-side tools, the pet window for stage tools whose host-side body returns a stub.
 
 ### Source map
 
@@ -108,6 +108,6 @@ These limits define when the contract is a poor fit. They are current package co
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The contract is deliberately data-only so the renderer can import it without a host; that is why the side-table is a plain mutable record rather than a registry with a disposal protocol. The open question is whether the hint table should move onto the registration (making it per-scope and disposable) once a second consumer needs to override a hint at mount time.
+The contract is deliberately data-only so a client can import it without a host; that is why the side-table is a plain mutable record rather than a registry with a disposal protocol.
 
 </details>

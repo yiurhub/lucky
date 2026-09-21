@@ -5,6 +5,11 @@
 
 import type { DesktopUpdateState } from '@lucky/contracts/update.js'
 import type { DesktopUpdateCoordinator } from './update-coordinator.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('update-schedule')
 
 /** Validated polling delays; maxBackoffMs caps the final randomized delay. */
 export interface UpdateScheduleConfig {
@@ -107,7 +112,7 @@ export class UpdateSchedule {
     const delay = Math.round(lower + (upper - lower) * this.random())
     this.nextCheck = this.now() + delay
     this.timer = setTimeout(() => {
-      void this.check(true).catch((error: unknown) => { console.error(error) })
+      void this.check(true).catch((error: unknown) => { log.error({ err: error }, 'update check failed') })
     }, delay)
   }
 }

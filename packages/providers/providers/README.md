@@ -25,7 +25,7 @@ Use this package to get one merged view of the LLM providers and models the app 
 <a id="use-this-package"></a>
 ## Use this package
 
-Every consumer reads providers and models through the merged view rather than from a file: the dsh loop resolves a session's model, the chat route resolves the primary model, the TTS registry builds engines, the usage ledger resolves a model's price, and the settings console renders the list — all from `getEffectiveProviders()` / `getEffectiveModelConfig()`. Writes go the other way: `addProvider` / `updateProvider` / `deleteProvider` update the in-memory store and project the row into the settings section and the credential store, which is what the stock dsh Models page renders and edits.
+Every consumer reads providers and models through the merged view rather than from a file: the dsh loop resolves a session's model, the chat route reads the global default model, the TTS registry builds engines, the usage ledger resolves a model's price, and the settings console renders the list — all from `getEffectiveProviders()` / `getEffectiveModelConfig()`. Writes go the other way: `addProvider` / `updateProvider` / `deleteProvider` update the in-memory store and project the row into the settings section and the credential store, which is what the stock dsh Models page renders and edits.
 
 ### When to choose it
 
@@ -48,6 +48,7 @@ The package takes no configuration of its own. What it reads and writes:
 ### What @lucky/providers gives you
 
 - **The merged view.** `getEffectiveProviders()` merges, per key, the `config.json` seed → the in-memory store (wins) → the host's adapter-shipped routes (read-only rows, added only where no seed/local row shadows them). Every row carries `source: 'seed' | 'local' | 'default'`, which is what tells a UI which rows are editable. `getEffectiveModelConfig("provider/model")` resolves one model row and reports which provider and source it came from.
+- **The global default model.** `getGlobalDefaultModel()` reads dsh's own `agentDefaultModel` selection (the `agent-default-model` settings section, returned as `provider/model`), and `setGlobalDefaultModel(modelId)` moves it through dsh's `saveSelection` — the same call dsh's model picker makes. Lucky keeps no copy of it: a picker, a health line and an unbound session's turn all read this one accessor, so they cannot disagree.
 - **Capacities are never invented.** A model row reports the capacities the provider profile declares and nothing else; a model that declares none carries none, leaving the default to dsh, whose pi-ai section resolves its own (`defaultContextWindow` / `defaultMaxTokens`). Consumers read a number when there is one — the routes already answer `?? 0` / `?? null` — and the console's capacity fields stay empty rather than showing a number nobody configured. Legacy protocol spellings (`anthropic-messages`, `openai`, `ollama`) are aliased to the cc-switch vocabulary here, so pre-migration rows keep working.
 - **CRUD with write-through.** `addProvider(name, payload)` / `updateProvider(name, payload)` parse the payload through `ProvidersRecordSchema` (a `ZodError` on bad input, `Provider "x" already exists` on a duplicate), commit to memory, notify listeners, then project to the section + credential store. `deleteProvider(name)` unsets the section row.
 - **Change notification.** `providersVersion()` is a monotonic mutation counter the API caches fold into their keys (the legacy file mtime is gone with `providers.json`); `onStoreChange(cb)` subscribes to programmatic writes and Models-page bridges alike.
@@ -172,7 +173,6 @@ These limits define when a provider row, a catalog browse or a quota query is a 
 
 This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
 
-- The module header in `providers.ts` still says the models.dev catalog is "fetched fresh per request — no cache"; `fetchCatalogCached` (1 h TTL, single-flight) is what the routes actually use, and the header is stale.
 - The projection is the fragile half: a new model field has to travel through `chatRows` and come back in `adoptProfile`, not only exist in lucky's own schema — a field the projection skips is lost on the next cold boot, with nothing to notice it. Provider-level fields the projection never writes (icon/category/website) are still re-attached from memory at adoption.
 - The `effort` round-trip and its one-time heal exist to keep the stored declaration and the projection in step; a change to `EFFORT_LEVELS` or to `effortDeclaration` should come with a look at whether the heal still converges.
 

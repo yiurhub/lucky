@@ -2,7 +2,10 @@ import { bubble } from './bubble-api'
 import { AskAnyRequestSchema } from '@lucky/contracts/ask-config.js'
 import { bus } from './event-bus'
 import { shell } from '../host.js'
+import createLog from '@lucky/client-runtime/logging.js'
 import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
+
+const log = createLog('events')
 
 // Frontend side of the /api/v1/chat/events SSE stream. The backend forwards
 // every event the bus fires, so this dispatcher routes by event name. Override
@@ -131,12 +134,12 @@ function defaultHandler(event: string, payload: unknown): void {
     if (first.toolName === 'ask') {
       const parsed = AskAnyRequestSchema.safeParse(first.args ?? {})
       if (!parsed.success) {
-        console.warn('[approval:pending] ask args invalid:', parsed.error.issues[0]?.message)
+        log.warn({ issue: parsed.error.issues[0]?.message }, 'ask args invalid')
         return
       }
       const body = JSON.parse(JSON.stringify(parsed.data)) as AskAnyRequest
       void shell?.ask.open(body).catch((e: unknown) => {
-        console.warn('[approval:pending] ask open failed:', e)
+        log.warn({ err: e }, 'ask open failed')
       })
       return
     }
@@ -152,7 +155,7 @@ function defaultHandler(event: string, payload: unknown): void {
         diff: typeof first.diff === 'string' ? first.diff : undefined,
       })
       .catch((e: unknown) => {
-        console.warn('[approval:pending] open failed:', e)
+        log.warn({ err: e }, 'open failed')
       })
     return
   }

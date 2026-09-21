@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
 import { dshSessionViews } from '@lucky/dsh-core/read.js'
 import {
+  isDeleted,
   listSessions,
   getSession,
   createSession,
@@ -85,10 +86,12 @@ app.get('/', async (c) => {
       }
     }),
   )
-  // dsh's own presentation rule: an empty Session is not a row — it is the
-  // current seat, shown only while it IS the active one. Without this the
-  // console listed every blank Session the tree has ever opened.
-  const visible = data.filter(row => !row.blank || row.active)
+  // Every row lucky knows about is listed. A blank rule was tried here — dsh's
+  // own, where an empty Session is the current seat rather than a row — and it
+  // is wrong for THIS surface: the console lists what lucky has, and a session
+  // somebody just created is blank until its first turn. Filtering it made the
+  // creation look like it vanished the moment it stopped being the active seat.
+  const visible = data
   // Hermes api_server.py:3278 pagination shape parity: {object:"list",
   // data, limit, offset, has_more}. `sessions` kept as a legacy key for
   // backward compat with frontend consumers that read `.sessions`.
@@ -238,6 +241,16 @@ app.post('/', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
+  // An id dsh archived is SPENT: dsh's delete has no inverse, its own surfaces
+  // never list the id again, and its create adopts the existing log rather than
+  // minting a second one — so creating it here would answer 201 with a session
+  // neither list shows. Refuse, and say which id and why.
+  if (parsed.data.id && (await isDeleted(parsed.data.id))) {
+    return c.json(
+      { error: `会话 ID「${parsed.data.id}」已被删除（dsh 归档，且归档没有逆操作），换一个 ID` },
+      409,
+    )
+  }
   const cfg = await createSession(parsed.data.id ?? '', parsed.data.persona, parsed.data.model, parsed.data.cwd)
   return c.json(cfg, 201)
 })
@@ -306,9 +319,11 @@ app.post('/:id/persona', async (c) => {
 })
 
 // Remove a session directory. Destructive — callers must confirm.
+// No id is exempt: dsh's delete is one archive for every session, and the
+// default seat is not a different kind of session — the boot materializes
+// `main` only while it has not been deleted.
 app.delete('/:id', async (c) => {
   const id = c.req.param('id')
-  if (id === 'main') return c.json({ error: 'Cannot delete the default session' }, 400)
   const ok = await deleteSession(id, 'api:sessions')
   if (!ok) return c.json({ error: 'Session not found' }, 404)
   // The session's own notes go with it. dsh announces a disposal only for a

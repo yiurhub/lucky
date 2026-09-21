@@ -48,37 +48,78 @@ function logFileDest(): pino.DestinationStream | undefined {
   }
 }
 
+/** The pino options that carry the shared record. Written out rather than
+ *  named as pino's own `LoggerOptions`: the desktop runs another pino major, so
+ *  the shape a second process reuses must not be one version's type. */
+export interface SharedLogOptions {
+  level: string
+  base: undefined
+  nestedKey: string
+  messageKey: string
+  timestamp: () => string
+  formatters: { level: (label: string) => Record<string, unknown> }
+}
+
+/** The shared node record — the field names `@lucky/contracts/log.ts` gives the
+ *  renderer (`ts`, `scope`, `level`, `text`, `fields`), so one scope or one
+ *  field key greps the same in either log. `nestedKey` puts a call's own object
+ *  under `fields` the way the contract nests it, and the record has no
+ *  pid/hostname pair. The scope is NOT set here: pino's `child()` CONCATENATES
+ *  bindings, so a scope on the base is written again (and again) by every
+ *  descendant — build on this, then `scoped()` once, and never chain two. */
+export function logOptions(level: string): SharedLogOptions {
+  return {
+    level,
+    base: undefined,
+    nestedKey: 'fields',
+    messageKey: 'text',
+    timestamp: () => `,"ts":${Date.now()}`,
+    formatters: { level: label => ({ level: label }) },
+  }
+}
+
+/** One record, one scope. The ONLY way to bind a scope: pino merges a child's
+ *  bindings over its parent's but keeps both when the key repeats, so a second
+ *  call would emit `"scope"` twice. Derived from a scope-less instance every
+ *  time — `scoped(scoped(x, 'a'), 'b')` is the bug this exists to prevent. */
+export function scoped(instance: Logger, scope: string): Logger {
+  return instance.child({ scope })
+}
+
 export default function logger(name: string) {
   // Default level: warn — Hermes/CC parity. info/debug are chatty and fill
   // disk on long-running serve/tui; only warn+error are persisted by default.
   // LUCKY_LOG_LEVEL=info or =debug opts back in for diagnostics.
   const level = process.env.LUCKY_LOG_LEVEL ?? 'warn'
+  const options = logOptions(level)
   // Explicit worker file (cluster mode) — Hermes _worker_ pattern.
   const workerFile = process.env.LUCKY_WORKER_LOG_FILE
   if (workerFile) {
     try {
-      return pino({ name: `lucky:${name}`, level }, pino.destination(workerFile)) as unknown as ReturnType<typeof pino>
+      return scoped(pino(options, pino.destination(workerFile)), name)
     } catch {
       /* keep functional */
     }
   }
   // Debug override: force stdout.
   if (process.env.LUCKY_LOG_STDOUT === '1') {
-    return pino({
-      name: `lucky:${name}`,
-      level,
+    return scoped(pino({
+      ...options,
       transport: prettyPrint
-        ? { target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:standard' } }
+        ? {
+          target: 'pino-pretty',
+          options: { colorize: true, translateTime: 'SYS:standard', messageKey: 'text', timestampKey: 'ts' },
+        }
         : undefined,
-    })
+    }), name)
   }
   // Default: file destination (Hermes parity).
   const dest = logFileDest()
   if (dest) {
-    return pino({ name: `lucky:${name}`, level }, dest) as unknown as ReturnType<typeof pino>
+    return scoped(pino(options, dest), name)
   }
   // Last resort: stdout.
-  return pino({ name: `lucky:${name}`, level })
+  return scoped(pino(options), name)
 }
 
 /** The logger function's return type — exported so callers (e.g. the plugin
@@ -96,8 +137,8 @@ const fileLoggerCache = new Map<string, Logger>()
 
 /** Pino instance that writes to `path` with daily + 10 MB rotation,
  *  5 generations kept. Same policy as the per-session audit log; the
- *  only knobs the caller has are the pino `name` (becomes `lucky:<name>`
- *  in every record) and the destination path.
+ *  only knobs the caller has are the category — the record's `scope` —
+ *  and the destination path.
  *
  *  Never throws out of the cache miss path: downstream callers (e.g.
  *  process event bridges) are the LAST line of defence and must not
@@ -112,17 +153,15 @@ export function fileLogger(name: string, path: string): Logger {
     /* pino-roll retries on its own */
   }
   const log = pino(
-    {
-      name: `lucky:${name}`,
-      timestamp: pino.stdTimeFunctions.isoTime,
-    },
+    logOptions('info'),
     pino.transport({
       target: 'pino-roll',
       options: { file: path, size: '10m', frequency: 'daily', limit: { count: 5 }, mkdir: true },
     }),
   )
-  fileLoggerCache.set(path, log)
-  return log
+  const scopedLog = scoped(log, name)
+  fileLoggerCache.set(path, scopedLog)
+  return scopedLog
 }
 
 // ----------------------------------------------------------------
@@ -209,7 +248,7 @@ export function installProcessLog(opts: ProcessLogOpts = {}): void {
       } catch {
         /* logger broken — don't recurse */
       }
-      console.error(`\n[lucky] ${category}/${event}: ${err.message}`)
+      console.error(`\n[${category}] ERROR ${event}: ${err.message}`)
       exit()
     })
   }

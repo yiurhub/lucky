@@ -1,5 +1,5 @@
 ---
-description: "桌面端的主题：每个窗口都加载的 dsh 设计 token 样式表，以及翻转 body[data-ds-dark-theme]、镜像 dsh 页面 token 覆写的运行时。"
+description: "各窗口的主题：每个窗口都加载的 dsh 设计 token 样式表，以及翻转 body[data-ds-dark-theme]、镜像 dsh 页面 token 覆写的运行时。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-theme` 是两件始终一起交付的东西。`dsh-theme.css` 是每个窗口最先导入的样式表：dsh 设计 token（由渲染层的 `lucky:dsh-token-sheets` 插件在构建期前置，因为 dsh 把它们以字符串形式装在主题包里而非 CSS）后面跟着把 dsh 语义调色板投影到 Lucky 遗留 `--c-*` / `--ink-*` / `--mac-*` 名称上的映射。`theme.ts` 是其上的运行时：读取窗口的模式偏好，像 dsh 自己的 web UI 那样设置 `body[data-ds-dark-theme]`，并把从 dsh 页面到达的 token 覆写重新应用，使社区主题能触达每个 Lucky 窗口。
+`@lucky/ui-theme` 是两件始终一起交付的东西。`dsh-theme.css` 是每个窗口最先导入的样式表：dsh 设计 token（由 Web 应用的 `lucky:dsh-token-sheets` 插件在构建期前置，因为 dsh 把它们以字符串形式装在主题包里而非 CSS）后面跟着把 dsh 语义调色板投影到 Lucky 遗留 `--c-*` / `--ink-*` / `--mac-*` 名称上的映射。`theme.ts` 是其上的运行时：读取窗口的模式偏好，像 dsh 自己的 web UI 那样设置 `body[data-ds-dark-theme]`，并把从 dsh 页面到达的 token 覆写重新应用，使社区主题能触达每个 Lucky 窗口。
 
 ## Table of Contents
 
@@ -77,7 +77,7 @@ const { mode, tokens } = useOptionalLuckyTheme();   // 窗口需要时，在 Rea
 
 ### Why the sheets are prepended
 
-dsh 不发布 token 样式表 —— `ui-theme/src/client/styles.ts` 用 `?inline` 导入每一张表，因此发布包里它们只作为字符串存在于其 client bundle 中。渲染层的 vite 配置在构建期解析它并把结果前置到 `dsh-theme.css`，这正是 dsh 自己的客户端打包器所做的同一件事。当已安装的 bundle 版本落后于 dsh 源码时，`scripts/dsh-sheets/` 会覆写该表。
+dsh 不发布 token 样式表 —— `ui-theme/src/client/styles.ts` 用 `?inline` 导入每一张表，因此发布包里它们只作为字符串存在于其 client bundle 中。`dsh-tokens.js`（`src/dsh-tokens.ts`）为两条构建链从该 bundle 里把它们读回来：Web 应用的 vite 配置把文本前置到 `dsh-theme.css`，桌面外壳的 `tsdown` 产物则把它内联进主进程，由主进程注入它托管的 dsh 页面。已安装 bundle 版本落后于 dsh 源码的那张表，由该模块自带的 `OVERRIDES` 表按表名覆写。
 
 </details>
 

@@ -1,5 +1,5 @@
 ---
-description: "lucky 后端作答、控制台解析所用的用量线上形态——只声明一次、零依赖，供服务端、桌面主进程、preload 桥与渲染器共享。"
+description: "lucky 后端作答、控制台解析所用的用量线上形态——只声明一次、零依赖，供服务端与客户端树共享。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-当某个形态要跨越后端用量应答与桌面端读取之间的边界时，使用本包。它持有用量仪表盘所需的聚合、趋势、请求日志与 provider 统计记录，以及设置面板渲染的 provider 配额结果。这里的一切都是类型：本包不产出任何运行时值，也不声明任何依赖，因此导入它在构建期零成本、在打包产物中零增量。它并不是 lucky 其他线上契约的归属地——路由校验的请求体与其路由同在 `@lucky/api-server`，会话与权限形态由拥有它们的包声明。
+当某个形态要跨越后端用量应答与客户端读取之间的边界时，使用本包。它持有用量仪表盘所需的聚合、趋势、请求日志与 provider 统计记录，以及设置面板渲染的 provider 配额结果。这里的一切都是类型：本包不产出任何运行时值，也不声明任何依赖，因此导入它在构建期零成本、在打包产物中零增量。它并不是 lucky 其他线上契约的归属地——路由校验的请求体与其路由同在 `@lucky/api-server`，会话与权限形态由拥有它们的包声明。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选择
 
-当某个值跨越用量 API 边界时使用——后端产出它、桌面主进程搬运它、渲染器渲染它。不要因为两个文件共用就把形态搬到这里：本包是用量契约，既不涉及用量路由也不涉及用量面板的类型，应归到拥有该数据的包中。
+当某个值跨越用量 API 边界时使用——后端产出它、客户端的 API 层取回它、控制台面板渲染它。不要因为两个文件共用就把形态搬到这里：本包是用量契约，既不涉及用量路由也不涉及用量面板的类型，应归到拥有该数据的包中。
 
 ### api-types 提供什么
 
@@ -58,7 +58,6 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | barrel：再导出用量形态 |
 | [`src/usage.ts`](src/usage.ts) | 全部用量类型：`Block`、`Bucket`、`TrendPoint`、`RequestLogRow`、`RequestLogsBody`、`AggregateBody`、`ModelStatRow`、`ProviderStatRow`、`UsageResult`、`UsageData` |
-| [`src/croner.d.ts`](src/croner.d.ts) | 从已移除的 cron 引擎带过来的 `croner` 环境声明；如今仓库中没有任何模块导入 `croner` |
 
 </details>
 
@@ -83,8 +82,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **只有类型，且只覆盖用量**——本包无法承载运行时辅助函数，而非用量形态的契约应归到别处。
-- **用量路由另行声明了自己的副本**——`@lucky/api-server/routes/core/usage.ts` 为它所构建的应答导出了同名接口（`Block`、`Bucket`、`TrendPoint` 等）；两者结构兼容，但不是同一份声明。
-- **croner 声明是死重量**——没有任何东西导入 `croner`；一旦应用 manifest 去掉该依赖，这份环境声明即可删除。
+- **用量路由另行声明了契约的一部分**——`@lucky/api-server/routes/core/usage.ts` 从这里导入 `Block`、`Bucket` 与 `TrendPoint`，但自行声明了 `AggregateBody`、`RequestLogRow`、`RequestLogsBody`、`ProviderStatRow` 与 `ModelStatRow`；两者结构兼容，但不是同一份声明。
 
 <a id="dev-note"></a>
 ### 开发者备注
@@ -92,6 +90,6 @@ kind: "package-reference"
 <details>
 <summary>维护者工作上下文 — 点击展开</summary>
 
-唯一值得守住的决定是保持本包零依赖：需要运行时值（默认值、解析器）的形态，正是它应归属于产出它的包、而非此处的信号。待定问题：用量路由是否应改为导入这些类型而不是自行声明——这是机械改动，但会触及该文件里的每个处理器。
+唯一值得守住的决定是保持本包零依赖：需要运行时值（默认值、解析器）的形态，正是它应归属于产出它的包、而非此处的信号。
 
 </details>

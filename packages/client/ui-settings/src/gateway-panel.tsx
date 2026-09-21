@@ -17,7 +17,7 @@ import {
   type GatewayConfig,
   type GatewayPlatformStatus,
 } from '@lucky/client-runtime/apis/gateway.js'
-import { listSessions, visibleSessions } from '@lucky/client-runtime/apis/sessions.js'
+import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { useUI } from '@lucky/client-runtime/stores/index.js'
 import { platformMeta } from './gateway/platform'
@@ -96,13 +96,28 @@ export function GatewayPanel(): React.JSX.Element {
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
   })
+  // Both of these change WITHOUT this window doing anything: an inbound
+  // platform message makes the server create a session and bind the instance to
+  // it, and an agent turn writes the session's first message. The event bus
+  // below is the fast path, but it only carries list changes — the binding is
+  // written by the plugin, and a gateway instance whose first message just
+  // landed showed "未指定" for a full minute without a poll to catch up. So
+  // they poll on the same cadence as `/status`, which is already polling.
   const { data: config, error: configError } = useQuery({
     queryKey: ['gateway', 'config'],
     queryFn: gatewayConfig,
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   })
   // Instance session pickers read the same session list the agents panel does.
-  const { data: sessions } = useQuery({ queryKey: ['gateway', 'sessions'], queryFn: listSessions, staleTime: 60_000 })
+  const { data: sessions } = useQuery({
+    queryKey: ['gateway', 'sessions'],
+    queryFn: listSessions,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  })
   // A session created or deleted anywhere (this window, the sessions panel, an
   // agent turn) re-reads both: the picker's rows, and the config — the server
   // drops a binding whose session is gone, so an instance that pointed at it
@@ -118,16 +133,17 @@ export function GatewayPanel(): React.JSX.Element {
       ),
     [queryClient],
   )
-  // The picker offers conversations, so it carries dsh's visibility rule — a
-  // blank session is only a row while it is the one the user is in. A session
-  // an instance is already bound to is listed regardless of that rule, and one
-  // the server no longer returns at all (archived, or a subagent child still
-  // dropped) is listed too, labelled as gone. The field's current value must
-  // never become unresolvable: the dropdown renders a bare id for a value with
-  // no matching row, which reads as a correct binding and survives a save.
+  // The picker offers every session the backend lists. A session an instance
+  // is already bound to is listed even when the backend no longer returns it
+  // (archived, or a subagent child still dropped), labelled as gone — the
+  // field's current value must never become unresolvable: the dropdown renders
+  // a bare id for a value with no matching row, which reads as a correct
+  // binding and survives a save.
   const pickableSessions = useMemo(() => {
+    // Every session dsh holds is bindable — a turn-less one included, since
+    // the gateway may as well be what gives it its first turn.
     const rows = sessions ?? []
-    const listed = visibleSessions(rows, uiState.settings?.sessionId)
+    const listed = rows
     const shown = new Set(listed.map(s => s.id))
     const byId = new Map(rows.map(s => [s.id, s]))
     const bound = [...new Set(Object.values(draft?.platforms ?? {}).map(p => p.sessionId))].filter(

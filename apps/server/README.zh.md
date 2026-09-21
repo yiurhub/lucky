@@ -10,9 +10,9 @@
 
 | 调用 | 启动什么 |
 |---|---|
-| 无参数，或 `serve` | 先 `initCoreServices()`（`@lucky/bootstrap`），再 `serve()`（`@lucky/api-server`）—— `http://localhost:14521` 上的 HTTP API（`/docs`、`/openapi.json`）加内嵌的 dsh web host（用它自己的默认端口） |
+| 无参数，或 `serve` | 先 `initCoreServices()`（`@lucky/bootstrap`），再 `serve()`（`@lucky/api-server`）—— `http://127.0.0.1:14521` 上的 HTTP API（`/docs`、`/openapi.json`）加内嵌的 dsh web host（用它自己的默认端口） |
 | `web` | 同一个后端，除配置端口外**另绑** web 应用的端口（`5173`），应用文档挂在 `/` |
-| 其它任何参数（`web`、`plugin`、`--profile`、`--patch`、`--dump-config`） | dsh 命令头（`@lucky/boot-cli/head.js`）—— `lucky` 取代 `dsh` 二进制，不启动任何 lucky 服务，进程归组合出来的 profile 树所有 |
+| 其它任何参数（`plugin`、`--profile`、`--patch`、`--dump-config`） | dsh 命令头（`@lucky/boot-cli/head.js`）—— `lucky` 取代 `dsh` 二进制，不启动任何 lucky 服务，进程归组合出来的 profile 树所有 |
 
 `--dangerously-skip-permissions` 与 `--permission-mode <default|plan|acceptEdits|bypassPermissions>` 对两种模式都生效；分派器在做判断之前先摘掉这一对参数，剩下参数才抵达对应界面。启动器自身参数之后的内部参数会进入 `ctx.cmdlineArgs`，由该 profile 的应用插件自行解析。
 

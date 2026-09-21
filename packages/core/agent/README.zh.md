@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-从路由、bootstrap 与工具里按包名引入。后端的 chat、agents、health、OpenAI 兼容与 capability 路由读取注册表并调用 `invoke`；bootstrap 注册 `main` agent 并还原模式；子 agent 工具经由它派发；桌面为它的 agent 列表引入 `AgentListItem` 与 `AgentStatus`，让两侧保持字段兼容，而不是各自维护镜像类型。
+从路由、bootstrap 与工具里按包名引入。后端的 chat 与 OpenAI 兼容路由调用 `invoke`，agents 路由读取注册表，health 路由读取就绪状态对，capability 路由触达 `ensureDshAgent`；bootstrap 注册 `main` agent 并还原模式；客户端 runtime 为 agent 列表引入 `AgentListItem` 与 `AgentStatus`，让两侧保持字段兼容，而不是各自维护镜像类型。
 
 ### 何时选择它
 
@@ -71,7 +71,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 桶模块：驱动再导出、就绪别名、`initAgent` 空操作、`agentReady`、`evaluateToolApproval`，以及对下面四个核心模块的 `export *` |
+| [`src/index.ts`](src/index.ts) | 桶模块：驱动再导出、就绪别名、`initAgent` 空操作、`agentReady`、`evaluateToolApproval`，以及对下面五个核心模块的 `export *` |
 | [`src/registry.ts`](src/registry.ts) | 在跑 agent 注册表：`AgentRecord`、`AgentListItem`、`PendingApprovalWire`、各个变更函数与 wire 顺序 |
 | [`src/state.ts`](src/state.ts) | `DEFAULT_SESSION` 与 `AgentMode` 联合类型 |
 | [`src/mode-store.ts`](src/mode-store.ts) | 进程级模式取值、其订阅、shift+tab 循环，以及向权限存储的持久化 |
@@ -81,7 +81,7 @@ kind: "package-reference"
 
 ### 派发
 
-每种派发都是同一个原语：子会话的原生 agent 把提示词当作一个无人值守的 followup 回合，抽干后的助手文本返回。不同之处在于会话与返回形状 —— peer 派发让每个被点名 agent 在**自己的**会话里跑，并按注册顺序拼接 `[@name replied]` 块；nested 任务在一个**全新子**会话里跑并阻塞等待其答案；后台运行即发即忘，结束时把结果作为注入的用户消息写进父会话。fork 播种在父级 `cwd` 上创建一个新会话（默认 persona，不复制历史）；worktree 辅助函数就是对操作系统临时目录执行普通的 `git worktree`。
+每种派发都是同一个原语：子会话的原生 agent 把提示词当作一个无人值守的 followup 回合，抽干后的助手文本返回。不同之处在于会话与返回形状 —— peer 派发让每个被点名 agent 在**自己的**会话里跑，并按调用方列出名字的顺序拼接 `[@name replied]` 块；nested 任务在一个**全新子**会话里跑并阻塞等待其答案；后台运行即发即忘，结束时把结果作为注入的用户消息写进父会话。fork 播种在父级 `cwd` 上创建一个新会话（默认 persona，不复制历史）；worktree 辅助函数就是对操作系统临时目录执行普通的 `git worktree`。
 
 ### 模式
 
@@ -107,7 +107,7 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-两处间接影响，都由派发而非驱动拥有。排队的命令会在子 agent 的下一个回合边界被前置到它的下一条提示词里；结束的后台运行会以一条点名 agent 与任务 id 的用户角色消息注入父会话。这里的其余一切 —— 注册表、模式、wire 帧 —— 都是模型看不到的客户端与进程状态。
+两处间接影响由 `dispatch.ts` 而非驱动拥有，且当前树内都未接线 —— 没有任何东西引入 `@lucky/agent/dispatch.js`：排队的命令本应在子 agent 的下一个回合边界被前置到它的下一条提示词里；结束的后台运行本应以一条点名 agent 与任务 id 的用户角色消息注入父会话。这里的其余一切 —— 注册表、模式、wire 帧 —— 都是模型看不到的客户端与进程状态。
 
 ## 已知限制与待办
 
@@ -128,6 +128,6 @@ kind: "package-reference"
 <details>
 <summary>维护者工作上下文 —— 点击展开</summary>
 
-这个模块的存在，是为了让移除循环这件事不必重写每一个调用方：它保留旧名字（`invoke`、`initAgent`、`isAgentInitialized`），而底下的驱动是 dsh 的。待解的问题是这些别名还要活多久 —— 一旦没有调用方引入 `initAgent` 或就绪别名，两者都是纯负担；但兼容表面也正是驱动可替换的原因。派发是第二个待解问题：它是协调器的继任者，带着两处有据可查的降级（nested 运行不共享父级历史，fork 不复制转录），目前还没有任何东西决定这两者是否该恢复。
+这个模块的存在，是为了让移除循环这件事不必重写每一个调用方：它保留旧名字（`invoke`、`initAgent`、`isAgentInitialized`），而底下的驱动是 dsh 的。派发是协调器的继任者，带着两处有据可查的降级：nested 运行不共享父级历史，fork 不复制转录。
 
 </details>

@@ -5,16 +5,17 @@
 import { join } from 'path'
 import { Hono } from 'hono'
 import { getLuckyDir } from '@lucky/home-paths'
-import { loadConfig } from '@lucky/settings/store.js'
-import { getEffectiveProviders, providersVersion } from '@lucky/providers'
+import { getEffectiveProviders, getGlobalDefaultModel, providersVersion } from '@lucky/providers'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 
 const app = new Hono()
 
 app.get('/', async (c) => {
   const cfgFile = join(getLuckyDir(), 'config.json')
-  const body = await cachedJsonString(`models:list:${providersVersion()}`, [cfgFile], () => {
-    const cfg = loadConfig()
+  // The default is dsh's (read live, no file behind it), so it rides the cache
+  // KEY rather than a watched mtime — otherwise a pick in dsh's own selector
+  // would leave this list badging the model it replaced.
+  const body = await cachedJsonString(`models:list:${providersVersion()}:${getGlobalDefaultModel()}`, [cfgFile], () => {
     const providers = getEffectiveProviders()
     const models: Array<{
       id: string
@@ -38,7 +39,7 @@ app.get('/', async (c) => {
         })
       }
     }
-    return { defaultModel: cfg.defaults.model.primary, models }
+    return { defaultModel: getGlobalDefaultModel(), models }
   })
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })

@@ -46,7 +46,11 @@ export function openDefaultBrowser(url: string): void {
       ? ['cmd', ['/c', 'start', '', url]]
       : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]]
   try {
-    spawn(command, args, { detached: true, stdio: 'ignore' }).unref()
+    // A missing launcher surfaces as an async `'error'` event, not a throw —
+    // unlistened that is an uncaught exception and takes the process down.
+    spawn(command, args, { detached: true, stdio: 'ignore' })
+      .on('error', () => { /* the printed URL is the fallback */ })
+      .unref()
   } catch {
     /* no launcher — the printed URL is the fallback */
   }

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to host dsh inside the lucky backend process. `startDshHost()` boots the user's own dsh web profile through the official launcher with `plugins/lucky-bundle/cordis.patch.yml` as a `--patch` overlay — never a lucky profile layer on disk — and hands back a live cordis `Context`; `invoke()` drives a turn on that tree's native agent layer; `read.ts` folds the dsh session log back into the renderer's message shape; `fs.ts` and `credentials.ts` are the seams the tool and settings layers write through. The same module supervises the tree, because nothing inside it can watch it. It includes no HTTP routes, no tool declarations and no prompt sections: routes call it, tools are dsh plugins.
+Use this package to host dsh inside the lucky backend process. `startDshHost()` boots the user's own dsh web profile through the official launcher with `plugins/lucky-bundle/cordis.patch.yml` as a `--patch` overlay — never a lucky profile layer on disk — and hands back a live cordis `Context`; `invoke()` drives a turn on that tree's native agent layer; `read.ts` folds the dsh session log back into the client's message shape; `fs.ts` and `credentials.ts` are the seams the tool and settings layers write through. The same module supervises the tree, because nothing inside it can watch it. It includes no HTTP routes, no tool declarations and no prompt sections: routes call it, tools are dsh plugins.
 
 ## Table of Contents
 
@@ -130,6 +130,6 @@ No direct effect. The turn is one user message into the session's existing log, 
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The double-load (`Symbol.for`) arrangement is the thing most likely to surprise a new maintainer: module-level state added to `host.ts` or `loop.ts` that is *not* on the global will silently differ between the source-loaded copy and the built-lib copy, which shows up as a check that no-ops when driven through a plugin. An open question is whether a supervisor-driven restart should be able to narrow its scope — re-running only the boot hook rather than disposing the tree — which the current design rejects because a half-disposed tree is not a state anything inside dsh can report cleanly.
+The double-load (`Symbol.for`) arrangement is the thing most likely to surprise a new maintainer: module-level state added to `host.ts` or `loop.ts` that is *not* on the global will silently differ between the source-loaded copy and the built-lib copy, which shows up as a check that no-ops when driven through a plugin. A supervisor-driven restart disposes the tree rather than re-running only the boot hook: a half-disposed tree is not a state anything inside dsh can report cleanly.
 
 </details>

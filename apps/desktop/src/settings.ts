@@ -6,7 +6,12 @@ import { z } from 'zod'
 import { defaultTtsBody, type Settings } from '@lucky/contracts/types.js'
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
 import { defaultVoices } from '@lucky/contracts/voices.js'
-import log from './log.js'
+import { getApiPort } from '@lucky/settings/store.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('settings')
 
 /** Body template: dynamic values are `:placeholder` strings the
  *  backend substitutes at request time; static defaults (audio /
@@ -29,7 +34,11 @@ const CustomVoicesSchema = z.record(z.string(), z.array(VoiceSchema))
 export const SettingsSchema = z
   .object({
     sessionId: z.string().min(1).default('main'),
-    apiBaseUrl: z.string().url().default('http://127.0.0.1:14521'),
+    // The origin for a machine that has never chosen one: the port comes from
+    // the settings store — the same read the backend itself obeys, so a changed
+    // `config.api.port` cannot leave the shell probing a port nobody binds,
+    // starting a second backend and then reaching neither.
+    apiBaseUrl: z.string().url().default(() => `http://127.0.0.1:${getApiPort()}`),
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
@@ -80,10 +89,6 @@ export const SettingsPatchSchema = z.object({
 })
 
 const SETTINGS_DIR = join(homedir(), '.lucky')
-/** An address this app wrote itself at some point and no longer uses. A file
- *  still holding one is migrated to the current default; an address the user
- *  typed themselves is left alone. */
-const LEGACY_API_BASE_URLS = ['http://localhost:14521', 'http://localhost:5173', 'http://127.0.0.1:5173']
 const SETTINGS_FILE = join(SETTINGS_DIR, 'live2d-config.json')
 
 function ensureDir(): void {
@@ -133,13 +138,6 @@ export function loadSettings(): Settings {
       return def
     }
     const def = SettingsSchema.parse(raw)
-    // Migration: the desktop now talks to the web head, which a browser reaches
-    // at the same address — one instance instead of two.
-    if (LEGACY_API_BASE_URLS.includes(def.apiBaseUrl)) {
-      def.apiBaseUrl = SettingsSchema.parse({}).apiBaseUrl
-      log.info(`settings: apiBaseUrl -> ${def.apiBaseUrl}`)
-      saveSettings(def)
-    }
     // Migration: older settings files don't carry `ttsVoices`
     // (the voice registry used to be a hardcoded constant in the
     // renderer). Seed the defaults on first load so the picker

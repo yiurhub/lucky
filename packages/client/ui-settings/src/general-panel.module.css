@@ -115,10 +115,10 @@
   touch-action: none;
   user-select: none;
 }
-/* The lit field, drawn by the panel's rAF loop (see the draw effect): one
-   gradient block rather than a DOM dot per 4px cell, which cost a paint per
-   element per frame. It spans the thumb's travel only, so the field never
-   reaches under or beside the thumb. */
+/* The lit field, drawn by the panel's rAF loop (see the draw effect): the 4px
+   cell grid, painted on one canvas rather than as a DOM element per cell. It
+   spans the thumb's travel only, so the grid never reaches under or beside the
+   thumb. */
 .effort-uc-field {
   position: absolute;
   left: 0;
@@ -657,7 +657,9 @@
 }
 .command-row-control > :global(.ui-input),
 .command-row-control > :global(.dsh-field) { width: 260px; }
-.command-row-control > :global(.ui-dropdown).is-block { width: 260px; }
+/* `:global()` has to wrap `.is-block` too — scoped, that token never matches
+   the primitive's literal class, so the box stayed content-sized. */
+.command-row-control > :global(.ui-dropdown.is-block) { width: 260px; }
 .command-row-control > :global(.dsh-field)[type="number"] { width: 120px; }
 .command-row.is-full {
   grid-template-columns: 1fr;

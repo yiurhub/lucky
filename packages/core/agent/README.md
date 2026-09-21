@@ -25,7 +25,7 @@ Use `@lucky/agent` when a module has to talk to agents without owning one. It gi
 <a id="use-this-package"></a>
 ## Use this package
 
-Import it by name from routes, bootstrap and tools. The backend's chat, agents, health, OpenAI-compatible and capability routes read the registry and call `invoke`; bootstrap registers the `main` agent and hydrates the mode; the subagent tools dispatch through it; the desktop imports `AgentListItem` and `AgentStatus` for its agent list, so the two sides stay field-compatible instead of keeping mirrors.
+Import it by name from routes, bootstrap and tools. The backend's chat and OpenAI-compatible routes call `invoke`, its agents route reads the registry, its health route reads the readiness pair and its capability routes reach `ensureDshAgent`; bootstrap registers the `main` agent and hydrates the mode; the client runtime imports `AgentListItem` and `AgentStatus` for the agent list, so the two sides stay field-compatible instead of keeping mirrors.
 
 ### When to choose it
 
@@ -71,7 +71,7 @@ The package is the compatibility layer left when lucky's own agent loop was remo
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The barrel: driver re-exports, readiness aliases, the `initAgent` no-op, `agentReady`, `evaluateToolApproval`, and `export *` of the four core modules below |
+| [`src/index.ts`](src/index.ts) | The barrel: driver re-exports, readiness aliases, the `initAgent` no-op, `agentReady`, `evaluateToolApproval`, and `export *` of the five core modules below |
 | [`src/registry.ts`](src/registry.ts) | The live agent registry: `AgentRecord`, `AgentListItem`, `PendingApprovalWire`, the mutators and the wire ordering |
 | [`src/state.ts`](src/state.ts) | `DEFAULT_SESSION` and the `AgentMode` union |
 | [`src/mode-store.ts`](src/mode-store.ts) | The process-wide mode value, its subscription, the shift+tab cycle and the permissions-store persistence |
@@ -81,7 +81,7 @@ The package is the compatibility layer left when lucky's own agent loop was remo
 
 ### Dispatch
 
-Every dispatch is the same primitive: a child session's native agent takes the prompt as one unattended followup turn, and the drained assistant text comes back. What differs is the session and the return shape — peer dispatch runs each named agent in **its own** session and joins the `[@name replied]` blocks in registration order; a nested task runs in a **fresh child** session and blocks for its answer; a background run is fire-and-forget and writes its outcome into the parent session as an injected user message. Fork seeding creates a fresh session at the parent's `cwd` (default persona, no copied history), and the worktree helpers are plain `git worktree` calls into the OS temporary directory.
+Every dispatch is the same primitive: a child session's native agent takes the prompt as one unattended followup turn, and the drained assistant text comes back. What differs is the session and the return shape — peer dispatch runs each named agent in **its own** session and joins the `[@name replied]` blocks in the order the caller listed the names; a nested task runs in a **fresh child** session and blocks for its answer; a background run is fire-and-forget and writes its outcome into the parent session as an injected user message. Fork seeding creates a fresh session at the parent's `cwd` (default persona, no copied history), and the worktree helpers are plain `git worktree` calls into the OS temporary directory.
 
 ### Mode
 
@@ -107,7 +107,7 @@ Read these when the surface is not enough:
 <a id="model-experience"></a>
 ## Model Experience
 
-Two indirect effects, both owned by dispatch rather than by the driver. A queued command is prepended to the sub-agent's next prompt at its next turn boundary, and a settled background run is injected into the parent session as a user-role message naming the agent and task. Everything else here — the registry, the mode, the wire frames — is client and process state the model never sees.
+Two indirect effects belong to `dispatch.ts` rather than to the driver, and neither is wired in-tree today — nothing imports `@lucky/agent/dispatch.js`: a queued command would be prepended to the sub-agent's next prompt at its next turn boundary, and a settled background run would be injected into the parent session as a user-role message naming the agent and task. Everything else here — the registry, the mode, the wire frames — is client and process state the model never sees.
 
 ## Known Limitations and Deferred Work
 
@@ -128,6 +128,6 @@ These limits define when this surface is a poor fit. They are current package co
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This module exists so that removing the loop did not have to rewrite every caller: it keeps the old names (`invoke`, `initAgent`, `isAgentInitialized`) while the driver underneath is dsh's. The open question is how long those aliases should survive — once no caller imports `initAgent` or the readiness alias, both are dead weight, but the compatibility surface is also what makes the driver swappable. Dispatch is the second open question: it is the coordinator's successor with two documented degradations (no shared parent history for nested runs, no transcript copying for forks), and nothing yet decides whether either should be restored.
+This module exists so that removing the loop did not have to rewrite every caller: it keeps the old names (`invoke`, `initAgent`, `isAgentInitialized`) while the driver underneath is dsh's. Dispatch is the coordinator's successor, carrying two documented degradations: no shared parent history for nested runs, and no transcript copying for forks.
 
 </details>

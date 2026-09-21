@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/contracts` holds the values `apps/desktop`'s three runtime contexts must share. The main process is bundled for node, the renderer for the browser, and the preload runs sandboxed in between — three module graphs that cannot see each other's sources, so any constant, schema or type they must agree on is declared once here and imported by name. The package is pure data and derivation: window metric bounds, the `BackendEnvelope` the renderer unwraps, the Zod schemas both ends of the ask/approval IPC validate against, and the two IPC channel names the dsh-host bridge uses. It registers nothing, holds no state, and performs no I/O.
+`@lucky/contracts` holds the values `apps/desktop`'s runtime contexts and the web application's windows must share. The main process is bundled for node, the windows for the browser, and the preload runs sandboxed in between — module graphs that cannot see each other's sources, so any constant, schema or type they must agree on is declared once here and imported by name. The package is pure data and derivation: window metric bounds, the `BackendEnvelope` the API clients unwrap, the Zod schemas both ends of the ask/approval IPC validate against, and the two IPC channel names the dsh-host bridge uses. It registers nothing, holds no state, and performs no I/O.
 
 ## Table of Contents
 
@@ -82,7 +82,7 @@ The package owns no state and does no I/O, so every module is either a constant 
 
 ### Build shape
 
-The package follows the monorepo's one convention: `exports` maps every subpath to `src/*.ts` for types and `lib/*.js` for runtime, and `pnpm build:plugins` emits the `lib/` side. Consumers are three different bundlers — vite for the renderer, tsdown for the main process, and the preload's own CJS pass — and none of them resolves the package's source, so the emitted `lib/` is what actually runs.
+The package follows the monorepo's one convention: `exports` maps every subpath to `src/*.ts` for types and `lib/*.js` for runtime, and `pnpm build:plugins` emits the `lib/` side. Consumers are two bundlers — vite for the web application, and the desktop shell's `tsdown` pass, whose two entries emit the ESM main process and the CJS preload — and neither resolves the package's source, so the emitted `lib/` is what actually runs.
 
 </details>
 
@@ -91,7 +91,7 @@ The package follows the monorepo's one convention: `exports` maps every subpath 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [client/ family](../README.md) — the domain this package is the whole of, and the `tsdown.client.ts` preset beside it.
+- [client/ family](../README.md) — the domain this package belongs to.
 - [settings/ family](../../settings/README.md) — owner of `Live2DConfig`, `McpServerSpec` and the persona schema these re-export.
 - [session/ package](../../session/session/README.md) — owner of `SessionMessage` and the paging shape `MessageCursorPage` specialises.
 
@@ -108,7 +108,7 @@ None directly — this package composes no prompt text and registers no tool. It
 These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
 - **It is a bundle, not one seam** — the modules have unrelated consumers and no shared contract; importing the barrel pulls the Zod schemas and the voice catalogue together. A consumer that needs one constant should use the subpath.
-- **Three of its modules are window vocabulary, not app vocabulary** — `ask-config`, `approval-config` and the ask/approval halves of `app-config` describe two MPA windows. A future window that needs neither still ships them.
+- **Two of its modules are window vocabulary, not app vocabulary** — `ask-config` and `approval-config` describe two MPA windows. A future window that needs neither still ships them.
 - **The re-export surface can hide drift** — `types.ts` re-exports from three packages, so a breaking change there surfaces here as a type error in the desktop rather than at the source.
 - **Nothing here is validated at build time** — a constant that a consumer stops using leaves no trace; only the typecheck gate notices a shape that no longer exists.
 

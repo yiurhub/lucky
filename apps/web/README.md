@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The web application: one vite build over `packages/client/*`, served by the backend at `http://127.0.0.1:5173` — the port this app's dev server has always used, now the web head's too, with `/api` on the same origin. `lucky web` boots that backend, prints the URL, and hands it to the default browser — no Electron involved. The desktop shell loads this same URL, so the two hosts are one origin — one document, one set of stored preferences.
+The web application: one vite build over `packages/client/*`, served by the backend at `http://127.0.0.1:5173` — the port this app's dev server has always used, now the web head's too, with `/api` on the same origin. `lucky web` boots that backend, prints the URL, and hands it to the default browser — no Electron involved. The desktop shell serves this same `dist/` over its own `lucky-app://` scheme, so the two hosts run one document.
 
 The app is one shared `index.html` entry dispatching on `?window=` (blank means the pet, plus `console`, `agents`, `flyout`, `ask`, `approval`, `bubbles`), with `ask.html` and `approval.html` as dedicated lightweight entries so those popups skip the shared chunk. Heavy vendors (pixi, CodeMirror, charts, shiki) are split into per-window chunks, so a window downloads only what it imports.
 
@@ -14,7 +14,7 @@ pnpm --filter @lucky/web dev          # the vite server on its own
 pnpm --filter @lucky/web build        # one build, no launch
 ```
 
-`lucky web` serves the **built** tree, so a source edit needs `pnpm --filter @lucky/web build` (or `pnpm web`, which builds first). `pnpm --filter @lucky/web dev` runs vite's own server, which the desktop shell can be pointed at with `ELECTRON_RENDERER_URL` — that is what `pnpm desktop` does.
+`lucky web` serves the **built** tree, so a source edit needs `pnpm --filter @lucky/web build` (or `pnpm web`, which builds first). `pnpm --filter @lucky/web dev` runs vite's own server, which a desktop run can be pointed at with `ELECTRON_RENDERER_URL`.
 
 ## Layout
 

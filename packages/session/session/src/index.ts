@@ -6,7 +6,7 @@ export * from './token.js'
 export {
   createSession,
   getSession,
-  isArchived,
+  isDeleted,
   getSessionCwd,
   setSessionCwd,
   clearSessionCwd,

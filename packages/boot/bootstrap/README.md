@@ -33,17 +33,17 @@ Use it when you are the process entry point, or when you need one of the pieces 
 
 ### What @lucky/bootstrap gives you
 
-- **One init entry.** `initCoreServices()` installs the process log sink and awaits `setup()`. `setup()` is synchronous through `initOnce()` and returns as soon as the phases are registered and fired.
+- **One init entry.** `initCoreServices()` installs the process log sink and awaits `setup()`. `setup()` awaits `initOnce()` and the persisted-agent reattach, then registers every phase and fires them, returning without awaiting them.
 - **The boot state machine.** `getBootState()` / `onBootState(fn)` expose `{ status, startedAt, finishedAt, phases, message }`; `registerPhase` / `markPhaseRunning` / `markPhaseReady` / `markPhaseFailed` drive it; `awaitAllPhases(timeoutMs = 60_000)` blocks until no phase is `pending`. `tryClaimCore()` is the idempotency latch and `isCoreInitialised()` its read side.
 - **The one-time init.** `initOnce()` (latch-guarded, returns `false` when another caller already ran it) loads `~/.lucky/.env` before config so `${VAR}` references expand, loads and validates `config.json`, initialises the permission store, hydrates the persisted mode and flips the loaded gate. `initAndWait()` runs it and then `awaitAllPhases()`, returning `0` or `1` for a CLI to pass to `process.exit()`.
-- **The read cache.** `cachedJson(key, file, loader)`, `cachedByMtimes(key, files, loader)`, `cachedJsonString(key, files, loader)` (pre-serialised, so a route can `c.body(str, …)` and skip Hono's per-response `JSON.stringify`), plus `invalidate(key)` and `clearCache()`.
+- **The read cache.** `cachedJson(key, file, loader)`, `cachedByMtimes(key, files, loader)`, `cachedJsonString(key, files, loader)` (pre-serialised, so a route can `c.body(str, …)` and skip Hono's per-response `JSON.stringify`), `cachedByKey(key, loader)` for a key that carries its own change signal, plus `invalidate(key)` and `clearCache()`.
 - **The persisted agent store.** `AgentDef`, `listAgentDefs()` (directory-mtime memoised), `hydrateAgentFromDef()`, `writeAgent()`, `deleteAgentFile()`, `invalidateAgentStore()`, `markLoaded()` / `isLoaded()`.
 
 ### Observable success and failures
 
 The HTTP listener binds and the ready line prints while phases are still settling; the boot flips to `ready` when the last phase leaves `pending`. The `dsh` phase is the exception to every soft rule: a boot failure marks the boot failed, logs, and exits the process after 100 ms (no degraded mode — no host means no tools, no providers, no turns). A failure in `live2d`, `knowledge` or `skills` logs a warning and marks that phase failed while the process keeps serving.
 
-`initOnce()` is idempotent: the first caller wins and later ones get `false`. `cachedByMtimes` treats an all-zero mtime row (no files exist yet) as an unconditional miss so the first write lands, and a `2_000` ms TTL bounds every entry, so a change the mtime signal misses (in-place rewrite, an SQLite WAL checkpoint that leaves the main `.db` mtime untouched) re-reads within about two seconds.
+`initOnce()` is idempotent: the first caller wins and later ones get `false`. `cachedByMtimes` treats an all-zero mtime row (no files exist yet) as an unconditional miss so the first write lands, and a `2_000` ms TTL bounds every mtime-keyed entry (`cachedByKey` opts out — its key is its own change signal), so a change the mtime signal misses (in-place rewrite, an SQLite WAL checkpoint that leaves the main `.db` mtime untouched) re-reads within about two seconds.
 
 -----
 
@@ -67,7 +67,7 @@ The phases are registered up-front, before any of them is fired, so a consumer t
 | [`src/setup.ts`](src/setup.ts) | The phase list, the fire-and-forget driver, the ready watcher, the persisted-agent reattach, and the dsh boot hook (`bootDshRuntime`) |
 | [`src/init.ts`](src/init.ts) | `initOnce()` (dotenv → config → permissions → mode → loaded gate) and `initAndWait()` |
 | [`src/state.ts`](src/state.ts) | The boot state machine: `BootState`, the phase records, the marks, the core latch, `awaitAllPhases()` |
-| [`src/cache.ts`](src/cache.ts) | The mtime-keyed LRU (256 entries, 2 s TTL floor) and the three loader wrappers |
+| [`src/cache.ts`](src/cache.ts) | The mtime-keyed LRU (256 entries, 2 s TTL floor) and the four loader wrappers |
 | [`src/agent-store.ts`](src/agent-store.ts) | `~/.lucky/agents/<name>.json` — read, write, delete, legacy-field hydration into the session facade |
 
 ### The dsh boot hook
@@ -110,7 +110,7 @@ None — no prompt surface. The dsh boot hook installs the session/provider/gate
 - **Failure policy is fixed per phase** — the `dsh` phase exits and every other phase warns; there is no third policy and no per-phase retry.
 - **The cache is process-local and keyed by path mtimes** — two processes over one `~/.lucky` do not invalidate each other, and the 2 s TTL is the only bound on how long a missed mtime can serve stale data.
 - **The state machine holds no history** — `getBootState()` returns the live object, so a subscriber that arrives after a phase settled sees only its final status, never the transition.
-- **No barrel module exists** — `package.json` declares a `.` export, but the package has no `src/index.ts`; every consumer imports a subpath (`@lucky/bootstrap/cache.js`, `…/bootstrap.js`, …).
+- **The barrel is the only entry that is not a subpath** — `src/index.ts` exports `initCoreServices()` plus the state-machine marks; the cache, the agent store and the phase driver are reached as subpaths (`@lucky/bootstrap/cache.js`, `@lucky/bootstrap/agent-store.js`).
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -118,6 +118,6 @@ None — no prompt surface. The dsh boot hook installs the session/provider/gate
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The phase list is the one thing here that changes as capability packages land: a new warm-up belongs in the `phases` array in `setup.ts`, registered synchronously, with its failure policy chosen deliberately. Open question: whether the boot state should keep per-phase transitions (so a late subscriber can render what already happened) or whether the current-final-status-only view is enough now that nothing renders the boot tree.
+The phase list is the one thing here that changes as capability packages land: a new warm-up belongs in the `phases` array in `setup.ts`, registered synchronously, with its failure policy chosen deliberately.
 
 </details>

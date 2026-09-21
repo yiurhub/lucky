@@ -8,7 +8,8 @@ import type {
   SessionMessage,
   SessionStats as BaseSessionStats,
 } from '@lucky/session'
-import { getApiBaseUrl, invalidateSettingsCache } from './base'
+import { getApiBaseUrl } from './base'
+import { setActiveSession } from '../stores/client-settings.js'
 import { shell } from '../host.js'
 import { restGet, restWrite } from './rest'
 
@@ -58,12 +59,10 @@ export async function getSessionMessages(
 }
 
 /** Per-session token accounting from GET /api/v1/sessions/:id/stats — the
- *  server's own stats plus the bound model's effort metadata, which the route
- *  attaches from its `sessionReasoning` probe. The general panel's effort
- *  slider reads `reasoning`; everything else is the server's contract. */
-export interface SessionStats extends BaseSessionStats {
-  reasoning?: LlmModelReasoningInfo | null
-}
+ *  server's own contract. The reasoning vocabulary a control needs rides the
+ *  session record (`GET /:id`), not this: the stats route folds the transcript,
+ *  and a stop list is not worth that. */
+export type SessionStats = BaseSessionStats
 
 /** Fetch a session's token stats. Used by the agents panel header badge;
  *  refreshed after each turn so the context-window meter stays current. */
@@ -76,19 +75,6 @@ export async function getSessionStats(sessionId: string): Promise<SessionStats> 
 
 /** One row from GET /api/v1/sessions (list) — the server's own row type. */
 export type { SessionListItem }
-
-/** dsh's own session-list visibility rule — `sessionVisible` in its workspace
- *  browser: a session that never started a turn is listed only while it is the
- *  current one. Every session picker filters through here, so a dsh "new
- *  session" row (or any other blank session) cannot surface as a conversation.
- *  Archived sessions are already gone — the server drops them against dsh's
- *  workspace-registry archive set before the payload is built. */
-export function visibleSessions<T extends { id: string; blank?: boolean }>(
-  rows: readonly T[],
-  current: string | null | undefined,
-): T[] {
-  return rows.filter(s => !s.blank || s.id === current)
-}
 
 /** List existing sessions — used by the create-agent modal's "bind to an
  *  existing session" selector. Best-effort; a failed fetch returns []. */
@@ -218,13 +204,14 @@ export function createSession(body: { id?: string; persona?: string; model?: str
 }
 
 /** Switch the active session. Downstream (the agent runtime, the Live2D
- *  watcher) reacts to the change; the client's own cache is dropped so the next
- *  read picks the new one up. The desktop's host records the same fact for its
- *  IPC paths — a browser has no host to tell. */
+ *  watcher) reacts to the change; the id is the answer, so the follow-up read
+ *  is seeded with it rather than resolved off the backend (which costs a list
+ *  fold). The desktop's host records the same fact for its IPC paths — a
+ *  browser has no host to tell. */
 export async function bindSession(id: string) {
   const r = await restWrite<{ ok: boolean }>('POST', `/api/v1/sessions/${encodeURIComponent(id)}/bind`, {})
   if (r.ok) {
-    invalidateSettingsCache()
+    setActiveSession(id)
     if (shell !== null) void shell.settings.update({ sessionId: id })
   }
   return r

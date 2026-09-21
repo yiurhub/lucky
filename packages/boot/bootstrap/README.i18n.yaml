@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/boot/bootstrap/README.md packages/boot/bootstrap/README.zh.md
-README.md: 4d8688b7164fbe86c0e165ba5cd33e6344ca34a4
-README.zh.md: 2499bbcdaab779b688adfeb7498b78ed7ba021ee
+README.md: 2f787525975e56478fed8732126324a409af2329
+README.zh.md: 2499ffb19cc0399f8e297ccfcc80323cc59518b9

@@ -32,7 +32,7 @@ import { hasInjectionPattern } from '@lucky/util-core/scan.js';
 import { decodeBuffer } from '@lucky/util-core/bash/decode.js';
 import { appPackageJson } from '@lucky/util-core/app-paths.js';
 
-const log = logger('registry');                            // 记录名称为 lucky:registry
+const log = logger('registry');                            // 记录携带 scope:"registry"
 installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: false });
 ```
 
@@ -52,7 +52,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 ### @lucky/util-core 提供什么
 
-- **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例）、具名类型 `LuckyLogger`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`，以及只注册一次进程监听器的 `onceProcessOn(category, event, handler)`。
+- **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例，其记录携带 `scope: "<name>"`）、具名类型 `LuckyLogger`、绑定 scope 的唯一方式 `scoped(instance, name)`（pino 会拼接子绑定而不是替换，因此必须唯一）、供自持目标的进程复用的 pino 选项 `logOptions(level)`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`，以及只注册一次进程监听器的 `onceProcessOn(category, event, handler)`。
 - **注入扫描**（`scan.ts`）—— `hasInjectionPattern(content)`：固定模式清单；命中的字符串在写入时被拒，在读取时渲染为被拦截的占位内容。
 - **缓冲解码**（`bash/decode.ts`）—— `decodeBuffer(buf)`：UTF-8，当 UTF-8 解码产生替换字符时回退到 GBK。
 - **中止截止时间**（`abort.ts`）—— `withTimeout(signal, ms)`：把父信号与截止时间合成一个信号，外加一个 `cancel()`，以及 `TimeoutError`。
@@ -91,7 +91,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 ### 日志器机制
 
-`logger(name)` 按固定顺序确定级别与目标：显式的 `LUCKY_WORKER_LOG_FILE`，其次 `LUCKY_LOG_STDOUT=1`，再次默认文件目标，最后是纯 stdout。文件目标在首次使用时创建，轮转也在此发生——超限日志依次 `.2`→`.3`、`.1`→`.2`、当前→`.1` 并截断，全部尽力而为，因此日志从不阻塞。`installProcessLog` 维护每类别已捕获事件的映射与每类别的致命闭锁；它捕获的记录形状固定，而类别、目标与事件集合由调用方决定。
+`logger(name)` 按固定顺序确定级别与目标：显式的 `LUCKY_WORKER_LOG_FILE`，其次 `LUCKY_LOG_STDOUT=1`，再次默认文件目标，最后是纯 stdout。文件目标在首次使用时创建，轮转也在此发生——超限日志依次 `.2`→`.3`、`.1`→`.2`、当前→`.1` 并截断，全部尽力而为，因此日志从不阻塞。每条记录恰好携带 `level`、`ts`、`scope`、`fields` 与 `text`：`base` 关闭，因此没有 pid、hostname 或 `name` 字段，调用自带的对象嵌在 `fields` 下——与 `@lucky/contracts/log.ts` 交给渲染层的形状一致。`installProcessLog` 维护每类别已捕获事件的映射与每类别的致命闭锁；它捕获的记录形状固定，而类别、目标与事件集合由调用方决定。
 
 </details>
 

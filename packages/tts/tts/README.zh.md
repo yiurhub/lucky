@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包可把文本转成音频流，走用户配置的那个 TTS 引擎。它维护一张引擎注册表——Microsoft Edge TTS，加上任意有效 provider 上每个 TTS 模型对应的一个通用 HTTP 引擎——并按配置重建该表，因此新增一个模型行就是新增一个音色。每个引擎返回 `ReadableStream` 音频字节而不是缓冲好的载荷，因为路由会把它直接管道给客户端。本包只做合成：它不提供音色目录、不负责播放、不做语音转文字，也不做 Live2D 口型同步——那些都属于桌面渲染器。
+使用本包可把文本转成音频流，走用户配置的那个 TTS 引擎。它维护一张引擎注册表——Microsoft Edge TTS，加上任意有效 provider 上每个 TTS 模型对应的一个通用 HTTP 引擎——并按配置重建该表，因此新增一个模型行就是新增一个音色。每个引擎返回 `ReadableStream` 音频字节而不是缓冲好的载荷，因为路由会把它直接管道给客户端。本包只做合成：它不提供音色目录、不负责播放、不做语音转文字，也不做 Live2D 口型同步——那些都属于客户端树。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选择
 
-当某个界面需要用用户自己的 provider 凭据把文本换成音频字节时，选择本包。不要用它做音色发现（它列出的引擎恰好就是 provider 存储知道的 TTS 模型）、不要用它播放或驱动口型（渲染器侧的事），也不要用它做语音转文字（桌面端在 `~/.lucky/voice-models/` 下管理自己的 STT 模型）。内置的 `edge` 引擎完全不需要凭据，因此什么都没配置时它就是可用的默认。
+当某个界面需要用用户自己的 provider 凭据把文本换成音频字节时，选择本包。不要用它做音色发现（它列出的引擎恰好就是 provider 存储知道的 TTS 模型）、不要用它播放或驱动口型（客户端侧的事），也不要用它做语音转文字（桌面外壳在 `~/.lucky/voice-models/` 下管理自己的 STT 模型）。内置的 `edge` 引擎完全不需要凭据，因此什么都没配置时它就是可用的默认。
 
 ### 挂载与配置
 
@@ -44,7 +44,7 @@ kind: "package-reference"
 ### 本包提供什么
 
 - **引擎契约。** `TTSEngine`——`id`、`displayName`、可选 `url`，以及 `synthesize(data, signal) → Promise<ReadableStream<Uint8Array>>`。缓冲整份载荷的引擎违反的是契约本身，而不只是性能建议。
-- **`TTSRequest`。** 请求体：`text`、`voice`，可选的 `speed` / `volume` / `pitch`，以及一个索引签名，用来把渲染器的预设附加项（`voice_setting`、`audio_setting` 等）原样带给 provider——通用引擎会把整个对象展开进请求体。
+- **`TTSRequest`。** 请求体：`text`、`voice`，可选的 `speed` / `volume` / `pitch`，以及一个索引签名，用来把客户端的预设附加项（`voice_setting`、`audio_setting` 等）原样带给 provider——通用引擎会把整个对象展开进请求体。
 - **注册表。** `ttsService.listEngines()` 返回 `{id, displayName, providerId, modelId, url}` 行（id 在第一个 `/` 处切分，因此 `edge` 既是自己的 provider 也是自己的 model）；`getEngine(id)`；`register(engine)`；`rebuild()`。
 - **合成。** `ttsService.synthesize(engineId, data, signal)` 转发给引擎，记录日志并重新抛出引擎失败，对注册表中没有的 id 抛出 `Unknown TTS engine: <id>`。
 - **通用 HTTP 引擎。** `GenericHttpTTSEngine` 构造 `{...data, model: modelId}`，用 Bearer 密钥 POST，并归一化响应：`audio/*` 内容类型直接透传 `res.body`，JSON 信封缓冲一次并解码其中的十六进制音频字段，其他情况则作为单块流重新发出。
@@ -72,9 +72,9 @@ kind: "package-reference"
 
 注册表是一个由配置整体重建、而非增量修补的 `Map<string, TTSEngine>`。这是有意的简化：引擎行是派生状态，因此 `rebuild()` 全部删除再重新注册，比增量更新更容易推理，也让配置成为唯一事实来源。
 
-第二个决定是后端不拥有 provider 的请求形状。通用引擎发送它拿到的请求体，只从模型 id 注入 `model`，因为渲染器里各 provider 的预设（`voice_setting`、`audio_setting` 等）才是各厂商期望内容的事实来源——schema 的索引签名存在的意义就是把它们原样带过去。
+第二个决定是后端不拥有 provider 的请求形状。通用引擎发送它拿到的请求体，只从模型 id 注入 `model`，因为客户端里各 provider 的预设（`voice_setting`、`audio_setting` 等）才是各厂商期望内容的事实来源——schema 的索引签名存在的意义就是把它们原样带过去。
 
-流式是契约而非偏好。`synthesize` 返回 `ReadableStream`，路由才能把它交给 `new Response(stream)`，让首批字节在合成结束前就到达渲染器；Node 到 Web 的适配器只为 Edge TTS 而存在，因为该库返回的是 Node `Readable`。
+流式是契约而非偏好。`synthesize` 返回 `ReadableStream`，路由才能把它交给 `new Response(stream)`，让首批字节在合成结束前就到达客户端；Node 到 Web 的适配器只为 Edge TTS 而存在，因为该库返回的是 Node `Readable`。
 
 ### 源码地图
 
@@ -103,16 +103,16 @@ kind: "package-reference"
 
 - [TTS 域](../README.md)——本包与 providers、usage、Live2D 域之间的关系。
 - [`api/routes/capability/tts.ts`](../../api/server/src/routes/capability/tts.ts)——`GET/POST /api/v1/tts/engines`、`PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`，以及 `POST /api/v1/tts`（流式合成）。
-- [`providers/providers.ts`](../../providers/providers/src/providers.ts)——注册表遍历的合并 provider 视图，以及每次调用读取的密钥。
+- [`providers/index.ts`](../../providers/providers/src/index.ts)——注册表遍历的合并 provider 视图，以及每次调用读取的密钥。
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts)——`Model` 行（`input`、`url`）与 `defaults.tts.primary` 配置字段。
-- [`desktop/renderer/apis/tts.ts`](../../../apps/desktop/renderer/apis/tts.ts)——发送文本并播放返回流的客户端。
+- [`packages/client/runtime/src/apis/tts.ts`](../../client/runtime/src/apis/tts.ts)——发送文本并播放返回流的客户端。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-无——没有提示词表面。合成由桌面端驱动，没有任何工具把注册表暴露给模型。
+无——没有提示词表面。合成由客户端驱动，没有任何工具把注册表暴露给模型。
 
 #### KV Cache 影响
 
@@ -140,7 +140,7 @@ kind: "package-reference"
 本开发备注是维护者的工作上下文，明确非权威——已发布的行为与限制以上文各节与代码为准。
 
 - 注册表由配置派生，因此排查音色问题最省力的办法是先读合并 provider 视图：模型行的 `input` 是否含 `tts`、是否有 `url`，以及 provider 密钥能否解析。
-- 渲染器的预设附加项按设计原样穿过请求体；新的厂商怪癖属于渲染器的预设，而不是这里的分厂商分支。
+- 客户端的预设附加项按设计原样穿过请求体；新的厂商怪癖属于客户端的预设，而不是这里的分厂商分支。
 - `initTTS` 位于 serve 路径而不是某个启动阶段，因为没有监听者的注册表对谁都没用——请让它远离 dsh 命令头。
 
 </details>

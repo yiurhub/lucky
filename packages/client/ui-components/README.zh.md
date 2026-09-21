@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观与 `InspectorSeal` 蜡封；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 从 `icons/` 下的精选索引渲染。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
+`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 从 `icons/` 下的精选索引渲染。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
 
 ## Table of Contents
 
@@ -39,7 +39,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 
 ### When to choose it
 
-当某个组件被多个窗口需要，或被一个看不到渲染层的包需要时用它。`form-modal` 与 `provider-icon` 是控制台依赖的两个；`action-panel`、`bubble-overlay`、`toast` 属于宠物窗口。**不**属于这里的是只被一个窗口使用的组件 —— 它留在那个窗口的树里 —— 这里也没有任何原语；那些在下面一层的包里。
+当某个组件被多个窗口需要，或被一个看不到应用树的包需要时用它。`form-modal`、`provider-icon`、`icon-picker`、`inspector-seal` 与 `heartbeat-dot` 是控制台依赖的五个；`action-panel`、`bubble-overlay`、`toast` 属于宠物窗口；`diff.js` 属于 approval 窗口。这里也没有任何原语；那些在下面一层的包里。
 
 ### What `@lucky/ui-components` gives you
 
@@ -49,7 +49,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 - **`bubble-overlay.tsx`** —— 气泡栈的动画呈现层。
 - **`provider-icon.tsx` / `icon-picker.tsx`** —— 从精选索引取出 provider 图标，配一个可搜索的选择器。
 - **`inspector-seal.tsx`** —— manifest 模态使用的蜡封母题，及其 `InspectorSealState` 词汇（状态联合本身住在 `@lucky/client-runtime`，因此保存阶段机与蜡封不会漂移）。
-- **`diff.ts`** —— `parseDiff`，approval 窗口与会话面板共用的 unified diff 解析器。
+- **`diff.ts`** —— `parseDiff`，approval 窗口文件头背后的 unified diff 解析器：一个文件的文件名、路径与增删行数。
 - **`icons/`** —— 精选图标索引及其元数据表，手工维护而非生成。
 
 ### Observable success and failures
@@ -112,7 +112,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 - **没有 barrel 是必然的** —— 每个消费者导入一个文件路径。加 barrel 会把图标索引拖进不需要它的窗口；代价是导入面无法从一个地方被发现。
 - **图标索引手工维护** —— 新的 provider 图标在有人把它加进表之前不会出现；没有生成器，也不打算有。
 - **两个组件读状态，其余不读** —— 本包与套件之间的边界是按组件逐个判断，不是 linter 能检查的规则。
-- **diff 解析器很小** —— `parseDiff` 覆盖 approval 窗口与会话面板所显示的内容；头部不寻常的 diff 可能解析出更少的行而不是报错。
+- **diff 解析器很小** —— `parseDiff` 把整份 diff 描述成一个文件，并按行首字符计增删；头部不被识别的 diff 会报 `Unknown file` 而不是抛错。
 
 <a id="dev-note"></a>
 ### Dev Note

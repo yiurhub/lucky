@@ -406,7 +406,10 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
   try {
     const { getDshSession } = await import('./loop.js')
     const live = getDshSession(sid)
-    if (live) return live.snapshotEvents().length
+    // `seq` is the log length by dsh's own contract — the snapshot call this
+    // replaces materialized a whole transcript copy to read `.length` off it,
+    // and this runs per session on every list and stats read.
+    if (live) return live.seq
     const memo = versionMemo.get(sid)
     if (memo && memo.until > Date.now()) return memo.value
     if (!isDshHostReady()) return null

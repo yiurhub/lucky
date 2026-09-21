@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用本包提供 lucky 的 HTTP API。`serve()` 构建一个 Hono app，接线四个进程级中间件，挂载六个资源路由加 OpenAI 兼容路由，把事件 WebSocket 挂到同一个 HTTP 服务上，打印桌面端启动时解析的端口哨兵行，并预热热读缓存。它是后端唯一的监听器：桌面渲染器、gateway 的入站 webhook、任何 OpenAI 兼容客户端，以及嵌入式 dsh web host 自己的端口，都以各自的方式抵达进程，而这是 lucky 自己拥有的那一扇门。除挂载以外它不含路由逻辑——各路由目录自己拥有处理器，它们所暴露的能力存在于这些处理器调用的包中。
+用本包提供 lucky 的 HTTP API。`serve()` 构建一个 Hono app，接线四个进程级中间件，挂载六个资源路由加 OpenAI 兼容路由，把事件 WebSocket 挂到同一个 HTTP 服务上，向 stdout 打印就绪哨兵行，并预热热读缓存。它是后端唯一的监听器：web 应用的各个窗口、gateway 的入站 webhook、任何 OpenAI 兼容客户端，以及嵌入式 dsh web host 自己的端口，都以各自的方式抵达进程，而这是 lucky 自己拥有的那一扇门。除挂载以外它不含路由逻辑——各路由目录自己拥有处理器，它们所暴露的能力存在于这些处理器调用的包中。
 
 ## 目录
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-一次调用即可：`import { serve } from '@lucky/api-server/server.js'; await serve()`。进程入口先调用 `initCoreServices()` 再调用它；`serve()` 保留了一个受保护的兜底，使直接调用也能在尚无任何初始化时完成初始化。
+一次调用即可：`import { serve } from '@lucky/api-server/server.js'; await serve()`。进程入口先调用 `initCoreServices()` 再调用它；`serve()` 保留了一个受保护的兜底，使直接调用也能在尚无任何初始化时完成初始化。`serve({ web: true })` 即 web head：同一个 app 同时绑定配置端口与 web 应用自己的端口（`WEB_PORT`，5173），并在第二个监听器上**最后**挂载 `@lucky/web` 的构建文档，使每个 API 路由都保住自己的路径。配置端口只服务后端——没有文档——web 端口则在同一个 origin 上同时服务应用与 `/api`。
 
 ### 何时选择
 
-当你就是后端入口，或需要它声明的某个线上契约（请求 schema、OpenAPI 文档、路由集合）而不需要一个运行中的监听器时使用。渲染器或客户端库应从 `@lucky/api-types` 或某个路由模块导入它需要的类型，再通过 HTTP 与运行中的服务通信——在另一个进程里挂载本包只会得到面对同一个 `~/.lucky` 的第二个监听器，而不是捷径。
+当你就是后端入口，或需要它声明的某个线上契约（请求 schema、OpenAPI 文档、路由集合）而不需要一个运行中的监听器时使用。客户端或客户端库应从 `@lucky/api-types` 或某个路由模块导入它需要的类型，再通过 HTTP 与运行中的服务通信——在另一个进程里挂载本包只会得到面对同一个 `~/.lucky` 的第二个监听器，而不是捷径。
 
 ### api-server 提供什么
 
@@ -44,15 +44,15 @@ kind: "package-reference"
   | `capabilityRouter` | `/api/v1/tools`、`/api/v1/skills`、`/api/v1/mcp`、`/api/v1/tts`、`/api/v1/live2d`、`/api/v1/references` |
   | `orgRouter` | `/api/v1/personas`、`/api/v1/permissions`、`/api/v1/memory`、`/api/v1/gateway`，以及 webhook 与飞书回调路径 |
   | `openaiRouter` | `/v1/chat/completions`、`/v1/responses`、`/v1/models` |
-- **文档接口。** `openapiSpec`（OpenAPI 3.1，发布于 `/openapi.json`，由 Scalar 在 `/docs` 渲染，主题 `purple`），其中 chat 与 TTS 的请求体由处理器实际校验的同一批 Zod 对象生成。
+- **文档接口。** `openapiSpec`（OpenAPI 3.1，发布于 `/openapi.json`，由 Scalar 在 `/docs` 渲染，主题 `purple`），其中 chat 与 TTS 的请求体由处理器实际校验的同一批 Zod 对象生成。它为 API 挂载的每条路由都持有一条记录——是整个表面而不是抽样——`openapi.selfcheck.mts` 会在已挂载路由与文档两个方向上出现分歧时让 `selfcheck` 失败。
 - **请求 schema。** `ChatRequestSchema`（message / content / stream / system / continue / resume，含 `resume` 裁定词汇表与“message、content、resume、continue 四者必有其一”的 refine）与 `TTSRequestSchema`（text、voice、speed、volume、pitch，passthrough）。
 - **事件桥。** `attachEventsWebSocket(httpServer)` 服务于 `/api/v1/chat/events`。
-- **供其他树导入的纯类型契约。** 桌面渲染器从 `./routes/org/permissions.js` 导入 `DshPresetSpec` / `PermissionModeState`，从 `./routes/org/memory.js` 导入 `MemoryGraphBody` / `MemoryTarget`，于是这些线上形态只声明一次。
+- **供其他树导入的纯类型契约。** 客户端树从 `./routes/org/permissions.js` 导入 `DshPresetSpec` / `PermissionModeState`（`@lucky/client-runtime/apis/permissions.js`），从 `./routes/org/memory.js` 导入 `MemoryGraphBody` / `MemoryTarget`（`@lucky/ui-settings`），于是这些线上形态只声明一次。
 - **会话辅助函数**，为原先从这里导入的入口再导出：`createSession`、`getSession`、`listSessions`、`setActiveSession`、`getActiveSession`。
 
 ### 可观察的成功与失败
 
-socket 在任何后台阶段结束前先绑定，进程打印桌面端解析的两行：`[Lucky:prot] <port>` 与 `[Lucky:listening] http://localhost:<port>`。该端口上的 `EADDRINUSE` 是致命错误，会打印 `netstat` / `taskkill` 处置命令而不重试，因为占用者很可能是另一个 `lucky serve`。
+socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行：`[Lucky:prot] <port>`、`[Lucky:listening] http://127.0.0.1:<port>`，以及 web head 上的 `[Lucky:web] <url>`——除非 `--no-open` 抑制，否则那正是交给默认浏览器的地址。这些行是给人或启动器看的；客户端从自己的设置里获知地址，再轮询 `/health`。任一端口上的 `EADDRINUSE` 都是致命错误，会打印 `netstat` / `taskkill` 处置命令而不重试，因为占用者很可能是另一个 `lucky serve`。
 
 槽位耗尽返回 `503 { error: "Server busy, retry shortly" }`；chat 路径被豁免，因此长流永远不会把只读轮询 503 掉。任何耗时超过 50 ms 或返回 ≥ 400 的请求都会记一条 `slow/err` 警告。`SIGINT` / `SIGTERM` 先摘掉 Node 自己的处理器（好让退出码保持 0），在最长 500 ms 的排空与 server close 之间赛跑，清理 MCP 客户端，然后停止 dsh host。
 
@@ -85,13 +85,14 @@ socket 在任何后台阶段结束前先绑定，进程打印桌面端解析的�
 | [`src/schemas.ts`](src/schemas.ts) | `ChatRequestSchema` 与 `TTSRequestSchema`——运行时契约与文档契约的唯一出处 |
 | [`src/ws-events.ts`](src/ws-events.ts) | `/api/v1/chat/events` 桥：gateway 信封、`gateway.ready` 问候与按客户端的会话过滤 |
 | [`src/routes/core/index.ts`](src/routes/core/index.ts) | 健康检查与管理面：config、registries、models、providers、usage、dsh host 信息 |
-| [`src/routes/core/health.ts`](src/routes/core/health.ts) | `/health`，以及首次探测时即发即忘的 agent 预热 |
+| [`src/routes/core/health.ts`](src/routes/core/health.ts) | `/health` —— `status`、lucky 的 `agent` 状态，以及会话读取必须等待的 dsh `host` 阶段（`pending` / `ready` / `failed`）—— 外加首次探测时即发即忘的 agent 预热 |
 | [`src/routes/core/config.ts`](src/routes/core/config.ts) | 设置界面用的 `~/.lucky/config.json` 读取与定向写入 |
 | [`src/routes/core/registry.ts`](src/routes/core/registry.ts) | 安装源管理，统一 skills 与 MCP |
 | [`src/routes/core/model.ts`](src/routes/core/model.ts) | 已配置模型及其上下文窗口与最大输出 token |
 | [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | dsh 设置存储上的 provider CRUD，以及 models.dev 目录 |
 | [`src/routes/core/usage.ts`](src/routes/core/usage.ts) | `~/.lucky/usage.db` 上的用量聚合，以及仪表盘的线上形态 |
 | [`src/routes/core/dsh.ts`](src/routes/core/dsh.ts) | host 信息（端口、版本、`generation`、带 token 的 URL）与 `POST /restart` |
+| [`src/routes/core/web.ts`](src/routes/core/web.ts) | `@lucky/web` 的构建文档，最后挂载且只在 web head 上：SPA 回退、扩展名→MIME 表，以及交给默认浏览器的收尾 |
 | [`src/routes/chat/index.ts`](src/routes/chat/index.ts) | chat 与按 agent 的挂载 |
 | [`src/routes/chat/chat.ts`](src/routes/chat/chat.ts) | `POST /api/v1/chat`——一条路由同时处理普通回合、流式回合与 resume |
 | [`src/routes/chat/agents.ts`](src/routes/chat/agents.ts) | agent 注册表的 HTTP 面：列出、创建、更新、删除 |
@@ -102,7 +103,7 @@ socket 在任何后台阶段结束前先绑定，进程打印桌面端解析的�
 | [`src/routes/capability/skills.ts`](src/routes/capability/skills.ts) | 已安装 skills：列出、安装、卸载、搜索 |
 | [`src/routes/capability/mcp.ts`](src/routes/capability/mcp.ts) | MCP 服务：列出、添加、移除、测试 |
 | [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | 语音合成，把 JSON 信封解码为原始音频 |
-| [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | 桌面 persona 弹窗据以填充的 Live2D 模型树 |
+| [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | persona 弹窗（`@lucky/ui-settings`）据以填充的 Live2D 模型树 |
 | [`src/routes/capability/references.ts`](src/routes/capability/references.ts) | 输入触发器所用的 `@` 文件／会话与 `/` 命令候选 |
 | [`src/routes/org/index.ts`](src/routes/org/index.ts) | 自我组织面的各挂载 |
 | [`src/routes/org/persona.ts`](src/routes/org/persona.ts) | 基于 characters 目录的 persona 生命周期 |
@@ -154,7 +155,7 @@ socket 绑定之后，`prewarmHotCaches()` 加载 personas、skills，以及逐�
 - **chat 豁免基于路径**——`withSlotMiddleware` 豁免 `/api/v1/chat` 下的全部内容，包括非流式调用，因此豁免面比它所要保护的那个流更宽。
 - **CORS 为 `*`**——之所以可接受，是因为 API 只在回环地址服务且路由不携带凭据；若部署改为绑定可路由网卡，需要重新审视。
 - **OpenAI 面的用量报零**——completion 对象里的 `prompt_tokens` / `completion_tokens` / `total_tokens` 全为 `0`；真实的逐次调用数字落在全局用量存储中。
-- **没有 barrel 模块**——`package.json` 声明了 `.` 导出，但包中没有 `src/index.ts`；消费方导入子路径（`@lucky/api-server/server.js`、`…/routes/org/permissions.js` 等）。
+- **没有 barrel 模块**——manifest 只声明子路径模式（`./*.js`、`./**/*.js`），没有 `.` 条目，包中也没有 `src/index.ts`；消费方导入子路径（`@lucky/api-server/server.js`、`…/routes/org/permissions.js` 等）。
 
 <a id="dev-note"></a>
 ### 开发者备注
@@ -162,6 +163,6 @@ socket 绑定之后，`prewarmHotCaches()` 加载 personas、skills，以及逐�
 <details>
 <summary>维护者工作上下文 — 点击展开</summary>
 
-新端点有一份清单而非一道闸门：亚秒级、只用 `fs/promises`、loader 读文件时包 `bootstrap` 缓存、长耗时操作贯通 `AbortSignal`、不添加按路由的并发限制。另一件要记牢的是中间件顺序——`withSlot` 最后运行，因此一次拒绝不会跳过慢请求日志。待定问题：chat 豁免是否应缩小到仅流式请求。
+新端点有一份清单而非一道闸门：亚秒级、只用 `fs/promises`、loader 读文件时包 `bootstrap` 缓存、长耗时操作贯通 `AbortSignal`、不添加按路由的并发限制。另一件要记牢的是中间件顺序——`withSlot` 最后运行，因此一次拒绝不会跳过慢请求日志。
 
 </details>

@@ -16,12 +16,13 @@ import { makeScoped } from './scoped'
 
 const m = makeScoped(css)
 
-const FALLBACK_BASE = 'http://127.0.0.1:14521'
-
 async function fetchGraph(sid: string): Promise<MemoryGraphPayload> {
-  // Cached settings copy (apis/base) — no bare IPC per poll.
-  const base = await getApiBaseUrl().catch(() => FALLBACK_BASE)
-  const res = await fetch(`${base || FALLBACK_BASE}/api/v1/memory/graph?session=${encodeURIComponent(sid)}`)
+  // The one resolver — it answers `location.origin` for a browser and the
+  // host's own address for the shell, and it never rejects. A literal
+  // `127.0.0.1:14521` here would be a second answer, wrong the moment the
+  // backend is pointed anywhere else.
+  const base = await getApiBaseUrl()
+  const res = await fetch(`${base}/api/v1/memory/graph?session=${encodeURIComponent(sid)}`)
   if (!res.ok) throw new Error(`memory/graph ${res.status}`)
   return (await res.json()) as MemoryGraphPayload
 }

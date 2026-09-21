@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/home-paths` answers one question and answers it in one place: where does lucky keep the user's files? `getLuckyDir()` returns the current user's home directory joined with `.lucky`. Every other module — the config store, the logger, the plan store, the skill and MCP stores — builds its paths from that result, so a home that ever moves moves once. It computes a string and nothing else: it creates no directory, reads no environment variable, and has no dependency of its own.
+`@lucky/home-paths` answers one question and answers it in one place: where does lucky keep the user's files? `getLuckyDir()` returns the current user's home directory joined with `.lucky`. Every other module — the config store, the logger, the skill and MCP stores — builds its paths from that result, so a home that ever moves moves once. It computes a string and nothing else: it creates no directory, reads no environment variable, and has no dependency of its own.
 
 ## Table of Contents
 
@@ -34,7 +34,7 @@ const configPath = join(getLuckyDir(), 'config.json');
 
 ### When to choose it
 
-Use it for any path under the user store, and only for those. Nothing else belongs here: a subdirectory's name, a file's format and the decision to create it stay with the module that owns that store, and `@lucky/settings` re-exports this function so a config-facing module needs one import instead of two.
+Use it for any path under the user store, and only for those. Nothing else belongs here: a subdirectory's name, a file's format and the decision to create it stay with the module that owns that store, and the one thing that does create the root — `ensureLuckyDir` — lives in `@lucky/settings`.
 
 ### What it gives you
 
@@ -77,8 +77,8 @@ The root is read by the backend, the dsh plugins and the Electron client's main 
 ## Further Exploration
 
 - [util/ family](../README.md) — the three library packages in this domain.
-- [Settings package](../../settings/settings/README.md) — the main consumer, which re-exports `getLuckyDir` and builds every config path from it.
-- [Util core package](../core/README.md) — the logger and plan store, both of which place their files under this root.
+- [Settings package](../../settings/settings/README.md) — the main consumer, which builds every config path from it and owns `ensureLuckyDir`.
+- [Util core package](../core/README.md) — the logger, which places its files under this root.
 
 -----
 

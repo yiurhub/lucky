@@ -20,6 +20,7 @@ import { useUIActions } from '@lucky/client-runtime/stores/index.js'
 import css from './backend-panel.module.css'
 import { makeScoped } from './scoped'
 import { getSettings } from '@lucky/client-runtime/stores/index.js'
+import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
 import { exportConfig } from '@lucky/client-runtime/apis/config.js'
 
 const m = makeScoped(css)
@@ -56,6 +57,12 @@ export function BackendPanel(): React.JSX.Element {
   const [frontendTick, setFrontendTick] = useState(0)
   const [backendTick, setBackendTick] = useState(0)
   const { toast } = useUIActions()
+  // The backend's address as THIS window resolves it — the hint below names
+  // where it looked, so a changed port is visible instead of guessed at.
+  const [apiBase, setApiBase] = useState('')
+  useEffect(() => {
+    void getApiBaseUrl().then(setApiBase).catch(() => undefined)
+  }, [])
 
   // Frontend config — the renderer's own Settings (live2d-config.json);
   // a rejected IPC lands in the error state like any other failure.
@@ -223,7 +230,7 @@ export function BackendPanel(): React.JSX.Element {
               <span className={m('config-error-hint')}>
                 {state.error ? <span>{state.error}</span> : null}
                 {state.status === 0 && source === 'backend' ? (
-                  <span>检查 lucky serve（端口 14521）是否正在运行</span>
+                  <span>检查后端 {apiBase || '地址'} 是否正在运行</span>
                 ) : null}
                 {state.retriesLeft > 0 ? <span>正在自动重试…</span> : null}
               </span>

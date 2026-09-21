@@ -2,7 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('backend')
 
 let child: ChildProcess | undefined
 /** Set while the app is tearing down — an exit then is expected, not a crash. */
@@ -19,6 +23,11 @@ const PROBE_TIMEOUT_MS = 800
 /** Readiness poll while the backend binds and boots. */
 const READY_POLL_INTERVAL_MS = 300
 const READY_TIMEOUT_MS = 30_000
+/** How long the shutdown ask may take, and how long its answer may take —
+ *  both bounded so a wedged backend still gets killed instead of holding the
+ *  quit open. */
+const SHUTDOWN_ASK_MS = 1_500
+const SHUTDOWN_WAIT_MS = 3_000
 
 /** Respawn policy: this many attempts, doubling from the base, and a run this
  *  long counts as recovered (the counter resets). */
@@ -156,8 +165,8 @@ function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] })
       },
     }
   }
-  const out = lines((line) => { log.info(`[backend] ${line}`) })
-  const err = lines((line) => { log.warn(`[backend] ${line}`) })
+  const out = lines((line) => { log.info(line) })
+  const err = lines((line) => { log.warn(line) })
   spawned.stdout.on('data', out.data)
   spawned.stderr.on('data', err.data)
   spawned.on('error', (e) => {
@@ -192,15 +201,34 @@ function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] })
   log.info(`backend spawned on ${node} pid=${spawned.pid} from ${plan.entry}`)
 }
 
-export function stopBundledBackend(): void {
+export async function stopBundledBackend(baseUrl: string): Promise<void> {
   stopping = true
   if (respawnTimer) clearTimeout(respawnTimer)
   respawnTimer = undefined
-  // Nothing this child does on its way out is ours to report — detaching first
-  // keeps the kill from racing the logger's own teardown (see the exit handler).
-  child?.removeAllListeners()
-  child?.kill()
+  const ending = child
+  if (!ending) return
   child = undefined
+  // Ask it to shut down before killing it. On Windows `child.kill()` is an
+  // immediate TerminateProcess — the process never runs a handler — so its
+  // embedded dsh host is left bound, and the NEXT launch fails its dsh phase
+  // on EADDRINUSE and exits 1 (`no degraded mode`), which reads as "the
+  // desktop won't start". The route runs the same shutdown a SIGTERM would.
+  try {
+    await fetch(`${baseUrl}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(SHUTDOWN_ASK_MS) })
+  } catch {
+    /* already gone, or an older backend without the route — kill it below */
+  }
+  const exited = await Promise.race([
+    new Promise<boolean>((resolve) => { ending.once('exit', () => { resolve(true) }) }),
+    new Promise<boolean>((resolve) => { setTimeout(() => { resolve(false) }, SHUTDOWN_WAIT_MS) }),
+  ])
+  if (!exited) {
+    // Nothing this child does on its way out is ours to report — detaching
+    // first keeps the kill from racing the logger's own teardown (see the
+    // exit handler).
+    ending.removeAllListeners()
+    ending.kill()
+  }
 }
 
 /** Poll until the backend is ready — bound, and past the phases whose absence

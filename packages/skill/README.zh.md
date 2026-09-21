@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## Summary
 
-技能家族让可复用的任务指令可被发现、并按需加载。`skill/` 拥有仓库（`~/.lucky/skills/<name>/SKILL.md`）、从七个注册表适配器抓取包、隔离恶意包，并把正文渲染进提示词；dsh 插件把每个已安装技能注册到 `ctx.skills` 上，于是 dsh 循环自己的目录与 lucky 面板是同一套。模型能调用的一切最终都经由 dsh 的技能注册表 —— lucky 提供的是仓库与管理面，不是第二套目录。
+技能家族让可复用的任务指令可被发现、并按需加载。`skill/` 拥有仓库（`~/.lucky/skills/<name>/SKILL.md`）、从七个注册表适配器抓取包、隔离恶意包，并为注入预备技能正文；dsh 插件把 lucky 的技能根注册到 `ctx.skills` 上，于是 dsh 循环自己的目录与 lucky 面板是同一套，并把 lucky 自身代码树携带的技能（`.agents/skills`）挂为同一个 provider 的第二个根。模型能调用的一切最终都经由 dsh 的技能注册表 —— lucky 提供的是仓库与管理面，不是第二套目录。
 
 ## Table of Contents
 
@@ -24,9 +24,10 @@ kind: "package-group"
 
 | 包 | 职责 | ctx key |
 |---|---|---|
-| [`skill/`](skill/README.zh.md) | `~/.lucky/skills` 仓库：扫描与解析、经七个适配器的枢纽搜索/下载、安装隔离审查、完整性检查、提示词渲染 | ——（纯模块） |
-| [`skill-knowledge/`](skill-knowledge/README.zh.md) | 内置 skill 正文 + provider：角色知识库的工作流，与 dsh 自带内置 skill 同一种形态 | 注册到 `ctx.skills` 上 |
+| [`skill/`](skill/README.zh.md) | `~/.lucky/skills` 仓库：扫描与解析、经七个适配器的枢纽搜索/下载、安装隔离审查、完整性检查、正文加载与预处理 | ——（纯模块） |
 | [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh 插件：把 dsh 自己的文件系统技能 provider 挂到 lucky 的技能根上，发现、frontmatter 解析、调用策略与目录监听全归 dsh | 仅提供该行 |
+
+本家族只放一个包。lucky 自身代码树携带的技能位于 `.agents/skills/`（`lucky-character`、`lucky-knowledge`、`lucky-gateway`），由同一个插件挂为第二个根；其中 knowledge 的提示词上下文是 `plugins/lucky-knowledge`。
 
 仓库还有两个非 dsh 消费者：[`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) 经 `/api/v1/skills` 承担全部管理操作，[`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) 把 `initDefaultSkills()` 作为 `skills` 启动阶段调用。
 

@@ -33,7 +33,11 @@ import {
   type ApprovalRequest,
 } from '@lucky/contracts/approval-config.js'
 import { buildStandardWindow, getWindow, openWindow, registerWindow, type WindowFactory } from './window-registry.js'
-import log from './log.js'
+import { scope } from './log.js'
+
+/** Every line this module writes carries its own scope, so a desktop
+ *  log reads the same shape as the backend's. */
+const log = scope('approval')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 let pendingReq: ApprovalRequest | null = null
@@ -102,7 +106,7 @@ export function registerApprovalIpc(): void {
     const req = parsed.data
     pendingReq = req
     delivered = false
-    log.info(`[approval] open: ${req.toolName}${req.preset ? ` (${req.sandbox ?? '-'} × ${req.preset})` : ''}`)
+    log.info(`open: ${req.toolName}${req.preset ? ` (${req.sandbox ?? '-'} × ${req.preset})` : ''}`)
 
     // The window opens at the ask geometry immediately (ready-to-show
     // reveals it); the renderer's fit later grows it for tall content.

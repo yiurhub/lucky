@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@lucky/home-paths` 只回答一个问题，并且只在一个地方回答：lucky 把用户文件放在哪里？`getLuckyDir()` 返回当前用户主目录与 `.lucky` 的拼接。其他所有模块——配置 store、日志器、计划存储、技能与 MCP 存储——都基于该结果构造路径，因此主目录一旦迁移也只需迁移一次。它只计算字符串，别无其他：不创建目录、不读环境变量，自身也没有任何依赖。
+`@lucky/home-paths` 只回答一个问题，并且只在一个地方回答：lucky 把用户文件放在哪里？`getLuckyDir()` 返回当前用户主目录与 `.lucky` 的拼接。其他所有模块——配置 store、日志器、技能与 MCP 存储——都基于该结果构造路径，因此主目录一旦迁移也只需迁移一次。它只计算字符串，别无其他：不创建目录、不读环境变量，自身也没有任何依赖。
 
 ## 目录
 
@@ -34,7 +34,7 @@ const configPath = join(getLuckyDir(), 'config.json');
 
 ### 何时选择它
 
-凡是用户存储下的路径都用它，且仅限这些路径。别的东西不属于这里：子目录名、文件格式以及是否创建它，都留在拥有该存储的模块里；`@lucky/settings` 会再导出本函数，因此面向配置的模块只需 import 一次而不是两次。
+凡是用户存储下的路径都用它，且仅限这些路径。别的东西不属于这里：子目录名、文件格式以及是否创建它，都留在拥有该存储的模块里；而唯一会创建根目录的东西——`ensureLuckyDir`——住在 `@lucky/settings`。
 
 ### 它提供什么
 
@@ -77,8 +77,8 @@ const configPath = join(getLuckyDir(), 'config.json');
 ## 进一步探索
 
 - [util/ 家族](../README.zh.md)——本领域中的三个库包。
-- [settings 包](../../settings/settings/README.zh.md)——主要消费者，它再导出 `getLuckyDir` 并据此构造全部配置路径。
-- [util core 包](../core/README.zh.md)——日志器与计划存储，两者的文件都置于该根目录之下。
+- [settings 包](../../settings/settings/README.zh.md)——主要消费者，它据此构造全部配置路径，并拥有 `ensureLuckyDir`。
+- [util core 包](../core/README.zh.md)——日志器，其文件置于该根目录之下。
 
 -----
 
