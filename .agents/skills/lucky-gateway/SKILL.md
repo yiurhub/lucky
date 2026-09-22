@@ -1,6 +1,6 @@
 ---
 name: lucky-gateway
-description: Send a message to a chat platform (QQ, Feishu, Telegram, Discord, WeCom, DingTalk, Weixin, webhook) through the configured gateway instances, and read what they are doing. Use when the user asks you to message someone on a platform, to push a notification or a file to a chat, to check whether a bot is connected, or to reconnect or rebind one.
+description: Send a message to a chat platform (QQ, Feishu, Telegram, Discord, WeCom, DingTalk, Weixin, webhook) through the configured gateway instances, and read what they are doing. Use when the user asks you to message someone on a platform, to push a notification, a file, or a voice message to a chat, to check whether a bot is connected, or to reconnect or rebind one.
 ---
 
 # Gateway
@@ -64,13 +64,32 @@ curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send
 
 Sources the backend resolves: an `http(s)://` URL it fetches, or a **local
 path** it opens itself — `/…`, `~/…`, or `C:\…`, from the machine the backend
-runs on. Images (`.png .jpg .jpeg .gif .webp .bmp`) go out as pictures; other
-kinds (`.pdf .txt .md .csv .json .yaml .zip .xlsx .docx .pptx .log`) ride
-document upload. One item is capped at 8 MB, and an oversized or unreadable
-source leaves its reference as plain text rather than failing the send.
+runs on. The file's own kind picks the sender: audio (`.ogg .opus .mp3 .wav
+.m4a .flac`) arrives as a voice message, video (`.mp4 .mov .avi .mkv .webm
+.3gp`) as a video, raster images (`.png .jpg .jpeg .gif .webp .bmp`) as
+pictures, and everything else as a document. Add `[[audio_as_voice]]` to send
+audio of any format through the voice sender — the adapter transcodes where the
+platform needs it — and `[[as_document]]` to keep audio as a plain file; both
+markers are stripped before the text goes out. One item is capped at 8 MB, and
+an oversized or unreadable source leaves its reference as plain text rather
+than failing the send.
 
-When the adapter can send no media at all, the reference stays in the text as a
-link — that is the honest fallback, not an error.
+An image the adapter cannot deliver falls back to its link in the text; any
+other kind that fails is answered with a short "couldn't deliver" notice, so a
+dropped attachment is never silent. On an adapter with no media support at all,
+the reference simply stays in the text as a link — that is the honest fallback,
+not an error.
+
+### Voice replies
+
+An instance can answer a voice message with a voice message. Turn it on per
+instance — `auto_tts` in `gateway.json`, or the 「语音回复语音」 switch in the
+console — and it is off until you do. Once on, a voice message that arrives is
+answered by synthesizing the reply through lucky's own TTS: the active engine
+from the settings console, speaking in the voice on the session's character
+card. The text still goes out alongside, except on Telegram, where the whole
+reply rides as the voice message's caption when it fits. A synthesis that fails,
+or a character with no voice set, leaves the reply as ordinary text.
 
 A long reply is split at paragraph boundaries and delivered as successive
 messages, each carrying an `(i/n)` tail, so one call may produce several. Do not
