@@ -1216,6 +1216,33 @@ app
     // is adopted rather than duplicated.
     await startBundledBackend(settings.apiBaseUrl)
     await waitForBackend(settings.apiBaseUrl)
+    // The desktop's remembered session is restored as the backend's active
+    // one. That flag is the single authority every window follows, but it is
+    // in-memory and starts empty — nothing replayed this file's copy, so a
+    // fresh boot left every window on the session list's first row instead of
+    // the one the operator bound. Bind is the one move that sets it.
+    if (settings.sessionId) {
+      for (let attempt = 0; ; attempt++) {
+        const done = async (): Promise<boolean> => {
+          try {
+            const res = await fetch(
+              `${settings.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(settings.sessionId)}/bind`,
+              { method: 'POST' },
+            )
+            if (res.ok) return true
+            // A 404 is the store not answering yet — the log read is
+            // file-based, so a retry rides out the boot race.
+            log.warn(`restoring session ${settings.sessionId}: HTTP ${res.status}`)
+            return false
+          } catch (e) {
+            log.warn(`restoring session ${settings.sessionId}: ${e instanceof Error ? e.message : String(e)}`)
+            return false
+          }
+        }
+        if (await done() || attempt >= 4) break
+        await new Promise((resolve) => { setTimeout(resolve, 2000) })
+      }
+    }
     // Hide the OS-drawn application menu — Electron's default on Windows puts
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.
