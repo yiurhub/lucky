@@ -850,7 +850,7 @@ export class LuckyGatewayService extends Service {
    *  reply takes, media references included where the adapter carries files.
    *  Defaults to the chat the instance last talked to, else its configured
    *  home channel; `chatId` names another chat of the instance. */
-  async send(instanceId: string, content: string, chatId?: string): Promise<SendResult> {
+  async send(instanceId: string, content: string, chatId?: string, speak?: string): Promise<SendResult> {
     const adapter = adapters.get(instanceId)
     if (!adapter) {
       bumpMetric(instanceId, 'failed')
@@ -861,6 +861,28 @@ export class LuckyGatewayService extends Service {
     if (!chat) {
       bumpMetric(instanceId, 'failed')
       return { success: false, error: `no chat id + no home channel for "${instanceId}"` }
+    }
+    // A `speak` text goes out as a synthesized voice message ahead of the
+    // text — the same synthesizeVoice the auto-TTS reply leg rides, so the
+    // engine (the active one) and the voice (the session persona's) have one
+    // resolution, and a synthesis that cannot happen says so instead of
+    // silently sending nothing.
+    if (speak !== undefined && speak.trim()) {
+      if (adapter.sendVoice === undefined) {
+        return { success: false, error: `platform "${adapter.kind}" has no voice sender` }
+      }
+      const bytes = await synthesizeVoice(speak, await boundSessionIdOf(instanceId))
+      if (bytes === undefined) {
+        return { success: false, error: 'voice synthesis unavailable: no TTS engine configured, or the session persona has no voice' }
+      }
+      const caption = content.trim() ? content.slice(0, 1024) : undefined
+      const sent = await adapter.sendVoice(chat, bytes, caption, { fileName: 'voice.mp3', source: '', isVoice: true })
+      bumpMetric(instanceId, sent.success ? 'outbound' : 'failed')
+      if (!sent.success) return sent
+      // The caption already carried the text; a separate text send would
+      // duplicate it. Where the platform ignores captions (or there was no
+      // text), the send below still delivers it.
+      if (caption !== undefined && adapter.kind === 'telegram') return { success: true, messageId: sent.messageId }
     }
     const { media, remainder } = extractMedia(adapter, content)
     if (remainder.trim()) {

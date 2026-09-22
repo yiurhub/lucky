@@ -1491,10 +1491,24 @@ export const openapiSpec = {
     '/api/v1/gateway/platforms/{id}/send': {
       post: {
         tags: ['Gateway'],
-        summary: 'Send a message as one instance',
+        summary: 'Send a message as one instance (text, and/or tts spoken as a voice message)',
         operationId: 'sendGatewayMessage',
         parameters: [{ name: 'id', in: 'path', schema: { type: 'string' }, required: true }],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  text: { type: 'string', description: "The message text; media references in it ride the platform's media API." },
+                  tts: { type: 'string', description: "Speak this text as a synthesized voice message ahead of the text; the active TTS engine and the session persona's voice." },
+                  chatId: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
         responses: { '200': jsonResponse('Sent.', { type: 'object' }), '400': errorResponse },
       },
     },

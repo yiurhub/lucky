@@ -80,6 +80,24 @@ dropped attachment is never silent. On an adapter with no media support at all,
 the reference simply stays in the text as a link — that is the honest fallback,
 not an error.
 
+### Speaking a message
+
+Send `tts` instead of (or beside) `text` and the backend synthesizes it as a
+voice message — the active TTS engine from the settings console, speaking in
+the voice on the session's character card — and delivers it ahead of any
+text:
+
+```
+curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send   -H 'Content-Type: application/json'   -d '{"tts":"今晚八点开会，记得准时。","text":"顺便 reminder"}'
+```
+
+`tts` is the words to speak (plain prose — markup is stripped before
+synthesis); `text` rides along as the voice message's caption or follow-up,
+and may be omitted. A `502` naming the synthesis means no engine is
+configured or the persona has no voice — say that to the user; the message
+did not go out. This is the proactive half; the reactive half (answering a
+voice message in voice) is the per-instance switch below.
+
 ### Voice replies
 
 An instance can answer a voice message with a voice message. Turn it on per
