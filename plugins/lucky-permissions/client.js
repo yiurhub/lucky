@@ -1,4 +1,4 @@
-/* global window, document, setInterval, clearInterval, fetch */
+/* global window, document, MutationObserver, fetch */
 /**
  * Browser half of @lucky/dsh-permissions — loaded into the dsh web client
  * because the package declares `dsh.client`, and registered the way dsh's own
@@ -36,9 +36,6 @@ window.__ModuleLoader__.load({
     /** The verdict this button stands for — the same words the lucky window
      *  and the gateway chats offer. */
     const LABEL = '允许始终';
-    /** Rescan cadence. One timer, idempotent, and cheap enough that a card
-     *  dsh re-renders is picked up on the next tick. */
-    const SCAN_MS = 500;
 
     function apply(ctx) {
       /** The pending approval one card stands for: dsh publishes it in the
@@ -97,9 +94,15 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const timer = setInterval(scan, SCAN_MS);
+      // dsh mounts and unmounts approval cards as the conversation moves; the
+      // observer fires on both the moment they happen, so no timer idles
+      // between cards. `scan` is idempotent (MARK), so a batch of mutations
+      // costs one pass over the cards that exist.
+      const observer = new MutationObserver(scan);
+      observer.observe(document.body, { childList: true, subtree: true });
+      scan();
       ctx.effect(() => () => {
-        clearInterval(timer);
+        observer.disconnect();
       });
     }
 
