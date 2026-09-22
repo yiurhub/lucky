@@ -15,7 +15,7 @@ import { Service } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Context as HonoContext } from 'hono'
 import z from '@deepseek-ai/schemastery'
-import type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js'
+import type { BasePlatformAdapter, PlatformAdapterFactory, SendMetadata } from './base-adapter.js'
 import {
   loadGatewayConfig,
   readGatewayConfigFile,
@@ -43,9 +43,11 @@ import {
   imageTurnInputs,
   loadOutboundMedia,
   MAX_MEDIA_BYTES,
+  mediaKindOf,
   type OutboundMedia,
 } from './media.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
+import { synthesizeVoice } from './auto-tts.js'
 
 const log = logger('gateway')
 
@@ -234,6 +236,15 @@ function instrumentOutbound(adapter: BasePlatformAdapter): void {
   if (adapter.sendImage && sendImage) {
     adapter.sendImage = async (chatId, image, caption, metadata) => {
       const result = await sendWithRetry(() => sendImage(chatId, image, caption, metadata))
+      bumpMetric(adapter.platform, result.success ? 'outbound' : 'failed')
+      return result
+    }
+  }
+  for (const key of ['sendVoice', 'sendVideo', 'sendDocument'] as const) {
+    const orig = adapter[key]?.bind(adapter)
+    if (!orig) continue
+    adapter[key] = async (chatId: string, source: Buffer | string, caption?: string, metadata?: SendMetadata) => {
+      const result = await sendWithRetry(() => orig(chatId, source, caption, metadata))
       bumpMetric(adapter.platform, result.success ? 'outbound' : 'failed')
       return result
     }
@@ -440,12 +451,17 @@ export function streamSink(msg: InboundMessage): StreamedReply {
  *  adapter that can carry files extracts them: a reference left in the text of
  *  a platform that would drop it is worse than one that arrives as-is. */
 function extractMedia(adapter: BasePlatformAdapter, content: string): { media: OutboundMedia[]; remainder: string } {
-  return adapter.sendImage ? extractOutboundMedia(content) : { media: [], remainder: content }
+  const capable = adapter.sendImage !== undefined || adapter.sendVoice !== undefined
+    || adapter.sendVideo !== undefined || adapter.sendDocument !== undefined
+  return capable ? extractOutboundMedia(content) : { media: [], remainder: content }
 }
 
-/** The media leg of one outbound message: each item through the platform's
- *  media API, an unloadable or platform-rejected one keeping its reference as
- *  text so a media failure never silently drops content. */
+/** The media leg of one outbound message: each item routed to its native
+ *  sender by kind (scheduler_delivery.py:1144 — audio→voice, video→video,
+ *  raster→image, else document). An absent sender or a failed send degrades
+ *  the way hermes' base defaults do (base.py `_send_media_fallback_notice`):
+ *  the source link as text for images, an in-chat "couldn't deliver" notice
+ *  for the rest — a media failure never silently drops content. */
 async function deliverMedia(
   adapter: BasePlatformAdapter,
   chatId: string,
@@ -453,33 +469,77 @@ async function deliverMedia(
   replyTo?: string,
 ): Promise<void> {
   for (const item of media) {
+    const name = item.source.split(/[\\/]/).pop()
     const bytes = await loadOutboundMedia(item)
-    const result = bytes
-      ? await adapter
-        .sendImage?.(chatId, bytes, undefined, {
-          document: !item.isImage,
-          fileName: item.source.split(/[\\/]/).pop(),
-          source: item.source,
-        })
-        .catch(() => undefined)
-      : undefined
-    if (!result?.success) await adapter.send(chatId, item.source, replyTo).catch(() => undefined)
+    const source: Buffer | string = bytes ?? item.source
+    // `isVoice` is the [[audio_as_voice]] marker's claim: it tells the adapter
+    // to route ANY audio format through the voice sender (transcoding where
+    // the platform needs it), the way hermes passes `is_voice` (base.py:186).
+    const metadata = { fileName: name, source: item.source, isVoice: item.isVoice }
+    const kind = mediaKindOf(adapter.kind, item.source, item.isVoice, item.asDocument)
+    const send =
+      kind === 'voice' ? adapter.sendVoice?.bind(adapter)
+        : kind === 'video' ? adapter.sendVideo?.bind(adapter)
+          : kind === 'document' ? adapter.sendDocument?.bind(adapter)
+            : adapter.sendImage?.bind(adapter)
+    const result = await send?.(chatId, source, undefined, metadata).catch(() => undefined)
+    if (result?.success) continue
+    if (kind === 'image') await adapter.send(chatId, item.source, replyTo).catch(() => undefined)
+    else await adapter.send(chatId, `⚠️ Couldn't deliver the ${kind} attachment${name ? ` (${name})` : ''}.`, replyTo).catch(() => undefined)
   }
 }
 
 /** The reply leg of an inbound exchange: force-close the streaming preview,
- *  deliver extracted media through the platform's media API, then send the
- *  text remainder. An edit failure inside the sink degrades to the ordinary
- *  send; a sink that streamed the reply's segments as their own messages
- *  leaves nothing to send here. */
+ *  answer in voice where the instance asked for it, deliver extracted media
+ *  through the platform's media API, then send the text remainder. An edit
+ *  failure inside the sink degrades to the ordinary send; a sink that streamed
+ *  the reply's segments as their own messages leaves nothing to send here. */
 export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
   const adapter = adapters.get(msg.source.platform)
   if (!adapter) return
   const chatId = msg.source.chatId
   const { media, remainder } = extractMedia(adapter, reply)
   const live = (await sink?.finalize()) ?? false
-  if (!live && remainder.trim()) await adapter.send(chatId, remainder, msg.replyToMessageId)
+  // Auto-TTS plays before the text, and a caption that carried the whole reply
+  // takes the text send's place (base.py:4410-4434).
+  const captionDelivered = live ? false : await speakReply(msg, adapter, remainder, media.length)
+  if (!live && remainder.trim() && !captionDelivered) await adapter.send(chatId, remainder, msg.replyToMessageId)
   await deliverMedia(adapter, chatId, media, msg.replyToMessageId)
+}
+
+/** The auto-TTS leg of a reply, if the instance asked for it and the inbound
+ *  message was a voice one. True when the synthesized voice carried the whole
+ *  reply as its caption — the caller then skips the text send. */
+async function speakReply(
+  msg: InboundMessage,
+  adapter: BasePlatformAdapter,
+  replyText: string,
+  attachmentCount: number,
+): Promise<boolean> {
+  // Hermes `_wants_auto_tts` (base.py:4038), minus its streaming-TTS check
+  // (lucky has none): every condition has to hold — the feature is opt-in and
+  // never doubles a reply that already carries media.
+  const enabled = (await loadGatewayConfig()).platforms[msg.source.platform]?.autoTts === true
+  const voiceIn = (msg.attachments ?? []).some(a => a.kind === 'voice')
+  if (attachmentCount > 0 || !enabled || adapter.sendVoice === undefined || !replyText.trim() || !voiceIn) {
+    return false
+  }
+  const bytes = await synthesizeVoice(replyText, await boundSessionIdOf(msg.source.platform))
+  if (bytes === undefined) return false
+  // Telegram renders the reply text inside a voice message's caption; nothing
+  // else does, so only there does the caption replace the text send.
+  const caption = adapter.kind === 'telegram' && replyText.length <= 1024 ? replyText : undefined
+  const sent = await adapter.sendVoice(msg.source.chatId, bytes, caption, {
+    fileName: 'reply.ogg',
+    source: '',
+    isVoice: true,
+  }).catch(() => undefined)
+  if (!sent?.success) {
+    log.warn({ err: sent?.error }, 'auto-tts voice send failed — the reply goes out as text')
+    return false
+  }
+  bumpMetric(msg.source.platform, 'outbound')
+  return caption !== undefined
 }
 
 /** Connected instance ids (for SessionContext.connectedPlatforms). */
@@ -866,7 +926,8 @@ export class LuckyGatewayService extends Service {
     if (body.type === 'url_verification' && body.challenge) return c.json({ challenge: body.challenge })
     const event = body.event
     const msg = event?.message
-    if (msg?.chat_id && (msg.message_type === 'text' || msg.message_type === 'image' || msg.message_type === 'file')) {
+    const MEDIA_TYPES = ['image', 'file', 'audio', 'media']
+    if (msg?.chat_id && (msg.message_type === 'text' || MEDIA_TYPES.includes(msg.message_type ?? ''))) {
       const content =
         typeof msg.content === 'string'
           ? (JSON.parse(msg.content) as { text?: string; image_key?: string; file_key?: string })
@@ -884,11 +945,14 @@ export class LuckyGatewayService extends Service {
           )
         }
       } else if (msg.message_id) {
-        // image → {image_key}, file → {file_key}; the byte download is
-        // best-effort, a key-only placeholder stays on failure.
+        // image → {image_key}, file/audio/media → {file_key}; the byte download
+        // is best-effort, a key-only placeholder stays on failure. The message
+        // type names the kind the prompt sees (adapter.py:3624 routing, reversed).
         const messageId = msg.message_id
         const key = content?.image_key ?? content?.file_key
         const image = msg.message_type === 'image'
+        const kind: InboundAttachment['kind'] =
+          image ? 'image' : msg.message_type === 'audio' ? 'voice' : msg.message_type === 'media' ? 'video' : 'file'
         if (key) {
           void (async () => {
             const adapter = getAdapter(target) as
@@ -904,12 +968,12 @@ export class LuckyGatewayService extends Service {
             const attachment: InboundAttachment =
               res && res.data.length && res.data.length <= MAX_MEDIA_BYTES
                 ? {
-                  kind: image ? 'image' : 'file',
+                  kind,
                   name: key,
                   ...(res.mediaType ? { mediaType: res.mediaType } : {}),
                   data: res.data.toString('base64'),
                 }
-                : { kind: image ? 'image' : 'file', name: key }
+                : { kind, name: key }
             await this.inbound(source, '', [attachment])
           })().catch((e: unknown) => { log.error({ err: errorMessage(e), chatId: source.chatId }, 'feishu media inbound failed') })
         }

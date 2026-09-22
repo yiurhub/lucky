@@ -9,7 +9,10 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *    - connect: getUpdates long-polling loop (drop_pending_updates on cold boot)
  *    - inbound: message:text/photo → InboundMessage → gateway dispatchInbound
  *    - send: sendMessage with reply_to threading + MarkdownV2 + 4096-char chunking
- *    - sendImage: sendPhoto / sendDocument (multipart upload)
+ *    - sendImage: sendPhoto / sendAnimation (.gif URL) / sendDocument (multipart)
+ *    - sendVoice: sendVoice bubble (Ogg/Opus, ffmpeg transcode) / sendAudio / document
+ *    - sendVideo / sendDocument: multipart uploads
+ *    - inbound: photo / voice / audio / video / document → base64 attachments
  *    - editMessage: editMessageText (streaming progressive edit)
  *    - sendTyping: sendChatAction typing
  *    - disconnect: stop the polling loop
@@ -20,6 +23,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
 import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
 import { chunkMarkdown, stripMarkdownV2, toMarkdownV2 } from '../markdown.js'
+import { resolveBytes, transcodeBytesToOggOpus } from '../media.js'
 import { deliverReply, dispatchInbound, streamSink } from '../index.js'
 import logger from '../logger.js'
 
@@ -37,6 +41,9 @@ const AUTH_FAILURE = /unauthorized|forbidden/i
  *  answers that with "message is not modified", which is a no-op, not a
  *  failure (Hermes telegram/adapter.py:4886). */
 const NOT_MODIFIED = /not modified/i
+/** Hermes base.py:2909 _is_animation_url — an animated GIF URL, vs a static
+ *  image (`.gif` in the path, before any query string). */
+const isAnimationUrl = (url: string): boolean => url.toLowerCase().split('?')[0].endsWith('.gif')
 
 interface TelegramMessage {
   message_id: number
@@ -46,6 +53,9 @@ interface TelegramMessage {
   caption?: string
   photo?: Array<{ file_id: string; file_size?: number }>
   document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number }
+  voice?: { file_id: string; file_size?: number; mime_type?: string }
+  audio?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number }
+  video?: { file_id: string; file_size?: number; mime_type?: string }
   reply_to_message?: { message_id: number }
 }
 
@@ -145,9 +155,12 @@ export class TelegramAdapter implements BasePlatformAdapter {
           this.offset = update.update_id + 1
           const msg = update.message
           // A caption rides `caption`, not `text`, so media needs its own
-          // admission — a photo or document (with or without a caption) would
-          // otherwise be dropped here before the attachment pull ever ran.
-          if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document)) void this.handleInbound(msg)
+          // admission — a photo, voice note, video or document (with or without
+          // a caption) would otherwise be dropped here before the attachment
+          // pull ever ran.
+          if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document || msg.voice || msg.audio || msg.video)) {
+            void this.handleInbound(msg)
+          }
         }
       } catch (e) {
         if (!this.isPolling() || run !== this.pollToken) break
@@ -163,17 +176,39 @@ export class TelegramAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** Pull the message's photo / document into base64 attachments (largest
-   *  photo wins). A pull that fails or overflows keeps a byte-less placeholder,
-   *  so the turn still runs and the attachment is noted rather than dropped. */
+  /** Pull the message's media into base64 attachments — the largest photo
+   *  wins, and a voice note, audio file, video or document rides its own
+   *  entry. A pull that fails or overflows keeps a byte-less placeholder, so
+   *  the turn still runs and the attachment is noted rather than dropped. */
   private async pullAttachments(msg: TelegramMessage): Promise<InboundAttachment[]> {
     const photo = msg.photo?.filter(p => (p.file_size ?? 0) <= MAX_INBOUND_BYTES).at(-1)
     const doc = msg.document && (msg.document.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.document : undefined
+    const voice = msg.voice && (msg.voice.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.voice : undefined
+    const audio = msg.audio && (msg.audio.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.audio : undefined
+    const video = msg.video && (msg.video.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.video : undefined
     // Annotated rather than asserted: the ternary's literals would otherwise
     // widen to `string` and no longer fit the attachment's kind.
     const docKind: 'image' | 'file' = doc?.mime_type?.startsWith('image/') ? 'image' : 'file'
     const picks = [
       photo && { fileId: photo.file_id, kind: 'image' as const, mediaType: 'image/jpeg', name: 'photo.jpg' },
+      voice && {
+        fileId: voice.file_id,
+        kind: 'voice' as const,
+        mediaType: voice.mime_type ?? 'audio/ogg',
+        name: 'voice.ogg',
+      },
+      audio && {
+        fileId: audio.file_id,
+        kind: 'voice' as const,
+        mediaType: audio.mime_type ?? 'audio/mpeg',
+        name: audio.file_name ?? 'audio.mp3',
+      },
+      video && {
+        fileId: video.file_id,
+        kind: 'video' as const,
+        mediaType: video.mime_type ?? 'video/mp4',
+        name: 'video.mp4',
+      },
       doc && {
         fileId: doc.file_id,
         kind: docKind,
@@ -296,25 +331,26 @@ export class TelegramAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** sendPhoto for raster media, sendDocument for other files — both as a
-   *  multipart upload (Bot API files cap ~50MB; the delivery wrapper caps
-   *  well below that). */
-  sendImage = async (
+  /** Resolve a media source to bytes: a Buffer as-is, a string fetched (URL) or
+   *  read (local path). */
+
+  /** One multipart Bot API send: the named field carries the file, the caption
+   *  rides the shared 1024-char cap (Hermes `_caption_1024`). */
+  private async sendMultipart(
+    method: string,
+    field: string,
     chatId: string,
-    image: Buffer | string,
+    bytes: Buffer,
+    name: string,
     caption?: string,
-    metadata?: SendMetadata,
-  ): Promise<SendResult> => {
+    extra?: Record<string, string>,
+  ): Promise<SendResult> {
     try {
-      const bytes =
-        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image)
-      const document = metadata?.document === true
-      const method = document ? 'sendDocument' : 'sendPhoto'
-      const name = (metadata?.fileName as string | undefined) ?? (document ? 'file' : 'image.png')
       const form = new FormData()
       form.append('chat_id', chatId)
       if (caption) form.append('caption', caption.slice(0, 1024))
-      form.append(document ? 'document' : 'photo', new Blob([bytes]), name)
+      for (const [key, value] of Object.entries(extra ?? {})) form.append(key, value)
+      form.append(field, new Blob([bytes]), name)
       const res = await fetch(`${this.baseUrl || BOT_API_BASE}/bot${this.token}/${method}`, {
         method: 'POST',
         body: form,
@@ -322,6 +358,96 @@ export class TelegramAdapter implements BasePlatformAdapter {
       const json = (await res.json()) as { ok: boolean; result?: { message_id: number }; description?: string }
       if (!json.ok) return { success: false, error: json.description ?? 'unknown error' }
       return { success: true, messageId: String(json.result?.message_id) }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** sendPhoto, or sendAnimation for a GIF URL — Telegram draws an animation
+   *  inline where a photo would be a still (Hermes base.py:2893 send_animation). */
+  sendImage = async (
+    chatId: string,
+    image: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    const name = (metadata?.fileName as string | undefined) ?? 'image.png'
+    const document = metadata?.document === true
+    if (document) return this.sendDocument(chatId, image, caption, metadata)
+    try {
+      const bytes = await resolveBytes(image)
+      const animation = typeof image === 'string' && /^https?:\/\//i.test(image) && isAnimationUrl(image)
+      return await this.sendMultipart(animation ? 'sendAnimation' : 'sendPhoto', animation ? 'animation' : 'photo',
+        chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** Native audio (Hermes adapter.py:5131 send_voice). sendVoice accepts only
+   *  Ogg/Opus, so: an explicit voice-bubble request (the [[audio_as_voice]]
+   *  marker → `metadata.isVoice`) transcodes via ffmpeg and sends a round
+   *  bubble; without it the format decides — MP3/M4A go through sendAudio, and
+   *  anything Telegram cannot play natively goes as a document. */
+  sendVoice = async (
+    chatId: string,
+    audio: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      let bytes = await resolveBytes(audio)
+      let name = (metadata?.fileName as string | undefined) ?? 'audio.ogg'
+      const ext = name.includes('.') ? `.${name.split('.').pop()?.toLowerCase()}` : ''
+      if (metadata?.isVoice === true && ext !== '.ogg' && ext !== '.opus') {
+        const transcoded = await transcodeBytesToOggOpus(bytes, ext)
+        if (transcoded !== null) {
+          bytes = transcoded
+          name = 'voice.ogg'
+        }
+      }
+      const routed = name.toLowerCase().endsWith('.ogg') || name.toLowerCase().endsWith('.opus')
+        ? ['sendVoice', 'voice'] as const
+        : ['.mp3', '.m4a'].includes(ext)
+          ? ['sendAudio', 'audio'] as const
+          : null
+      if (routed === null) return await this.sendDocument(chatId, bytes, caption, metadata)
+      return await this.sendMultipart(routed[0], routed[1], chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** Video as a native Telegram video message. Hermes additionally probes
+   *  geometry and ships a JPEG thumbnail (adapter.py:5326) so large uploads
+   *  don't come back as a 320x320 square tile — that probe needs ffprobe and is
+   *  a documented follow-up; the send itself is identical. */
+  sendVideo = async (
+    chatId: string,
+    video: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      const bytes = await resolveBytes(video)
+      const name = (metadata?.fileName as string | undefined) ?? 'video.mp4'
+      return await this.sendMultipart('sendVideo', 'video', chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** A file as a Telegram document attachment (Hermes adapter.py:5314). */
+  sendDocument = async (
+    chatId: string,
+    file: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      const bytes = await resolveBytes(file)
+      const name = (metadata?.fileName as string | undefined) ?? 'file'
+      return await this.sendMultipart('sendDocument', 'document', chatId, bytes, name, caption)
     } catch (e) {
       return { success: false, error: errorMessage(e) }
     }

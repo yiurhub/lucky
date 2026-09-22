@@ -9,6 +9,13 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *    - connect: get tenant_access_token + validate via /bot/v3/info
  *    - receive: POST callback -> URL verification (challenge) + im.message.receive_v1 -> InboundMessage
  *    - send: POST /im/v1/messages with tenant_access_token
+ *    - sendImage: upload /im/v1/images (image_type=message) -> image_key ->
+ *      image message (a caption rides a post whose last row carries the media)
+ *    - sendVoice/sendVideo/sendDocument: upload /im/v1/files (file_type routed
+ *      by extension, voice transcoded to Opus first) -> file_key -> audio/
+ *      media/file message
+ *    - inbound media: image/file keys pull through the message-resource API
+ *      (pullAttachments)
  *    - editMessage: PUT /im/v1/messages/{message_id} (streaming progressive edit)
  *    - token refresh: re-fetch every ~1h45m (2h TTL margin)
  *
@@ -18,6 +25,7 @@ import { createHash } from 'node:crypto'
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
 import { secretEquals } from '../crypto.js'
 import { chunkMarkdown } from '../markdown.js'
+import { resolveBytes, transcodeBytesToOggOpus } from '../media.js'
 import type { PlatformConfig, SendResult } from '../types.js'
 import logger from '../logger.js'
 
@@ -63,6 +71,30 @@ function postPayload(content: string): unknown {
   }
   flush()
   return { zh_cn: { content: rows.length ? rows : [[{ tag: 'md', text: '' }]] } }
+}
+
+/** OGG/Opus duration in ms, read from the stream's last granule position at
+ *  48 kHz (adapter.py:3598 `_get_audio_duration_ms`); 0 for anything else. */
+function oggDurationMs(data: Uint8Array): number {
+  try {
+    const buf = Buffer.from(data)
+    let pos = 0
+    let lastGranule = 0n
+    while (pos < buf.length - 27) {
+      pos = buf.indexOf('OggS', pos)
+      if (pos === -1 || pos + 27 > buf.length) break
+      const granule = buf.readBigInt64LE(pos + 6)
+      const segments = buf.readUInt8(pos + 26)
+      if (granule > 0n) lastGranule = granule
+      if (pos + 27 + segments > buf.length) break
+      let size = 0
+      for (let i = 0; i < segments; i++) size += buf.readUInt8(pos + 27 + i)
+      pos += segments + size
+    }
+    return lastGranule > 0n ? Number((lastGranule * 1000n) / 48000n) : 0
+  } catch {
+    return 0
+  }
 }
 
 interface FeishuConfig {
@@ -247,49 +279,154 @@ export class FeishuAdapter implements BasePlatformAdapter {
     return this.updateStructured(messageId, 'text', { text })
   }
 
-  /** Upload-then-send: images via /im/v1/images (image_type=message ->
-   *  image_key -> msg_type image), other files via /im/v1/files (file_type
-   *  stream -> file_key -> msg_type file). The loader's 8MB item cap keeps
-   *  uploads inside both endpoints' limits. */
+
+  /** The upload file_type + message type one file goes out as, by extension
+   *  (adapter.py:3624 `_resolve_outbound_file_routing`). */
+  private static fileRouting(name: string): [string, string] {
+    const ext = name.includes('.') ? `.${name.split('.').pop()?.toLowerCase()}` : ''
+    if (ext === '.ogg' || ext === '.opus') return ['opus', 'audio']
+    if (['.mp4', '.mov', '.avi', '.m4v'].includes(ext)) return ['mp4', 'media']
+    const doc: Record<string, string> = {
+      '.pdf': 'pdf', '.doc': 'doc', '.docx': 'doc', '.xls': 'xls', '.xlsx': 'xls', '.ppt': 'ppt', '.pptx': 'ppt',
+    }
+    return [doc[ext] ?? 'stream', 'file']
+  }
+
+  /** Upload one file and send its key as a message (adapter.py `_send_uploaded_file_message`).
+   *  A caption rides a `post` whose last row carries the media tag, because a
+   *  key message type has no caption field of its own. */
+  private async sendUploadedFile(
+    chatId: string,
+    bytes: Uint8Array,
+    name: string,
+    caption?: string,
+  ): Promise<SendResult> {
+    const [fileType, msgType] = FeishuAdapter.fileRouting(name)
+    const form = new FormData()
+    form.append('file_type', fileType)
+    form.append('file_name', name)
+    // Opus uploads carry a duration; Feishu only needs it for the audio bubble.
+    if (fileType === 'opus') form.append('duration', String(oggDurationMs(bytes)))
+    form.append('file', new Blob([bytes]), name)
+    const res = await fetch(`${this.domain}/open-apis/im/v1/files`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token ?? ''}` },
+      body: form,
+    })
+    const json = (await res.json()) as { code?: number; msg?: string; data?: { file_key?: string } }
+    if (json.code !== 0 || !json.data?.file_key) {
+      return { success: false, error: `Feishu file upload ${json.code}: ${json.msg}` }
+    }
+    const fileKey = json.data.file_key
+    return await this.sendWithKey(chatId, msgType, { file_key: fileKey },
+      { tag: 'media', file_key: fileKey, file_name: name }, caption)
+  }
+
+  /** One uploaded key as a message: a bare key payload, or — when there is a
+   *  caption — a post that appends the media tag to the markdown body
+   *  (adapter.py `_send_uploaded_key` + `_build_media_post_payload`). */
+  private async sendWithKey(
+    chatId: string,
+    msgType: string,
+    keyPayload: Record<string, string>,
+    mediaTag: Record<string, string>,
+    caption?: string,
+  ): Promise<SendResult> {
+    if (!caption?.trim()) return this.sendStructured(chatId, msgType, keyPayload)
+    const payload = postPayload(caption) as { zh_cn?: { content?: unknown[][] } }
+    const content = payload.zh_cn?.content ?? []
+    content.push([mediaTag])
+    return this.sendStructured(chatId, 'post', payload)
+  }
+
+  /** A raster image: upload via /im/v1/images (image_type=message) → image_key
+   *  → image message (adapter.py:1867 send_image_file). */
   sendImage = async (
     chatId: string,
     image: Buffer | string,
-    _caption?: string,
+    caption?: string,
     metadata?: SendMetadata,
   ): Promise<SendResult> => {
     if (!this.token) return { success: false, error: 'no token' }
-    const bytes = typeof image === 'string' ? Buffer.from(image, 'utf-8') : image
-    const name = typeof metadata?.fileName === 'string' && metadata.fileName ? metadata.fileName : undefined
+    const name = typeof metadata?.fileName === 'string' && metadata.fileName ? metadata.fileName : 'image.png'
     try {
-      if (!metadata?.document) {
-        const form = new FormData()
-        form.append('image_type', 'message')
-        form.append('image', new Blob([new Uint8Array(bytes)]), name ?? 'image.png')
-        const res = await fetch(`${this.domain}/open-apis/im/v1/images`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${this.token}` },
-          body: form,
-        })
-        const json = (await res.json()) as { code?: number; msg?: string; data?: { image_key?: string } }
-        if (json.code !== 0 || !json.data?.image_key) {
-          return { success: false, error: `Feishu image upload ${json.code}: ${json.msg}` }
-        }
-        return await this.sendStructured(chatId, 'image', { image_key: json.data.image_key })
-      }
+      const bytes = await resolveBytes(image)
+      if (metadata?.document === true) return await this.sendUploadedFile(chatId, bytes, name, caption)
       const form = new FormData()
-      form.append('file_type', 'stream')
-      form.append('file_name', name ?? 'file')
-      form.append('file', new Blob([new Uint8Array(bytes)]), name ?? 'file')
-      const res = await fetch(`${this.domain}/open-apis/im/v1/files`, {
+      form.append('image_type', 'message')
+      form.append('image', new Blob([bytes]), name)
+      const res = await fetch(`${this.domain}/open-apis/im/v1/images`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.token}` },
         body: form,
       })
-      const json = (await res.json()) as { code?: number; msg?: string; data?: { file_key?: string } }
-      if (json.code !== 0 || !json.data?.file_key) {
-        return { success: false, error: `Feishu file upload ${json.code}: ${json.msg}` }
+      const json = (await res.json()) as { code?: number; msg?: string; data?: { image_key?: string } }
+      if (json.code !== 0 || !json.data?.image_key) {
+        return { success: false, error: `Feishu image upload ${json.code}: ${json.msg}` }
       }
-      return await this.sendStructured(chatId, 'file', { file_key: json.data.file_key })
+      const imageKey = json.data.image_key
+      return await this.sendWithKey(chatId, 'image', { image_key: imageKey },
+        { tag: 'img', image_key: imageKey }, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** A voice message. Feishu plays Opus only, so any other audio transcodes
+   *  first (adapter.py:1822 send_voice); without ffmpeg the original goes out as
+   *  a file rather than vanishing. */
+  sendVoice = async (
+    chatId: string,
+    audio: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    if (!this.token) return { success: false, error: 'no token' }
+    try {
+      let bytes = await resolveBytes(audio)
+      let name = (metadata?.fileName as string | undefined) ?? 'audio.ogg'
+      const ext = name.includes('.') ? name.split('.').pop()?.toLowerCase() : ''
+      if (ext !== 'ogg' && ext !== 'opus') {
+        const transcoded = await transcodeBytesToOggOpus(bytes, ext ? `.${ext}` : '')
+        if (transcoded !== null) {
+          bytes = transcoded
+          name = 'voice.ogg'
+        }
+      }
+      return await this.sendUploadedFile(chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** A video: routed by extension to the `mp4` upload type + `media` message
+   *  (adapter.py:1857 send_video). */
+  sendVideo = async (
+    chatId: string,
+    video: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    if (!this.token) return { success: false, error: 'no token' }
+    try {
+      const name = (metadata?.fileName as string | undefined) ?? 'video.mp4'
+      return await this.sendUploadedFile(chatId, await resolveBytes(video), name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** Any file as a Feishu file message (adapter.py:1847 send_document). */
+  sendDocument = async (
+    chatId: string,
+    file: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    if (!this.token) return { success: false, error: 'no token' }
+    try {
+      const name = (metadata?.fileName as string | undefined) ?? 'file'
+      return await this.sendUploadedFile(chatId, await resolveBytes(file), name, caption)
     } catch (e) {
       return { success: false, error: errorMessage(e) }
     }

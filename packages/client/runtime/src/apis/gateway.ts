@@ -76,6 +76,8 @@ export interface PlatformConfig {
   parkTimeoutMinutes?: number
   typingIndicator: boolean
   typingStatusText?: string
+  /** Answer a voice message with a synthesized voice message. */
+  autoTts: boolean
   extra: Record<string, unknown>
 }
 
@@ -134,6 +136,7 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
   park_timeout_minutes: p.parkTimeoutMinutes,
   typing_indicator: p.typingIndicator,
   typing_status_text: p.typingStatusText || undefined,
+  auto_tts: p.autoTts,
   extra: p.extra,
 })
 

@@ -10,6 +10,11 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *    - heartbeat loop (interval from HELLO op=10)
  *    - inbound: MESSAGE_CREATE → InboundMessage → gateway dispatchInbound
  *    - send: POST /channels/{id}/messages (REST)
+ *    - sendImage/sendVideo/sendDocument: native file attachments (multipart)
+ *    - sendVoice: Discord's native voice message (flags 8192 + duration and
+ *      waveform), degrading to a plain attachment
+ *    - inbound: attachments classified by mime (image/audio/video/file), raster
+ *      bytes pulled in-band
  *    - sendTyping: POST /channels/{id}/typing
  *    - disconnect: close the Gateway WebSocket
  *
@@ -19,6 +24,7 @@ import WebSocket from 'ws'
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
 import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
 import { chunkMarkdown } from '../markdown.js'
+import { MAX_MEDIA_BYTES, resolveBytes } from '../media.js'
 import { deliverReply, dispatchInbound, streamSink } from '../index.js'
 import logger from '../logger.js'
 
@@ -196,12 +202,35 @@ export class DiscordAdapter implements BasePlatformAdapter {
    *  them to prompt text links — the CDN url needs no token to read). */
   private async handleInbound(msg: DiscordMessage): Promise<void> {
     if (msg.author.bot) return // ignore bot messages (self-loop prevention)
-    const attachments: InboundAttachment[] = (msg.attachments ?? []).map(a => ({
-      kind: a.content_type?.startsWith('image/') ? ('image' as const) : ('file' as const),
-      mediaType: a.content_type,
-      name: a.filename,
-      url: a.url,
-    }))
+    const attachments: InboundAttachment[] = []
+    for (const a of msg.attachments ?? []) {
+      const contentType = (a.content_type ?? '').toLowerCase()
+      // Hermes adapter.py:5797 — image/* is an image, audio/* is audio, the
+      // rest is a file; a video's own mime keeps its kind so the prompt names
+      // what actually arrived.
+      const kind: InboundAttachment['kind'] = contentType.startsWith('image/')
+        ? 'image'
+        : contentType.startsWith('audio/')
+          ? 'voice'
+          : contentType.startsWith('video/')
+            ? 'video'
+            : 'file'
+      const att: InboundAttachment = { kind, mediaType: a.content_type, name: a.filename, url: a.url }
+      // Raster bytes ride in-band (the attachment seam admits them as native
+      // image blocks); the CDN read needs no token and expires, so pull now.
+      if (kind === 'image') {
+        try {
+          const res = await fetch(a.url)
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer())
+            if (buf.length && buf.length <= MAX_MEDIA_BYTES) att.data = buf.toString('base64')
+          }
+        } catch (e) {
+          log.debug({ err: errorMessage(e) }, 'attachment pull failed — placeholder stays')
+        }
+      }
+      attachments.push(att)
+    }
     const text = msg.content.trim()
     if (!text && !attachments.length) return
     const source: SessionSource = {
@@ -265,24 +294,25 @@ export class DiscordAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** Multipart media upload: raster images and documents alike ride
-   *  files[0] with payload_json carrying an (optional) caption. */
-  sendImage = async (
+
+  /** One multipart attachment post: files[0] carries the bytes, payload_json
+   *  the caption and whatever the send needs (Hermes `_send_file_attachment`).
+   *  `extra` merges into that payload — the voice-message flag rides there. */
+  private async postAttachment(
     chatId: string,
-    image: Buffer | string,
+    bytes: Uint8Array,
+    name: string,
     caption?: string,
-    metadata?: SendMetadata,
-  ): Promise<SendResult> => {
+    extra?: Record<string, unknown>,
+  ): Promise<SendResult> {
     try {
-      const bytes =
-        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image)
-      const name = (metadata?.fileName as string | undefined) ?? (metadata?.document === true ? 'file' : 'image.png')
       const form = new FormData()
       form.append(
         'payload_json',
         JSON.stringify({
           content: (caption ?? '').slice(0, MAX_CONTENT_LENGTH),
           attachments: [{ id: 0, filename: name }],
+          ...extra,
         }),
       )
       form.append('files[0]', new Blob([bytes]), name)
@@ -294,6 +324,83 @@ export class DiscordAdapter implements BasePlatformAdapter {
       if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` }
       const json = (await res.json()) as { id: string }
       return { success: true, messageId: json.id }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** An image (or, with `metadata.document`, any file) as a native attachment —
+   *  Discord renders raster attachments inline (Hermes adapter_media.py:411). */
+  sendImage = async (
+    chatId: string,
+    image: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      const bytes = await resolveBytes(image)
+      const name = (metadata?.fileName as string | undefined) ?? (metadata?.document === true ? 'file' : 'image.png')
+      return await this.postAttachment(chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** Audio as a native voice message, else a plain attachment (Hermes
+   *  adapter_media.py:277). The native path posts the same message with Discord's
+   *  voice flag (8192) plus a duration and waveform payload; anything Discord
+   *  refuses degrades to the attachment, which still delivers the audio. */
+  sendVoice = async (
+    chatId: string,
+    audio: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      const bytes = await resolveBytes(audio)
+      const name = (metadata?.fileName as string | undefined) ?? 'voice-message.ogg'
+      // Discord wants a duration; hermes reads it from the OggOpus header and
+      // falls back to a length-derived estimate when the container won't say.
+      const durationSecs = Math.max(1, Math.round((bytes.length / 2000) * 100) / 100)
+      const waveform = Buffer.alloc(256, 128).toString('base64')
+      const native = await this.postAttachment(chatId, bytes, 'voice-message.ogg', caption, {
+        flags: 8192,
+        attachments: [{ id: '0', filename: 'voice-message.ogg', duration_secs: durationSecs, waveform }],
+      })
+      if (native.success) return native
+      return await this.postAttachment(chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** A local/URL video as a native attachment (Hermes adapter_media.py:438). */
+  sendVideo = async (
+    chatId: string,
+    video: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      const bytes = await resolveBytes(video)
+      const name = (metadata?.fileName as string | undefined) ?? 'video.mp4'
+      return await this.postAttachment(chatId, bytes, name, caption)
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
+    }
+  }
+
+  /** Any file as a native attachment (Hermes adapter_media.py:449). */
+  sendDocument = async (
+    chatId: string,
+    file: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    try {
+      const bytes = await resolveBytes(file)
+      const name = (metadata?.fileName as string | undefined) ?? 'file'
+      return await this.postAttachment(chatId, bytes, name, caption)
     } catch (e) {
       return { success: false, error: errorMessage(e) }
     }

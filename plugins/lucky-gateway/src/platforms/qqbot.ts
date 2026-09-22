@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { errorMessage } from '@lucky/util-core/errors.js'
 /** QQ Bot platform adapter - Hermes `gateway/platforms/qqbot/adapter.py`
  *  `QQAdapter` core-behavior port. Uses OAuth (getAppAccessToken) -> WebSocket
@@ -11,8 +13,14 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Config: extra.app_id (or QQ_APP_ID env) + extra.client_secret (or
  *  QQ_CLIENT_SECRET env).
  *
+ *  Rich media (adapter.py:1519 `_send_media` + chunked_upload.py): an http(s)
+ *  source uploads by URL (`POST /v2/{users|groups}/{id}/files`, the platform
+ *  fetches it); local bytes take the chunked flow — upload_prepare / PUT parts
+ *  to COS / upload_part_finish / `POST .../files {upload_id}` — then a
+ *  msg_type=7 message carries the returned file_info.
+ *
  *  Advanced Hermes features (onboard flow, crypto, guild management, rich
- *  embeds, chunked large-file upload) are follow-ups. */
+ *  embeds, voice STT) are follow-ups. */
 import WebSocket from 'ws'
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
 import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '../types.js'
@@ -30,6 +38,29 @@ const MAX_CONTENT_LENGTH = 4000
  *  (`markdown.content` instead of `content`). */
 const MSG_TYPE_MARKDOWN = 2
 const MSG_TYPE_TEXT = 0
+/** Rich-media message type carrying `media.file_info` (constants.py:36). */
+const MSG_TYPE_MEDIA = 7
+/** `file_type` values of `POST /v2/.../files` (constants.py:38-41). */
+const MEDIA_TYPE_IMAGE = 1
+const MEDIA_TYPE_VIDEO = 2
+const MEDIA_TYPE_VOICE = 3
+const MEDIA_TYPE_FILE = 4
+/** upload_prepare's daily-quota biz_code vs upload_part_finish's retryable one
+ *  (chunked_upload.py:23-24) — both surface inside the API error body. */
+const BIZ_DAILY_LIMIT = '40093002'
+const BIZ_PART_RETRYABLE = '40093001'
+/** Chunked-upload timings/limits (chunked_upload.py:25-33). */
+const FILE_UPLOAD_TIMEOUT_MS = 120_000
+const PART_PUT_TIMEOUT_MS = 300_000
+const PART_PUT_RETRIES = 2
+const PART_FINISH_INTERVAL_MS = 1_000
+const PART_FINISH_DEFAULT_TIMEOUT_MS = 120_000
+const PART_FINISH_MAX_TIMEOUT_MS = 600_000
+const COMPLETE_UPLOAD_RETRIES = 2
+const COMPLETE_UPLOAD_DELAY_MS = 2_000
+const MAX_PART_CONCURRENCY = 10
+/** First N bytes hashed as `md5_10m` (chunked_upload.py:34). */
+const MD5_10M_SIZE = 10_002_432
 /** Error codes meaning the passive msg_id is no longer usable (expired /
  *  invalid / reply budget exhausted) — the send falls back to an active
  *  message without msg_id. */
@@ -41,6 +72,8 @@ const IMAGE_MEDIA: Record<string, string | undefined> = {
   gif: 'image/gif',
   webp: 'image/webp',
 }
+/** Voice extensions routed to the voice kind inbound (adapter.py:83). */
+const VOICE_EXT = /\.(silk|amr|mp3|wav|ogg|m4a|aac|speex|flac)$/i
 
 /** Per-chat routing: c2c (DM) -> /v2/users/{openid}/messages; group
  *  (GROUP_AT_MESSAGE_CREATE) -> /v2/groups/{group_openid}/messages; guild
@@ -76,9 +109,57 @@ interface QQAttachment {
   content_type?: string
 }
 
+/** One part of an upload_prepare response (chunked_upload.py:67-71). */
+interface UploadPart {
+  index: number
+  url: string
+  blockSize: number
+}
+
+/** Parsed upload_prepare response — bare or wrapped in `data`
+ *  (chunked_upload.py:83-99 `_parse_prepare_response`). */
+interface PrepareResult {
+  uploadId: string
+  blockSize: number
+  parts: UploadPart[]
+  concurrency: number
+  retryTimeoutMs: number
+}
+
 interface ChatRoute {
   type: 'c2c' | 'group' | 'guild'
   id: string
+}
+
+/** A chat id QQ never produces — a colon means a pasted "id:token"-style
+ *  composite, which QQ's router rejects as a path segment (11300). */
+const NOT_A_CHAT_ID = /:/
+
+/** md5 + sha1 + md5_10m for an upload_prepare body, in the wire's keys
+ *  (chunked_upload.py:279-292): `md5_10m` hashes only the first MD5_10M_SIZE
+ *  bytes, falling back to the full md5 when the payload fits the window. */
+function fileHashes(bytes: Buffer): { md5: string; sha1: string; md5_10m: string } {
+  const md5 = createHash('md5').update(bytes).digest('hex')
+  const sha1 = createHash('sha1').update(bytes).digest('hex')
+  const md5_10m = bytes.length > MD5_10M_SIZE
+    ? createHash('md5').update(bytes.subarray(0, MD5_10M_SIZE)).digest('hex')
+    : md5
+  return { md5, sha1, md5_10m }
+}
+
+/** Human-readable byte size for error text (chunked_upload.py:258 format_size). */
+/** Read one field off a decoded JSON response as a string ('' for anything else). */
+function str(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function humanSize(sizeBytes: number): string {
+  let size = sizeBytes
+  for (const unit of ['B', 'KB', 'MB', 'GB']) {
+    if (size < 1024) return `${size.toFixed(1)} ${unit}`
+    size /= 1024
+  }
+  return `${size.toFixed(1)} TB`
 }
 
 export class QQBotAdapter implements BasePlatformAdapter {
@@ -300,26 +381,31 @@ export class QQBotAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** Map the event's attachments array to the gateway shape. Raster images
-   *  with a fetchable URL are pulled in-band (8MB cap); everything else keeps
-   *  its URL for the prompt placeholder. */
+  /** Map the event's attachments array to the gateway shape (adapter.py:912
+   *  `_process_attachments`): QQ media CDN URLs may be protocol-relative
+   *  (`//`); voice wins first (`content_type` "voice"/audio/*, or a voice
+   *  extension unless `content_type` is an explicit "file" upload), then
+   *  image/video, everything else is a file. Raster images with a fetchable
+   *  URL are pulled in-band (8MB cap); everything else keeps its URL for the
+   *  prompt placeholder. */
   private async toAttachments(d: QQDispatch): Promise<InboundAttachment[]> {
     const raw = Array.isArray(d.attachments) ? (d.attachments as readonly (QQAttachment | undefined)[]) : []
     const out: InboundAttachment[] = []
     for (const a of raw) {
-      const url = typeof a?.url === 'string' && /^https?:\/\//i.test(a.url) ? a.url : undefined
+      const href = typeof a?.url === 'string' ? a.url.trim() : ''
+      const url = href.startsWith('//') ? `https:${href}` : /^https?:\/\//i.test(href) ? href : undefined
       const name = typeof a?.filename === 'string' && a.filename ? a.filename : undefined
       const ct = (a?.content_type ?? '').toLowerCase()
       const ext = name?.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : ''
       const mediaType = IMAGE_MEDIA[ext] ?? (ct.startsWith('image/') ? ct : undefined)
-      const kind: InboundAttachment['kind'] =
-        mediaType || ct.startsWith('image')
+      const isVoice = ct === 'voice' || ct.startsWith('audio/') || (ct !== 'file' && VOICE_EXT.test(name ?? ''))
+      const kind: InboundAttachment['kind'] = isVoice
+        ? 'voice'
+        : mediaType || ct.startsWith('image')
           ? 'image'
-          : /audio|voice|silk/.test(ct) || ext === 'silk' || ext === 'amr'
-            ? 'voice'
-            : ct.startsWith('video') || ext === 'mp4'
-              ? 'video'
-              : 'file'
+          : ct.startsWith('video')
+            ? 'video'
+            : 'file'
       const att: InboundAttachment = {
         kind,
         ...(mediaType ? { mediaType } : {}),
@@ -349,7 +435,8 @@ export class QQBotAdapter implements BasePlatformAdapter {
       return { success: !content.trim(), error: !this.accessToken ? 'no token' : undefined }
     }
 
-    const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId }
+    const route = this.routeFor(chatId)
+    if (route === null) return { success: false, error: this.notAChatId(chatId) }
     let last: SendResult = { success: false, error: 'empty reply' }
     for (const chunk of chunkMarkdown(content, MAX_CONTENT_LENGTH)) {
       last =
@@ -361,6 +448,20 @@ export class QQBotAdapter implements BasePlatformAdapter {
     return last
   }
 
+  /** Resolve the endpoint family for a chat id: the live route inbound
+   *  recorded, else the group default — a configured home channel must be
+   *  addressable with no prior inbound. A colon-bearing id is rejected here
+   *  instead of dying on QQ's router. */
+  private routeFor(chatId: string): ChatRoute | null {
+    const live = this.chatRoutes.get(chatId)
+    if (live) return live
+    return NOT_A_CHAT_ID.test(chatId) ? null : { type: 'group' as const, id: chatId }
+  }
+
+  private notAChatId(chatId: string): string {
+    return `chat id "${chatId}" is not a QQ chat id (group/user openid or channel id) — check the instance home channel`
+  }
+
   /** One chunk's body (adapter.py:2740 `_build_text_body`): QQ's markdown type
    *  when the platform renders markdown, plain text otherwise. Guild channels
    *  have no markdown variant. */
@@ -370,51 +471,246 @@ export class QQBotAdapter implements BasePlatformAdapter {
       : { content, msg_type: MSG_TYPE_TEXT }
   }
 
-  /** Rich media: official v2 URL upload (the platform downloads and re-hosts
-   *  the source; local bytes have no upload endpoint and fail here — the
-   *  delivery wrapper keeps the reference as text), then a msg_type=7 send
-   *  carrying the returned file_info. */
-  sendImage = async (
+  /** Native media family (adapter.py:1519-1545): every kind uploads through
+   *  the same `POST .../files` + msg_type=7 send, differing only in file_type. */
+  sendImage = async (chatId: string, image: Buffer | string, caption?: string, metadata?: SendMetadata) =>
+    this.sendMedia(chatId, image, MEDIA_TYPE_IMAGE, caption, metadata)
+
+  sendVoice = async (chatId: string, audio: Buffer | string, caption?: string, metadata?: SendMetadata) =>
+    this.sendMedia(chatId, audio, MEDIA_TYPE_VOICE, caption, metadata)
+
+  sendVideo = async (chatId: string, video: Buffer | string, caption?: string, metadata?: SendMetadata) =>
+    this.sendMedia(chatId, video, MEDIA_TYPE_VIDEO, caption, metadata)
+
+  sendDocument = async (chatId: string, file: Buffer | string, caption?: string, metadata?: SendMetadata) =>
+    this.sendMedia(chatId, file, MEDIA_TYPE_FILE, caption, metadata)
+
+  /** Upload media and send it as a native message (adapter.py:1547 `_send_media`).
+   *  An http(s) source posts `url=` in one call (QQ fetches and re-hosts it); a
+   *  local path or raw bytes take the chunked upload (prepare / PUT parts /
+   *  complete) — QQ v2 has no direct byte upload. The returned file_info rides
+   *  a msg_type=7 body through the passive-reply send. */
+  private async sendMedia(
     chatId: string,
-    _image: Buffer | string,
-    _caption?: string,
+    source: Buffer | string,
+    fileType: number,
+    caption?: string,
     metadata?: SendMetadata,
-  ): Promise<SendResult> => {
+  ): Promise<SendResult> {
     if (!this.accessToken) return { success: false, error: 'no token' }
-    const source = typeof metadata?.source === 'string' ? metadata.source : ''
-    if (!/^https?:\/\//i.test(source)) {
-      return { success: false, error: 'qqbot rich media upload accepts a public URL source only' }
-    }
-    const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId }
+    const route = this.routeFor(chatId)
+    if (route === null) return { success: false, error: this.notAChatId(chatId) }
     if (route.type === 'guild') {
       return { success: false, error: 'guild channel media upload is not supported by this adapter' }
     }
-    const uploadPath = route.type === 'c2c' ? `/v2/users/${route.id}/files` : `/v2/groups/${route.id}/files`
+    const ref = typeof metadata?.source === 'string' && metadata.source ? metadata.source
+      : typeof source === 'string' ? source : ''
+    const fileName = typeof metadata?.fileName === 'string' && metadata.fileName ? metadata.fileName : undefined
     try {
-      const res = await fetch(`${REST_BASE}${uploadPath}`, {
-        method: 'POST',
-        headers: { Authorization: `QQBot ${this.accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file_type: metadata?.document ? 4 : 1,
-          url: source,
-          srv_send_msg: false,
-          ...(typeof metadata?.fileName === 'string' && metadata.fileName ? { file_name: metadata.fileName } : {}),
-        }),
-      })
-      if (!res.ok) return { success: false, error: `QQ upload ${res.status}: ${(await res.text()).slice(0, 200)}` }
-      const json = (await res.json()) as { file_info?: string }
-      if (!json.file_info) return { success: false, error: 'upload returned no file_info' }
-      return await this.sendRouted(route, { msg_type: 7, media: { file_info: json.file_info } })
+      const upload = /^https?:\/\//i.test(ref)
+        ? await this.uploadByUrl(route, fileType, ref, fileName)
+        : await this.uploadChunked(route, fileType, fileName, await this.loadLocalBytes(source))
+      const wrapped = upload as { file_info?: string; data?: { file_info?: string } }
+      const fileInfo = wrapped.file_info ?? wrapped.data?.file_info
+      if (!fileInfo) return { success: false, error: `upload returned no file_info: ${JSON.stringify(upload).slice(0, 200)}` }
+      const body: Record<string, unknown> = { msg_type: MSG_TYPE_MEDIA, media: { file_info: fileInfo } }
+      if (caption) body.content = caption.slice(0, MAX_CONTENT_LENGTH)
+      return await this.sendRouted(route, body)
     } catch (e) {
+      log.warn({ err: errorMessage(e), fileType }, 'media send failed')
       return { success: false, error: errorMessage(e) }
     }
+  }
+
+  /** URL upload (`/v2/.../files` with `url=`; adapter.py:1309 `_upload_media`):
+   *  QQ downloads and re-hosts the source, `srv_send_msg: false` keeps the
+   *  upload separate from a message send. `file_name` rides only a file-type
+   *  upload, defaulting to the URL's basename. */
+  private async uploadByUrl(
+    route: ChatRoute,
+    fileType: number,
+    url: string,
+    fileName?: string,
+  ): Promise<Record<string, unknown>> {
+    const name = fileName || new URL(url).pathname.split('/').pop() || 'media'
+    return await this.postUpload(this.v2Path(route, 'files'), {
+      file_type: fileType,
+      url,
+      srv_send_msg: false,
+      ...(fileType === MEDIA_TYPE_FILE ? { file_name: name } : {}),
+    })
+  }
+
+  /** Chunked upload (chunked_upload.py `ChunkedUploader.upload`): hash →
+   *  upload_prepare → PUT each part to its pre-signed COS URL →
+   *  upload_part_finish → `POST .../files {upload_id}` completes into the
+   *  same file_info shape the URL upload returns. */
+  private async uploadChunked(
+    route: ChatRoute,
+    fileType: number,
+    fileName: string | undefined,
+    bytes: Buffer,
+  ): Promise<Record<string, unknown>> {
+    const name = fileName ?? 'media'
+    const prep = await this.uploadPrepare(route, fileType, name, bytes)
+    let next = 0
+    const workers = Array.from(
+      { length: Math.max(1, Math.min(prep.concurrency, MAX_PART_CONCURRENCY)) },
+      async () => {
+        while (next < prep.parts.length) await this.uploadPart(route, prep, bytes, prep.parts[next++])
+      },
+    )
+    await Promise.all(workers)
+    return await this.withRetries(
+      COMPLETE_UPLOAD_RETRIES, COMPLETE_UPLOAD_DELAY_MS, 'complete_upload',
+      () => this.postUpload(this.v2Path(route, 'files'), { upload_id: prep.uploadId }),
+    )
+  }
+
+  /** upload_prepare (chunked_upload.py:166-175): md5/sha1/md5_10m + size; the
+   *  daily-quota biz_code becomes an actionable non-retryable error. */
+  private async uploadPrepare(
+    route: ChatRoute,
+    fileType: number,
+    fileName: string,
+    bytes: Buffer,
+  ): Promise<PrepareResult> {
+    let raw: Record<string, unknown>
+    try {
+      raw = await this.postUpload(this.v2Path(route, 'upload_prepare'), {
+        file_type: fileType,
+        file_name: fileName,
+        file_size: bytes.length,
+        ...fileHashes(bytes),
+      })
+    } catch (e) {
+      if (errorMessage(e).includes(BIZ_DAILY_LIMIT)) {
+        throw new Error(`QQ daily upload limit exceeded for ${JSON.stringify(fileName)} (${humanSize(bytes.length)}). Retry tomorrow.`)
+      }
+      throw e
+    }
+    const src = (raw.data != null && typeof raw.data === 'object' ? raw.data : raw) as Record<string, unknown>
+    const uploadId = str(src.upload_id)
+    const rawParts = (Array.isArray(src.parts)
+      ? src.parts
+      : Array.isArray(src.part_list) ? src.part_list : []) as Array<Record<string, unknown>>
+    const parts = rawParts.map(p => ({
+      index: Number(p.part_index ?? p.index ?? 0),
+      url: str(p.presigned_url ?? p.url),
+      blockSize: Number(p.block_size ?? 0),
+    }))
+    if (!uploadId || !parts.length) {
+      throw new Error(`upload_prepare response malformed: ${JSON.stringify(raw).slice(0, 200)}`)
+    }
+    return {
+      uploadId,
+      blockSize: Number(src.block_size ?? 0),
+      parts,
+      concurrency: Number(src.concurrency) || 1,
+      retryTimeoutMs: Math.min(
+        Number(src.retry_timeout) > 0 ? Number(src.retry_timeout) : PART_FINISH_DEFAULT_TIMEOUT_MS,
+        PART_FINISH_MAX_TIMEOUT_MS),
+    }
+  }
+
+  /** One part: slice its bytes, PUT to the pre-signed COS URL, then
+   *  upload_part_finish (chunked_upload.py:177-188 `_upload_one_part`). */
+  private async uploadPart(
+    route: ChatRoute,
+    prep: PrepareResult,
+    bytes: Buffer,
+    part: UploadPart,
+  ): Promise<void> {
+    const offset = (part.index - 1) * prep.blockSize
+    const length = Math.min(part.blockSize > 0 ? part.blockSize : prep.blockSize, bytes.length - offset)
+    const chunk = bytes.subarray(offset, offset + length)
+    if (offset < 0 || offset >= bytes.length || chunk.length !== length) {
+      throw new Error(`part ${part.index} range ${offset}+${length} outside ${bytes.length}-byte payload`)
+    }
+    const md5 = createHash('md5').update(chunk).digest('hex')
+    await this.withRetries(PART_PUT_RETRIES, 1_000, `PUT part ${part.index}/${prep.parts.length}`, async () => {
+      const res = await fetch(part.url, {
+        method: 'PUT',
+        body: chunk,
+        signal: AbortSignal.timeout(PART_PUT_TIMEOUT_MS),
+      })
+      if (!res.ok) throw new Error(`COS PUT returned ${res.status}: ${(await res.text()).slice(0, 200)}`)
+    })
+    const body = { upload_id: prep.uploadId, part_index: part.index, block_size: chunk.length, md5 }
+    const deadline = Date.now() + prep.retryTimeoutMs
+    for (;;) {
+      try {
+        await this.postUpload(this.v2Path(route, 'upload_part_finish'), body)
+        return
+      } catch (e) {
+        if (!errorMessage(e).includes(BIZ_PART_RETRYABLE)) throw e
+        if (Date.now() >= deadline) {
+          throw new Error(`upload_part_finish retry timed out after ${prep.retryTimeoutMs}ms: ${errorMessage(e)}`)
+        }
+        await this.sleep(PART_FINISH_INTERVAL_MS)
+      }
+    }
+  }
+
+  /** Local path or bytes → raw payload (adapter.py:1595 `_upload_local_file`):
+   *  `~` expands, a `<placeholder>`-shaped source is rejected before the read,
+   *  a missing file surfaces as its own error. */
+  private async loadLocalBytes(source: Buffer | string): Promise<Buffer> {
+    if (Buffer.isBuffer(source)) return source
+    if (source.startsWith('<') || source.length < 3) {
+      throw new Error(`Invalid media source (looks like a placeholder): ${source}`)
+    }
+    return await readFile(source.replace(/^~(?=\/|$)/, process.env.USERPROFILE ?? process.env.HOME ?? ''))
+  }
+
+  /** Authenticated JSON POST for the upload endpoints (adapter.py:1290
+   *  `_api_request`): a non-2xx throws with the body inline — the biz_code
+   *  matching above reads it from the message. */
+  private async postUpload(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const res = await fetch(`${REST_BASE}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `QQBot ${this.accessToken ?? ''}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+    })
+    const text = await res.text()
+    if (!res.ok) throw new Error(`QQ ${res.status}: ${text.slice(0, 200)}`)
+    return JSON.parse(text) as Record<string, unknown>
+  }
+
+  /** Hermes `_with_retries` (chunked_upload.py:193-207): `retries` extra
+   *  attempts, exponential backoff off `delayMs`. */
+  private async withRetries<T>(
+    retries: number,
+    delayMs: number,
+    label: string,
+    attempt: () => Promise<T>,
+  ): Promise<T> {
+    for (let i = 0; ; i++) {
+      try {
+        return await attempt()
+      } catch (e) {
+        if (i >= retries) throw new Error(`${label} failed after ${retries + 1} attempts: ${errorMessage(e)}`)
+        await this.sleep(delayMs * 2 ** i)
+      }
+    }
+  }
+
+  /** `/v2/{users|groups}/{id}/{endpoint}` for a c2c user or a group
+   *  (adapter.py:1399 `_rest_path`). */
+  private v2Path(route: ChatRoute, endpoint: string): string {
+    return `${route.type === 'c2c' ? '/v2/users' : '/v2/groups'}/${route.id}/${endpoint}`
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms))
   }
 
   /** POST to the route's v2 messages endpoint, preferring the passive reply
    *  (msg_id + per-reply msg_seq) and degrading to an active message when the
    *  passive window has lapsed. */
   private async sendRouted(route: ChatRoute, body: Record<string, unknown>): Promise<SendResult> {
-    const path = route.type === 'c2c' ? `/v2/users/${route.id}/messages` : `/v2/groups/${route.id}/messages`
+    const path = this.v2Path(route, 'messages')
     const passive = this.passive.get(route.id)
     const payload: Record<string, unknown> = { ...body }
     if (passive) {

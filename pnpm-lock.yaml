@@ -1366,6 +1366,15 @@ importers:
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../packages/permissions/permissions
+      '@lucky/persona':
+        specifier: workspace:*
+        version: link:../../packages/persona/persona
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../packages/settings/settings
+      '@lucky/tts':
+        specifier: workspace:*
+        version: link:../../packages/tts/tts
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core

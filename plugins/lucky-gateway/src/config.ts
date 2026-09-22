@@ -83,6 +83,7 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
     // transport default applies rather than a park that never expires.
     parkTimeoutMinutes: coercePositiveInt(data.park_timeout_minutes ?? extra.park_timeout_minutes),
     typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
+    autoTts: coerceBool(data.auto_tts ?? extra.auto_tts, false),
     typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,
     extra,
   }

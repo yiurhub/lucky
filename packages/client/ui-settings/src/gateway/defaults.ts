@@ -10,6 +10,7 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     replyToMode: 'first',
     gatewayRestartNotification: false,
     typingIndicator: true,
+    autoTts: false,
     extra: {},
   }
 }

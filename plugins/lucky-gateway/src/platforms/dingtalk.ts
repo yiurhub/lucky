@@ -12,12 +12,18 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Config: extra.client_id (or DINGTALK_CLIENT_ID env) + extra.client_secret
  *  (or DINGTALK_CLIENT_SECRET env).
  *
- *  Advanced Hermes features (AI Cards, rich cards, media, group policy, @mention
+ *  Media: a session_webhook reply has no native attachment, so a remote image
+ *  renders inline as markdown and a local file has no upload path (hermes
+ *  adapter.py:424). Inbound media arrives as a download code and is exchanged
+ *  for its download URL through the official robot message-file endpoint.
+ *
+ *  Advanced Hermes features (AI Cards, rich cards, group policy, @mention
  *  filtering, session_webhook expiry tracking) are follow-ups. */
 import WebSocket from 'ws'
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
 import { chunkMarkdown } from '../markdown.js'
+import { MAX_MEDIA_BYTES } from '../media.js'
 import { dispatchInbound } from '../index.js'
 import logger from '../logger.js'
 
@@ -32,15 +38,36 @@ interface SessionWebhook {
   expiresAt: number
 }
 
-/** One chatbot callback frame off the Stream socket. */
+/** One chatbot callback frame off the Stream socket. Media arrives as a
+ *  download code on the type-specific carrier — `imageContent` for a picture,
+ *  `content` for a file/voice/video, a `richTextList` item for rich text
+ *  (hermes `extract_media`, inbound.py:112). */
 interface DingtalkMessage {
   conversationId?: string
   text?: string
+  textContent?: string
+  msgtype?: string
   sessionWebhook?: string
   sessionWebhookExpiredTime?: number
   senderStaffId?: string
   senderNick?: string
   msgId?: string
+  imageContent?: { downloadCode?: string }
+  content?: { downloadCode?: string; fileName?: string; recognition?: string }
+  richTextContent?: { richTextList?: Array<{ type?: string; text?: string; downloadCode?: string; pictureDownloadCode?: string }> }
+}
+
+/** The kind a DingTalk rich-text item's `type` stands for (hermes
+ *  DINGTALK_TYPE_MAPPING, inbound.py). */
+const RICH_KIND: Record<string, InboundAttachment['kind'] | undefined> = {
+  picture: 'image',
+  voice: 'voice',
+  audio: 'voice',
+  video: 'video',
+}
+
+function richKind(type: string | undefined): InboundAttachment['kind'] {
+  return (type && RICH_KIND[type]) || 'file'
 }
 
 export class DingTalkAdapter implements BasePlatformAdapter {
@@ -54,6 +81,9 @@ export class DingTalkAdapter implements BasePlatformAdapter {
   private ws: WebSocket | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private webhooks = new Map<string, SessionWebhook>()
+  /** OpenAPI access token (media download); refreshed at 2h minus a margin. */
+  private token: string | null = null
+  private tokenExpiresAt = 0
   private connected = false
   /** Set while an intentional disconnect runs, or once a death is reported:
    *  neither is a second transport death. */
@@ -134,32 +164,144 @@ export class DingTalkAdapter implements BasePlatformAdapter {
     })
   }
 
-  /** Process one Stream message: chatbot callback -> InboundMessage (adapter.py ChatbotHandler). */
+  /** Access token for the OpenAPI calls (POST /v1.0/oauth2/accessToken,
+   *  cached for its 2h life — the platform rate-limits re-fetching). */
+  private async accessToken(): Promise<string | undefined> {
+    if (this.token !== null && Date.now() < this.tokenExpiresAt) return this.token
+    try {
+      const res = await fetch(`${OPEN_API}/v1.0/oauth2/accessToken`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appKey: this.clientId, appSecret: this.clientSecret }),
+      })
+      const json = (await res.json()) as { accessToken?: string; expireIn?: number }
+      if (!json.accessToken) return undefined
+      this.token = json.accessToken
+      this.tokenExpiresAt = Date.now() + (json.expireIn ?? 7200) * 1000 - 60_000
+      return this.token
+    } catch (e) {
+      log.warn({ err: errorMessage(e) }, 'access token fetch failed')
+      return undefined
+    }
+  }
+
+  /** Exchange one inbound `downloadCode` for its temporary download URL
+   *  (POST /v1.0/robot/messageFiles/download — the official endpoint for robot
+   *  message files; the returned link needs no further auth). */
+  private async resolveDownloadUrl(code: string): Promise<string | undefined> {
+    const token = await this.accessToken()
+    if (!token) return undefined
+    try {
+      const res = await fetch(`${OPEN_API}/v1.0/robot/messageFiles/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-acs-dingtalk-access-token': token },
+        body: JSON.stringify({ downloadCode: code, robotCode: this.clientId }),
+      })
+      const json = (await res.json()) as { downloadUrl?: string }
+      return json.downloadUrl
+    } catch (e) {
+      log.warn({ err: errorMessage(e) }, 'download url resolve failed')
+      return undefined
+    }
+  }
+
+  /** Every media item the frame carries, as `(downloadCode, kind)` pairs
+   *  (hermes `collect_download_codes` + `extract_media`, inbound.py:112-183). */
+  private mediaItems(msg: DingtalkMessage): Array<{ code: string; kind: InboundAttachment['kind']; name?: string }> {
+    const items: Array<{ code: string; kind: InboundAttachment['kind']; name?: string }> = []
+    if (msg.imageContent?.downloadCode) items.push({ code: msg.imageContent.downloadCode, kind: 'image' })
+    for (const item of msg.richTextContent?.richTextList ?? []) {
+      const code = item.downloadCode ?? item.pictureDownloadCode
+      if (code) items.push({ code, kind: richKind(item.type) })
+    }
+    if (msg.content?.downloadCode) {
+      const type = msg.msgtype
+      const isImage = /\.(png|jpe?g|gif|webp|bmp)$/i.test(msg.content.fileName ?? '')
+      const kind: InboundAttachment['kind'] = type === 'file' || type === 'image'
+        ? (isImage ? 'image' : 'file')
+        : type === 'video'
+          ? 'video'
+          : type === 'audio' || type === 'voice'
+            ? 'voice'
+            : 'file'
+      items.push({ code: msg.content.downloadCode, kind, ...(msg.content.fileName ? { name: msg.content.fileName } : {}) })
+    }
+    return items
+  }
+
+  /** Process one Stream message: chatbot callback -> InboundMessage (adapter.py ChatbotHandler).
+   *  A voice note's own recognition text rides `content.recognition`, so it
+   *  becomes the turn's text and the audio is not re-run through STT
+   *  (hermes inbound.py:147). */
   private async onMessage(msg: DingtalkMessage): Promise<void> {
     // DingTalk Stream frames: {conversationId, text, sessionWebhook, sessionWebhookExpiredTime, senderStaffId, msgId, ...}
-    if (msg.conversationId && msg.text) {
-      const chatId = msg.conversationId
-      // Cache the session_webhook for this chat (with expiry).
-      if (msg.sessionWebhook) {
-        this.webhooks.set(chatId, {
-          url: msg.sessionWebhook,
-          expiresAt: msg.sessionWebhookExpiredTime ?? Date.now() + 7200_000,
-        })
-      }
-      const source: SessionSource = {
-        platform: this.platform,
-        chatId,
-        userId: msg.senderStaffId,
-        name: msg.senderNick ?? chatId,
-      }
-      const inbound: InboundMessage = { source, text: msg.text, replyToMessageId: msg.msgId }
-      try {
-        const reply = await dispatchInbound(inbound)
-        if (reply) await this.send(chatId, reply)
-      } catch (e) {
-        log.error({ err: errorMessage(e), chatId }, 'inbound handling failed')
-      }
+    const chatId = msg.conversationId
+    const text = msg.text ?? msg.textContent ?? ''
+    if (!chatId || (!text && !msg.content?.recognition)) return
+    // Cache the session_webhook for this chat (with expiry).
+    if (msg.sessionWebhook) {
+      this.webhooks.set(chatId, {
+        url: msg.sessionWebhook,
+        expiresAt: msg.sessionWebhookExpiredTime ?? Date.now() + 7200_000,
+      })
     }
+    const source: SessionSource = {
+      platform: this.platform,
+      chatId,
+      userId: msg.senderStaffId,
+      name: msg.senderNick ?? chatId,
+    }
+    const attachments: InboundAttachment[] = []
+    for (const item of this.mediaItems(msg)) {
+      const url = await this.resolveDownloadUrl(item.code)
+      const attachment: InboundAttachment = {
+        kind: item.kind,
+        ...(item.name ? { name: item.name } : {}),
+        ...(url ? { url } : {}),
+      }
+      // Raster bytes ride in-band (the attachment seam admits them as native
+      // image blocks); a resolved URL can expire, so pull now.
+      if (item.kind === 'image' && url) {
+        try {
+          const res = await fetch(url)
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer())
+            if (buf.length && buf.length <= MAX_MEDIA_BYTES) attachment.data = buf.toString('base64')
+          }
+        } catch (e) {
+          log.debug({ err: errorMessage(e) }, 'image pull failed — placeholder stays')
+        }
+      }
+      attachments.push(attachment)
+    }
+    const inbound: InboundMessage = {
+      source,
+      text: text || msg.content?.recognition || '',
+      replyToMessageId: msg.msgId,
+      ...(attachments.length ? { attachments } : {}),
+    }
+    try {
+      const reply = await dispatchInbound(inbound)
+      if (reply) await this.send(chatId, reply)
+    } catch (e) {
+      log.error({ err: errorMessage(e), chatId }, 'inbound handling failed')
+    }
+  }
+
+  /** A remote image renders inline as markdown; a local file has no upload path
+   *  on a session_webhook reply (hermes adapter.py:424 send_image). */
+  sendImage = async (
+    chatId: string,
+    _image: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata,
+  ): Promise<SendResult> => {
+    const source = typeof metadata?.source === 'string' ? metadata.source : ''
+    if (!/^https?:\/\//i.test(source)) {
+      return { success: false, error: 'DingTalk session webhook replies cannot upload local images' }
+    }
+    const block = `![image](${source})`
+    return this.send(chatId, caption ? `${caption}\n\n${block}` : block)
   }
 
   /** Reply via the session_webhook URL (adapter.py send parity). Each incoming

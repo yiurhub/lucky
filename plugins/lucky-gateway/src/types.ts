@@ -91,6 +91,9 @@ export interface PlatformConfig {
   parkTimeoutMinutes?: number
   typingIndicator: boolean
   typingStatusText?: string
+  /** Answer a voice message with a synthesized voice message (Hermes
+   *  `voice.auto_tts`, base.py:1924). Off by default: it is opt-in there too. */
+  autoTts: boolean
   extra: Record<string, unknown>
   /** Resolved from `credentialRefs` at connect — never on disk. */
   token?: string
@@ -104,6 +107,7 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     replyToMode: 'first',
     gatewayRestartNotification: false,
     typingIndicator: true,
+    autoTts: false,
     extra: {},
   }
 }

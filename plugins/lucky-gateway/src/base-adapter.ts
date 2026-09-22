@@ -50,6 +50,19 @@ export interface BasePlatformAdapter {
   /** Send an image (base.py:3972). Adapters without media support omit it. */
   sendImage?(chatId: string, image: Buffer | string, caption?: string, metadata?: SendMetadata): Promise<SendResult>
 
+  /** Send audio as a native voice bubble (base.py:2940 send_voice). `source`
+   *  is raw bytes or a URL/local path — one form per platform, the adapter
+   *  converts what its API needs. Absent: the gateway answers with the
+   *  in-chat "couldn't deliver" notice. */
+  sendVoice?(chatId: string, audio: Buffer | string, caption?: string, metadata?: SendMetadata): Promise<SendResult>
+
+  /** Send a video natively (base.py send_video). Absent: same notice. */
+  sendVideo?(chatId: string, video: Buffer | string, caption?: string, metadata?: SendMetadata): Promise<SendResult>
+
+  /** Send a file as a document (base.py send_document). The file name rides
+   *  `metadata.fileName`. Absent: same notice. */
+  sendDocument?(chatId: string, file: Buffer | string, caption?: string, metadata?: SendMetadata): Promise<SendResult>
+
   /** Edit a previously-sent message (streaming chunk replacement). Adapters
    *  that don't support editing re-send as a new message. */
   editMessage?(chatId: string, messageId: string, content: string, metadata?: SendMetadata): Promise<SendResult>

@@ -659,6 +659,11 @@ export function PlatformForm({
             onChange={(v) => { patchCurrent({ typingIndicator: v }) }}
             label="输入中指示器"
           />
+          <Toggle
+            checked={current.autoTts}
+            onChange={(v) => { patchCurrent({ autoTts: v }) }}
+            label="语音回复语音（收到语音消息时用语音答）"
+          />
           {current.typingIndicator && (
             <label className={m('gw-field')}>
               <span className={m('gw-field-label')}>输入中状态文案（可选）</span>
