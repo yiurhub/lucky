@@ -34,6 +34,13 @@ export interface LuckyAPI {
      *  window mirrors the live2d conversation (display-only, one-way). */
     forwardChunk(sessionId: string, event: unknown): void
   }
+  dsh: {
+    /** Open a session in the agents window's dsh app. Main opens-or-focuses
+     *  the window and calls the page global lucky's dsh client bundle exposes
+     *  (dsh's own uiWorkspace.openSession) — true once the page ran it, false
+     *  if the app never booted within the retry window. */
+    openSession(sessionId: string): Promise<boolean>
+  }
   approval: {
     open(req: ApprovalRequest): Promise<boolean>
     reply(verdict: ApprovalReply): Promise<boolean>

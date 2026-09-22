@@ -8,7 +8,6 @@
 import { bus } from '@lucky/events'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
 import { dshSessionViews } from '@lucky/dsh-core/read.js'
 import {
   isDeleted,
@@ -32,7 +31,6 @@ import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/sessio
 import { forgetSessionNotes } from '@lucky/memory'
 import * as persona from '@lucky/persona'
 import logger from '@lucky/util-core/logger.js'
-import { errorMessage } from '@lucky/util-core/errors.js'
 
 const log = logger('sessions-route')
 
@@ -267,27 +265,6 @@ app.post('/:id/bind', async (c) => {
   // the backend, so the bus is what tells them it moved.
   bus.emit('session:active-changed', { sessionId: id })
   return c.json({ ok: true, activeId: id })
-})
-
-// Ask the dsh web UI to open one session — the navigating half of a row click
-// in the desktop's session list. The bridge plugin records the id on the host
-// and the web client's own poll takes it from there (take-and-clear), so this
-// never reaches into the page. `ok: false` is the caller's cue to fall back to
-// plain window-open; nothing here fails the click.
-app.post('/:id/dsh-open', async (c) => {
-  const id = c.req.param('id')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
-  if (!isDshHostReady()) return c.json({ ok: false, reason: 'host-down' })
-  try {
-    const ctx = await getDshContext()
-    const bridge = ctx.get('luckyBridge') as { setPending(sessionId: string): void } | undefined
-    if (!bridge) return c.json({ ok: false, reason: 'bridge-absent' })
-    bridge.setPending(id)
-    return c.json({ ok: true })
-  } catch (e) {
-    log.warn({ err: errorMessage(e), sessionId: id }, 'dsh session-open request failed')
-    return c.json({ ok: false, reason: 'error' })
-  }
 })
 
 /** Read the persona currently bound to a session. Mirrors the live2d

@@ -142,6 +142,12 @@ const api = {
       ipcRenderer.send('chat:forward-chunk', { sessionId, event })
     },
   },
+  dsh: {
+    // Open a session in the agents window's dsh app. Main focuses the window
+    // and executes the page global lucky's dsh client bundle exposes, so the
+    // navigation runs inside the page on dsh's own uiWorkspace service.
+    openSession: (sessionId: string): Promise<boolean> => invoke<boolean>('dsh:open-session', sessionId),
+  },
   window: {
     // Open any registered OS window by its preset name (e.g. 'console').
     // The main process opens-or-focuses the window; returns true if it

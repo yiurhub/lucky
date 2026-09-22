@@ -66,9 +66,9 @@
     - id: lucky-gateway
       name: '@lucky/dsh-gateway'
 
-    # Session navigation bridge: the backend records the session a click
-    # asked for, the client half (dsh.client bundle) polls the route and
-    # opens it. No state is persisted.
+    # Session navigation bridge: the client half (dsh.client bundle) exposes
+    # dsh's own session navigation as a page global, which the desktop shell
+    # executes when a console click asks for a session. No route, no state.
     - id: lucky-bridge
       name: '@lucky/dsh-bridge'
 

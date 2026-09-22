@@ -24,6 +24,7 @@
  */
 import { BrowserWindow, WebContentsView, ipcMain, webContents, type WebContents } from 'electron'
 import { AGENTS_TITLEBAR_CHANNEL, DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
+import { openWindow } from './window-registry.js'
 // Consolidated dsh token sheet, inlined at build time — dsh ships the sheets
 // as strings inside the theme package's client bundle, so `virtual:dsh-tokens.css`
 // is answered by the build's own reader (`scripts/dsh-token-sheets.mjs`), shared
@@ -153,6 +154,7 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
     // A child view outlives its parent's document unless it is closed here.
     view?.webContents.close()
     view = null
+    agentsView = null
   })
 
   const host = watchDshHost(win, apiBaseUrl, (url, listening) => {
@@ -166,11 +168,43 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
       win.contentView.addChildView(view)
       void injectDshThemeSheets(view.webContents, () => port)
       startTokenBridge(view.webContents)
+      agentsView = view.webContents
     }
     applyBounds()
     void view.webContents.loadURL(url)
   })
   port = host.port()
+}
+
+/** The dsh app view of the live agents window — the target a session-open
+ *  request executes in. One agents window exists by design. */
+let agentsView: WebContents | null = null
+
+/** `dsh:open-session` — open a session in the agents window's dsh app. The
+ *  window opens-or-focuses, then the page global lucky's dsh client bundle
+ *  exposes (`__luckyOpenSession`, a thin call on dsh's own
+ *  uiWorkspace.openSession) runs inside the view. The global arrives with the
+ *  page's boot, so a first-open click retries briefly; past that window the
+ *  request lapses and the page's own restore logic decides what shows. */
+export function registerDshOpenSession(): void {
+  ipcMain.handle('dsh:open-session', async (_e, sessionId: unknown): Promise<boolean> => {
+    if (typeof sessionId !== 'string' || sessionId === '') return false
+    openWindow('agents')
+    // The id rides as an embedded JSON literal, never as code.
+    const script = `typeof window.__luckyOpenSession === 'function' && (window.__luckyOpenSession(${JSON.stringify(sessionId)}), true)`
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const wc = agentsView
+      if (wc !== null && !wc.isDestroyed()) {
+        try {
+          if (await wc.executeJavaScript(script, true) === true) return true
+        } catch {
+          // Navigated or gone mid-boot — the next attempt re-reads the view.
+        }
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 500) })
+    }
+    return false
+  })
 }
 
 // ── dsh token sheets injection ─────────────────────────────────────

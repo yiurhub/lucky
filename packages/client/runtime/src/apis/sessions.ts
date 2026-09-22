@@ -10,7 +10,7 @@ import type {
 } from '@lucky/session'
 import { getApiBaseUrl } from './base'
 import { setActiveSession } from '../stores/client-settings.js'
-import { shell } from '../host.js'
+import { openShellWindow, shell } from '../host.js'
 import { restGet, restWrite } from './rest'
 
 /** One row from GET /api/v1/sessions/:id/history — the backend's own message
@@ -165,19 +165,16 @@ export async function replaceSessionMessage(sessionId: string, msgId: string, co
 }
 
 /** Ask the dsh web UI to open one session — the navigating half of a row
- *  click. Best-effort by contract: a backend whose dsh host is still booting,
- *  or a build without the bridge plugin, answers false and the caller keeps
- *  its plain window-open behaviour. */
-export async function openSessionInDsh(sessionId: string): Promise<boolean> {
-  const base = await getApiBaseUrl()
-  try {
-    const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/dsh-open`, { method: 'POST' })
-    if (!res.ok) return false
-    const body = (await res.json()) as { ok?: boolean }
-    return body.ok === true
-  } catch {
-    return false
+ *  click. In the desktop the shell owns the agents window: main calls the
+ *  page global lucky's dsh client bundle exposes, which runs dsh's own
+ *  uiWorkspace.openSession inside the page. A browser has no shell — the
+ *  click just opens the dsh UI tab, whose own restore logic applies. */
+export function openSessionInDsh(sessionId: string): void {
+  if (shell?.dsh !== undefined) {
+    void shell.dsh.openSession(sessionId)
+    return
   }
+  openShellWindow('agents')
 }
 
 /** One session's record. */

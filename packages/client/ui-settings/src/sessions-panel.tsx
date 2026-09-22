@@ -7,7 +7,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { openSessionInDsh } from '@lucky/client-runtime/apis/sessions.js'
-import { openShellWindow } from '@lucky/client-runtime/host.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { connectEvents, getCwdConfig, getModelCatalog, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
 import type { Persona } from '@lucky/contracts/types.js'
@@ -352,12 +351,10 @@ export function SessionsPanel(): React.JSX.Element {
                     personas={personas.map(p => ({ id: p.id, name: p.name }))}
                     modelItems={modelItems}
                     onOpen={() => {
-                      // The navigation request goes first so the dsh page's next
-                      // poll already carries it; the window opens either way. A
-                      // bridge that is absent or still booting leaves today's
-                      // behaviour — open the agents window — untouched.
-                      void openSessionInDsh(s.id)
-                      openShellWindow('agents')
+                      // One call carries both halves: the shell opens the
+                      // agents window and runs the open inside the dsh page;
+                      // a browser opens the dsh UI tab instead.
+                      openSessionInDsh(s.id)
                     }}
                     onBind={() => void bind(s.id)}
                     onBindPersona={personaId => void bindSessionPersona(s.id, personaId)}

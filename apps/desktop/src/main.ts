@@ -26,7 +26,7 @@ import {
 import { registerFlyoutIpc } from './flyout.js'
 import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
-import { setupAgentsWindow } from './agents-dsh.js'
+import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
 import { startBundledBackend, stopBundledBackend, waitForBackend } from './backend.js'
 import { autoUpdateAvailable, startAutoUpdate } from './update.js'
 import {
@@ -1239,6 +1239,7 @@ app
 
     createWindow()
     registerIpc()
+    registerDshOpenSession()
     registerFlyoutIpc(() => mainWindow)
     registerAskIpc(() => mainWindow)
     registerApprovalIpc()

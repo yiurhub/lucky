@@ -547,22 +547,6 @@ export const openapiSpec = {
         responses: { '200': jsonResponse('Bound.', { type: 'object' }), '400': errorResponse, '404': errorResponse },
       },
     },
-    '/api/v1/sessions/{id}/dsh-open': {
-      post: {
-        tags: ['Sessions'],
-        summary: 'Ask the dsh web UI to open this session',
-        description: '`ok: false` is the caller’s cue to fall back to plain window-open.',
-        operationId: 'openSessionInDsh',
-        parameters: [{ $ref: '#/components/parameters/SessionId' }],
-        responses: {
-          '200': jsonResponse('Accepted, or refused with a reason.', {
-            type: 'object',
-            properties: { ok: { type: 'boolean' }, reason: { type: 'string' } },
-          }),
-          '404': errorResponse,
-        },
-      },
-    },
     '/api/v1/sessions/{id}/truncate': {
       post: {
         tags: ['Sessions'],
