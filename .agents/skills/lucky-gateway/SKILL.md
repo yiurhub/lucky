@@ -95,6 +95,14 @@ A long reply is split at paragraph boundaries and delivered as successive
 messages, each carrying an `(i/n)` tail, so one call may produce several. Do not
 pre-split your own text and do not add your own numbering — the split does it.
 
+## What arrives from a chat
+
+A picture a user sends reaches you as a real image you can look at. Voice
+notes, videos and other files do not: they arrive as a one-line note in the
+message (`[voice: name]`, `[file: report.pdf]`), sometimes with a link. That
+is the platform's media as lucky can admit it — say so when asked, rather
+than claiming to have heard or watched something you only saw named.
+
 ## Operational moves
 
 ```
@@ -124,6 +132,10 @@ lifecycle there, and the ring is the fastest answer to "why is the bot silent".
 - Sending works but nothing arrives — the target `chatId` belongs to a
   different instance. Each instance is its own bot account; a chat is reachable
   only through the instance that is in it.
+- A sender's messages are ignored (they may see 抱歉，我还没有被授权与你对话) —
+  the operator listed allowed senders (`allow_from` in gateway.json) and this
+  sender is not among them. That is a configuration choice, not a fault; the
+  operator adds them or removes the list.
 
 An approval or a question the bot raises in a chat waits for a human reply, and
 a long-running turn is normal. A bot the operator configured as unattended never
