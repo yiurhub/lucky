@@ -15,7 +15,12 @@ import { Service } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Context as HonoContext } from 'hono'
 import z from '@deepseek-ai/schemastery'
-import type { BasePlatformAdapter, PlatformAdapterFactory, SendMetadata } from './base-adapter.js'
+import type {
+  BasePlatformAdapter,
+  PlatformAdapterFactory,
+  SendMetadata,
+  VoiceChannelInfo,
+} from './base-adapter.js'
 import {
   loadGatewayConfig,
   readGatewayConfigFile,
@@ -32,22 +37,27 @@ import type {
   InboundAttachment,
   SessionResetPolicy,
   SessionSource,
+  VoiceMode,
 } from './types.js'
 import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js'
 import { buildWebhookRouter } from './platforms/webhook.js'
 import { createStreamedReply, type StreamedReply } from './streaming.js'
-import { clearTurn, installParkRelay, noteTurn, takeVerdict } from './parks.js'
+import { clearTurn, installParkRelay, noteTurn, takeVerdict, turnTargetOf } from './parks.js'
 import {
   describeAttachments,
   extractOutboundMedia,
   imageTurnInputs,
   loadOutboundMedia,
   MAX_MEDIA_BYTES,
+  DEFAULT_CAPTION_LIMIT,
+  mediaCaptionSplit,
   mediaKindOf,
+  TELEGRAM_CAPTION_LIMIT,
   type OutboundMedia,
 } from './media.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { synthesizeVoice } from './auto-tts.js'
+import { synthesizeVoice } from '@lucky/tts/voice.js'
+import { transcribeInbound } from './transcribe.js'
 
 const log = logger('gateway')
 
@@ -122,6 +132,39 @@ async function writeSessionBinding(
   else delete entry.session_id
   await writeGatewayConfigDocument({ ...doc, platforms })
   return true
+}
+
+/** The mode one chat's `/voice` last set, unset while it has none — the config
+ *  default (`autoTts`) then decides (run_voice.py:283). Keyed by chat, the way
+ *  hermes keys `_voice_mode`; two chats of one bot keep separate modes. */
+async function voiceModeOf(instanceId: string, chatId: string): Promise<VoiceMode | undefined> {
+  return (await loadGatewayConfig()).platforms[instanceId]?.voiceModes?.[chatId]
+}
+
+/** Persist one chat's `/voice` mode. A field write on the raw document, like
+ *  the session binding, so a command and a hand edit never clobber each
+ *  other's key. False for an instance the file lacks. */
+async function writeVoiceMode(instanceId: string, chatId: string, mode: VoiceMode): Promise<boolean> {
+  const doc = (await readGatewayConfigFile()) ?? {}
+  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
+  const entry = platforms[instanceId]
+  if (!entry) return false
+  const modes = (entry.voice_modes ?? {}) as Record<string, VoiceMode>
+  modes[chatId] = mode
+  entry.voice_modes = modes
+  await writeGatewayConfigDocument({ ...doc, platforms })
+  return true
+}
+
+/** What the `/voice` command resolves about the turn it was typed in: the chat
+ *  whose mode it reads or writes, the sender (who `/voice channel` joins for)
+ *  and the server that chat is in. */
+export interface VoiceTarget {
+  instanceId: string
+  chatId: string
+  userId?: string
+  guildId?: string
+  supportsVoiceChannel: boolean
 }
 
 /** Senders an instance admits (Hermes `authz_mixin._is_user_authorized`).
@@ -461,13 +504,17 @@ function extractMedia(adapter: BasePlatformAdapter, content: string): { media: O
  *  raster→image, else document). An absent sender or a failed send degrades
  *  the way hermes' base defaults do (base.py `_send_media_fallback_notice`):
  *  the source link as text for images, an in-chat "couldn't deliver" notice
- *  for the rest — a media failure never silently drops content. */
+ *  for the rest — a media failure never silently drops content.
+ *  `caption` is the reply text `mediaCaptionSplit` chose to ride this bubble;
+ *  the return says whether it went out that way. */
 async function deliverMedia(
   adapter: BasePlatformAdapter,
   chatId: string,
   media: OutboundMedia[],
   replyTo?: string,
+  caption?: string,
 ): Promise<void> {
+  let captionDelivered = false
   for (const item of media) {
     const name = item.source.split(/[\\/]/).pop()
     const bytes = await loadOutboundMedia(item)
@@ -482,8 +529,15 @@ async function deliverMedia(
         : kind === 'video' ? adapter.sendVideo?.bind(adapter)
           : kind === 'document' ? adapter.sendDocument?.bind(adapter)
             : adapter.sendImage?.bind(adapter)
-    const result = await send?.(chatId, source, undefined, metadata).catch(() => undefined)
-    if (result?.success) continue
+    // Only the item the split chose carries the text, and only if its own send
+    // succeeds: a caption eaten by a failed upload would take the reply with it.
+    const itemCaption = captionDelivered ? undefined : caption
+    const result = await send?.(chatId, source, itemCaption, metadata).catch(() => undefined)
+    if (result?.success) {
+      if (itemCaption !== undefined) captionDelivered = true
+      continue
+    }
+    if (itemCaption) await adapter.send(chatId, itemCaption, replyTo).catch(() => undefined)
     if (kind === 'image') await adapter.send(chatId, item.source, replyTo).catch(() => undefined)
     else await adapter.send(chatId, `⚠️ Couldn't deliver the ${kind} attachment${name ? ` (${name})` : ''}.`, replyTo).catch(() => undefined)
   }
@@ -502,9 +556,19 @@ export async function deliverReply(msg: InboundMessage, reply: string, sink?: St
   const live = (await sink?.finalize()) ?? false
   // Auto-TTS plays before the text, and a caption that carried the whole reply
   // takes the text send's place (base.py:4410-4434).
-  const captionDelivered = live ? false : await speakReply(msg, adapter, remainder, media.length)
-  if (!live && remainder.trim() && !captionDelivered) await adapter.send(chatId, remainder, msg.replyToMessageId)
-  await deliverMedia(adapter, chatId, media, msg.replyToMessageId)
+  const voiceCaption = live ? false : await speakReply(msg, adapter, remainder, media.length)
+  // The text may ride the media bubble instead of going as its own message
+  // (hermes `_media_caption_split`): Telegram holds a caption to 1024, the
+  // rest share one conservative ceiling.
+  const { caption, text } = mediaCaptionSplit(
+    remainder,
+    media,
+    adapter.kind === 'telegram' ? TELEGRAM_CAPTION_LIMIT : DEFAULT_CAPTION_LIMIT,
+  )
+  if (!live && text.trim() && !voiceCaption) await adapter.send(chatId, text, msg.replyToMessageId)
+  // A media send that carried the caption IS the whole reply; one that failed
+  // hands the text back inside, so nothing is sent twice and nothing is lost.
+  await deliverMedia(adapter, chatId, media, msg.replyToMessageId, caption)
 }
 
 /** The auto-TTS leg of a reply, if the instance asked for it and the inbound
@@ -516,16 +580,35 @@ async function speakReply(
   replyText: string,
   attachmentCount: number,
 ): Promise<boolean> {
-  // Hermes `_wants_auto_tts` (base.py:4038), minus its streaming-TTS check
-  // (lucky has none): every condition has to hold — the feature is opt-in and
-  // never doubles a reply that already carries media.
-  const enabled = (await loadGatewayConfig()).platforms[msg.source.platform]?.autoTts === true
+  // Hermes `_should_send_voice_reply` (run_voice.py:283), minus its
+  // streaming-TTS check (lucky has none): the mode `/voice` set for THIS chat
+  // decides, and the `auto_tts` config default applies only while that chat
+  // has no mode of its own. Every condition has to hold — a reply that already
+  // carries media is never doubled either.
+  const config = (await loadGatewayConfig()).platforms[msg.source.platform]
+  const mode = config?.voiceModes?.[msg.source.chatId]
   const voiceIn = (msg.attachments ?? []).some(a => a.kind === 'voice')
-  if (attachmentCount > 0 || !enabled || adapter.sendVoice === undefined || !replyText.trim() || !voiceIn) {
+  // The config default is voice-first there too: `_wants_auto_tts`
+  // (base.py:4038) requires a voice message for the `auto_tts` fallback, while
+  // an explicit `/voice tts` mode speaks everything.
+  const speaks = mode === 'all'
+    || (mode === 'voice_only' && voiceIn)
+    || (mode === undefined && config?.autoTts === true && voiceIn)
+  if (attachmentCount > 0 || !speaks || adapter.sendVoice === undefined || !replyText.trim()) {
     return false
   }
   const bytes = await synthesizeVoice(replyText, await boundSessionIdOf(msg.source.platform))
   if (bytes === undefined) return false
+  // In a voice channel the reply is SPOKEN there instead of sent as a voice
+  // message (run_voice.py:364 `_deliver_voice_reply`). The text still goes out:
+  // nothing in a voice channel carries it. A playback failure falls through to
+  // the voice message rather than leaving the reply unheard.
+  const guildId = msg.source.guildId
+  if (guildId && adapter.isInVoiceChannel?.(guildId)) {
+    const played = await adapter.playInVoiceChannel?.(guildId, bytes).catch(() => undefined)
+    if (played) return false
+    log.warn({ instance: msg.source.platform, guildId }, 'voice-channel playback failed — sending the voice message')
+  }
   // Telegram renders the reply text inside a voice message's caption; nothing
   // else does, so only there does the caption replace the text send.
   const caption = adapter.kind === 'telegram' && replyText.length <= 1024 ? replyText : undefined
@@ -845,12 +928,104 @@ export class LuckyGatewayService extends Service {
       : { ok: false, error: `instance "${instanceId}" not configured` }
   }
 
+  /** The instance, chat and sender a session's in-flight gateway turn belongs
+   *  to — what the `/voice` command resolves before it reads or writes a mode,
+   *  and who `/voice channel` joins for. Undefined for a session no chat is
+   *  driving: the console, a cron job. */
+  voiceTargetOf(sessionId: string): VoiceTarget | undefined {
+    const turn = turnTargetOf(sessionId)
+    if (!turn) return undefined
+    return {
+      instanceId: turn.instanceId,
+      chatId: turn.source.chatId,
+      ...(turn.source.userId ? { userId: turn.source.userId } : {}),
+      ...(turn.source.guildId ? { guildId: turn.source.guildId } : {}),
+      // The help block promises live voice channels only where the adapter has
+      // them (run_voice.py:705 asks the adapter the same way).
+      supportsVoiceChannel: adapters.get(turn.instanceId)?.joinVoiceChannel !== undefined,
+    }
+  }
+
+  /** Join the voice channel the chat's caller is sitting in, answering with
+   *  the text that chat gets (run_voice.py:139 `_handle_voice_channel_join`).
+   *  `ok` is false only for a failed handshake — every other answer, including
+   *  "you are not in a channel", is a reply, not an error. */
+  async voiceChannelJoin(
+    instanceId: string,
+    chatId: string,
+    userId?: string,
+    guildId?: string,
+  ): Promise<{ ok: boolean; text: string }> {
+    const adapter = adapters.get(instanceId)
+    if (!adapter?.joinVoiceChannel || !adapter.getUserVoiceChannel) {
+      return { ok: true, text: 'Voice channels are not supported on this platform.' }
+    }
+    if (!guildId || !userId) return { ok: true, text: 'This command only works in a Discord server.' }
+    const channel = await adapter.getUserVoiceChannel(guildId, userId)
+    if (!channel) return { ok: true, text: 'You need to be in a voice channel first.' }
+    // Wired before the join, the way hermes does it, so state the connection
+    // may raise right after it exists is already answerable (run_voice.py:149).
+    adapter.voiceModeGetter = chat => voiceModeOf(instanceId, chat)
+    adapter.onVoiceDisconnect = (chat) => {
+      void writeVoiceMode(instanceId, chat, 'off').catch((e: unknown) => {
+        log.warn({ err: errorMessage(e), instance: instanceId }, 'voice mode clear after timeout failed')
+      })
+    }
+    const joined = await adapter.joinVoiceChannel(guildId, channel.id, chatId)
+    if (!joined) {
+      return { ok: false, text: 'Failed to join voice channel. Check bot permissions (Connect + Speak).' }
+    }
+    // Speaking every reply is the point of being in the channel; hermes sets
+    // the same mode on a successful join (run_voice.py:175).
+    await writeVoiceMode(instanceId, chatId, 'all')
+    return {
+      ok: true,
+      text: `Joined voice channel **${channel.name}**.\nI'll speak my replies here. Use /voice leave to disconnect.`,
+    }
+  }
+
+  /** Leave the voice channel the chat's instance is in (run_voice.py:180). */
+  async voiceChannelLeave(instanceId: string, chatId: string, guildId?: string): Promise<{ ok: boolean; text: string }> {
+    const adapter = adapters.get(instanceId)
+    if (!guildId || !adapter?.leaveVoiceChannel || !adapter.isInVoiceChannel?.(guildId)) {
+      return { ok: true, text: 'Not in a voice channel.' }
+    }
+    // State is cleared whether or not the disconnect itself threw, so the chat
+    // is never left believing it is in a channel it is not in.
+    await adapter.leaveVoiceChannel(guildId).catch((e: unknown) => {
+      log.warn({ err: errorMessage(e), instance: instanceId }, 'leaving the voice channel threw')
+    })
+    await writeVoiceMode(instanceId, chatId, 'off')
+    return { ok: true, text: 'Left voice channel.' }
+  }
+
+  /** Who is in the instance's voice channel, for `/voice status`
+   *  (slash_commands.py:683). Undefined when it is in none. */
+  async voiceChannelInfo(instanceId: string, guildId?: string): Promise<VoiceChannelInfo | undefined> {
+    if (!guildId) return undefined
+    return adapters.get(instanceId)?.getVoiceChannelInfo?.(guildId)
+  }
+
+  /** The mode one chat's `/voice` last set, or undefined while it has none and
+   *  the `auto_tts` config default decides. */
+  async voiceModeOf(instanceId: string, chatId: string): Promise<VoiceMode | undefined> {
+    return voiceModeOf(instanceId, chatId)
+  }
+
+  /** Set one chat's `/voice` mode (Hermes `_apply_voice_mode`). False for an
+   *  instance the config file lacks. */
+  async setVoiceMode(instanceId: string, chatId: string, mode: VoiceMode): Promise<{ ok: boolean; error?: string }> {
+    return (await writeVoiceMode(instanceId, chatId, mode))
+      ? { ok: true }
+      : { ok: false, error: `instance "${instanceId}" not configured` }
+  }
+
   /** Push a message into an instance's conversation, without an inbound
    *  message to answer — the same delivery path (and retry policy) every
    *  reply takes, media references included where the adapter carries files.
    *  Defaults to the chat the instance last talked to, else its configured
    *  home channel; `chatId` names another chat of the instance. */
-  async send(instanceId: string, content: string, chatId?: string, speak?: string): Promise<SendResult> {
+  async send(instanceId: string, content: string, chatId?: string): Promise<SendResult> {
     const adapter = adapters.get(instanceId)
     if (!adapter) {
       bumpMetric(instanceId, 'failed')
@@ -862,28 +1037,10 @@ export class LuckyGatewayService extends Service {
       bumpMetric(instanceId, 'failed')
       return { success: false, error: `no chat id + no home channel for "${instanceId}"` }
     }
-    // A `speak` text goes out as a synthesized voice message ahead of the
-    // text — the same synthesizeVoice the auto-TTS reply leg rides, so the
-    // engine (the active one) and the voice (the session persona's) have one
-    // resolution, and a synthesis that cannot happen says so instead of
-    // silently sending nothing.
-    if (speak !== undefined && speak.trim()) {
-      if (adapter.sendVoice === undefined) {
-        return { success: false, error: `platform "${adapter.kind}" has no voice sender` }
-      }
-      const bytes = await synthesizeVoice(speak, await boundSessionIdOf(instanceId))
-      if (bytes === undefined) {
-        return { success: false, error: 'voice synthesis unavailable: no TTS engine configured, or the session persona has no voice' }
-      }
-      const caption = content.trim() ? content.slice(0, 1024) : undefined
-      const sent = await adapter.sendVoice(chat, bytes, caption, { fileName: 'voice.mp3', source: '', isVoice: true })
-      bumpMetric(instanceId, sent.success ? 'outbound' : 'failed')
-      if (!sent.success) return sent
-      // The caption already carried the text; a separate text send would
-      // duplicate it. Where the platform ignores captions (or there was no
-      // text), the send below still delivers it.
-      if (caption !== undefined && adapter.kind === 'telegram') return { success: true, messageId: sent.messageId }
-    }
+    // One content field, hermes' shape (send_message_tool.py:755): the text and
+    // its media references are the whole message. A voice message is an audio
+    // reference here, never a second text to speak — that synthesis is the
+    // `text_to_speech` tool's job, and speaking a reply is the auto-TTS policy.
     const { media, remainder } = extractMedia(adapter, content)
     if (remainder.trim()) {
       const sent = await adapter.send(chat, remainder)
@@ -1078,14 +1235,28 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       }
       // Where the park relay asks when a tool call in this turn needs a human
       // decision (see parks.ts).
-      noteTurn(instanceId, id, msg.source.chatId)
+      noteTurn(instanceId, id, msg.source)
       let claimed = id
       try {
         // The instance's unattended flag rides the turn: dsh's own establishment
         // applies its `never` approval policy to the session, so no approval is
         // put to a chat that cannot answer one.
-        const unattended = (await loadGatewayConfig()).platforms[instanceId]?.unattended
-        const result = await bridge.turn(id, `${msg.text}${describeAttachments(msg.attachments)}`, {
+        const instanceConfig = (await loadGatewayConfig()).platforms[instanceId]
+        const unattended = instanceConfig?.unattended
+        // A voice note becomes words before the turn sees it — but only when the
+        // message carries no text of its own: a platform that transcribes for us
+        // (DingTalk's `recognition`) already delivered the words as text, and
+        // running the recognizer over the same audio would say it twice.
+        const voice =
+          instanceConfig?.sttEnabled && !msg.text.trim()
+            ? await transcribeInbound(msg.attachments, instanceConfig.sttEchoTranscripts)
+            : { prefix: '', rest: msg.attachments ?? [], echo: [] }
+        for (const line of voice.echo) {
+          await adapters.get(instanceId)?.send(msg.source.chatId, line).catch(() => undefined)
+        }
+        // `voice.prefix` is empty or ends in a blank line, so the transcript
+        // block rides above whatever the sender typed.
+        const result = await bridge.turn(id, `${voice.prefix}${msg.text}${describeAttachments(voice.rest)}`, {
           ...(onDelta ? { onDelta } : {}),
           ...(images ? { images } : {}),
           ...(unattended ? { unattended } : {}),
@@ -1094,7 +1265,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         // bridge answered from a fresh one — that id is the instance's now.
         if (result.sessionId !== id) {
           await bind(result.sessionId)
-          noteTurn(instanceId, result.sessionId, msg.source.chatId)
+          noteTurn(instanceId, result.sessionId, msg.source)
           claimed = result.sessionId
         }
         return result.reply

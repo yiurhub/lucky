@@ -43,6 +43,10 @@ export interface HomeChannel {
   scopeId?: string
 }
 
+/** How one instance answers (Hermes `_VOICE_MODES`, run_voice.py:36): text
+ *  only, voice in → voice out, or every reply spoken. */
+export type VoiceMode = 'off' | 'voice_only' | 'all'
+
 /** Controls when sessions reset / lose context (config.py:486). */
 export interface SessionResetPolicy {
   mode: 'daily' | 'idle' | 'both' | 'none'
@@ -92,8 +96,22 @@ export interface PlatformConfig {
   typingIndicator: boolean
   typingStatusText?: string
   /** Answer a voice message with a synthesized voice message (Hermes
-   *  `voice.auto_tts`, base.py:1924). Off by default: it is opt-in there too. */
+   *  `voice.auto_tts`, base.py:1924). Off by default: it is opt-in there too.
+   *  The `/voice` command's mode outranks it; this is the config default that
+   *  applies while a chat has no mode of its own. */
   autoTts: boolean
+  /** Transcribe a voice message that arrives so the agent reads it instead of
+   *  a placeholder (Hermes `stt_enabled`, config.py:595). On by default there
+   *  too; a model the machine has never downloaded is fetched on first use. */
+  sttEnabled: boolean
+  /** Echo the raw transcript back into the chat as its own short message, so
+   *  the sender sees what was heard (Hermes `stt_echo_transcripts`). */
+  sttEchoTranscripts: boolean
+  /** What the `/voice` command set, per chat (Hermes `_voice_mode`,
+   *  run_voice.py:42 — its key is `<profile>:<platform>:<chat_id>`, and the
+   *  instance entry is already the profile+platform half of that). A chat
+   *  absent from the map follows `autoTts` above. */
+  voiceModes?: Record<string, VoiceMode>
   extra: Record<string, unknown>
   /** Resolved from `credentialRefs` at connect — never on disk. */
   token?: string
@@ -108,6 +126,8 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     gatewayRestartNotification: false,
     typingIndicator: true,
     autoTts: false,
+    sttEnabled: true,
+    sttEchoTranscripts: true,
     extra: {},
   }
 }
@@ -136,6 +156,10 @@ export interface SessionSource {
   chatId: string
   userId?: string
   name?: string
+  /** The server a chat belongs to, on the platforms that have that concept —
+   *  Hermes reads the same fact off the raw message (`_get_guild_id`,
+   *  run_voice.py:132). Only Discord sets it today, for `/voice channel`. */
+  guildId?: string
 }
 
 /** Full context for a session — injected into the system prompt so the agent

@@ -19,6 +19,9 @@ export interface ChatState {
   sending: boolean
   ttsEnabled: boolean
   autoPlayTTS: boolean
+  /** Shortest sentence (characters) spoken on its own — see
+   *  `TTS_DEFAULTS.ttsMinSegmentChars`. The queue reads it at push time. */
+  ttsMinSegmentChars: number
   /** Active TTS preset — the renderer-side source of truth for
    *  voice / speed / volume / pitch. Read at /chat time and sent
    *  to the backend as `tts` override. */
@@ -118,6 +121,7 @@ export type ChatAction =
   | { type: 'set-sending'; sending: boolean }
   | { type: 'set-tts-enabled'; enabled: boolean }
   | { type: 'set-auto-play'; enabled: boolean }
+  | { type: 'set-tts-min-segment-chars'; value: number }
   | { type: 'set-tts-preset'; preset: TtsPreset }
   | { type: 'set-ask-pending'; pending: boolean }
   | { type: 'push-anime'; anime: string }
@@ -410,6 +414,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, ttsEnabled: action.enabled }
     case 'set-auto-play':
       return { ...state, autoPlayTTS: action.enabled }
+    case 'set-tts-min-segment-chars':
+      return { ...state, ttsMinSegmentChars: action.value }
     case 'set-tts-preset':
       return { ...state, ttsPreset: action.preset }
     case 'set-ask-pending':
@@ -440,6 +446,7 @@ export const initialChat: ChatState = {
   sending: false,
   ttsEnabled: TTS_DEFAULTS.ttsEnabled,
   autoPlayTTS: TTS_DEFAULTS.autoPlayTTS,
+  ttsMinSegmentChars: TTS_DEFAULTS.ttsMinSegmentChars,
   ttsPreset: DEFAULT_TTS_PRESET,
   aiSideCounter: 0,
   askPending: false,

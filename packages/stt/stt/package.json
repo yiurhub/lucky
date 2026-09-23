@@ -1,0 +1,37 @@
+{
+  "name": "@lucky/stt",
+  "version": "0.1.0",
+  "description": "@lucky/stt — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@lucky/contracts": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
+    "@lucky/util-core": "workspace:*",
+    "sherpa-onnx-node": "1.12.20"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

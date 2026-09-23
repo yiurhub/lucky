@@ -22,6 +22,7 @@ export function defaultClientSettings(): ClientSettings {
   return {
     ttsEnabled: TTS_DEFAULTS.ttsEnabled,
     autoPlayTTS: TTS_DEFAULTS.autoPlayTTS,
+    ttsMinSegmentChars: TTS_DEFAULTS.ttsMinSegmentChars,
     ttsPresets: [{ id: 'default', name: '默认音色', body: defaultTtsBody() }],
     ttsActivePresetId: 'default',
     ttsVoices: defaultVoices(),

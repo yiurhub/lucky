@@ -9,7 +9,7 @@
 import { readFile, writeFile, mkdir, access } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'node:os'
-import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig } from './types.js'
+import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig, type VoiceMode } from './types.js'
 
 // Lucky home — same fixed constant the backend uses (~/.lucky).
 const LUCKY_DIR = join(homedir(), '.lucky')
@@ -30,6 +30,23 @@ export function coercePositiveInt(v: unknown): number | undefined {
 export function parkTimeoutMs(config: GatewayConfig, instanceId: string, defaultMs: number): number {
   const minutes = config.platforms[instanceId]?.parkTimeoutMinutes
   return minutes === undefined ? defaultMs : minutes * 60_000
+}
+
+/** Whether a value is one of the three voice modes (Hermes `_VOICE_MODES`). */
+export function isVoiceMode(v: unknown): v is VoiceMode {
+  return v === 'off' || v === 'voice_only' || v === 'all'
+}
+
+/** The per-chat voice modes of one instance entry, dropping entries a hand
+ *  edit left unusable — the whole map is optional, so an entry without one
+ *  simply keeps following `auto_tts`. */
+function voiceModesOf(raw: unknown): { voiceModes?: Record<string, VoiceMode> } {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const modes: Record<string, VoiceMode> = {}
+  for (const [chatId, mode] of Object.entries(raw as Record<string, unknown>)) {
+    if (isVoiceMode(mode)) modes[chatId] = mode
+  }
+  return Object.keys(modes).length ? { voiceModes: modes } : {}
 }
 
 function coerceBool(v: unknown, def: boolean): boolean {
@@ -84,6 +101,13 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
     parkTimeoutMinutes: coercePositiveInt(data.park_timeout_minutes ?? extra.park_timeout_minutes),
     typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     autoTts: coerceBool(data.auto_tts ?? extra.auto_tts, false),
+    // Both on by default, as hermes' gateway has them (config.py:595).
+    sttEnabled: coerceBool(data.stt_enabled ?? extra.stt_enabled, true),
+    sttEchoTranscripts: coerceBool(data.stt_echo_transcripts ?? extra.stt_echo_transcripts, true),
+    // Per-chat modes (Hermes `_voice_mode`). An entry with an unknown mode is
+    // dropped rather than read as `off`: a hand edit must not silently disable
+    // replies the operator had turned on.
+    ...voiceModesOf(data.voice_modes ?? extra.voice_modes),
     typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,
     extra,
   }

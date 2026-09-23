@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/dsh-gateway` 是 lucky 所有消息平台背后的引擎。每个配置好的**实例**就是一台机器人 —— 一个适配器类型（`telegram`、`discord`、`feishu`、`wecom`、`dingtalk`、`weixin`、`qqbot`、`webhook`）加上这台机器人自己的行为方式 —— 而每个实例驱动一个 dsh 会话。本包拥有适配器注册表及其生命周期、入站路径（被放行的消息经后端的 `luckyAgentBridge` 变成一个回合，与聊天路由同一条接缝）、出站路径（一个被包装过的 `send`，统一的重试策略、媒体抽取与按平台切分）、dsh 审批与提问两类停泊在聊天侧的中继，以及控制台读取的 `luckyGateway` 服务。实例来自 `~/.lucky/gateway.json`；密钥值从不落在那里 —— 实例只声明凭据引用，适配器在连接时通过 dsh 凭据接缝解析它们。
+`@lucky/dsh-gateway` 是 lucky 所有消息平台背后的引擎。每个配置好的**实例**就是一台机器人 —— 一个适配器类型（`telegram`、`discord`、`feishu`、`wecom`、`dingtalk`、`weixin`、`qqbot`、`webhook`）加上这台机器人自己的行为方式 —— 而每个实例驱动一个 dsh 会话。本包拥有适配器注册表及其生命周期、入站路径（被放行的消息经后端的 `luckyAgentBridge` 变成一个回合，与聊天路由同一条接缝）、出站路径（一个被包装过的 `send`，统一的重试策略、媒体抽取与按平台切分）、dsh 审批与提问两类停泊在聊天侧的中继，以及控制台读取的 `luckyGateway` 服务。Discord 也是唯一带语音频道的适配器：`/voice channel` 让机器人进入调用者所在的频道，此后朗读的回复直接播进频道而不再作为语音消息发出；`/voice leave` 或配置的空闲超时把它请出来。实例来自 `~/.lucky/gateway.json`；密钥值从不落在那里 —— 实例只声明凭据引用，适配器在连接时通过 dsh 凭据接缝解析它们。
 
 ## Table of Contents
 
@@ -59,7 +59,11 @@ kind: "package-reference"
 | `reply_to_mode` | `first` | 平台支持时的回复线程：`off` / `first` / `all` |
 | `gateway_restart_notification` | `false` | 冷启动或手动重连成功时，在该实例对话的聊天里发一条通知；自动的传输重连永不通知 |
 | `typing_indicator` / `typing_status_text` | `true` / — | 按实例的输入状态设置，随实例带到适配器；有输入状态接缝的平台会在回合进行中发送提示 |
-| `extra` | `{}` | 适配器专属设置。`allow_from` 列出被放行驱动本实例的用户 id |
+| `auto_tts` | `false` | 用语音消息回复语音消息：回复本身经当前激活引擎、以会话人格的音色合成后先于文本发出，文本照发（Telegram 上文本作为语音消息的 caption）。对应 hermes 的 `voice.auto_tts`；合成无法完成时回复仍以普通文本发出。下面的 `/voice` 模式优先于它 |
+| `voice_modes` | 未设 | `/voice` 命令设定的按聊天模式：聊天 id → `off` / `voice_only` / `all`（语音进→语音出，或每条回复都朗读）。不在表里的聊天由 `auto_tts` 决定。对应 hermes 的 `_voice_mode`，其键是 `<platform>:<chat_id>` —— 本条目提供其中的实例那一半 |
+| `stt_enabled` | `true` | 转写入站的语音消息，让 agent 读到说了什么，而不是拿到一个占位。识别器就是桌面那套（模型在 `~/.lucky/voice-models/`），本机没下过的模型会在首次使用时下载；转写不了的片段保留占位并说明原因。对应 hermes 的 `stt_enabled` |
+| `stt_echo_transcripts` | `true` | 把原始转写作为一条短消息回显到聊天里，让发送者看到自己被听成了什么。对应 hermes 的 `stt_echo_transcripts` |
+| `extra` | `{}` | 适配器专属设置。`allow_from` 列出被放行驱动本实例的用户 id。Discord 的语音频道另读两项：`voice_channel_inactivity_timeout_seconds`（默认 300，`0` 关闭自动断开）与 `voice_playback_timeout_seconds`（默认 120，等待一段音频播完的下限） |
 
 ### gateway 提供的能力
 
@@ -98,12 +102,13 @@ kind: "package-reference"
 | [`src/parks.ts`](src/parks.ts) | 审批 / 提问中继：提示渲染、回复解析、每实例单停泊的持有与其截止时间 |
 | [`src/streaming.ts`](src/streaming.ts) | 渐进式编辑槽：对同一条平台消息做节流编辑、一段助手回复一条消息（空增量即封段）、按类型的长度上限、任何编辑失败即退化为一次普通发送 |
 | [`src/markdown.ts`](src/markdown.ts) | `chunkMarkdown`（感知代码围栏的切分，带 `(i/n)` 指示）与 Telegram MarkdownV2 的转换与还原 |
-| [`src/media.ts`](src/media.ts) | 从回复文本抽取出站媒体、带大小上限的字节加载，以及附件降级为提示词文本 |
-| [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` —— 每个平台都要实现的连接器契约，以及 `PlatformAdapterFactory` |
+| [`src/media.ts`](src/media.ts) | 从回复文本抽取出站媒体（`MEDIA:<path>` 标签、markdown 图片、裸路径/URL）、按扩展名分派发送器（图片 / 语音 / 视频 / 文件）、带大小上限的字节加载，以及附件降级为提示词文本 |
+| [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` —— 每个平台都要实现的连接器契约、其中可选的语音频道部分（没有语音频道的平台不实现），以及 `PlatformAdapterFactory` |
+| [`src/voice-audio.ts`](src/voice-audio.ts) | 语音频道的音频转换：把合成好的音频解码成 48 kHz 立体声 s16le —— libopus 唯一接受的形状 |
 | [`src/crypto.ts`](src/crypto.ts) | `secretEquals` —— 用于回调与 webhook 签名的常量时间比较 |
 | [`src/logger.ts`](src/logger.ts) | 带作用域的日志器：控制台日志查看器读的 400 条内存环，且每条都转发进规范进程日志 |
 | [`src/platforms/telegram.ts`](src/platforms/telegram.ts) | Bot API 长轮询、带纯文本回退的 MarkdownV2 发送、媒体上传、`editMessageText` 流式编辑 |
-| [`src/platforms/discord.ts`](src/platforms/discord.ts) | 带心跳的 Gateway WebSocket、REST 发送、输入状态、消息编辑 |
+| [`src/platforms/discord.ts`](src/platforms/discord.ts) | 带心跳的 Gateway WebSocket、REST 发送、输入状态、消息编辑，以及语音频道（经 `@discordjs/voice` 加入 / 朗读 / 离开 / 空闲断开，接在本适配器自己的 Gateway socket 上） |
 | [`src/platforms/feishu.ts`](src/platforms/feishu.ts) | webhook 模式回调与签名校验、`tenant_access_token` 刷新、媒体拉取、消息编辑 |
 | [`src/platforms/qqbot.ts`](src/platforms/qqbot.ts) | OAuth + WebSocket 网关、markdown 消息类型、被动回复失效时退化为主动发送、媒体上传 |
 | [`src/platforms/wecom.ts`](src/platforms/wecom.ts) | 企业微信 AI Bot 的双向 socket，按 `req_id` 关联的发送 |
@@ -148,6 +153,7 @@ kind: "package-reference"
 - **重置不是删除，且它的时钟需要可读的日志** —— 丢掉绑定之后那段对话仍然列出（dsh 的日志只追加，这里不做任何归档）；未绑定的实例、存储里已不存在的会话，或没有会话查询引擎的宿主，都会让空闲时钟无法布防（记一条 warn），`idle` 与 `both` 在那里就静默地什么也不做。
 - **发送者放行是选择加入的** —— 谁都不列的实例放行所有人；列表里的 id 与该平台自报的用户 id 比较，因此平台不上报用户 id 时即不受限。
 - **`INSECURE_NO_AUTH` 会跳过 webhook HMAC** —— 该哨兵值被原样接受，此后只要能连上 API 端口，谁都能打这条路由。
+- **语音频道只有出站、且只有 Discord** —— 机器人在语音频道里说话，但不听：lucky 没有服务端 STT，所以频道里的语音没有任何转写路径、静音/正在说话的状态也不上报，`/voice channel` 只能手打而不能靠嘴说。只有 Discord 适配器有语音；加入还要求调用者本人就在某个语音频道里（机器人启动时已在频道里的成员，靠连接时 Discord 下发的服务器状态找到）；空闲超时的 `off` 守卫按聊天生效 —— 设过 `/voice off` 的聊天会一直留在频道里，不因超时断开。
 
 <a id="dev-note"></a>
 ### 开发者注记
@@ -155,6 +161,6 @@ kind: "package-reference"
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>
 
-本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。引擎是同形状 Python 网关的 TypeScript 移植，各文件头部至今仍写着自己移植自哪个对应物。所有引擎状态都是模块级的（适配器映射、状态、计数、重连定时器、在途停泊），因此是进程全局、随启动而生的：没有任何东西按宿主分键，宿主重启会从配置重建它。停泊应答器必须保持前置，并且每一条投不出去的路径都必须 `next()` —— 否则会悄悄抢走它并不拥有的会话的停泊。
+本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。引擎是同形状 Python 网关的 TypeScript 移植，各文件头部至今仍写着自己移植自哪个对应物。所有引擎状态都是模块级的（适配器映射、状态、计数、重连定时器、在途停泊），因此是进程全局、随启动而生的：没有任何东西按宿主分键，宿主重启会从配置重建它。停泊应答器必须保持前置，并且每一条投不出去的路径都必须 `next()` —— 否则会悄悄抢走它并不拥有的会话的停泊。Discord 语音是网关唯一没有手写的一处：语音那条线由 `@discordjs/voice` 拥有（它自己的 WebSocket、UDP、RTP，以及 DAVE 端到端加密 —— 正是后者让那条线成了一门协议而不只是一套 API），编码器用 `opusscript`、音频解码用 WASM 版 MP3 解码器 —— 它唯一的原生件是 `@snazzah/davey` 的按平台预编译包，pnpm 只为宿主平台安装。
 
 </details>

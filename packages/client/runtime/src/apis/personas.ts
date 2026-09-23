@@ -1,15 +1,8 @@
 // Personas API — the character catalog and CRUD over /api/v1/personas, plus
 // the avatar the panels render as an image.
 import type { Persona } from '@lucky/contracts/types.js'
-import { getApiBaseUrl, getSessionId } from './base'
+import { getApiBaseUrl, windowSessionId } from './base'
 import { restGet, restWrite } from './rest'
-
-/** The session this window follows: its own `?agent=` when it has one (a
- *  per-agent pet window), otherwise the backend's active session. */
-async function windowSessionId(): Promise<string> {
-  const agent = new URLSearchParams(location.search).get('agent')
-  return agent && agent !== 'main' ? agent : getSessionId()
-}
 
 export async function listPersonas(): Promise<Persona[]> {
   const r = await restGet<{ personas: (Persona & { hasAvatar?: boolean })[] }>('/api/v1/personas')

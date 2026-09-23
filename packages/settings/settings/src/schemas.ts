@@ -313,7 +313,12 @@ export const PersonaSchema = z.object({
    *  hand-written persona file may carry one, and the memory graph reads it
    *  defensively — so it stays optional rather than being dropped. */
   backstory: z.string().optional(),
+  /** Voice id the character speaks with. */
   voice: z.string().optional(),
+  /** TTS engine this character speaks through — an engine id (`edge`, or
+   *  `"<providerId>/<modelId>"`), the same id `defaults.tts.primary` stores.
+   *  Absent → the global engine. */
+  ttsEngine: z.string().optional(),
   /**
    * Voice / emotion tags the character can produce inline in their text
    * (e.g. "(laughs)", "(sighs)"). Surfaced in the system prompt so the

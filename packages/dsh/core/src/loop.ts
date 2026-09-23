@@ -24,6 +24,7 @@ import { computeCallCost } from '@lucky/usage/cost.js'
 import type { IResponseMessage, FinishUsage, ThinkingData } from '@lucky/agent/wire.js'
 import type { PermissionUpdateDestination } from '@lucky/permissions'
 import { getDshContext, isDshHostReady } from './host.js'
+import { textOfBlocks } from './read.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 const log = logger('dsh-loop')
@@ -572,6 +573,18 @@ export function installFirehose(ctx: Context): void {
         return
       }
       case 'assistant/message': {
+        // A turn lucky's chat is not driving — the dsh web UI, cron, a platform
+        // bridge — streams to no window that speaks it. The pet speaks its own
+        // turns from the live stream, so this settled reply is handed to the
+        // window that follows the session (the WS bridge delivers it by
+        // sessionId; nothing speaks it when no window is connected). The text
+        // comes off the settled message itself — the same blocks the transcript
+        // reader walks, so nothing is accumulated to know it.
+        if (!chatDriven.has(sid)) {
+          const blocks = (d.message as { content?: ContentBlock[] } | undefined)?.content
+          const text = blocks ? textOfBlocks(blocks) : ''
+          if (text.trim()) dispatch(EVENTS.TTS_SPEAK, { sessionId: sid, text })
+        }
         const u = d.usage as Record<string, number | undefined> | undefined
         if (u) {
           h.usage.input_tokens = (h.usage.input_tokens ?? 0) + (u.inputTokens ?? 0)

@@ -14,6 +14,7 @@ import type { StageController } from '@lucky/live2d-stage/stage.js'
 import { listLive2dModels } from '@lucky/client-runtime/core/api-client.js'
 import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { createPersona, setPersonaAvatar, updatePersona } from '@lucky/client-runtime/apis/personas.js'
+import { ttsEngines, type TtsEngine } from '@lucky/client-runtime/apis/tts.js'
 import type { ClickAction, Persona, ModelInfo } from '@lucky/contracts/types.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
@@ -29,7 +30,7 @@ interface Props {
 
 const STEPS = [
   { id: 'identity', label: 'Identity', icon: 'persona' as const, hint: '名字、ID、Live2D 模型' },
-  { id: 'personality', label: 'Personality', icon: 'sparkles' as const, hint: '性格描述 + 特征 + 音色' },
+  { id: 'personality', label: 'Personality', icon: 'sparkles' as const, hint: '性格描述 + 特征 + 音色 + 引擎' },
   { id: 'runtime', label: 'Live2D', icon: 'nav-models' as const, hint: '表情 / 点击反应 / 闲置动作' },
 ] as const
 type StepId = (typeof STEPS)[number]['id']
@@ -56,6 +57,10 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   const [id, setId] = useState('')
   const [character, setCharacter] = useState('')
   const [voice, setVoice] = useState('')
+  // The engine this character speaks through; '' follows the global default.
+  const [ttsEngine, setTtsEngine] = useState('')
+  const [engineList, setEngineList] = useState<TtsEngine[]>([])
+  const [globalEngine, setGlobalEngine] = useState('')
   const [traits, setTraits] = useState<string[]>([])
   const [idDirty, setIdDirty] = useState(false)
   const [live2d, setLive2d] = useState('')
@@ -102,6 +107,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         // merges the payload onto the stored persona — a dropped key reads as
         // "unchanged" and the cleared voice comes back.
         voice: voice.trim(),
+        ttsEngine: ttsEngine.trim(),
         traits,
         live2d_model: live2d || undefined,
         emotionVector: emotionVector.length > 0 ? emotionVector : undefined,
@@ -143,6 +149,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setId(editing.id)
       setCharacter(editing.character ?? '')
       setVoice(editing.voice ?? '')
+      setTtsEngine(editing.ttsEngine ?? '')
       setTraits(Array.isArray(editing.traits) ? editing.traits : [])
       setLive2d(editing.live2d_model ?? '')
       setExpressionCategories(readExpressionCategories(editing))
@@ -157,6 +164,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setId('')
       setCharacter('')
       setVoice('')
+      setTtsEngine('')
       setTraits([])
       setLive2d('')
       setExpressionCategories({})
@@ -166,6 +174,16 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setIdDirty(false)
     }
   }, [open, editing, reset])
+
+  useEffect(() => {
+    if (!open) return
+    // The engines the picker offers, and which one the global default holds
+    // — the label its empty row names so the user sees what applies.
+    void ttsEngines().then((info) => {
+      setEngineList(Array.isArray(info.engines) ? info.engines : [])
+      setGlobalEngine(info.active)
+    })
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -238,6 +256,14 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       ...live2dModels.map(m => ({ value: m.id, label: m.name })),
     ],
     [live2dModels],
+  )
+
+  const engineItems = useMemo(
+    () => [
+      { value: '', label: globalEngine ? `跟随全局 · ${globalEngine}` : '跟随全局默认' },
+      ...engineList.map(e => ({ value: e.id, label: e.displayName, sub: e.id })),
+    ],
+    [engineList, globalEngine],
   )
 
   useEffect(() => {
@@ -421,6 +447,12 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 </div>
               </FormField>
             </div>
+            <FormField
+              label="TTS 引擎"
+              hint="这个角色用哪个引擎说话。留空跟随全局默认——音色是引擎自己的 id，换引擎时记得一起改。"
+            >
+              <Dropdown block value={ttsEngine} onChange={setTtsEngine} items={engineItems} />
+            </FormField>
           </div>
         ) : null}
 

@@ -243,6 +243,10 @@ export interface Settings {
   // speed / volume. Active preset is sent with every /chat request.
   ttsEnabled: boolean
   autoPlayTTS: boolean
+  /** Shortest sentence (characters) the TTS queue speaks on its own — a
+   *  shorter boundary keeps accumulating into the next sentence. 20 suits
+   *  English; lower it for CJK, where 5-7 characters is already a clause. */
+  ttsMinSegmentChars: number
   /** Preset library — user can store many voices and switch instantly. */
   ttsPresets: TtsPreset[]
   /** ID of the currently active preset; read at /chat time. */

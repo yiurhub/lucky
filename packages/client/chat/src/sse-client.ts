@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from '@lucky/client-runtime/utils/error-c
 import { getErrorCopy } from '@lucky/client-runtime/utils/error-titles.js'
 import { AskAnyRequestSchema, type AskAnyRequest, type AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
+import { SPEECH_INTERRUPTED_NOTE, takeSpeechInterrupted } from '@lucky/client-runtime/tts/queue.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('chat')
@@ -81,7 +82,11 @@ export interface SendMessageRequest {
 
 /** Send a chat turn and stream tokens + control chunks back. */
 export async function sendMessage(req: SendMessageRequest): Promise<void> {
-  const { message, onEnd, system, resume, sessionId, surface = 'pet' } = req
+  const { message: raw, onEnd, system, resume, sessionId, surface = 'pet' } = req
+  // A spoken reply the user cut off mid-sentence: the model never learned it,
+  // so this model-bound message carries hermes' note. One-shot, TTL-guarded,
+  // and request-local — nothing writes it back to the transcript or storage.
+  const message = takeSpeechInterrupted() ? `${SPEECH_INTERRUPTED_NOTE}\n${raw}` : raw
   if (activeAbort) activeAbort.abort()
   const abort = new AbortController()
   activeAbort = abort

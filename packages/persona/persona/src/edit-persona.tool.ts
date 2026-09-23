@@ -3,25 +3,34 @@
 // task) target the right file. Any of the editable fields can be omitted —
 // the tool merges over the on-disk persona and writes the result back. `id`
 // is always preserved (the LLM cannot rename files by accident).
-import { z } from 'zod'
 import { defineTool, ToolMeta } from '@lucky/tools'
 import type { Persona } from '@lucky/settings'
 import { DEFAULT_SESSION } from '@lucky/agent/state.js'
 import { getPersona, getSessionPersona, writePersona } from '@lucky/persona'
 
-const editPersonaSchema = z
-  .object({
-    name: z.string().min(1).optional(),
-    character: z.string().min(1).optional(),
-    traits: z.array(z.string()).optional(),
-    voice: z.string().optional(),
-    emotionVector: z.array(z.string()).optional(),
-  })
-  .refine(p => Object.keys(p).length > 0, { message: 'At least one field must be provided' })
+/** The editable card fields, in dsh's parameter DSL: all optional, and a rule
+ *  like "at least one" has no form there — the body answers for it. */
+const editPersonaParameters = {
+  name: { type: 'string', description: 'New display name for the persona.' },
+  character: { type: 'string', description: 'The `## Character` block: who the persona is.' },
+  traits: { type: 'array', items: { type: 'string' }, description: 'The `## Personality Traits` list.' },
+  voice: { type: 'string', description: 'The voice id used for speech synthesis.' },
+  ttsEngine: {
+    type: 'string',
+    description:
+      'The TTS engine this persona speaks through, by id (e.g. "edge"). Pass "" to follow the configured global default again.',
+  },
+  emotionVector: { type: 'array', items: { type: 'string' }, description: 'The emotion vector labels.' },
+} as const
 
 export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true })(
   defineTool(
     async (patch, config) => {
+      // The declaration cannot say "at least one field" (dsh's parameter DSL
+      // carries shape, enum and description only), so the rule lives here.
+      if (Object.keys(patch).length === 0) {
+        return 'Error: nothing to change. Pass at least one of: name, character, traits, voice, ttsEngine, emotionVector.'
+      }
       const sid = (config?.configurable?.sessionId) ?? DEFAULT_SESSION
       // Resolve the active persona's id from the session. If the session
       // has no persona attached, fail — this tool is for editing the
@@ -49,6 +58,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         character: patch.character ?? current.character,
         traits: patch.traits ?? current.traits,
         voice: patch.voice ?? current.voice,
+        ttsEngine: patch.ttsEngine ?? current.ttsEngine,
         emotionVector: patch.emotionVector ?? current.emotionVector,
         live2d_model: current.live2d_model,
         live2d_config: current.live2d_config,
@@ -69,7 +79,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         'and cannot be changed from this tool. Errors out if no persona is ' +
         'attached to the active session — this tool is for editing, not ' +
         'bootstrapping.',
-      schema: editPersonaSchema,
+      parameters: editPersonaParameters,
     },
   ),
 )

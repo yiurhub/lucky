@@ -189,6 +189,7 @@ function TtsFlyout(): React.JSX.Element {
   // could open with stale payload and never catch up.
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(TTS_DEFAULTS.ttsEnabled)
   const [autoPlay, setAutoPlay] = useState<boolean>(TTS_DEFAULTS.autoPlayTTS)
+  const [minChars, setMinChars] = useState<number>(TTS_DEFAULTS.ttsMinSegmentChars)
   const [volume, setVolume] = useState<number>(TTS_DEFAULTS.voiceVolume)
   const [speed, setSpeed] = useState<number>(TTS_DEFAULTS.voiceSpeed)
   const [activePresetId, setActivePresetId] = useState<string>('')
@@ -201,6 +202,7 @@ function TtsFlyout(): React.JSX.Element {
       const s = await getSettings()
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
+      if (typeof s.ttsMinSegmentChars === 'number') setMinChars(s.ttsMinSegmentChars)
       const preset = s.ttsPresets.find(p => p.id === s.ttsActivePresetId) ?? s.ttsPresets.at(0)
       if (preset) {
         setActivePresetId(preset.id)
@@ -289,6 +291,20 @@ function TtsFlyout(): React.JSX.Element {
                 label=""
               />
             </FlyoutRow>
+            {/* Sentence length before the queue speaks a boundary on its own —
+                lower it for CJK, where 5-7 characters is a whole clause. */}
+            <FlyoutRow label="最短句长" value={`${minChars} 字`}>
+              <Slider
+                value={minChars}
+                min={1}
+                max={60}
+                step={1}
+                onChange={(v) => {
+                  setMinChars(v)
+                  void updateSettings({ ttsMinSegmentChars: v })
+                }}
+              />
+            </FlyoutRow>
             <FlyoutRow label="音量" value={`${Math.round(volume * 100)}%`}>
               <Slider
                 value={volume}
@@ -322,12 +338,12 @@ function TtsFlyout(): React.JSX.Element {
   )
 }
 
-/** Loading placeholder for the four rows. The real rows carry the geometry —
+/** Loading placeholder for the five rows. The real rows carry the geometry —
  *  same labels, same value and control slots — so the window measures the size
- *  it will keep once the values land, and only the three unknown things (two
- *  switch states, the volume and speed readouts and tracks) stand in as bones.
- *  Bones are the shared <Skeleton>, so the shimmer and its reduced-motion
- *  guard are the same ones every other loading surface uses. */
+ *  it will keep once the values land, and only the unknown things (two switch
+ *  states, the three readouts and tracks) stand in as bones. Bones are the
+ *  shared <Skeleton>, so the shimmer and its reduced-motion guard are the same
+ *  ones every other loading surface uses. */
 function TtsFlyoutSkeleton(): React.JSX.Element {
   return (
     <>
@@ -336,6 +352,9 @@ function TtsFlyoutSkeleton(): React.JSX.Element {
       </FlyoutRow>
       <FlyoutRow label="自动播放">
         <Skeleton width={42} height={20} radius={10} delay={50} />
+      </FlyoutRow>
+      <FlyoutRow label="最短句长" value={<Skeleton width={28} height={12} delay={75} />}>
+        <Skeleton width={100} height={4} radius={2} delay={75} />
       </FlyoutRow>
       <FlyoutRow label="音量" value={<Skeleton width={32} height={12} delay={100} />}>
         <Skeleton width={100} height={4} radius={2} delay={100} />

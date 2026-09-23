@@ -22,6 +22,7 @@ import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
 import { matchPermissionPattern, rememberApproval } from '@lucky/permissions'
+import type { SessionSource } from './types.js'
 import logger from './logger.js'
 import { getAdapter } from './index.js'
 import { loadGatewayConfig, parkTimeoutMs } from './config.js'
@@ -34,14 +35,15 @@ const log = logger('gateway:parks')
  *  instance must not hold a turn open forever. */
 const PARK_TIMEOUT_MS = 10 * 60_000
 
-/** The gateway turn driving one session right now — the instance and the chat
- *  a park on that session belongs to. Written when an inbound message starts a
- *  turn, so a park never guesses which chat to ask. */
-const activeTurn = new Map<string, { instanceId: string; chatId: string }>()
+/** The gateway turn driving one session right now — the instance it belongs to
+ *  and the inbound message that started it, which names both the chat a park on
+ *  that session asks and the sender it came from. Written when an inbound
+ *  message starts a turn, so nothing downstream guesses either. */
+const activeTurn = new Map<string, { instanceId: string; source: SessionSource }>()
 
 /** Record the turn an inbound gateway message is about to start. */
-export function noteTurn(instanceId: string, sessionId: string, chatId: string): void {
-  activeTurn.set(sessionId, { instanceId, chatId })
+export function noteTurn(instanceId: string, sessionId: string, source: SessionSource): void {
+  activeTurn.set(sessionId, { instanceId, source })
 }
 
 /** Drop the claim when the turn ends — a park is only ever raised inside the
@@ -49,6 +51,14 @@ export function noteTurn(instanceId: string, sessionId: string, chatId: string):
  *  surface must not keep answering through its chat. */
 export function clearTurn(sessionId: string): void {
   activeTurn.delete(sessionId)
+}
+
+/** The instance and chat a session's in-flight gateway turn belongs to, or
+ *  undefined for a session no chat is driving (the console, a cron). The same
+ *  claim the park relay asks with, read by anything else that has a session
+ *  and needs the chat it is talking to — a command line, for one. */
+export function turnTargetOf(sessionId: string): { instanceId: string; source: SessionSource } | undefined {
+  return activeTurn.get(sessionId)
 }
 
 /** The one park an instance has in flight (its verdict consumer). */
@@ -75,7 +85,9 @@ export function takeVerdict(instanceId: string, chatId: string, text: string): P
  *  instance is offline is named rather than dropped: nothing can carry the
  *  question to that chat, so the park delegates like any other, and the log
  *  line is the only signal the operator has left. */
-function targetOf(agent: { id?: unknown } | undefined): { instanceId: string; chatId: string } | undefined {
+function targetOf(
+  agent: { id?: unknown } | undefined,
+): { instanceId: string; source: SessionSource } | undefined {
   const session = typeof agent?.id === 'string' ? agent.id : ''
   const turn = activeTurn.get(session)
   if (!turn) return undefined
@@ -334,7 +346,14 @@ export function installParkRelay(ctx: Context): void {
       if (rule?.behavior === 'allow') return 'allowed-once'
       const prompt = approvalPrompt(req.toolName, req.reason, args)
       const deadline = await parkTimeoutOf(target.instanceId)
-      const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal, deadline)
+      const result = await relay(
+        target.instanceId,
+        target.source.chatId,
+        prompt,
+        approvalChoice,
+        req.signal,
+        deadline,
+      )
       if (!result.delivered) return next()
       // "允许始终" persists the rule the window's own verdict would —
       // the same call, so the rule it writes is the rule the rules layer reads.
@@ -356,7 +375,7 @@ export function installParkRelay(ctx: Context): void {
       const deadline = await parkTimeoutOf(target.instanceId)
       const answers = await relayQuestions(
         target.instanceId,
-        target.chatId,
+        target.source.chatId,
         request.questions,
         request.signal,
         deadline,

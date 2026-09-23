@@ -152,7 +152,7 @@ export async function dshSessionViews(sid: string): Promise<{
 }
 
 /** Text of a message's content blocks. */
-function textOfBlocks(blocks: readonly ContentBlock[]): string {
+export function textOfBlocks(blocks: readonly ContentBlock[]): string {
   return blocks
     .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
     .map(b => b.text)

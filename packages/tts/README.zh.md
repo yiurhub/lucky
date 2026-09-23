@@ -24,7 +24,7 @@ TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 pr
 
 | 包 | 作用 | ctx key |
 |---|---|---|
-| [`tts/`](tts/README.md) | `TTSEngine` 契约、Edge 与通用 HTTP 引擎，以及按配置重建引擎并流式输出合成的注册表 | —（普通模块：`ttsService`、`initTTS()`） |
+| [`tts/`](tts/README.md) | `TTSEngine` 契约、Edge 与通用 HTTP 引擎、按配置重建引擎并流式输出合成的注册表，以及音色接缝（`prepareSpokenText`/`synthesizeVoice`）——它用角色卡自己的引擎与音色说话 | —（普通模块：`ttsService`、`initTTS()`、`@lucky/tts/voice.js`） |
 
 本域没有包注册 Cordis 服务：它是按名导入的工作区模块（`@lucky/tts`）。`initTTS()` 由 serve 路径调用，而不是某个启动阶段。
 
@@ -36,7 +36,7 @@ TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 pr
 - [TTS 包参考](tts/README.md)——引擎契约、注册表与响应归一化的完整说明。
 - [`providers/`](../providers/README.md)——TTS 模型行及其密钥的来源。
 - [`api/routes/capability/tts.ts`](../api/server/src/routes/capability/tts.ts)——`/api/v1/tts` 与本注册表之上的引擎 CRUD。
-- [`settings/`](../settings/settings/src/schemas.ts)——`defaults.tts.primary`，当前引擎 id。
+- [`settings/`](../settings/settings/src/schemas.ts)——`defaults.tts.primary`（当前引擎 id），以及角色卡上决定用哪个引擎、哪个音色说话的 `ttsEngine`/`voice`。
 - [`packages/client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts)——发送文本并播放返回流的客户端。
 
 -----

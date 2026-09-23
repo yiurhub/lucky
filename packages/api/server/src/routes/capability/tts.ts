@@ -3,6 +3,8 @@ import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { ttsService } from '@lucky/tts'
+import { engineForPersona } from '@lucky/tts/voice.js'
+import { getSessionPersona } from '@lucky/persona'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import {
@@ -143,10 +145,16 @@ app.post('/', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
-  const engineId = loadConfig().defaults.tts.primary
+  // The character whose speech this is picks the engine; a caller naming no
+  // session hears the global default. `sessionId` is ours — the engine spreads
+  // the rest of the body straight to the provider, so it is taken out here.
+  const { sessionId, ...request } = parsed.data
+  const engineId = sessionId
+    ? engineForPersona(await getSessionPersona(sessionId))
+    : loadConfig().defaults.tts.primary
 
   try {
-    const stream = await ttsService.synthesize(engineId, parsed.data)
+    const stream = await ttsService.synthesize(engineId, request)
     // Stream is already a ReadableStream<Uint8Array> from the engine — pipe
     // it directly. Content-Length isn't known up front for a streamed body;
     // Transfer-Encoding: chunked is the correct signal here.

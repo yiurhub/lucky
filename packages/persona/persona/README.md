@@ -49,8 +49,9 @@ The one piece of persona-adjacent configuration is the user's own prompt, which 
 ### What persona gives you
 
 - **The character store.** `DEFAULT_PERSONA`, `ensureDefaultPersona()`, `writePersona(persona)`, `listPersonas()`, `getPersona(id)`.
+- **How a character sounds.** The card carries both halves: `voice` (the id the engine receives) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). `@lucky/tts`'s `synthesizeVoice` reads the pair off the card, and the TTS route resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
 - **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `listPersonaBindings()`.
-- **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by `@lucky/dsh-tool-persona`.
+- **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by the `@lucky/dsh-tools` plugin's `src/persona.ts`.
 
 ### Observable success and failures
 
@@ -99,7 +100,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 ## Further Exploration
 
 - [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) — the `lucky:persona` and `lucky:persona-prompt` sections, the persona variables, and the watchers that keep the card current.
-- [`plugins/lucky-tool-persona`](../../../plugins/lucky-tool-persona/src/index.ts) — the `ctx.tools` registration of `edit_persona`, including the pending-call card hints.
+- [`plugins/lucky-tools/src/persona.ts`](../../../plugins/lucky-tools/src/persona.ts) — the `ctx.tools` registration of `edit_persona`; the pending-call card hints it draws come from `@lucky/tools`.
 - [`@lucky/api-server`](../../api/server/src/routes/org/persona.ts) — the persona lifecycle routes, including the avatar read/write.
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) — `Persona`, `PersonaCard`, `Live2DConfig` and `ClickAction`.
 - [persona domain README](../README.md) — the family map.
@@ -141,7 +142,7 @@ Follows the prompt that interpolates them.
 
 #### What the model sees
 
-`edit_persona` takes any subset of `name`, `character`, `traits`, `voice`, `emotionVector`; omitted fields are left untouched, and the result names the persona and the changed fields. It errors out when the session has no persona, and it cannot touch `live2d_config`.
+`edit_persona` takes any subset of `name`, `character`, `traits`, `voice`, `ttsEngine`, `emotionVector`; omitted fields are left untouched, and the result names the persona and the changed fields. It errors out when the session has no persona, and it cannot touch `live2d_config`.
 
 #### Token effect
 
@@ -171,6 +172,6 @@ These limits describe what this package cannot do today and when it needs operat
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. `@lucky/dsh-persona` loads the persona facade by dynamic import, so a change to the module's export shape breaks it at runtime, not at typecheck; `@lucky/dsh-tool-persona` imports it statically.
+This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. `@lucky/dsh-persona` loads the persona facade by dynamic import, so a change to the module's export shape breaks it at runtime, not at typecheck; the `@lucky/dsh-tools` module that registers the tool (`src/persona.ts`) imports it statically.
 
 </details>

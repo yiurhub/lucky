@@ -70,7 +70,7 @@ A `command` that is an `http(s)` URL is read as a legacy remote endpoint, never 
 - **The push/pull bridge.** `loadExternalMcpTools()`, `refreshMcpServers()`, `connectServer(id)`, `disconnectServer(id)`, `cleanupMcpClients()`, plus `snapshotExternalServers()` for the read model.
 - **Credentials that outlive a mount.** `oauthAuthorization(serverName)` resolves the live `Bearer` value (refreshing an expired token in place) and `startMcpAuth(id)` / `triggerMcpAuth(serverName)` run the interactive flow.
 - **The probe.** `probeRemoteMcp(url, headers)` from `@lucky/mcp/probe.js` — one `initialize` round trip, classified into success, timeout, HTTP status, `needsAuth` (401/403) or malformed-reply.
-- **The tool.** `mcpAuthTool` from `@lucky/mcp/mcp-auth.tool.js`, registered on `ctx.tools` by `@lucky/dsh-tool-mcp`.
+- **The tool.** `mcpAuthTool` from `@lucky/mcp/mcp-auth.tool.js`, registered on `ctx.tools` by the `@lucky/dsh-tools` plugin's `src/mcp.ts`.
 - **Helpers the routes share.** `isHttpUrlCommand`, `winResolveCommand`, `needsAuthServers`, `isNeedsAuth`.
 
 ### Observable success and failures
@@ -133,7 +133,7 @@ Four files per server live under `~/.lucky/mcp-tokens/`: the token record (with 
 Read these when the package-level contract is not enough.
 
 - [`plugins/lucky-mcp`](../../../plugins/lucky-mcp/src/index.ts) — the dsh-side `luckyMcp` service: the mount set, the serialized reconcile chain, and the tool-name scan that fills each snapshot.
-- [`plugins/lucky-tool-mcp`](../../../plugins/lucky-tool-mcp/src/index.ts) — the `ctx.tools` registration of `mcp_auth`.
+- [`plugins/lucky-tools/src/mcp.ts`](../../../plugins/lucky-tools/src/mcp.ts) — the `ctx.tools` registration of `mcp_auth`.
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) — `McpServerSpec`, the Zod union this package's specs are validated against.
 - [mcp domain README](../README.md) — the family map.
 - [`@lucky/registry`](../../registry/registry/src/index.ts) — MCP catalog and registry search, which feed the panel's install flow.

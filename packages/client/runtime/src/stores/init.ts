@@ -35,6 +35,7 @@ const DEFAULT_TTS_PRESET: TtsPreset = {
 function syncTtsToChat(s: Partial<Settings>, chat: React.Dispatch<ChatAction>): void {
   if (s.ttsEnabled !== undefined) chat({ type: 'set-tts-enabled', enabled: s.ttsEnabled })
   if (s.autoPlayTTS !== undefined) chat({ type: 'set-auto-play', enabled: s.autoPlayTTS })
+  if (s.ttsMinSegmentChars !== undefined) chat({ type: 'set-tts-min-segment-chars', value: s.ttsMinSegmentChars })
   // Pick the active preset; fall back to the first preset if id is
   // stale (user deleted it, hand-edited the file, etc).
   if (s.ttsPresets !== undefined || s.ttsActivePresetId !== undefined) {

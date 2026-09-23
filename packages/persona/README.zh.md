@@ -26,7 +26,7 @@ kind: "package-group"
 |---|---|---|
 | [`persona/`](persona/README.zh.md) | 角色文件、惰性的默认播种、按 mtime 的列表缓存、会话绑定映射，以及 `edit_persona` 实现 | ——（纯模块） |
 | [`@lucky/dsh-persona`](../../plugins/lucky-persona/src/index.ts) | dsh 插件：`lucky:persona` 角色卡段落、来自其自身设置命名空间的 `lucky:persona-prompt` 用户提示词、人格变量，以及保持缓存最新的监听器 | 注册到 `ctx.systemPrompt` |
-| [`@lucky/dsh-tool-persona`](../../plugins/lucky-tool-persona/src/index.ts) | dsh 插件：注册 `edit_persona`（已被 dsh 自带定义占用的槽位保持不动），并把 lucky 的渲染提示映射到待处理调用卡 | 注册到 `ctx.tools` |
+| [`@lucky/dsh-tools`](../../plugins/lucky-tools/src/persona.ts) | dsh 插件：注册 `edit_persona`（已被 dsh 自带定义占用的槽位保持不动），且它的待处理调用卡取自 `@lucky/tools` 里的 lucky 渲染提示 | 注册到 `ctx.tools` |
 
 -----
 

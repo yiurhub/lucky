@@ -92,7 +92,7 @@ kind: "package-reference"
 ## 延伸阅读
 
 - [`@lucky/persona`](../../packages/persona/persona/src/index.ts) —— 本插件据此渲染的门面：`getSessionPersona`、`listPersonaBindings`，以及仅在文件缺失时播种的默认人格。
-- [`plugins/lucky-tool-persona`](../lucky-tool-persona/src/index.ts) —— `edit_persona` 的 dsh 原生注册，即模型修改自己当前所运行角色卡的方式。
+- [`plugins/lucky-tools/src/persona.ts`](../lucky-tools/src/persona.ts) —— `edit_persona` 的 dsh 原生注册，即模型修改自己当前所运行角色卡的方式。
 - [`@lucky/settings`](../../packages/settings/settings/src/schemas.ts) —— 角色卡切片所投影自的 `Persona` 与 `ClickAction` 形状。
 - [`plugins/lucky-knowledge`](../lucky-knowledge/src/index.ts) —— 为知识库解析同一份会话→人格绑定的姊妹段落。
 - [Monorepo 指南](../../CLAUDE.md) —— 人格在 `~/.lucky/` 下的位置，以及哪些存储属于 dsh。

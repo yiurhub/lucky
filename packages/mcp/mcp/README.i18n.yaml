@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/mcp/mcp/README.md packages/mcp/mcp/README.zh.md
-README.md: 8c7afe38f59a4e6bbeba840f17b751ad021c7d9a
-README.zh.md: 3dadd10e11a96a84039b678479bfa05c460bf0a2
+README.md: e3153fdf0bc0cae322ca9c7fc3ba6ec03176b6a4
+README.zh.md: 0f09b0b9fc722158720db9815ef1d66ee6dfd6e6

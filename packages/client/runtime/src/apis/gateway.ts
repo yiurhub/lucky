@@ -78,6 +78,14 @@ export interface PlatformConfig {
   typingStatusText?: string
   /** Answer a voice message with a synthesized voice message. */
   autoTts: boolean
+  /** Transcribe an arriving voice message so the agent reads it. */
+  sttEnabled: boolean
+  /** Echo the raw transcript back into the chat. */
+  sttEchoTranscripts: boolean
+  /** Per-chat modes the `/voice` command set; a chat absent here follows
+   *  `autoTts`. Written by the command, not by this console — carried so a
+   *  save round-trips them instead of erasing every chat's mode. */
+  voiceModes?: Record<string, 'off' | 'voice_only' | 'all'>
   extra: Record<string, unknown>
 }
 
@@ -137,6 +145,9 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
   typing_indicator: p.typingIndicator,
   typing_status_text: p.typingStatusText || undefined,
   auto_tts: p.autoTts,
+  stt_enabled: p.sttEnabled,
+  stt_echo_transcripts: p.sttEchoTranscripts,
+  voice_modes: p.voiceModes,
   extra: p.extra,
 })
 

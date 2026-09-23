@@ -48,6 +48,14 @@ export const MODEL_SKIP_DIRS: readonly string[] = ['node_modules']
 export const TTS_DEFAULTS = {
   ttsEnabled: true,
   autoPlayTTS: true,
+  /** Shortest sentence (characters) the queue speaks on its own: a
+   *  boundary below it keeps accumulating, so an opener like "嗯。"
+   *  rides with the next sentence instead of becoming its own
+   *  synthesis request. Hermes' `tts.streaming.min_len` default is 20 for
+   *  English; hermes' own note is that a CJK opener of 5-7 characters is a
+   *  whole clause, so a Chinese-first product speaks from 6 and a user who
+   *  wants coarser chunks raises it. */
+  ttsMinSegmentChars: 6,
   voiceVolume: 0.8,
   voiceSpeed: 1.0,
   ttsVoice: 'zh-CN-XiaoxiaoNeural',

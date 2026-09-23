@@ -92,7 +92,7 @@ This section explains how a card reaches a synchronous prompt provider; the obse
 ## Further Exploration
 
 - [`@lucky/persona`](../../packages/persona/persona/src/index.ts) — the facade this plugin renders from: `getSessionPersona`, `listPersonaBindings`, and the default seeded only when the file is missing.
-- [`plugins/lucky-tool-persona`](../lucky-tool-persona/src/index.ts) — the dsh-native registration of `edit_persona`, the model's way to change the card it is running under.
+- [`plugins/lucky-tools/src/persona.ts`](../lucky-tools/src/persona.ts) — the dsh-native registration of `edit_persona`, the model's way to change the card it is running under.
 - [`@lucky/settings`](../../packages/settings/settings/src/schemas.ts) — the `Persona` and `ClickAction` shapes the card slice is projected from.
 - [`plugins/lucky-knowledge`](../lucky-knowledge/src/index.ts) — the sibling section that resolves the same session→persona binding for the knowledge base.
 - [Monorepo guide](../../CLAUDE.md) — where personas live under `~/.lucky/`, and which stores belong to dsh.

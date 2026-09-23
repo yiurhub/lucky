@@ -1,5 +1,5 @@
 import { TTS_DEFAULTS } from '@lucky/contracts/app-config.js'
-import { getApiBaseUrl } from './base'
+import { getApiBaseUrl, windowSessionId } from './base'
 import { restGet, restWrite } from './rest'
 
 export interface TTSStream {
@@ -21,6 +21,10 @@ export interface TTSStream {
  *  voice is the `:voice` placeholder or empty. */
 export async function tts(text: string, preset: Record<string, unknown>): Promise<TTSStream> {
   const base = await getApiBaseUrl()
+  // The window's session, so the backend speaks through the engine that
+  // session's persona card names (else the global one) — the same resolution
+  // the gateway's voice replies get. Never forwarded to a provider.
+  const sessionId = await windowSessionId()
   const fallbackVoice =
     typeof preset.voice === 'string' && preset.voice && preset.voice !== ':voice'
       ? preset.voice
@@ -35,7 +39,7 @@ export async function tts(text: string, preset: Record<string, unknown>): Promis
   const res = await fetch(`${base}/api/v1/tts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...resolved, text, voice: fallbackVoice }),
+    body: JSON.stringify({ ...resolved, text, voice: fallbackVoice, sessionId }),
     signal: AbortSignal.timeout(TTS_DEFAULTS.ttsRequestTimeoutMs),
   })
   if (!res.ok) throw new Error(`TTS ${res.status}: ${await res.text()}`)

@@ -26,8 +26,9 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@lucky/settings": "workspace:*",
+    "@lucky/persona": "workspace:*",
     "@lucky/providers": "workspace:*",
+    "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "msedge-tts": "^2.0.0"
   },

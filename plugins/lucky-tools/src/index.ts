@@ -1,25 +1,23 @@
 /**
- * Lucky-tools plugin — aggregate over the per-tool plugins
- * (`plugins/lucky-tool-*`, packages `@lucky/dsh-tool-*`). Each lucky tool is
- * already an independent dsh-shaped plugin that registers itself into
- * `ctx.tools`; while the bundle patch keeps this single row, `apply()` mounts
- * them all as child fibers on its own context. Once per-tool rows move into
- * the patch layer (or a profile bundle list), this package shrinks to
- * nothing — the children do not depend on it.
+ * Lucky-tools plugin — lucky's tool pool on dsh's own `ctx.tools` registry.
+ * The one registration point: every tool any tree declares is projected here
+ * through the shared `mountToolSet` (`@lucky/tools`, `src/dsh.ts`), and each
+ * module below is one dsh-shaped child fiber that owns its `ctx.tools` rows.
+ *
+ * A new tool is a module beside the ones below — declaring which const it
+ * projects and under which service — never a plugin of its own. The tool
+ * itself stays in its owning package (`@lucky/mcp`, `@lucky/persona`,
+ * `@lucky/live2d`), so the backend and the renderer read the same declaration.
  *
  * Names already registered by a dsh-shipped tool (read/write/edit from
  * tool-fs, bash from tool-bash, …) are left alone by the children —
  * `ctx.tools.register` throws on duplicates within one layer, and the
  * dsh-native definition keeps the slot.
- *
- * The Live2D stage tools are registered by this package's own `live2d.ts`
- * child: their bodies run in the pet renderer, so they are projected here
- * (into lucky's module graph) rather than living in a plugin of their own.
  */
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import * as toolMcp from '../../lucky-tool-mcp/src/index.js'
-import * as toolPersona from '../../lucky-tool-persona/src/index.js'
+import * as toolMcp from './mcp.js'
+import * as toolPersona from './persona.js'
 import * as toolLive2d from './live2d.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */

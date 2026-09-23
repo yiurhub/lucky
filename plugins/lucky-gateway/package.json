@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-gateway",
   "version": "0.1.0",
-  "description": "Messaging gateway plugin \u2014 platform adapters (telegram/discord/feishu/\u2026), inbound dispatch, delivery and the visualization data service",
+  "description": "Messaging gateway plugin — platform adapters (telegram/discord/feishu/…), inbound dispatch, delivery and the visualization data service",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -24,11 +24,14 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
+    "@discordjs/voice": "^0.19.2",
     "@lucky/permissions": "workspace:*",
     "@lucky/persona": "workspace:*",
     "@lucky/settings": "workspace:*",
+    "@lucky/stt": "workspace:*",
     "@lucky/tts": "workspace:*",
-    "@lucky/util-core": "workspace:*"
+    "@lucky/util-core": "workspace:*",
+    "opusscript": "^0.0.8"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

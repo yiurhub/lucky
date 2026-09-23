@@ -87,6 +87,12 @@ export const EVENTS = {
   /** The checkpoint was rewritten by a compaction pass.
    *  Payload: { sessionId, before, after, summary?, trigger: "auto"|"manual", focusTopic? }. */
   COMPACTION_DONE: 'compaction:done',
+  /** A turn lucky's chat did not drive settled with a spoken reply — the dsh
+   *  web UI, cron, a platform bridge. Payload: { sessionId, text }. Those
+   *  turns stream to no surface that speaks: the pet speaks its OWN turns from
+   *  the live stream as they arrive, so this hands the settled reply to the
+   *  window that follows the session, which speaks it with the model's mouth. */
+  TTS_SPEAK: 'tts:speak',
   /** A tool's enabled state toggled from the settings UI. */
   TOOL_ENABLED_CHANGED: 'tool:enabled-changed',
   SKILL_ENABLED_CHANGED: 'skill:enabled-changed',

@@ -1,7 +1,7 @@
 {
-  "name": "@lucky/dsh-tool-persona",
+  "name": "@lucky/dsh-commands",
   "version": "0.1.0",
-  "description": "Lucky's edit_persona tool as an independent dsh tool plugin",
+  "description": "Lucky's slash commands, registered on dsh's own command registry",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -17,12 +17,10 @@
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-tools": "^0.1.5-rc.2"
+    "@deepseek-ai/dsh-commands": "^0.1.5-rc.2"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.18.1",
-    "@lucky/persona": "workspace:*",
-    "@lucky/tools": "workspace:*"
+    "@deepseek-ai/schemastery": "^3.18.1"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

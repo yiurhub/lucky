@@ -24,7 +24,7 @@ The TTS family turns text into an audio stream through the provider the user con
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`tts/`](tts/README.md) | The `TTSEngine` contract, the Edge and generic HTTP engines, and the registry that rebuilds engines from config and streams a synthesis | — (plain module: `ttsService`, `initTTS()`) |
+| [`tts/`](tts/README.md) | The `TTSEngine` contract, the Edge and generic HTTP engines, the registry that rebuilds engines from config and streams a synthesis, and the voice seam (`prepareSpokenText`/`synthesizeVoice`), which speaks a character card's own engine and voice | — (plain module: `ttsService`, `initTTS()`, `@lucky/tts/voice.js`) |
 
 No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/tts`). `initTTS()` is called from the serve path, not from a boot phase.
 
@@ -36,7 +36,7 @@ No package in this family registers a Cordis service: it is a workspace module i
 - [TTS package reference](tts/README.md) — the engine contract, the registry and the response normalization in full.
 - [`providers/`](../providers/README.md) — where a TTS model row and its key come from.
 - [`api/routes/capability/tts.ts`](../api/server/src/routes/capability/tts.ts) — `/api/v1/tts` and the engine CRUD over this registry.
-- [`settings/`](../settings/settings/src/schemas.ts) — `defaults.tts.primary`, the active engine id.
+- [`settings/`](../settings/settings/src/schemas.ts) — `defaults.tts.primary`, the active engine id, and the persona card's `ttsEngine`/`voice` pair a character speaks with.
 - [`packages/client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts) — the client that posts text and plays the stream.
 
 -----

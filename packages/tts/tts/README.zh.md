@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包可把文本转成音频流，走用户配置的那个 TTS 引擎。它维护一张引擎注册表——Microsoft Edge TTS，加上任意有效 provider 上每个 TTS 模型对应的一个通用 HTTP 引擎——并按配置重建该表，因此新增一个模型行就是新增一个音色。每个引擎返回 `ReadableStream` 音频字节而不是缓冲好的载荷，因为路由会把它直接管道给客户端。本包只做合成：它不提供音色目录、不负责播放、不做语音转文字，也不做 Live2D 口型同步——那些都属于客户端树。
+使用本包可把文本转成音频流，走用户配置的那个 TTS 引擎。它维护一张引擎注册表——Microsoft Edge TTS，加上任意有效 provider 上每个 TTS 模型对应的一个通用 HTTP 引擎——并按配置重建该表，因此新增一个模型行就是新增一个音色。每个引擎返回 `ReadableStream` 音频字节而不是缓冲好的载荷，因为路由会把它直接管道给客户端。本包还拥有"由谁来说"的唯一解析——会话的人设卡，卡上带着这个角色声音的两半（`voice`，以及它说话所用的 `ttsEngine`，回退到 `defaults.tts.primary`），并把聊天 markdown 剥成朗读稿——网关的自动 TTS 正是经它把回复变成语音消息，因此没有调用方自造语音路径。本包只做合成：它不提供音色目录、不负责播放、不做语音转文字，也不做 Live2D 口型同步——那些都属于客户端树。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-`ttsService` 就是调用方接触的全部表面：设置 UI 用 `listEngines()`，取音频用 `synthesize(engineId, data, signal)`。引擎 id 要么是 `edge`，要么是完整的 `"<providerId>/<modelId>"`，后者也正是写进 `config.json` 的 `defaults.tts.primary` 的字面值——因此当前音色是配置值，而不是请求字段。
+`ttsService` 就是调用方接触的全部表面：设置 UI 用 `listEngines()`，取音频用 `synthesize(engineId, data, signal)`。引擎 id 要么是 `edge`，要么是完整的 `"<providerId>/<modelId>"`，后者也正是写进 `config.json` 的 `defaults.tts.primary` 的字面值——因此由哪个引擎说话是配置值（全局那个，或角色自己的卡），而不是请求字段。
 
 ### 何时选择
 
@@ -37,7 +37,8 @@ kind: "package-reference"
 
 | 位置 | 作用 |
 |---|---|
-| `~/.lucky/config.json` → `defaults.tts.primary` | 当前引擎 id（`edge`，或 `"<providerId>/<modelId>"`） |
+| `~/.lucky/config.json` → `defaults.tts.primary` | 当前引擎 id（`edge`，或 `"<providerId>/<modelId>"`）——没有自己引擎的角色就用它说话 |
+| `~/.lucky/characters/<id>/persona.json` → `ttsEngine`、`voice` | 某个角色自己的引擎与音色；`ttsEngine` 指向未注册的 id 时回退到 `defaults.tts.primary`，`voice` 是交给引擎的 id |
 | provider 存储中 `input` 含 `tts` **且**声明了 `url` 的模型行 | 各生成一个 `GenericHttpTTSEngine`；该 `url` 是生成端点 |
 | provider 存储中该 provider 的 `apiKey` | 每次 `synthesize` 时读取，因此轮换后的密钥在下一次调用即生效 |
 
@@ -49,6 +50,8 @@ kind: "package-reference"
 - **合成。** `ttsService.synthesize(engineId, data, signal)` 转发给引擎，记录日志并重新抛出引擎失败，对注册表中没有的 id 抛出 `Unknown TTS engine: <id>`。
 - **通用 HTTP 引擎。** `GenericHttpTTSEngine` 构造 `{...data, model: modelId}`，用 Bearer 密钥 POST，并归一化响应：`audio/*` 内容类型直接透传 `res.body`，JSON 信封缓冲一次并解码其中的十六进制音频字段，其他情况则作为单块流重新发出。
 - **`initTTS()`。** 重建 + `onConfigChange(() => ttsService.rebuild())`。
+- **音色接缝**（`@lucky/tts/voice.js`）。`prepareSpokenText(text)` 把一段回复收敛成朗读稿（丢弃 think 块与围栏代码，剥掉强调标记）；`synthesizeVoice(text, sessionId, speed?)` 解析引擎与音色，经注册表合成，并以 `Buffer` 返回音频——当没有配置引擎、人设没有音色、文本朗读起来为空或合成失败时返回 `undefined`，绝不抛出。可选的 `speed` 是按次调用的速率覆盖，在到达引擎之前先夹到 hermes 的 0.25-4.0 区间。它唯一的调用方是网关的自动 TTS 那条腿，由 `/voice` 模式决定它何时运行——控制台自己的播放按同样方式解析引擎，但直接经注册表流式合成，因为音色与厂商请求体由客户端给出。
+- **角色用哪个引擎说话。** `engineForPersona(persona)` 是唯一的答案：卡上的 `ttsEngine` 只要其 id 仍在注册表中就用它，否则用 `defaults.tts.primary`——卡上写着一个被人删掉的引擎时，它落在全局引擎上，而不是变成静音。`synthesizeVoice` 从同一次 `getSessionPersona(sessionId)` 读出它与卡上的 `voice`，因此同一个角色在哪儿说话都是同一个音色、同一个引擎。卡本身由 persona 包与控制台的人设编辑器写入——本包只读它。
 
 ### 可观测的成功与失败
 
@@ -81,6 +84,7 @@ kind: "package-reference"
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 引擎契约、Edge 引擎、通用 HTTP 引擎、响应归一化、注册表服务与 `initTTS` |
+| [`src/voice.ts`](src/voice.ts) | 音色接缝：`prepareSpokenText`、`synthesizeVoice` 与 `engineForPersona`——网关的语音回复与 TTS 路由共同调用的那一份引擎 + 音色解析 |
 
 ### 两个引擎
 
@@ -106,13 +110,14 @@ kind: "package-reference"
 - [`providers/index.ts`](../../providers/providers/src/index.ts)——注册表遍历的合并 provider 视图，以及每次调用读取的密钥。
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts)——`Model` 行（`input`、`url`）与 `defaults.tts.primary` 配置字段。
 - [`packages/client/runtime/src/apis/tts.ts`](../../client/runtime/src/apis/tts.ts)——发送文本并播放返回流的客户端。
+- [`plugins/lucky-gateway/src/media.ts`](../../../plugins/lucky-gateway/src/media.ts)——投递前扫描回复中的媒体引用的地方。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-无——没有提示词表面。合成由客户端驱动，没有任何工具把注册表暴露给模型。
+无——没有提示词表面。合成由客户端与网关驱动，没有任何工具把注册表暴露给模型。
 
 #### KV Cache 影响
 
@@ -125,6 +130,7 @@ kind: "package-reference"
 这些限制界定了注册表何时不适用或需要运维上的留意。它们是当前的包约束，不是任务清单。
 
 - **引擎列表恰好就是 provider 存储的 TTS 行**——没有独立的音色目录，也无法注册一次性音色，因此不在存储里的 provider 无法被朗读。
+- **卡比它指名的引擎活得久**——删掉某个 engine 后，选过它的每张卡都留着那个 id，下一次合成会静默回退到 `defaults.tts.primary`；控制台的人设编辑器会一直显示这个失效 id，直到有人改它。音色同样没人校验：引擎拒绝的 id 会让合成失败，而它报告出来的是"没有音频"，而不是"音色不对"。
 - **`url` 在构造时捕获**——原地修改模型端点需要重建；只有密钥是每次调用重新读取。
 - **通用引擎的输出一律被路由标为 MP3**——响应无论 provider 实际返回什么格式都设置 `Content-Type: audio/mpeg`，因此提供其他音频格式的 provider 会被标错。
 - **Edge TTS 未固定版本**——它跟随该库当前的公开端点与格式，端点变化时没有兜底。
@@ -142,5 +148,6 @@ kind: "package-reference"
 - 注册表由配置派生，因此排查音色问题最省力的办法是先读合并 provider 视图：模型行的 `input` 是否含 `tts`、是否有 `url`，以及 provider 密钥能否解析。
 - 客户端的预设附加项按设计原样穿过请求体；新的厂商怪癖属于客户端的预设，而不是这里的分厂商分支。
 - `initTTS` 位于 serve 路径而不是某个启动阶段，因为没有监听者的注册表对谁都没用——请让它远离 dsh 命令头。
+- 音色接缝存在的意义是让语音产出方调用一个函数，而不是直接调注册表：`synthesizeVoice` 正是网关语音回复所走的路径，第二个产出方应当加入这条路径，而不是自己重新解析引擎与音色。
 
 </details>

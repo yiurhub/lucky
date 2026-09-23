@@ -664,6 +664,18 @@ export function PlatformForm({
             onChange={(v) => { patchCurrent({ autoTts: v }) }}
             label="语音回复语音（收到语音消息时用语音答）"
           />
+          <Toggle
+            checked={current.sttEnabled}
+            onChange={(v) => { patchCurrent({ sttEnabled: v }) }}
+            label="转写语音消息（让 agent 读到内容，而不是收到一个占位）"
+          />
+          {current.sttEnabled && (
+            <Toggle
+              checked={current.sttEchoTranscripts}
+              onChange={(v) => { patchCurrent({ sttEchoTranscripts: v }) }}
+              label="把转写结果回显到聊天里"
+            />
+          )}
           {current.typingIndicator && (
             <label className={m('gw-field')}>
               <span className={m('gw-field-label')}>输入中状态文案（可选）</span>

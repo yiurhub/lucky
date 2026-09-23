@@ -26,7 +26,7 @@ The MCP family connects lucky's agents to external Model Context Protocol server
 |---|---|---|
 | [`mcp/`](mcp/README.md) | Config store (`mcp.json` + `config.json` `mcpServers`), mount-spec translation, HTTP reachability probe, OAuth 2.1 flow, and the read model the settings panel paints from | — (plain module) |
 | [`@lucky/dsh-mcp`](../../plugins/lucky-mcp/src/index.ts) | dsh plugin: mounts one `@deepseek-ai/dsh-mcp-client` row per server, serializes the reconcile chain, and serves snapshots | provides `luckyMcp` |
-| [`@lucky/dsh-tool-mcp`](../../plugins/lucky-tool-mcp/src/index.ts) | dsh plugin: registers the `mcp_auth` tool (a dsh-shipped definition keeps the slot) | registers on `ctx.tools` |
+| [`@lucky/dsh-tools`](../../plugins/lucky-tools/src/mcp.ts) | dsh plugin: registers the `mcp_auth` tool (a dsh-shipped definition keeps the slot) | registers on `ctx.tools` |
 
 -----
 

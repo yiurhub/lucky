@@ -26,7 +26,7 @@ MCP 家族把 lucky 的 agent 连到外部的 Model Context Protocol 服务器�
 |---|---|---|
 | [`mcp/`](mcp/README.zh.md) | 配置存储（`mcp.json` + `config.json` 的 `mcpServers`）、挂载 spec 翻译、HTTP 连通性探针、OAuth 2.1 流程，以及设置面板据以绘制的读模型 | ——（纯模块） |
 | [`@lucky/dsh-mcp`](../../plugins/lucky-mcp/src/index.ts) | dsh 插件：每个服务器挂载一个 `@deepseek-ai/dsh-mcp-client` 行，串行化收敛链，并提供快照 | 提供 `luckyMcp` |
-| [`@lucky/dsh-tool-mcp`](../../plugins/lucky-tool-mcp/src/index.ts) | dsh 插件：注册 `mcp_auth` 工具（已被 dsh 自带定义占用的槽位保持不动） | 注册到 `ctx.tools` |
+| [`@lucky/dsh-tools`](../../plugins/lucky-tools/src/mcp.ts) | dsh 插件：注册 `mcp_auth` 工具（已被 dsh 自带定义占用的槽位保持不动） | 注册到 `ctx.tools` |
 
 -----
 

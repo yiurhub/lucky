@@ -42,6 +42,9 @@ export const SettingsSchema = z
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
+    // Shortest sentence the queue speaks on its own; a shorter one rides with
+    // the next. 1 restores splitting at every boundary.
+    ttsMinSegmentChars: z.number().int().min(1).default(TTS_DEFAULTS.ttsMinSegmentChars),
     // TTS preferences live on the renderer side now. The schema
     // accepts a list + active id; on first run (no saved file) the
     // list is empty and the migration in `loadSettings()` seeds

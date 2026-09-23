@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import { defineTool, ToolMeta, type LuckyTool } from '@lucky/tools'
 import type { StageController } from './stage-types.js'
 
@@ -29,7 +28,10 @@ const EXECUTED_CLIENT_SIDE = 'executed client-side by the Live2D renderer'
 export const live2d_expression = ToolMeta({ displayKeys: ['name'] })(
   defineTool(
     (args) => {
-      stage?.setExpression(args.name, { mode: args.mode })
+      // dsh's parameter DSL carries `enum` as a validation constraint, not as a
+      // literal type: the value is checked against the two modes before the
+      // body runs, and anything else falls back to the declared default.
+      stage?.setExpression(args.name, { mode: args.mode === 'stack' ? 'stack' : 'replace' })
       return Promise.resolve(`${args.name}: ${EXECUTED_CLIENT_SIDE}`)
     },
     {
@@ -42,22 +44,24 @@ export const live2d_expression = ToolMeta({ displayKeys: ['name'] })(
         'use this for additive looks that should coexist (e.g. hide the left ponytail AND the ' +
         'right ponytail). Stacked expressions accumulate per the model file Blend rules ' +
         '(Add / Multiply / Overwrite). Call `live2d_expression_stack_control` to clear the stack.',
-      schema: z.object({
-        name: z
-          .string()
-          .describe(
+      parameters: {
+        name: {
+          type: 'string',
+          required: true,
+          description:
             "The expression name to switch to. Must be one of the avatar's registered " +
-              'expressions (any category in the persona’s expression registry).',
-          ),
-        mode: z
-          .enum(['replace', 'stack'])
-          .default('replace')
-          .describe(
+            'expressions (any category in the persona’s expression registry).',
+        },
+        mode: {
+          type: 'string',
+          enum: ['replace', 'stack'],
+          default: 'replace',
+          description:
             '`replace` (default): swap to the named expression, fading out the previous one. ' +
-              '`stack`: add on top of the current expression(s) without fading them out — ' +
-              'useful for additive looks that should coexist.',
-          ),
-      }),
+            '`stack`: add on top of the current expression(s) without fading them out — ' +
+            'useful for additive looks that should coexist.',
+        },
+      },
     },
   ),
 )
@@ -77,13 +81,15 @@ export const live2d_expression_stack_control = ToolMeta({ displayKeys: ['action'
         "action='restore' undoes the most recent `mode='stack'` call — removes the expression " +
         'added last while keeping everything it was stacked on. No-op when there’s nothing ' +
         'to undo or reset.',
-      schema: z.object({
-        action: z
-          .enum(['reset', 'restore'])
-          .describe(
+      parameters: {
+        action: {
+          type: 'string',
+          enum: ['reset', 'restore'],
+          required: true,
+          description:
             "What to do with the stack: 'reset' empties the whole stack, 'restore' undoes " + 'the last stack addition.',
-          ),
-      }),
+        },
+      },
     },
   ),
 )
@@ -103,21 +109,23 @@ export const live2d_set_param = ToolMeta({ displayKeys: ['id'] })(
         'Parameter IDs are model-defined — the runtime silences unknown IDs. Prefer live2d_expression ' +
         'for any change that already has a registered .exp3.json, since expressions auto-restore the ' +
         'parameter when stacked expressions are reset.',
-      schema: z.object({
-        id: z
-          .string()
-          .describe(
+      parameters: {
+        id: {
+          type: 'string',
+          required: true,
+          description:
             'The Cubism parameter id to write. Must exist in the loaded model — ' +
-              "the loaded model's own `cdi3.json` lists every available id for reference.",
-          ),
-        value: z
-          .number()
-          .describe(
+            "the loaded model's own `cdi3.json` lists every available id for reference.",
+        },
+        value: {
+          type: 'number',
+          required: true,
+          description:
             "The numeric value to set (clamped to the parameter's min/max range). " +
-              'Most Cubism params are normalised 0..1; some are angles in radians — ' +
-              'check the loaded .cdi3.json for the model’s own min/max and unit.',
-          ),
-      }),
+            'Most Cubism params are normalised 0..1; some are angles in radians — ' +
+            'check the loaded .cdi3.json for the model’s own min/max and unit.',
+        },
+      },
     },
   ),
 )
@@ -135,15 +143,16 @@ export const play_motion = ToolMeta({ displayKeys: ['group'] })(
         'avatar actively reacts to the conversation rhythm. Motion group names are model-defined; ' +
         'an unknown group is silently ignored and does not disrupt other animations. Use this when ' +
         'the avatar should make a deliberate gesture (greeting, nod, etc.).',
-      schema: z.object({
-        group: z
-          .string()
-          .describe(
+      parameters: {
+        group: {
+          type: 'string',
+          required: true,
+          description:
             "Model-defined motion group name. Groups are whatever the avatar's own " +
-              'bundled animation resources declare — the runtime looks each name up ' +
-              'against the model file and silently ignores anything it does not find.',
-          ),
-      }),
+            'bundled animation resources declare — the runtime looks each name up ' +
+            'against the model file and silently ignores anything it does not find.',
+        },
+      },
     },
   ),
 )

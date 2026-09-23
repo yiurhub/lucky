@@ -13,8 +13,28 @@ const run = promisify(execFile)
 /** Image extensions delivered as raster media; other file extensions ride
  *  document upload where the platform supports it. */
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i
-const FILE_EXT = /\.(png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ya?ml|zip|xlsx?|docx?|pptx?|log)$/i
+/** Deliverable extensions, as one alternation: the bare-path filter and the
+ *  MEDIA tag's end anchor must agree (hermes MEDIA_DELIVERY_EXTS, base.py:1196). */
+const FILE_EXT_ALT = 'png|jpe?g|gif|webp|bmp|tiff|svg|mp4|mov|avi|mkv|webm|3gp|mp3|m2a|wav|ogg|opus|m4a|flac'
+  + '|pdf|docx?|odt|rtf|txt|md|epub|xlsx?|ods|csv|tsv|json|xml|ya?ml|kmz|kml|geojson|gpx|pptx?|odp|key'
+  + '|zip|tar|gz|tgz|bz2|xz|7z|rar|apk|ipa|html?'
+const FILE_EXT = new RegExp(`\\.(${FILE_EXT_ALT})$`, 'i')
 const IMAGE_URL = /^https?:\/\/\S+$/i
+/** Hermes _MEDIA_CJK_TERMINATORS (base.py:1233): a full-width mark ends a MEDIA
+ *  path the way the ASCII terminator set does. */
+const MEDIA_CJK_TERMINATORS = '（）〈〉《》：，。；！？、“”‘’【】'
+/** Hermes MEDIA_TAG_CLEANUP_RE (base.py:1235): `MEDIA:<path>` behind up to three
+ *  quote/emphasis markers, the path quoted — backtick, double or single — or
+ *  anchored `~/`, `/` or a drive letter, ended by the terminator set above or
+ *  the next glued `MEDIA:`. */
+const MEDIA_TAG = new RegExp(
+  '[`"\'*_]{0,3}MEDIA:\\s*('
+  + '`[^`\\n]+?`|"[^"\\n]+?"|\'[^\'\\n]+?\''
+  + '|(?:~/|/|[A-Za-z]:[/\\\\])\\S+?(?:[^\\S\\n]+\\S+?)*?\\.(?:' + FILE_EXT_ALT + '))'
+  + `(?=[\\s\`"'*_,;:)\\]}\\[${MEDIA_CJK_TERMINATORS}]|MEDIA:|\\.(?:\\s|$)|$)`
+  + '[`"\'*_]{0,3}\\.?',
+  'gi',
+)
 /** Upper bound for one media byte payload (platform API comfort). */
 export const MAX_MEDIA_BYTES = 8 * 1024 * 1024
 /** Hermes base.py:43-48 — the ext sets that partition outbound media into
@@ -58,6 +78,14 @@ export interface OutboundMedia {
   asDocument?: boolean
 }
 
+/** Hermes _normalize_media_tag_path (base.py:1307): drop a wrapping backtick or
+ *  quote pair, then leading quotes and trailing sentence punctuation. */
+function normalizeMediaTagPath(raw: string): string {
+  let path = raw.trim()
+  if (/^([`"'])[\s\S]*\1$/.test(path)) path = path.slice(1, -1).trim()
+  return path.replace(/^[`"']+/, '').replace(/[`"',.;:)}\]]+$/, '')
+}
+
 /** Extract media references from reply text: markdown image syntax first,
  *  then bare image/file URLs and local paths left in the remaining prose.
  *  Routing markers ([[audio_as_voice]], [[as_document]]) never render —
@@ -71,6 +99,14 @@ export function extractOutboundMedia(text: string): { media: OutboundMedia[]; re
     media.push({ source: src, isImage: IMAGE_EXT.test(src) || IMAGE_URL.test(src), isVoice, asDocument })
     return ''
   })
+  rest = rest.replace(MEDIA_TAG, (whole, path: string) => {
+    // base.py:1235 — the tag is a directive, not prose: a deliverable path is
+    // consumed, an unknown extension survives for the bare-path pass (#34517).
+    const src = normalizeMediaTagPath(path)
+    if (!FILE_EXT.test(src)) return whole
+    if (!media.some(m => m.source === src)) media.push({ source: src, isImage: IMAGE_EXT.test(src), isVoice, asDocument })
+    return ''
+  })
   rest = rest.replace(/(^|[\s(`])(\S+)/g, (whole, lead: string, token: string) => {
     const bare = token.replace(/^[<"']|[>)"',.]+$/g, '')
     if (!FILE_EXT.test(bare) || !/^(https?:\/\/|[A-Za-z]:[\\/]|\/|~\/)/.test(bare)) return whole
@@ -81,26 +117,32 @@ export function extractOutboundMedia(text: string): { media: OutboundMedia[]; re
   return { media, remainder: rest }
 }
 
-/** Ogg/Opus transcode of in-memory media, for an adapter that needs the
- *  bubble format and holds bytes rather than a path (feishu plays Opus only,
- *  telegram's voice sender accepts it alone). Null when ffmpeg is missing or
- *  the run fails — the caller then sends the original format. */
-export async function transcodeBytesToOggOpus(bytes: Uint8Array, ext: string): Promise<Buffer | null> {
+/** One ffmpeg conversion over bytes that are not a file: temp file in, temp
+ *  file out, both cleaned up. Null when ffmpeg is missing or the run fails —
+ *  every caller then keeps what it already had rather than losing the clip. */
+export async function ffmpegBytes(bytes: Uint8Array, ext: string, args: string[], outExt: string): Promise<Buffer | null> {
   const stem = join(tmpdir(), `lucky_voice_${Date.now()}_${Math.random().toString(36).slice(2)}`)
   const input = `${stem}${ext || '.bin'}`
-  const out = `${stem}.ogg`
+  const out = `${stem}${outExt}`
   try {
     await writeFile(input, bytes)
-    // base.py:64 transcode_to_ogg_opus, voip-tuned for a native voice bubble.
-    await run('ffmpeg', ['-v', 'error', '-y', '-i', input,
-      '-acodec', 'libopus', '-ac', '1', '-b:a', '32k', '-vbr', 'on',
-      '-application', 'voip', '-compression_level', '10', '-f', 'ogg', out], { timeout: 60_000 })
+    await run('ffmpeg', ['-v', 'error', '-y', '-i', input, ...args, out], { timeout: 60_000 })
     return await readFile(out)
   } catch {
     return null
   } finally {
     await Promise.all([unlink(input).catch(() => undefined), unlink(out).catch(() => undefined)])
   }
+}
+
+/** Ogg/Opus transcode of in-memory media, for an adapter that needs the
+ *  bubble format and holds bytes rather than a path (feishu plays Opus only,
+ *  telegram's voice sender accepts it alone). Null when ffmpeg is missing or
+ *  the run fails — the caller then sends the original format. */
+export async function transcodeBytesToOggOpus(bytes: Uint8Array, ext: string): Promise<Buffer | null> {
+  // base.py:64 transcode_to_ogg_opus, voip-tuned for a native voice bubble.
+  return ffmpegBytes(bytes, ext, ['-acodec', 'libopus', '-ac', '1', '-b:a', '32k', '-vbr', 'on',
+    '-application', 'voip', '-compression_level', '10', '-f', 'ogg'], '.ogg')
 }
 
 /** Resolve a media source to bytes: a Buffer as-is, a string fetched (an
@@ -123,6 +165,40 @@ export async function loadOutboundMedia(item: OutboundMedia): Promise<Buffer | u
   } catch {
     return undefined
   }
+}
+
+/** Media the reply text may ride as a caption (hermes `_CAPTIONABLE_EXTS`,
+ *  send_message_senders.py:21): raster, video and documents. A voice or audio
+ *  note is excluded — a caption on a voice bubble reads as a separate label. */
+const CAPTIONABLE_EXT =
+  /\.(png|jpe?g|gif|webp|bmp|mp4|mov|avi|mkv|webm|3gp|pdf|docx?|txt|md|csv|xlsx?|zip)$/i
+/** Native caption caps in characters (send_message_senders.py:23): Telegram
+ *  holds a photo or video caption to 1024, and one conservative ceiling covers
+ *  the rest. */
+export const TELEGRAM_CAPTION_LIMIT = 1024
+export const DEFAULT_CAPTION_LIMIT = 4096
+
+/** Hermes `_media_caption_split` (send_message_senders.py:25): the one place
+ *  that decides whether the reply text rides on the media as its caption.
+ *  A caption only for exactly one captionable file whose text fits the
+ *  platform's cap — with several files, which one the text belongs to is
+ *  ambiguous, so it stays a message of its own. */
+export function mediaCaptionSplit(
+  text: string,
+  media: OutboundMedia[],
+  maxCaptionLen: number,
+): { caption?: string; text: string } {
+  const stripped = text.trim()
+  if (
+    !stripped ||
+    media.length !== 1 ||
+    stripped.length > maxCaptionLen ||
+    media[0]?.isVoice === true ||
+    !CAPTIONABLE_EXT.test(media[0]?.source ?? '')
+  ) {
+    return { text }
+  }
+  return { caption: stripped, text: '' }
 }
 
 /** Prompt-facing text for attachments that never entered the conversation as

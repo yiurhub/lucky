@@ -695,12 +695,11 @@ export default function App(): React.JSX.Element {
     const offs = LIVE2D_TOOLS.flatMap(tool => [
       bus.on(`client-tool:${tool.name}`, (payload) => {
         const p = payload as { input?: unknown } | undefined
-        // The forwarded args are validated with the tool's own schema, the
-        // same one the host projected for the model. Contained here — a
-        // rejected body must not take the SSE frame loop down with it.
-        const parsed = tool.schema.safeParse(p?.input)
-        if (!parsed.success) return
-        void tool.invoke(parsed.data).catch((error: unknown) => {
+        // The args arrive already validated: the host ran them through the
+        // same dsh gate that guards every tool call before it emitted this
+        // frame. The catch is containment — a failed body must not take the
+        // SSE frame loop down with it.
+        void tool.invoke(p?.input as never).catch((error: unknown) => {
           log.warn({ err: error }, `${tool.name} failed`)
         })
       }),
@@ -856,6 +855,24 @@ export default function App(): React.JSX.Element {
       ttsQueue.pushText(t, preset)
     })
   }, [dispatchChat, chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice])
+
+  useEffect(() => {
+    // A turn this window did not drive — the dsh web UI, cron, a platform
+    // bridge — arrives settled rather than streamed, so the backend hands it
+    // over whole. Same queue, same preset, same mouth: this window is the one
+    // that speaks, and it only hears about turns of the session it follows.
+    const speak = (_event: string, payload: unknown): void => {
+      const text = (payload as { text?: unknown } | null)?.text
+      if (typeof text !== 'string' || !text.trim()) return
+      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
+      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
+      if (!preset) return
+      ttsQueue.pushText(text, preset)
+      ttsQueue.flush(preset)
+    }
+    registerHandler('tts.speak', speak)
+    return () => { registerHandler('tts.speak', null) }
+  }, [chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice])
 
   useEffect(() => {
     // Mid-stream bubble boundary: freeze the current bubble's text (no drop,

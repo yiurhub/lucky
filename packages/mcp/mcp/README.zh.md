@@ -70,7 +70,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 - **推送/拉取桥。** `loadExternalMcpTools()`、`refreshMcpServers()`、`connectServer(id)`、`disconnectServer(id)`、`cleanupMcpClients()`，以及读模型用的 `snapshotExternalServers()`。
 - **比挂载更长命的凭据。** `oauthAuthorization(serverName)` 解析出当前可用的 `Bearer` 值（顺带就地刷新过期令牌）；`startMcpAuth(id)` / `triggerMcpAuth(serverName)` 运行交互式流程。
 - **探针。** `@lucky/mcp/probe.js` 的 `probeRemoteMcp(url, headers)` —— 一次 `initialize` 往返，被分类为成功、超时、HTTP 状态、`needsAuth`（401/403）或应答畸形。
-- **工具。** `@lucky/mcp/mcp-auth.tool.js` 的 `mcpAuthTool`，由 `@lucky/dsh-tool-mcp` 注册到 `ctx.tools`。
+- **工具。** `@lucky/mcp/mcp-auth.tool.js` 的 `mcpAuthTool`，由 `@lucky/dsh-tools` 插件的 `src/mcp.ts` 注册到 `ctx.tools`。
 - **路由共用的辅助函数。** `isHttpUrlCommand`、`winResolveCommand`、`needsAuthServers`、`isNeedsAuth`。
 
 ### 可观测的成功与失败
@@ -133,7 +133,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 包级契约不够用时，读这些。
 
 - [`plugins/lucky-mcp`](../../../plugins/lucky-mcp/src/index.ts) —— dsh 侧的 `luckyMcp` 服务：挂载集合、串行化收敛链，以及填充每份快照的工具名扫描。
-- [`plugins/lucky-tool-mcp`](../../../plugins/lucky-tool-mcp/src/index.ts) —— `mcp_auth` 在 `ctx.tools` 上的注册。
+- [`plugins/lucky-tools/src/mcp.ts`](../../../plugins/lucky-tools/src/mcp.ts) —— `mcp_auth` 在 `ctx.tools` 上的注册。
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) —— `McpServerSpec`，本包 spec 所依据校验的 Zod 联合类型。
 - [mcp 领域 README](../README.md) —— 家族地图。
 - [`@lucky/registry`](../../registry/registry/src/index.ts) —— MCP 目录与注册表搜索，为面板的安装流程供料。

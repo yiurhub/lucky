@@ -1,6 +1,6 @@
 ---
 name: lucky-gateway
-description: Send a message to a chat platform (QQ, Feishu, Telegram, Discord, WeCom, DingTalk, Weixin, webhook) through the configured gateway instances, and read what they are doing. Use when the user asks you to message someone on a platform, to push a notification, a file, or a voice message to a chat, to check whether a bot is connected, or to reconnect or rebind one.
+description: Send a message to a chat platform (QQ, Feishu, Telegram, Discord, WeCom, DingTalk, Weixin, webhook) through the configured gateway instances, and read what they are doing. Use when the user asks you to message someone on a platform, to push a notification, a file, or a voice message to a chat, to put a Discord bot into a voice channel and have it speak there, to check whether a bot is connected, or to reconnect or rebind one.
 ---
 
 # Gateway
@@ -52,14 +52,17 @@ the instance's state before retrying, and tell the user rather than looping.
 
 ### Pictures and files
 
-Put the reference on its own line in `text` — a Markdown image, or a bare path
-or URL — and it is delivered as media where the adapter supports it, with the
-rest of the text as its caption:
+Put the reference on its own line in `text` — a `MEDIA:<path>` tag (hermes'
+own form), a Markdown image, or a bare path or URL — and it is delivered as
+media where the adapter supports it. The text rides as that media's caption
+when the message references exactly one captionable file (a picture, a video or
+a document — never a voice note) and it fits the platform's caption cap;
+otherwise it goes out as its own message:
 
 ```
 curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send \
   -H 'Content-Type: application/json' \
-  -d '{"text":"今天的图表 ![chart](https://example.com/chart.png)"}'
+  -d '{"text":"今天的图表\nMEDIA:C:\\Users\\me\\chart.png"}'
 ```
 
 Sources the backend resolves: an `http(s)://` URL it fetches, or a **local
@@ -82,32 +85,55 @@ not an error.
 
 ### Speaking a message
 
-Send `tts` instead of (or beside) `text` and the backend synthesizes it as a
-voice message — the active TTS engine from the settings console, speaking in
-the voice on the session's character card — and delivers it ahead of any
-text:
+There is no "speak this text" switch on the send call, and no tool that
+synthesizes one: speech is a property of the conversation, not of a single
+message. A chat that wants voice gets it through `/voice` below — the reply
+itself is synthesized, in the session character card's voice, through the
+engine active in the settings console. An instance sitting in a Discord voice
+channel speaks there instead of sending the audio, the same synthesis either
+way.
+
+An audio file you already have is ordinary media: send its reference the way
+any other file goes out, and the `.ogg`/`.mp3`/… extension routes it to the
+platform's voice sender as a native voice message.
+
+### Voice replies — the `/voice` command
+
+Whoever talks to an instance can type `/voice` in the chat. It never reaches the
+model: the command runs on its own and its answer comes back as the reply.
 
 ```
-curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send   -H 'Content-Type: application/json'   -d '{"tts":"今晚八点开会，记得准时。","text":"顺便 reminder"}'
+/voice on      answer voice messages with voice
+/voice tts     speak every reply, voice message or not
+/voice off     text only
+/voice status  which mode is in force
+/voice channel join the voice channel the sender is in (Discord)
+/voice leave   disconnect from the voice channel
+/voice         no argument: toggles on and off
 ```
 
-`tts` is the words to speak (plain prose — markup is stripped before
-synthesis); `text` rides along as the voice message's caption or follow-up,
-and may be omitted. A `502` naming the synthesis means no engine is
-configured or the persona has no voice — say that to the user; the message
-did not go out. This is the proactive half; the reactive half (answering a
-voice message in voice) is the per-instance switch below.
+The mode belongs to the chat it is typed in, so two chats one bot serves keep
+separate modes; it is stored in `gateway.json` as that instance's `voice_modes`.
+A chat with no mode of its own follows the instance's `auto_tts` switch — the
+「语音回复语音」 toggle in the console — which is the same as `/voice on` but only
+ever answers a voice message.
 
-### Voice replies
+`/voice channel` is only on Discord, and it is the sender who has to be in a
+voice channel first — tell them that rather than trying to join an empty one.
+While the bot is in a channel its spoken replies are played into the channel
+instead of sent as voice messages, and the text reply still arrives in the chat.
+It leaves on `/voice leave`, when the instance's gateway reconnects, or by
+itself after the configured inactivity timeout; a chat set to `/voice off` keeps
+it in the channel instead. Nothing about this is audible to you: lucky has no
+speech-to-text, so you never hear what is said in the channel, and the bot's own
+replies are played silently from your side — say what was sent, not what was
+"said in the call".
 
-An instance can answer a voice message with a voice message. Turn it on per
-instance — `auto_tts` in `gateway.json`, or the 「语音回复语音」 switch in the
-console — and it is off until you do. Once on, a voice message that arrives is
-answered by synthesizing the reply through lucky's own TTS: the active engine
-from the settings console, speaking in the voice on the session's character
-card. The text still goes out alongside, except on Telegram, where the whole
-reply rides as the voice message's caption when it fits. A synthesis that fails,
-or a character with no voice set, leaves the reply as ordinary text.
+A spoken reply is synthesized through lucky's own TTS: the active engine from
+the settings console, speaking in the voice on the session's character card.
+The text still goes out alongside, except on Telegram, where the whole reply
+rides as the voice message's caption when it fits. A synthesis that fails, or a
+character with no voice set, leaves the reply as ordinary text.
 
 A long reply is split at paragraph boundaries and delivered as successive
 messages, each carrying an `(i/n)` tail, so one call may produce several. Do not
@@ -115,11 +141,21 @@ pre-split your own text and do not add your own numbering — the split does it.
 
 ## What arrives from a chat
 
-A picture a user sends reaches you as a real image you can look at. Voice
-notes, videos and other files do not: they arrive as a one-line note in the
-message (`[voice: name]`, `[file: report.pdf]`), sometimes with a link. That
-is the platform's media as lucky can admit it — say so when asked, rather
-than claiming to have heard or watched something you only saw named.
+A picture a user sends reaches you as a real image you can look at, and a voice
+note reaches you as its transcript in quoted lines above the rest of the
+message — the gateway transcribes them with the same offline recognizer the
+desktop's dictation uses. A clip nothing could turn into words (silence, an
+audio format this machine cannot decode, or transcription switched off for the
+instance) arrives as a bracketed note instead: either
+`[voice message could not be transcribed automatically]` or, when the
+recognizer heard nothing at all, a note telling you so and asking the sender to
+resend. Treat a transcript as what they said, and never answer as if you had
+heard the audio itself.
+
+Videos and other files do not reach you: they arrive as a one-line note
+(`[video: clip.mp4]`, `[file: report.pdf]`), sometimes with a link. That is the
+platform's media as lucky can admit it — say so when asked, rather than
+claiming to have watched something you only saw named.
 
 ## Operational moves
 

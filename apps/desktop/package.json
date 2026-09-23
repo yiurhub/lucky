@@ -31,6 +31,7 @@
     "@lucky/assets": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@lucky/settings": "workspace:*",
+    "@lucky/stt": "workspace:*",
     "@lucky/ui-theme": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "electron-updater": "^6.8.9",

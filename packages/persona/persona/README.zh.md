@@ -49,8 +49,9 @@ dsh 插件行来自 bundle patch：
 ### persona 提供的能力
 
 - **角色存储。** `DEFAULT_PERSONA`、`ensureDefaultPersona()`、`writePersona(persona)`、`listPersonas()`、`getPersona(id)`。
+- **角色用什么声音说话。** 卡上带着两半：`voice`（交给引擎的 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。`@lucky/tts` 的 `synthesizeVoice` 从卡上读这一对，TTS 路由为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
 - **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`listPersonaBindings()`。
-- **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tool-persona` 注册到 `ctx.tools`。
+- **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tools` 插件的 `src/persona.ts` 注册到 `ctx.tools`。
 
 ### 可观测的成功与失败
 
@@ -99,7 +100,7 @@ dsh 插件行来自 bundle patch：
 ## 延伸阅读
 
 - [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) —— `lucky:persona` 与 `lucky:persona-prompt` 段落、人格变量，以及保持角色卡最新的监听器。
-- [`plugins/lucky-tool-persona`](../../../plugins/lucky-tool-persona/src/index.ts) —— `edit_persona` 在 `ctx.tools` 上的注册，含待处理调用卡的提示。
+- [`plugins/lucky-tools/src/persona.ts`](../../../plugins/lucky-tools/src/persona.ts) —— `edit_persona` 在 `ctx.tools` 上的注册；它画出的待处理调用卡提示来自 `@lucky/tools`。
 - [`@lucky/api-server`](../../api/server/src/routes/org/persona.ts) —— 人格生命周期路由，含头像的读写。
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) —— `Persona`、`PersonaCard`、`Live2DConfig` 与 `ClickAction`。
 - [persona 领域 README](../README.md) —— 家族地图。
@@ -141,7 +142,7 @@ dsh 插件行来自 bundle patch：
 
 #### 模型看到什么
 
-`edit_persona` 接收 `name`、`character`、`traits`、`voice`、`emotionVector` 的任意子集；省略的字段保持不动，结果会说明人格名与被改动的字段。会话没有人格时它报错，且它无法触碰 `live2d_config`。
+`edit_persona` 接收 `name`、`character`、`traits`、`voice`、`ttsEngine`、`emotionVector` 的任意子集；省略的字段保持不动，结果会说明人格名与被改动的字段。会话没有人格时它报错，且它无法触碰 `live2d_config`。
 
 #### Token 影响
 
@@ -171,6 +172,6 @@ dsh 插件行来自 bundle patch：
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>
 
-本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。`@lucky/dsh-persona` 以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它崩溃；`@lucky/dsh-tool-persona` 则是静态 import。
+本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。`@lucky/dsh-persona` 以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它崩溃；`@lucky/dsh-tools` 中注册该工具的模块（`src/persona.ts`）则是静态 import。
 
 </details>

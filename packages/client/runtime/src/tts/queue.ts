@@ -2,19 +2,22 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // TTS streaming queue — owns the single AudioContext playback path so
 // multiple TTS requests can never overlap.
 //
-// One queue, one AudioContext, one AudioBufferSourceNode at a time. As
-// tokens stream in, the queue slices complete sentences and plays them
-// sequentially. `reset()` (called on a new user turn) stops the in-flight
-// source, clears pending segments, AND bumps a generation counter so any
+// One queue, one AudioContext, one segment at a time. As tokens stream in,
+// the queue slices complete sentences and plays them sequentially — an MP3
+// segment decoded chunk by chunk while it still arrives, anything else
+// buffered whole. `reset()` (called on a new user turn) stops the segment's
+// audio, clears pending segments, AND bumps a generation counter so any
 // in-flight `play()` that just finished loading its audio bails out
 // before scheduling playback — what guarantees no overlap.
 //
 // AudioContext is created lazily on first use; environments without Web
 // Audio (tests, headless) skip playback.
 
-import { tts, readTTSStream } from '@lucky/client-runtime/core/api-client.js'
+import { tts, readTTSStream, type TTSStream } from '@lucky/client-runtime/core/api-client.js'
+import { parseMp3Format, type Mp3Format } from './mp3.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { TOAST_DURATION_ERROR_MS } from '@lucky/client-runtime/core/config.js'
+import { getChatSnapshot } from '@lucky/client-runtime/stores/chat-selector.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('tts')
@@ -32,9 +35,42 @@ const MAX_TAIL_CHARS = 64
  *  source before the new turn's first segment starts (重音 fix). */
 const RESET_SETTLE_MS = 50
 
+/** Interruption latch — hermes `tools/tts_streaming.py:44`: a barge-in on a
+ *  spoken reply marks it, the next turn's send takes it and prepends this note
+ *  to the model-bound message (API-call local, never persisted). The TTL keeps
+ *  a stale barge from annotating an unrelated message minutes later. */
+export const SPEECH_INTERRUPTED_NOTE =
+  '[Note: the user interrupted your previous spoken reply before it finished.]'
+const INTERRUPT_TTL_MS = 120_000
+let interruptedAt: number | null = null
+
+/** Pop the latch; true when a barge-in happened within the TTL. */
+export function takeSpeechInterrupted(): boolean {
+  const at = interruptedAt
+  interruptedAt = null
+  return at !== null && Date.now() - at < INTERRUPT_TTL_MS
+}
+
 interface Segment {
   text: string
   preset: Record<string, unknown>
+}
+
+/** One segment's audio: a whole decoded buffer (a cache hit, or a response
+ *  that is not an MP3 stream), or the MP3 stream itself with its first chunk
+ *  already read — the format lives in that chunk's frame header. */
+type SegmentAudio =
+  | { kind: 'buffer'; buffer: AudioBuffer }
+  | { kind: 'stream'; stream: ReadableStream<Uint8Array>; head: Uint8Array; format: Mp3Format }
+
+/** One segment's playback: a single gain node every source of the segment
+ *  connects through, the sources still scheduled, and the decoder feeding a
+ *  streamed segment. A segment owns these rather than one `current` source —
+ *  a streamed sentence is many sources started as its frames decode. */
+interface Voice {
+  gain: GainNode
+  sources: AudioBufferSourceNode[]
+  decoder: AudioDecoder | null
 }
 
 interface LipSyncHandle {
@@ -58,7 +94,9 @@ const CACHE_MAX = 200
 class TTSQueue {
   private pending: Segment[] = []
   private tail = ''
-  private current: AudioBufferSourceNode | null = null
+  /** The segment playing right now (null when the queue is between
+   *  segments) — what reset() stops. */
+  private voice: Voice | null = null
   /** Bumped on every `reset()`. Each play() captures the current
    *  generation and bails out if it changed during the load — this is
    *  what makes reset() race-free against an in-flight TTS fetch. */
@@ -84,8 +122,12 @@ class TTSQueue {
    *  #1 reason `source.start()` throws and wedges the whole queue. */
   async reset(): Promise<void> {
     this.generation++
-    const old = this.current
-    this.current = null
+    const old = this.voice
+    // A barge-in: the user cut audible speech — a segment playing or segments
+    // still queued. Marked before that state is cleared, and only then; a
+    // reset with nothing audible is just a new turn.
+    if (old !== null || this.pending.length > 0) interruptedAt = Date.now()
+    this.voice = null
     this.pending = []
     this.tail = ''
     this.lip?.setMouthOpen(0)
@@ -95,11 +137,7 @@ class TTSQueue {
       /* no user gesture yet */
     }
     if (!old) return
-    try {
-      old.stop()
-    } catch {
-      /* already stopped or never started */
-    }
+    this.stopVoice(old)
     // Unblock the drain loop now — without this, drain stays stuck in
     // `await playSegment` (draining stays true) and every future
     // pushText/flush early-returns. We can't replace source.onended to
@@ -110,16 +148,35 @@ class TTSQueue {
     await new Promise<void>(resolve => setTimeout(resolve, RESET_SETTLE_MS))
   }
 
+  /** Stop everything one segment has playing: every scheduled source, and the
+   *  decoder still feeding a streamed one. Each source's own `onended` then
+   *  unwinds the segment (its promise resolves), so nothing is left waiting. */
+  private stopVoice(voice: Voice): void {
+    for (const source of voice.sources) {
+      try {
+        source.stop()
+      } catch {
+        /* already stopped, or never started */
+      }
+    }
+    try {
+      voice.decoder?.close()
+    } catch {
+      /* already closed */
+    }
+  }
+
   /** Push streamed text. The queue slices off complete sentences and
    *  enqueues them with the resolved preset. A sentence boundary is any
-   *  of `。！？.!?\n`; the rest stays in the tail until the next push
+   *  of `。！？.!?\n`, but only once the head reaches the user's minimum
+   *  sentence length; the rest stays in the tail until the next push
    *  or `flush()`. Long tails (>= MAX_TAIL_CHARS since the last
    *  boundary) are force-split so a reply that never closes a sentence
    *  still plays. */
   pushText(chunk: string, preset: Record<string, unknown>): void {
     if (!chunk) return
     this.tail += chunk
-    const segs = sliceSentences(this.tail)
+    const segs = sliceSentences(this.tail, getChatSnapshot().ttsMinSegmentChars)
     if (segs.complete.length > 0) {
       this.enqueue(segs.complete, preset)
       this.tail = segs.remainder
@@ -159,9 +216,9 @@ class TTSQueue {
         const seg = this.pending.shift()
         if (seg === undefined) break
         const myGen = this.generation
-        let buf: AudioBuffer
+        let sound: SegmentAudio
         try {
-          buf = await this.loadSegment(seg)
+          sound = await this.loadSegment(seg)
         } catch (e) {
           log.warn({ err: e }, 'segment failed')
           continue
@@ -177,7 +234,7 @@ class TTSQueue {
         // forever, and every future pushText would early-return. That's
         // the bug that makes rapid back-to-back chats go silent.
         try {
-          await this.playSegment(seg, buf, myGen)
+          await this.playSegment(sound, myGen)
         } catch (e) {
           log.warn({ err: e }, 'playSegment failed')
         }
@@ -187,8 +244,11 @@ class TTSQueue {
     }
   }
 
-  private async playSegment(seg: Segment, buf: AudioBuffer | null, gen: number): Promise<void> {
-    if (!buf || this.generation !== gen) return
+  /** Play one segment: a whole buffer as a single source, or an MP3 stream
+   *  decoded as it arrives. Resolves when the audio has played out — or when
+   *  reset() stopped it, which is the same unwind. */
+  private async playSegment(sound: SegmentAudio, gen: number): Promise<void> {
+    if (this.generation !== gen) return
     // Best-effort resume: ctx.state can be 'suspended' before the first
     // user gesture, after the window blurs, or after a long idle. We
     // still create + start the source — source.start() on a suspended
@@ -204,13 +264,15 @@ class TTSQueue {
       if (this.generation !== gen) return
     }
     await new Promise<void>((resolve) => {
-      const source = audio.createBufferSource()
-      source.buffer = buf
       const analyser = audio.createAnalyser()
       analyser.fftSize = LIP_FFT_SIZE
-      source.connect(analyser)
+      // One gain per segment: every source of a streamed segment lands here,
+      // then the analyser (lip-sync, unchanged) and the destination.
+      const gain = audio.createGain()
+      gain.connect(analyser)
       analyser.connect(audio.destination)
-      this.current = source
+      const voice: Voice = { gain, sources: [], decoder: null }
+      this.voice = voice
       this.lip?.onStart?.()
       const data = new Uint8Array(analyser.fftSize)
       let raf = 0
@@ -227,21 +289,36 @@ class TTSQueue {
         raf = requestAnimationFrame(loop)
       }
       loop()
-      // Shared end-of-source cleanup: stops the lip loop, clears
-      // `current` / `playResolve`, fires the onEnd lip callback, then
-      // resolves the await. Used by both the natural onended path and
-      // the source.start failure path so reset() can rely on either
-      // one to unblock the drain loop.
+      // Shared end-of-segment cleanup: stops the lip loop, clears
+      // `voice` / `playResolve`, fires the onEnd lip callback, then resolves
+      // the await. Every ending path runs it — a source's own onended, a start
+      // failure, a decoder failure, reset() — so the drain loop is never left
+      // waiting.
       const finish = (): void => {
         cancelAnimationFrame(raf)
-        if (this.current === source) this.current = null
+        if (this.voice === voice) this.voice = null
         this.lip?.setMouthOpen(0)
         this.lip?.onEnd?.()
         if (this.playResolve === resolve) this.playResolve = null
         resolve()
       }
-      source.onended = finish
       this.playResolve = resolve
+      if (sound.kind === 'stream') {
+        void this.playStream(sound, voice, gen).then(finish, (e: unknown) => {
+          bus.emit('ui:toast', {
+            text: `语音播放失败: ${errorMessage(e)}`,
+            durationMs: TOAST_DURATION_ERROR_MS,
+          })
+          log.warn({ err: e }, 'stream decode failed')
+          finish()
+        })
+        return
+      }
+      const source = audio.createBufferSource()
+      source.buffer = sound.buffer
+      source.connect(gain)
+      voice.sources.push(source)
+      source.onended = finish
       try {
         source.start()
       } catch (e) {
@@ -256,21 +333,123 @@ class TTSQueue {
     })
   }
 
-  private async loadSegment(seg: Segment): Promise<AudioBuffer> {
+  /** Decode one MP3 stream frame by frame and schedule each frame the moment
+   *  it comes out, so speech starts while the sentence is still arriving.
+   *  Chunk boundaries are the network's, not frame boundaries — the decoder is
+   *  expected to carry a frame across them; a codec or rate it refuses
+   *  surfaces as this segment rejecting (the queue logs it, toasts, and moves
+   *  on) rather than as a wedged drain. */
+  private async playStream(
+    sound: Extract<SegmentAudio, { kind: 'stream' }>,
+    voice: Voice,
+    gen: number,
+  ): Promise<void> {
+    const audio = getCtx()
+    let decoderError: unknown
+    // Chunk timestamps are bookkeeping — scheduling reads AudioData.duration
+    // off each decoded frame — but the decoder wants a moving timeline.
+    let fedUs = 0
+    /** When the next frame is due; 0 means "now", for the first one. */
+    let nextStart = 0
+    let lastEnded = Promise.resolve()
+    const decoder = new AudioDecoder({
+      output: (frame) => {
+        // reset() mid-stream: drop the frame instead of scheduling audio for a
+        // turn that is over.
+        if (this.generation !== gen) {
+          frame.close()
+          return
+        }
+        // The frame's own rate is the stream's true rate; the context
+        // resamples a buffer that disagrees with it.
+        const buffer = audio.createBuffer(frame.numberOfChannels, frame.numberOfFrames, frame.sampleRate)
+        for (let ch = 0; ch < frame.numberOfChannels; ch++) {
+          frame.copyTo(buffer.getChannelData(ch), { planeIndex: ch, format: 'f32-planar' })
+        }
+        const at = nextStart === 0 ? audio.currentTime : Math.max(nextStart, audio.currentTime)
+        const source = audio.createBufferSource()
+        source.buffer = buffer
+        source.connect(voice.gain)
+        source.start(at)
+        voice.sources.push(source)
+        lastEnded = new Promise<void>((ended) => {
+          source.onended = () => {
+            // Drop what has played so a long sentence does not accumulate one
+            // dead node per frame.
+            const i = voice.sources.indexOf(source)
+            if (i >= 0) voice.sources.splice(i, 1)
+            ended()
+          }
+        })
+        nextStart = at + frame.duration / 1e6
+        fedUs = frame.timestamp + frame.duration
+        frame.close()
+      },
+      error: (e) => {
+        decoderError = e
+      },
+    })
+    voice.decoder = decoder
+    decoder.configure({
+      codec: 'mp3',
+      sampleRate: sound.format.sampleRate,
+      numberOfChannels: sound.format.channels,
+    })
+    const reader = sound.stream.getReader()
+    try {
+      decoder.decode(new EncodedAudioChunk({ type: 'key', data: sound.head, timestamp: fedUs }))
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (this.generation !== gen) {
+          await reader.cancel().catch(() => undefined)
+          return
+        }
+        decoder.decode(new EncodedAudioChunk({ type: 'key', data: value, timestamp: fedUs }))
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    try {
+      await decoder.flush()
+    } catch (e) {
+      // The decoder's own error names more than flush()'s generic one.
+      throw decoderError ?? e
+    } finally {
+      try {
+        decoder.close()
+      } catch {
+        /* reset() closed it first */
+      }
+    }
+    await lastEnded
+  }
+
+  /** Resolve one segment's audio. A cache hit or a non-MP3 response is
+   *  decoded whole — Web Audio's `decodeAudioData` covers whatever an engine
+   *  returns, and only some of them are MP3; an MP3 response is handed back as
+   *  its stream for the caller to decode as it arrives. */
+  private async loadSegment(seg: Segment): Promise<SegmentAudio> {
     const key = JSON.stringify(seg.preset) + '|' + seg.text
     const cached = cache.get(key)
-    if (cached) return cached
-    let ab: ArrayBuffer
+    if (cached) return { kind: 'buffer', buffer: cached }
     try {
       const stream = await tts(seg.text, seg.preset)
-      ab = await readTTSStream(stream)
-      const buf = await getCtx().decodeAudioData(ab.slice(0))
-      if (cache.size >= CACHE_MAX) {
-        const oldest = cache.keys().next().value
-        if (oldest !== undefined) cache.delete(oldest)
+      // The default engine's MP3 is the one format lucky can start on early,
+      // and the frame header carries the rate its decoder must be configured
+      // with. Every other response — and a browser without WebCodecs — takes
+      // the whole-buffer path.
+      if (stream.contentType.startsWith('audio/mpeg') && typeof AudioDecoder !== 'undefined') {
+        const [probe, rest] = stream.body.tee()
+        const reader = probe.getReader()
+        const { value } = await reader.read()
+        reader.releaseLock()
+        await probe.cancel()
+        const format = value ? parseMp3Format(value) : undefined
+        if (value && format) return { kind: 'stream', stream: rest, head: value, format }
+        return { kind: 'buffer', buffer: await this.decodeWhole({ ...stream, body: rest }, key) }
       }
-      cache.set(key, buf)
-      return buf
+      return { kind: 'buffer', buffer: await this.decodeWhole(stream, key) }
     } catch (e) {
       bus.emit('ui:toast', {
         text: `语音合成失败: ${errorMessage(e)}`,
@@ -282,6 +461,19 @@ class TTSQueue {
       throw e
     }
   }
+
+  /** Drain a stream and decode it in one piece — the only path that produces
+   *  a whole AudioBuffer, so the only one the LRU caches; a streamed segment
+   *  has nothing whole to keep. */
+  private async decodeWhole(stream: TTSStream, key: string): Promise<AudioBuffer> {
+    const buffer = await getCtx().decodeAudioData((await readTTSStream(stream)).slice(0))
+    if (cache.size >= CACHE_MAX) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+    cache.set(key, buffer)
+    return buffer
+  }
 }
 
 export const ttsQueue = new TTSQueue()
@@ -292,12 +484,20 @@ export function clearTtsCache(): void {
   cache.clear()
 }
 
-function sliceSentences(text: string): { complete: string[]; remainder: string } {
+/** Cut complete sentences, keeping a boundary whose head is shorter than
+ *  *minLen* characters open — the fragment rides with the next sentence
+ *  (hermes `SentenceChunker.feed`, tools/tts_streaming.py:88), so a
+ *  two-character opener never becomes its own synthesis request. */
+function sliceSentences(text: string, minLen: number): { complete: string[]; remainder: string } {
   const out: string[] = []
   let i = 0
   while (i < text.length) {
     const c = text[i]
     if (c === '。' || c === '！' || c === '？' || c === '.' || c === '!' || c === '?' || c === '\n') {
+      if (text.slice(0, i + 1).trim().length < minLen) {
+        i++
+        continue
+      }
       out.push(text.slice(0, i + 1))
       text = text.slice(i + 1)
       i = 0

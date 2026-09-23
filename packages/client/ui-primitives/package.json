@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-primitives",
   "version": "0.1.0",
-  "description": "@lucky/ui-primitives \u2014 the desktop renderer's shared UI kit (controls, layout, overlays, the icon set)",
+  "description": "@lucky/ui-primitives — the desktop renderer's shared UI kit (controls, layout, overlays, the icon set)",
   "type": "module",
   "exports": {
     ".": {
@@ -38,5 +38,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }

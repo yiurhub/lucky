@@ -11,6 +11,8 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     gatewayRestartNotification: false,
     typingIndicator: true,
     autoTts: false,
+    sttEnabled: true,
+    sttEchoTranscripts: true,
     extra: {},
   }
 }

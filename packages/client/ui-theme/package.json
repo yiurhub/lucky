@@ -25,5 +25,8 @@
       "default": "./src/dsh-tokens.ts"
     },
     "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }

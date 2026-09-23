@@ -28,12 +28,7 @@ interface GatewaySvc {
   credentialRef(instanceId: string, slot: string): Promise<string | null>
   resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>
   credentialValue(instanceId: string, slot: string): Promise<string | null>
-  send(
-    instanceId: string,
-    content: string,
-    chatId?: string,
-    speak?: string
-  ): Promise<{ success: boolean; error?: string; messageId?: string }>
+  send(instanceId: string, content: string, chatId?: string): Promise<{ success: boolean; error?: string; messageId?: string }>
   handleWebhook(c: HonoContext): Promise<Response>
   handleFeishu(c: HonoContext, instanceId?: string): Promise<Response>
 }
@@ -170,22 +165,20 @@ app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
   }
 })
 
-/** Body: `{text?, tts?, chatId?}` — push one message into the instance's
- *  conversation, with no inbound message to answer. `tts` synthesizes as a
- *  voice message (the active engine, the persona's voice) ahead of the text;
- *  one of the two must be present. Defaults to the chat the instance last
- *  talked to, else its configured home channel; media references in `text`
- *  ride the platform's media API where the adapter carries files.
+/** Body: `{text, chatId?}` — push one message into the instance's
+ *  conversation, with no inbound message to answer. Defaults to the chat the
+ *  instance last talked to, else its configured home channel; media references
+ *  in `text` (`MEDIA:<path>`, markdown, a bare path) ride the platform's media
+ *  API where the adapter carries files.
  *  200 `{ok:true}` / 400 / 502 `{error}` / 503. */
 app.post('/gateway/platforms/:id/send', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ available: false }, 503)
-  const body = (await c.req.json().catch(() => ({}))) as { text?: unknown; tts?: unknown; chatId?: unknown }
+  const body = (await c.req.json().catch(() => ({}))) as { text?: unknown; chatId?: unknown }
   const text = typeof body.text === 'string' ? body.text : ''
-  const tts = typeof body.tts === 'string' ? body.tts : ''
-  if (!text.trim() && !tts.trim()) return c.json({ error: 'text required' }, 400)
+  if (!text.trim()) return c.json({ error: 'text required' }, 400)
   const chatId = typeof body.chatId === 'string' && body.chatId ? body.chatId : undefined
-  const result = await svc.send(c.req.param('id'), text, chatId, tts.trim() ? tts : undefined)
+  const result = await svc.send(c.req.param('id'), text, chatId)
   return result.success
     ? c.json({ ok: true, ...(result.messageId ? { messageId: result.messageId } : {}) })
     : c.json({ error: result.error ?? 'send failed' }, 502)

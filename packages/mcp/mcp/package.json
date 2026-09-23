@@ -31,8 +31,7 @@
     "@lucky/home-paths": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/tools": "workspace:*",
-    "@lucky/util-core": "workspace:*",
-    "zod": "3.25.76"
+    "@lucky/util-core": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

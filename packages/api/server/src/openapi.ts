@@ -99,6 +99,7 @@ const components = {
         avatar: { type: 'string' },
         character: { type: 'string' },
         voice: { type: 'string' },
+        ttsEngine: { type: 'string', description: 'The TTS engine this character speaks through; absent follows the global default.' },
         traits: { type: 'array', items: { type: 'string' } },
       },
       required: ['id', 'name'],
@@ -1164,8 +1165,9 @@ export const openapiSpec = {
         tags: ['TTS'],
         summary: 'Synthesize speech',
         description:
-          'Returns audio bytes. The engine is selected server-side from `defaults.tts.primary`; clients do not ' +
-          'pick it at request time. The API key is re-read from the provider store on every call (hot rotation).',
+          'Returns audio bytes. The engine is selected server-side: from the `sessionId` session’s persona card ' +
+          '(`ttsEngine`) when the body names one, else `defaults.tts.primary`. Clients never pick an engine. ' +
+          'The API key is re-read from the provider store on every call (hot rotation).',
         operationId: 'tts',
         requestBody: {
           required: true,
@@ -1491,7 +1493,7 @@ export const openapiSpec = {
     '/api/v1/gateway/platforms/{id}/send': {
       post: {
         tags: ['Gateway'],
-        summary: 'Send a message as one instance (text, and/or tts spoken as a voice message)',
+        summary: 'Send a message as one instance (text, plus its media references)',
         operationId: 'sendGatewayMessage',
         parameters: [{ name: 'id', in: 'path', schema: { type: 'string' }, required: true }],
         requestBody: {
@@ -1501,8 +1503,7 @@ export const openapiSpec = {
               schema: {
                 type: 'object',
                 properties: {
-                  text: { type: 'string', description: "The message text; media references in it ride the platform's media API." },
-                  tts: { type: 'string', description: "Speak this text as a synthesized voice message ahead of the text; the active TTS engine and the session persona's voice." },
+                  text: { type: 'string', description: "The message text; media references in it (`MEDIA:<path>`, markdown, or a bare path/URL) ride the platform's media API." },
                   chatId: { type: 'string' },
                 },
               },

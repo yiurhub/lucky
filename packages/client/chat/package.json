@@ -1,7 +1,7 @@
 {
   "name": "@lucky/chat",
   "version": "0.1.0",
-  "description": "@lucky/chat \u2014 the pet window's conversation view: the message bubble, the composer input, its triggers and the SSE turn client",
+  "description": "@lucky/chat — the pet window's conversation view: the message bubble, the composer input, its triggers and the SSE turn client",
   "type": "module",
   "files": [
     "src/**",
@@ -38,5 +38,8 @@
     "./dsh-theme.css": "./src/dsh-theme.css",
     "./package.json": "./package.json",
     "./generative-ui/gu.css": "./src/generative-ui/gu.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }

@@ -67,7 +67,8 @@ export const ChatRequestSchema = z
 // both the route handler (runtime validation) and the openapi spec
 // (documentation) so the contract can't drift between the two.
 //
-// Provider selection is BACKEND config (`defaults.tts.primary`).
+// Provider selection is BACKEND config — the named session's persona card
+// (`ttsEngine`) when the body carries one, else `defaults.tts.primary`.
 // The renderer never names a provider.
 //
 // `.passthrough()` keeps the renderer's preset extras (`voice_setting`,
@@ -83,5 +84,10 @@ export const TTSRequestSchema = z
     speed: z.number().min(0.5).max(2.0).optional(),
     volume: z.number().min(0).max(1).optional(),
     pitch: z.number().min(-20).max(20).optional(),
+    /** Whose speech this is: the engine comes from that session's persona
+     *  card (`ttsEngine`), else `defaults.tts.primary`. Optional — a caller
+     *  that names no session speaks through the global engine. The id is
+     *  lucky's own bookkeeping and never reaches the provider. */
+    sessionId: z.string().min(1).optional(),
   })
   .passthrough()
