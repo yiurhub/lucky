@@ -1,7 +1,7 @@
 /* ── dsh slash menu (MenuView), 1:1 ──────────────────────────────────────
  * MenuView below is dsh-client-ui-input-trigger's MenuView verbatim
  * (packages/client/ui-input-trigger/src/client/MenuView.tsx), rendered on the
- * REAL ReferenceIcon / useAnchoredMaxHeight / IconChevronRightOutline14
+ * REAL ReferenceIconRegular / useAnchoredMaxHeight / IconChevronRightOutlineRegular
  * imported from @deepseek-ai/dsh-client-ui-primitives — the same lib the dsh
  * composer renders it on. The component ships only inside that package's
  * cordis client bundle (lib/client.js: a window.__ModuleLoader__ factory, not
@@ -23,8 +23,8 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import {
-  IconChevronRightOutline14,
-  ReferenceIcon,
+  IconChevronRightOutlineRegular,
+  ReferenceIconRegular,
   useAnchoredMaxHeight,
   type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -264,7 +264,7 @@ export function MenuView({
               <Fragment key={`${String(index)}-${crumb.value}`}>
                 {index > 0 && (
                   <span className={css.crumbSeparator} aria-hidden>
-                    <IconChevronRightOutline14 />
+                    <IconChevronRightOutlineRegular />
                   </span>
                 )}
                 <button
@@ -350,7 +350,7 @@ export function MenuView({
                         {item.icon !== undefined && (
                           <span className={css.itemIcon} aria-hidden>
                             {typeof item.icon === 'string' ? (
-                              <ReferenceIcon kind={item.icon} size={16} />
+                              <ReferenceIconRegular kind={item.icon} size={16} />
                             ) : (
                               <item.icon size={16} />
                             )}
@@ -385,7 +385,7 @@ export function MenuView({
                                 onPick(group.source, index, 'drill')
                               }}
                             >
-                              <IconChevronRightOutline14 />
+                              <IconChevronRightOutlineRegular />
                             </span>
                           </span>
                         )}

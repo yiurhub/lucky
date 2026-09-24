@@ -47,7 +47,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 - **`prefetch-vendors.js`** —— `prefetchConsoleVendors()`：在需要它们的面板打开前加载编辑器、图表与 diff 查看器的 chunk，使首次打开不会闪骨架。
 - **`appearance.js`** —— `useAppearance()` 与导航模式访问器：侧栏或顶部导航、折叠与否，按窗口持久化。
 - **`scoped.ts`** —— `makeScoped(styles)`，每个面板渲染时都经过的 class 名作用域器。
-- **各面板** —— `general/`（会话、力度、工作目录、热键、语音模型）、`personas/`、`memory/`（含力导向图）、`sessions/`（图表、diff 查看器、上下文占用）、`usage/`（KPI、热力图、趋势、表格）、`tools/`（MCP、技能、hub）、`providers/`（模型目录、增改弹窗、用量脚本）、`tts/`（引擎、预设、语音注册表）、`gateway/`（平台、日志、指标）、`backend/`、`permissions/`、`about/`。
+- **各面板** —— `general/`（会话、力度、工作目录、热键、语音模型）、`personas/`、`memory/`（含力导向图）、`sessions/`（图表、diff 查看器、上下文占用）、`usage/`（KPI、热力图、趋势、表格）、`tools/`（MCP、技能、hub）、`providers/`（模型目录、增改弹窗、用量脚本）、`tts/`（引擎，以及其背后按 provider 分组的音色库）、`gateway/`（平台、日志、指标）、`backend/`、`permissions/`、`about/`。
 
 ### Observable success and failures
 
@@ -81,7 +81,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 | [`src/usage/`](src/usage) | KPI、热力图、趋势、请求/模型/provider 表 |
 | [`src/gateway/`](src/gateway) | 消息平台、日志、指标 |
 | [`src/memory/`](src/memory) | 知识库与其力导向图 |
-| [`src/tts/`](src/tts) | 引擎、预设、语音注册表 |
+| [`src/tts/`](src/tts) | 引擎音色背后的音色库，按 provider 分组 |
 | [`src/assets/platforms/`](src/assets/platforms) | 网关平台标识 |
 
 ### The readiness gate

@@ -46,7 +46,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 - **控件** —— `TextInput`、`TextArea`、`Toggle`、`Slider`、`Button`、`Link`（`controls.tsx`），以及用于从集合中选择的 `Dropdown`、`SearchableSelect`、`ChipInput`。
 - **布局** —— 带标题分组的 `Section`/`Field`、`Card`、`DataRow`、`ChannelStrip`、`NavTabs`/`Tabs`、`AdaptiveGridSkeleton` 及其 `useAdaptiveCount` 钩子。
 - **浮层** —— 负责进出场过渡的 `Modal`、`ModalShell`、`useModalPresence`。
-- **窗口外框** —— `Titlebar` 与 `WindowControls`（无边框窗口按钮，走 `shell.window.windowControls`），以及用于拖动移动区域的 `useDragWindow`。
+- **窗口外框** —— `Titlebar` 与 `WindowControls`（无边框窗口按钮，走 `shell.window.windowControls`）、用于拖动移动区域的 `useDragWindow`，以及 `TITLEBAR_HEIGHT_VAR` —— 挂载中的标题栏把实测高度发布到 `--ui-titlebar-h` 自定义属性下，供任何需要避开外框的布局读取，而不是假定一个偏移量。
 - **状态占位** —— `EmptyState`、`Skeleton`、`AsyncContent`（一个包装里同时给 loading/error/empty）、`Badge`。
 - **图标集** —— `Icon` 与 `IconName` 联合类型，基于 `icon.tsx` 里内联的 `paths` 映射。
 - **`code-editor.js` / `config-viewer.js`** —— CodeMirror 编辑器与 JSON 查看器，仅子路径可用。

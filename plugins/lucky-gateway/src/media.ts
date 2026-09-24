@@ -6,6 +6,7 @@ import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { ffmpegBinary } from '@lucky/tts/decoders.js'
 import type { InboundAttachment } from './types.js'
 
 const run = promisify(execFile)
@@ -119,14 +120,17 @@ export function extractOutboundMedia(text: string): { media: OutboundMedia[]; re
 
 /** One ffmpeg conversion over bytes that are not a file: temp file in, temp
  *  file out, both cleaned up. Null when ffmpeg is missing or the run fails —
- *  every caller then keeps what it already had rather than losing the clip. */
+ *  every caller then keeps what it already had rather than losing the clip.
+ *  The binary is the tree's own resolver's (`@lucky/tts/decoders.js`), not PATH
+ *  alone: the copy an operator installs from the console is the copy this
+ *  finds, and a machine with none degrades the way it always did. */
 export async function ffmpegBytes(bytes: Uint8Array, ext: string, args: string[], outExt: string): Promise<Buffer | null> {
   const stem = join(tmpdir(), `lucky_voice_${Date.now()}_${Math.random().toString(36).slice(2)}`)
   const input = `${stem}${ext || '.bin'}`
   const out = `${stem}${outExt}`
   try {
     await writeFile(input, bytes)
-    await run('ffmpeg', ['-v', 'error', '-y', '-i', input, ...args, out], { timeout: 60_000 })
+    await run(ffmpegBinary() ?? 'ffmpeg', ['-v', 'error', '-y', '-i', input, ...args, out], { timeout: 60_000 })
     return await readFile(out)
   } catch {
     return null
@@ -201,19 +205,58 @@ export function mediaCaptionSplit(
   return { caption: stripped, text: '' }
 }
 
-/** Prompt-facing text for attachments that never entered the conversation as
- *  media (no in-band bytes, or the platform's media is not admitted). Images
- *  with `data` ride the attachment seam and are not described. */
+/** The media-type extensions the platform's own names leave off, for the leaf
+ *  name dsh stores a file under — a reader's tooling decides by extension. */
+const MIME_EXT: Record<string, string> = {
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/amr': 'amr',
+  'audio/silk': 'silk',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'application/pdf': 'pdf',
+}
+
+/** One attachment's display name: the platform's when it gave one, else the
+ *  kind — with the media type's extension filled in when the name carries
+ *  none (a platform that names an upload by its opaque key). */
+function fileNameOf(a: InboundAttachment): string {
+  const name = a.name ?? a.kind
+  if (/\.[A-Za-z0-9]{1,5}$/.test(name)) return name
+  const mime = a.mediaType?.split(';')[0]?.trim()
+  const ext = mime ? MIME_EXT[mime] : undefined
+  return ext ? `${name}.${ext}` : name
+}
+
+/** Prompt-facing lines for attachments that never entered the conversation:
+ *  the platform answered its media download with a key and nothing else, or
+ *  handed over a URL instead of bytes. Everything else rides the turn as an
+ *  attachment block, so a line here is always a real loss. */
 export function describeAttachments(attachments: InboundAttachment[] | undefined): string {
   const lines = (attachments ?? [])
-    .filter(a => !(a.kind === 'image' && a.data))
-    .map((a) => {
-      const label = a.name ?? a.mediaType ?? a.kind
-      return a.url
-        ? `[${a.kind}: ${label}](${a.url})`
-        : `[${a.kind}: ${label}${a.data ? '' : ' — 未接入对话，仅此占位'}]`
-    })
+    .filter(a => !a.data)
+    .map(a => (a.url ? `[${a.kind}: ${fileNameOf(a)}](${a.url})` : `[${a.kind}: ${fileNameOf(a)} could not be downloaded]`))
   return lines.length ? `\n\n${lines.join('\n')}` : ''
+}
+
+/** The bridge's file inputs for one inbound message: every non-image attachment
+ *  that arrived with its bytes. dsh commits each verbatim and request assembly
+ *  projects it to a handle naming its saved path — the model opens the bytes
+ *  with its own tools, and nothing here looks inside one. Undefined when none
+ *  qualify. */
+export function fileTurnInputs(
+  attachments: InboundAttachment[] | undefined,
+): Array<{ data: Uint8Array; name: string }> | undefined {
+  const files = (attachments ?? []).filter(
+    (a): a is InboundAttachment & { data: string } => a.kind !== 'image' && !!a.data,
+  )
+  if (!files.length) return undefined
+  return files.map(a => ({ data: Buffer.from(a.data, 'base64'), name: fileNameOf(a) }))
 }
 
 /** The bridge's image inputs for one inbound message: the in-band raster

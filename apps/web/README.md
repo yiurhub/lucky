@@ -24,7 +24,7 @@ pnpm --filter @lucky/web build        # one build, no launch
 
 The page and `/api/v1/*` share an origin, so the API clients under `@lucky/client-runtime/apis/*` need no host configuration — `getApiBaseUrl()` answers with the page's own origin, and with the desktop shell's `apiBaseUrl` when one wraps the document. Every data surface (personas, models, sessions, providers, skills, MCP, tools, usage, TTS engines) is HTTP; `window.lucky` carries only what a shell can do (window control, native dialogs, the local recognizer, the bubble overlay), and `@lucky/client-runtime/host.js` resolves it once so the UI can tell whether it is there.
 
-Client preferences — TTS presets, the voice-input configuration, the chat input's idle delay — live in this origin's storage (`@lucky/client-runtime/stores/client-settings.ts`), which is why a browser tab and a desktop window each keep their own. The session a window follows is not a preference: it is the backend's active-session flag.
+Client preferences — how the pet speaks (whether it speaks, how fast, how loud), the voice-input configuration, the chat input's idle delay — live in this origin's storage (`@lucky/client-runtime/stores/client-settings.ts`), which is why a browser tab and a desktop window each keep their own. Which engine speaks and with which voice is not a preference: that is backend config. The session a window follows is not one either — it is the backend's active-session flag.
 
 ## Dev Note
 

@@ -454,7 +454,7 @@ export function HubSearch({
             : ''
 
   return (
-    <div className={m('skills-search')}>
+    <div className={m(`skills-search${hasQuery ? ' is-results' : ''}`)}>
       {/* Slot: source tabs (provider only) */}
       {provider && sources.length > 1 ? (
         <div className={m('skills-search-sources')} role="tablist">

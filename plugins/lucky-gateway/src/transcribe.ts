@@ -23,8 +23,8 @@ const EMPTY =
   'to resend or type it out.]'
 
 /** One inbound message's voice notes, transcribed. Returns the block to put in
- *  front of the turn's own text, the attachments nothing accounted for (they
- *  keep the placeholder line they already had), and the lines to echo back into
+ *  front of the turn's own text, the attachments transcription did not consume
+ *  (they ride the turn as image/file blocks), and the lines to echo back into
  *  the chat — hermes' `stt_echo_transcripts`. */
 export async function transcribeInbound(
   attachments: InboundAttachment[] | undefined,
@@ -45,9 +45,12 @@ export async function transcribeInbound(
       ['-ar', '16000', '-ac', '1', '-f', 's16le'], '.pcm')
     const text = pcm ? await transcribePcm(pcm).catch(() => '') : ''
     if (!text.trim()) {
-      // Undecodable, or decoded and heard nothing: the model gets a note
-      // either way, because a silent drop would read as "nothing was sent".
+      // Undecodable, or decoded and heard nothing: the model gets a note either
+      // way, because a silent drop would read as "nothing was sent" — and the
+      // clip itself keeps riding the turn, so the saved bytes are reachable
+      // (hermes caches an untranscribed voice the same way, run_inbound.py:2006).
       notes.push(pcm ? EMPTY : UNTRANSCRIBED)
+      rest.push(a)
       continue
     }
     // A plain quoted line, never a "the user sent a voice message…" wrapper:

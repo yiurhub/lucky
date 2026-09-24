@@ -46,7 +46,7 @@ There is no composition row — the package is imported by name. What it owns is
 |---|---|
 | `models.providers` | The provider map: base URL, key, API protocol, category, and each provider's model rows with their modality, cost and limits |
 | `api.port` | The backend HTTP port |
-| `defaults` | `tts.primary` and the working directory a new session starts in. No model key — the global default model is dsh's own (`ctx.agentDefaultModel`), and lucky keeps no copy |
+| `defaults` | The TTS block (`primary`, plus the voice registry and each engine's voice and request-body template) and the working directory a new session starts in. No model key — the global default model is dsh's own (`ctx.agentDefaultModel`), and lucky keeps no copy |
 | `compaction` | The token budget, summary cap, trigger threshold, blob externalisation size, cooldown and anti-thrash trips |
 | `mcpServers` | External MCP servers to connect to, in Claude Code's `.mcp.json` shape |
 | `personas`, `sessionMeta`, `providerUsage` | The per-session bindings the session log cannot carry: persona id, conversation-list UI state, and a provider's coding-plan usage query |

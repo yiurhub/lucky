@@ -21,7 +21,7 @@ import { WindowShell } from '@web/pages/window/window-shell'
 import { EmptyState } from '@lucky/ui-primitives'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import { Icon } from '@lucky/ui-primitives'
-import { IconPanelLeftOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ToastItem } from '@lucky/ui-components/toast.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { PANELS, HOME_PAGE, prefetchPanel, type Page } from '@lucky/ui-settings/panels.js'
@@ -210,7 +210,7 @@ export function Settings(): React.JSX.Element {
                 }}
                 aria-hidden
               >
-                <IconPanelLeftOutline16 size={16} />
+                <IconPanelLeftOutlineRegular size={16} />
               </span>
               <span className="settings-id-meta">
                 <span className="settings-id-name">
@@ -234,7 +234,7 @@ export function Settings(): React.JSX.Element {
                 aria-label="收起侧边栏"
                 aria-pressed={false}
               >
-                <IconPanelLeftOutline16 size={16} />
+                <IconPanelLeftOutlineRegular size={16} />
               </button>
             ) : null}
           </div>

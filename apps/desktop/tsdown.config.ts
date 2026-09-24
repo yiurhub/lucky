@@ -17,7 +17,7 @@ import { defineConfig, type UserConfig } from 'tsdown'
 import { dshTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
 
 /** Kept out of the bundle because the runtime needs their files beside it. */
-const RUNTIME_ASSET_DEPENDENCIES = ['pino', 'pino-pretty', 'sherpa-onnx-node']
+const RUNTIME_ASSET_DEPENDENCIES = ['pino', 'sherpa-onnx-node']
 
 /** Virtual-id suffix. tsdown's own css guard matches ids ENDING in `.css`, so
  *  the virtual id must not — otherwise the guard claims the module and asks for

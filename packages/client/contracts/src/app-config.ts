@@ -42,9 +42,9 @@ export const MODEL_SKIP_DIRS: readonly string[] = ['node_modules']
 /** TTS defaults. Single source of truth — main's Zod schema and the
  *  renderer's initial chat state both read from this object. Field
  *  names match the `Settings` type so the same shape flows through
- *  IPC, the chat store, and persisted config. `ttsVoice` is a valid
- *  Microsoft Edge short-name; a non-Edge id here would make the
- *  first playback silent when `defaults.tts.primary` is `edge`. */
+ *  IPC, the chat store, and persisted config. Which voice the pet
+ *  speaks with is not here: the backend resolves it from the persona
+ *  card and the engine's own row. */
 export const TTS_DEFAULTS = {
   ttsEnabled: true,
   autoPlayTTS: true,
@@ -58,7 +58,6 @@ export const TTS_DEFAULTS = {
   ttsMinSegmentChars: 6,
   voiceVolume: 0.8,
   voiceSpeed: 1.0,
-  ttsVoice: 'zh-CN-XiaoxiaoNeural',
   /** Per-segment synthesis fetch timeout (ms). The TTS queue gives
    *  up on a segment past this deadline instead of hanging the
    *  whole queue. */

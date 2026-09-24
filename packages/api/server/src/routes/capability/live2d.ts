@@ -3,13 +3,15 @@
  *  the stage loads its manifest and every asset beside it, and the action panel
  *  reads its motion/expression vocabulary — wherever the client runs. */
 
+import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
+import { errorMessage } from '@lucky/util-core/errors.js'
 import { getLuckyDir } from '@lucky/home-paths'
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
 import { listModels, modelResources, readModelFile, resolveModel } from '@lucky/live2d/models.js'
 
 const LIVE2D_DIR = join(getLuckyDir(), 'live2d')
@@ -73,39 +75,32 @@ app.get('/files/*', async (c) => {
   return c.notFound()
 })
 
-/** The dsh settings namespace the `lucky-persona` plugin registers its prompt
- *  under — the text that plugin renders as the `lucky:persona-prompt` section. */
-const PROMPT_NS = 'lucky-persona' as const
+/** dsh's own user-global instructions file — `$DSH_HOME/AGENTS.md`, the fixed
+ *  path `@deepseek-ai/dsh-agent-instructions` reads and renders into every
+ *  session's context. The console panel is an editor over it; dsh owns the
+ *  loading, the budget and the injection, so lucky contributes no prompt
+ *  mechanism of its own. */
+const INSTRUCTIONS_FILE = dshHomePath('AGENTS.md')
 
-/** dsh's settings seam, or null while the host is down. Lucky keeps no copy of
- *  this value, so an unreachable seam must answer "unknown" rather than "empty
- *  prompt" — storing either would clobber what the owner set. */
-async function dshSettings(): Promise<SettingsProvider | null> {
-  if (!isDshHostReady()) return null
-  try {
-    return (await getDshContext()).get('settings') ?? null
-  } catch {
-    return null
-  }
-}
-
-/** The prompt the pet's session runs under, resolved through dsh's own layers
- *  (schema defaults, then the user layer). */
 app.get('/prompt', async (c) => {
-  const settings = await dshSettings()
-  if (!settings) return c.json({ error: 'dsh 未就绪，提示词暂不可读' }, 503)
-  const section = settings.get(PROMPT_NS) as { prompt?: string } | undefined
-  return c.json({ prompt: section?.prompt ?? '' })
+  try {
+    return c.json({ prompt: await readFile(INSTRUCTIONS_FILE, 'utf-8') })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return c.json({ prompt: '' })
+    return c.json({ error: `提示词不可读：${errorMessage(e)}` }, 500)
+  }
 })
 
-/** Body: `{prompt}` — merged into the namespace's user layer, which dsh's file
- *  provider persists; the owning plugin renders it live. Empty clears it. */
+/** Body: `{prompt}` — same file dsh loads; written atomically so a reader sees
+ *  either the old or the new text. Empty clears it (dsh then renders none). */
 app.put('/prompt', async (c) => {
   const parsed = z.object({ prompt: z.string() }).safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  const settings = await dshSettings()
-  if (!settings) return c.json({ error: 'dsh 未就绪，提示词未保存' }, 503)
-  await settings.update(PROMPT_NS, { prompt: parsed.data.prompt })
+  try {
+    await writeFileAtomic(INSTRUCTIONS_FILE, parsed.data.prompt, { mode: 0o644 })
+  } catch (e) {
+    return c.json({ error: `提示词未保存：${errorMessage(e)}` }, 500)
+  }
   return c.json({ ok: true, prompt: parsed.data.prompt })
 })
 

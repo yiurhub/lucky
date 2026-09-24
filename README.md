@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-A Live2D desktop pet with a local agent behind it.
+A local AI agent whose window is a Live2D character.
 
 The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. `apps/mobile` is a Capacitor shell that opens the backend's own embedded web surface on a phone. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
 
@@ -43,7 +43,7 @@ Nothing is reached across trees by path: a package is imported by name through i
 pnpm dev             # server + desktop (concurrently)
 pnpm serve           # backend only
 pnpm web             # the web head: build apps/web, serve the app + its API at 127.0.0.1:5173, open the browser
-pnpm desktop         # builds apps/web, then the shell
+pnpm desktop         # builds every lib + apps/web once, then watches both beside the shell
 pnpm typecheck       # the static gates, part one
 pnpm lint            # part two (one root .oxlintrc.json)
 pnpm check           # typecheck + lint
@@ -52,6 +52,8 @@ pnpm build:plugins   # plugin + shared package libs only
 pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows installer
 pnpm --filter lucky selfcheck  # the *.selfcheck.mts node:test files beside the modules they cover
 ```
+
+A running dev session reloads itself, the way dsh's does. `vite build --watch` rewrites the document the backend serves, and the backend's stat-poll announces the rebuild, so every window reloads onto the new bundle. dsh's own `hmr` row — pointed at `plugins/` and `packages/` by the bundle patch — reloads the plugin libs the host loads by name once the watch build rewrites them, so an edit there reaches the running host without a restart. Code of the backend *process* is neither: a change to `apps/server` or `packages/api` needs a restart.
 
 ## The `lucky` command
 

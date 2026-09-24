@@ -9,8 +9,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.2",
-    "@deepseek-ai/dsh-file-reference": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+    "@deepseek-ai/dsh-file-reference": "catalog:",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",

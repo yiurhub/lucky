@@ -67,7 +67,9 @@ if (command === 'desktop') {
     }, 30_000);
     p.on('exit', (code) => {
       clearTimeout(stable);
-      if (stopping) process.exit(code || 0);
+      // A clean exit is the command finishing (the dsh command head runs one
+      // verb and returns, e.g. `lucky plugin … list`), not a crash to respawn.
+      if (stopping || code === 0) process.exit(code || 0);
       if (respawns >= MAX_RESPAWNS) {
         console.error(`lucky: server exited ${respawns} times without staying up — giving up`);
         process.exit(code || 1);

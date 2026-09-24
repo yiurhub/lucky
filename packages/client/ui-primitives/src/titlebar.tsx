@@ -7,10 +7,16 @@
 // Windows snap behaviour on the resizable shell) + full
 // minimize/maximize/close controls via the preload bridge.
 
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from './icon'
 import { useDragWindow } from './use-drag-window'
 import { WindowControls } from './window-controls'
+
+/** The titlebar's own height, on the document root, while one is mounted.
+ *  It is padding-driven (a font or zoom change moves it), so it is measured
+ *  rather than assumed — anything that has to sit clear of the chrome (the
+ *  window toast stack) reads this instead of a magic offset. */
+export const TITLEBAR_HEIGHT_VAR = '--ui-titlebar-h'
 
 interface Props {
   /** 'standard' = min/max/close window controls (frameless main shells);
@@ -46,9 +52,38 @@ export function Titlebar({
 }: Props): React.JSX.Element {
   const isDialog = variant === 'dialog'
   const dragRef = useDragWindow<HTMLDivElement>(isDialog)
+  const chromeRef = useRef<HTMLDivElement | null>(null)
+  // Publish the measured height for CSS. Main is told the same number
+  // separately (the desktop places the dsh view from it); this copy is for
+  // the window's own layout.
+  useEffect(() => {
+    const el = chromeRef.current
+    if (!el) return undefined
+    const publish = (): void => {
+      document.documentElement.style.setProperty(TITLEBAR_HEIGHT_VAR, `${el.getBoundingClientRect().height}px`)
+    }
+    publish()
+    const observer = new ResizeObserver(publish)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      document.documentElement.style.removeProperty(TITLEBAR_HEIGHT_VAR)
+    }
+  }, [])
+  // One element, two refs: the hook's own (the dialog variant's JS drag) and
+  // this module's for the measurement. Stable, so React does not re-attach it
+  // on every render. `RefObject` publishes `current` read-only; the ref it
+  // wraps is mutable at runtime, which is what the hook uses it for.
+  const attach = useCallback(
+    (node: HTMLDivElement | null): void => {
+      chromeRef.current = node
+      ;(dragRef as { current: HTMLDivElement | null }).current = node
+    },
+    [dragRef],
+  )
   return (
     <div
-      ref={isDialog ? dragRef : undefined}
+      ref={attach}
       className={`ui-titlebar${isDialog ? '' : ' ui-titlebar--standard'}`}
       data-drag-handle
     >

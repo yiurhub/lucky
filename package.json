@@ -12,8 +12,9 @@
   },
   "scripts": {
     "serve": "pnpm --filter lucky serve",
-    "desktop": "pnpm --filter @lucky/web build && pnpm --filter lucky-live2d dev",
-    "dev": "concurrently -n server,desktop -c cyan,magenta \"pnpm serve\" \"pnpm desktop\"",
+    "desktop": "pnpm build:plugins && pnpm --filter @lucky/web build && concurrently -n web,libs,desktop -c cyan,magenta,gray \"pnpm --filter @lucky/web watch\" \"node scripts/build-plugins.mjs --watch\" \"pnpm --filter lucky-live2d dev\"",
+    "dev:web": "concurrently -n web,libs -c cyan,magenta \"pnpm --filter @lucky/web watch\" \"node scripts/build-plugins.mjs --watch\"",
+    "dev": "concurrently -n server,web,libs,desktop -c cyan,blue,magenta,gray \"pnpm serve\" \"pnpm --filter @lucky/web watch\" \"node scripts/build-plugins.mjs --watch\" \"pnpm --filter lucky-live2d dev\"",
     "build": "pnpm --filter lucky build && node scripts/build-plugins.mjs && pnpm --filter @lucky/web build && pnpm --filter lucky-live2d build",
     "build:plugins": "node scripts/build-plugins.mjs",
     "build:desktop": "pnpm --filter lucky-live2d build",

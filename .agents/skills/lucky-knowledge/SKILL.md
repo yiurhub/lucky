@@ -6,10 +6,10 @@ description: Curate a character's knowledge base under ~/.lucky/knowledge/<charI
 # Knowledge base
 
 A character's knowledge base is a directory of plain files the agent owns:
-`~/.lucky/knowledge/<charId>/`. `<charId>` is the **session's persona id** — the
-binding in `~/.lucky/config.json`; a session with no binding uses the default
-persona. Different characters keep separate bases; the session's own base is the
-one in context and the one the memory panel shows.
+`~/.lucky/knowledge/<charId>/`. `<charId>` is the **session's persona** — the id
+bound in `~/.lucky/config.json`, else the persona the session itself carries,
+else the default one. Different characters keep separate bases; the session's
+own base is the one in context and the one the memory panel shows.
 
 ## Files
 
@@ -19,16 +19,21 @@ one in context and the one the memory panel shows.
 | `worldview.md` | The character's worldview, empty until the user authors one |
 | `dialogues.jsonl` | Example dialogues, one JSON object per line |
 | `<name>.md` | Any further reference document |
-| `catalog.json` | The index the panel reads |
+| `catalog.json` | The index both readers go through — the panel's and the prompt's |
 
-`catalog.json` is an array of entries; a file missing from it is invisible to
-the panel even though it sits on disk:
+`catalog.json` is an array of entries, and the panel is not the only thing
+reading it: the system prompt's `<knowledge>` block is assembled from the same
+list. A file missing from it is invisible to the panel; a `facts.json` missing
+from it (or unreadable at the path its entry names) takes the whole block with
+it — the list of document names the block carries is appended only once facts
+were found — and nothing along that path reports the loss:
 
 ```json
 [
   {
     "id": "<charId>-worldview",
     "name": "世界观设定",
+    "uri": "knowledge://<charId>/worldview.md",
     "docType": "markdown",
     "filePath": "<charId>/worldview.md",
     "importedAt": 1730000000000
@@ -36,18 +41,21 @@ the panel even though it sits on disk:
 ]
 ```
 
-`filePath` is relative to `~/.lucky/knowledge/` — that is what the panel loads.
-`name` and `docType` are what it displays (`docType` is a free label; the seeded
-documents use `markdown`, `jsonl` and `json`). `id` is unique per character and
-`importedAt` is bookkeeping — keep both as they are.
+`filePath` is relative to `~/.lucky/knowledge/` — that is what both readers
+load. `name` and `docType` are what the panel displays (`docType` is a free
+label; the seeded documents use `markdown`, `jsonl` and `json`). `id` is unique
+per character, `uri` is the entry's own name for the document and is read by
+nobody, and `importedAt` is bookkeeping — keep all three as they are.
 
 ## Write a document
 
 1. Write the file under `~/.lucky/knowledge/<charId>/` with the write tool.
 2. Add its `catalog.json` entry, keeping the existing entries and their
-   `importedAt` stamps intact.
-3. Leave prose the user wrote alone unless the change was requested: default
-   content is seeded only when a file is missing, so edits survive.
+   `importedAt` stamps intact. Only the default character's base is ever
+   seeded, so for any other one the directory and its `catalog.json` are yours
+   to create.
+3. Leave prose the user wrote alone unless the change was requested: a seeded
+   file is written only when it is missing, so edits to those survive.
 
 Keep `facts.json` short — a handful of compact lines about the character and the
 environment it stands in. Long material belongs in a document the agent reads on
@@ -55,7 +63,9 @@ demand, not in the document every turn pays for.
 
 ## Read
 
-Read the files directly; there is no query API. The base is already in context —
-do not re-read it to quote it back. Notes about the current conversation belong
-to the `memory` tool, not here: this base is character material that outlives
-any one session.
+Read the files directly — `GET /api/v1/memory/graph?session=<id>` is the panel's
+read of the same base, not a tool. Only `facts.json` is already in context, with
+the cataloged documents' names beside it; their bodies are not, so read the one
+you are answering from instead of quoting the facts back. Notes about the
+current conversation belong to the `memory` tool, not here: this base is
+character material that outlives any one session.

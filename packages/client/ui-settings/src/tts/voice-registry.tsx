@@ -1,19 +1,18 @@
 // Voice registry card — grouped by PROVIDER (not engine / model).
 //
-// The data model in @lucky/contracts/voices keys `Settings.ttsVoices` by
-// provider id — adding or editing a voice always means picking a
+// The registry is the backend's (`~/.lucky/config.json`, `defaults.tts.voices`)
+// keyed by provider id — adding or editing a voice always means picking a
 // provider. The filter chips show only providers that have at least
 // one TTS engine configured, and the add form is scoped to whichever
 // provider the user is currently looking at.
 
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
-import { voicesFor, providerFromEngine, type StaticVoice, type CustomVoices } from '@lucky/contracts/voices.js'
 import { Icon } from '@lucky/ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
+import type { TtsEngine, TtsProviderInfo, TtsVoice, TtsVoices } from '@lucky/client-runtime/apis/tts.js'
 import css from '../tts-panel.module.css'
 import { makeScoped } from '../scoped'
-import type { TtsProviderInfo } from './shared'
 
 const m = makeScoped(css)
 
@@ -22,27 +21,38 @@ const m = makeScoped(css)
 // occupy.
 const VOICE_ROW_PX = 73
 
+/** The provider an engine id belongs to — `edge`, or the head of
+ *  `<providerId>/<modelId>`. */
+function providerFromEngine(engineId: string): string {
+  const i = engineId.indexOf('/')
+  return i > 0 ? engineId.slice(0, i) : engineId
+}
+
 interface Props {
   activeEngine: string
-  /** null until the first engines read lands — the voice library has no
+  /** The engine the console speaks through, by id — the card this library
+   *  lights and the select action are this engine's voice.
+   *  null until the first engines read lands — the voice library has no
    *  provider to scope itself to before that, so it must not claim to be
    *  empty while it is still loading. */
-  allEngines: { id: string; displayName: string; providerId: string; modelId: string; url?: string }[] | null
+  allEngines: TtsEngine[] | null
   providers: TtsProviderInfo[]
-  customVoices: CustomVoices
-  onAdd: (providerId: string, voice: StaticVoice) => Promise<void>
+  voices: TtsVoices
+  onAdd: (providerId: string, voice: TtsVoice) => Promise<void>
   onRemove: (providerId: string, voiceId: string) => Promise<void>
-  onUpdate: (providerId: string, voiceId: string, next: StaticVoice) => Promise<void>
+  onUpdate: (providerId: string, voiceId: string, next: TtsVoice) => Promise<void>
+  onSelect: (voiceId: string) => Promise<void>
 }
 
 export function VoiceRegistryCard({
   activeEngine,
   allEngines,
   providers,
-  customVoices,
+  voices: allVoices,
   onAdd,
   onRemove,
   onUpdate,
+  onSelect,
 }: Props): React.JSX.Element {
   // Default the filter to the active engine's provider; fall back to
   // the first TTS provider so a chip is always selected.
@@ -69,9 +79,27 @@ export function VoiceRegistryCard({
   // available provider.
   const activeProvider = ttsProviders.includes(providerFilter) ? providerFilter : (ttsProviders[0] ?? '')
 
-  const voices = voicesFor(activeProvider, customVoices)
+  // The add modal's channel list: the providers something speaks through, not
+  // the provider store's rows — `edge` is a built-in engine with no row of its
+  // own, and a store-filtered list would leave it nowhere to add a voice. The
+  // store only enriches each row's second line.
+  const providerRows = useMemo(
+    () => ttsProviders.map(id => ({ id, baseUrl: providers.find(p => p.id === id)?.baseUrl ?? '' })),
+    [ttsProviders, providers],
+  )
+
+  const voices = allVoices[activeProvider] ?? []
   const [showAdd, setShowAdd] = useState(false)
-  const [editing, setEditing] = useState<{ providerId: string; voice: StaticVoice } | null>(null)
+  const [editing, setEditing] = useState<{ providerId: string; voice: TtsVoice } | null>(null)
+
+  // Which voice the engine speaks with, and whether this list is the one it
+  // draws from at all: a voice id only means anything on its own provider, so
+  // the lit card and the select action exist only while the engine's provider
+  // is on screen. The engine names none → resolution takes the list's first.
+  // The mark is the card's own lit state; nothing is added to its face.
+  const engine = (allEngines ?? []).find(e => e.id === activeEngine)
+  const selectable = !!engine && providerFromEngine(activeEngine) === activeProvider
+  const currentId = selectable ? (engine.voice || voices.at(0)?.id || '') : ''
 
   return (
     // Flat zone (no own <section> — the TTS page hosts all three zones in
@@ -81,7 +109,7 @@ export function VoiceRegistryCard({
       <div className="skills-zone-head">
         <span className="skills-zone-eyebrow">音色库</span>
         <span className="skills-zone-meta">
-          按服务商管理 · 写入 ttsVoices（首启从 VOICES_BY_ENGINE 种子）· 当前：{activeProvider || '—'}
+          按服务商管理 · 写入 config.json 的 defaults.tts.voices · 当前：{activeProvider || '—'}
         </span>
         <Button variant="primary" onClick={() => { setShowAdd(true) }} disabled={!activeProvider}>
           + 添加音色
@@ -96,7 +124,7 @@ export function VoiceRegistryCard({
             <div className="engine-filter-chips">
               {ttsProviders.map((pid) => {
                 const active = pid === activeProvider
-                const count = voicesFor(pid, customVoices).length
+                const count = (allVoices[pid] ?? []).length
                 return (
                   <button
                     key={pid}
@@ -120,7 +148,8 @@ export function VoiceRegistryCard({
               {voices.map((v, i) => (
                 <div
                   key={v.id}
-                  className="voice-card is-voice"
+                  className={`voice-card is-voice${selectable && v.id === currentId ? ' is-current' : ''}`}
+                  title={selectable && v.id === currentId ? '当前引擎正在用这个音色说话' : undefined}
                   style={{ '--i': i } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
@@ -138,18 +167,43 @@ export function VoiceRegistryCard({
                     <div className="voice-card-id">
                       <code>{v.id}</code>
                     </div>
+                    {v.description ? <div className="voice-card-desc">{v.description}</div> : null}
                   </div>
-                  <Button
-                    variant="ghost"
-                    aria-label="删除"
-                    title="删除"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void onRemove(activeProvider, v.id)
-                    }}
-                  >
-                    <Icon name="trash" size={12} />
-                  </Button>
+                  {/* The switch's own slot answers which voice the engine
+                      speaks with: a check where it already is, the switch
+                      wherever it could be. */}
+                  <div className="voice-card-actions">
+                    {selectable ? (
+                      v.id === currentId ? (
+                        <span className="voice-card-picked" title="当前引擎正在用这个音色说话">
+                          <Icon name="heart" size={12} />
+                        </span>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          aria-label="切换"
+                          title="设为当前音色"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void onSelect(v.id)
+                          }}
+                        >
+                          <Icon name="arrow-up-right" size={12} />
+                        </Button>
+                      )
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      aria-label="删除"
+                      title="删除"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void onRemove(activeProvider, v.id)
+                      }}
+                    >
+                      <Icon name="trash" size={12} />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -159,7 +213,7 @@ export function VoiceRegistryCard({
 
       <AddVoiceModal
         open={showAdd}
-        providers={providers}
+        providers={providerRows}
         allEngines={allEngines ?? []}
         defaultProvider={activeProvider}
         onClose={() => { setShowAdd(false) }}
@@ -184,10 +238,10 @@ export function VoiceRegistryCard({
 interface AddVoiceModalProps {
   open: boolean
   providers: TtsProviderInfo[]
-  allEngines: { id: string; displayName: string; providerId: string; modelId: string }[]
+  allEngines: TtsEngine[]
   defaultProvider: string
   onClose: () => void
-  onSubmit: (providerId: string, voice: StaticVoice) => Promise<void>
+  onSubmit: (providerId: string, voice: TtsVoice) => Promise<void>
 }
 
 /** "Studio Monitor" add-voice modal. The user picks a provider; the
@@ -206,13 +260,18 @@ export function AddVoiceModal({
   const [providerId, setProviderId] = useState<string>(defaultProvider)
   const [id, setId] = useState('')
   const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
 
   const canSubmit = providerId.trim().length > 0 && id.trim().length > 0 && name.trim().length > 0
 
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
       if (!canSubmit) throw new Error('请补全音色参数')
-      await onSubmit(providerId.trim(), { id: id.trim(), name: name.trim() })
+      await onSubmit(providerId.trim(), {
+        id: id.trim(),
+        name: name.trim(),
+        description: description.trim(),
+      })
     },
     onComplete: onClose,
   })
@@ -222,6 +281,7 @@ export function AddVoiceModal({
       setProviderId(defaultProvider)
       setId('')
       setName('')
+      setDescription('')
       // force=true opts out of the hook's saving/success guard so
       // a reopen clears the residual success phase.
       reset(true)
@@ -316,15 +376,26 @@ export function AddVoiceModal({
               <Field label="显示名称" hint="音色库里看到的标签" htmlFor="voice-add-name">
                 <TextInput id="voice-add-name" value={name} placeholder="少女音" onChange={setName} />
               </Field>
+              <Field
+                label="描述"
+                hint="这个音色听起来什么样 —— 选择器里的第二行，选填"
+                htmlFor="voice-add-desc"
+              >
+                <TextInput id="voice-add-desc" value={description} placeholder="温柔、偏慢的年轻女声" onChange={setDescription} />
+              </Field>
 
+              {/* The preview IS the list's card — same markup, same hue
+                  rotation, so what is previewed is what the library renders. */}
               <div className={`add-voice-preview${previewReady ? ' is-ready' : ''}`}>
                 <div className="add-voice-preview-eyebrow">预览</div>
-                <div className="add-voice-preview-card">
-                  <div className="add-voice-preview-name">{name || '—'}</div>
-                  <div className="add-voice-preview-id">
-                    <code>{id || 'voice-id'}</code>
+                <div className="voice-card is-voice" style={{ '--i': 0 } as React.CSSProperties}>
+                  <div className="voice-card-body">
+                    <div className="voice-card-name">{name || '未命名音色'}</div>
+                    <div className="voice-card-id">
+                      <code>{id || 'voice-id'}</code>
+                    </div>
+                    {description ? <div className="voice-card-desc">{description}</div> : null}
                   </div>
-                  <div className="add-voice-preview-engine">{providerId || '未选择服务商'}</div>
                 </div>
               </div>
             </div>
@@ -345,14 +416,14 @@ export function AddVoiceModal({
 interface EditVoiceModalProps {
   open: boolean
   providerId: string
-  initial: StaticVoice | null
+  initial: TtsVoice | null
   onClose: () => void
-  onSubmit: (voice: StaticVoice) => Promise<void>
+  onSubmit: (voice: TtsVoice) => Promise<void>
 }
 
 /** Edit-voice modal — same Studio Monitor aesthetic, pre-filled from
  *  the clicked voice card. Provider id is locked (the click target
- *  owns it); only id + name are editable. */
+ *  owns it); id, name and description are editable. */
 export function EditVoiceModal({
   open,
   providerId,
@@ -362,13 +433,14 @@ export function EditVoiceModal({
 }: EditVoiceModalProps): React.JSX.Element | null {
   const [id, setId] = useState('')
   const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
 
   const canSubmit = id.trim().length > 0 && name.trim().length > 0
 
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
       if (!canSubmit) throw new Error('请补全音色参数')
-      await onSubmit({ id: id.trim(), name: name.trim() })
+      await onSubmit({ id: id.trim(), name: name.trim(), description: description.trim() })
     },
     onComplete: onClose,
   })
@@ -377,6 +449,7 @@ export function EditVoiceModal({
     if (open) {
       setId(initial?.id ?? '')
       setName(initial?.name ?? '')
+      setDescription(initial?.description ?? '')
       // force=true opts out of the hook's saving/success guard so
       // a reopen clears the residual success phase.
       reset(true)
@@ -387,7 +460,6 @@ export function EditVoiceModal({
     const seed = (id.length ? id.charCodeAt(i % id.length) : 0) + i * 7
     return 30 + ((seed * 37) % 70)
   })
-  const previewReady = id.trim().length > 0 && name.trim().length > 0
 
   const confirmLabel =
     phase === 'saving' ? (
@@ -440,17 +512,19 @@ export function EditVoiceModal({
             <Field label="显示名称" hint="音色库里看到的标签" htmlFor="voice-edit-name">
               <TextInput id="voice-edit-name" value={name} placeholder="少女音" onChange={setName} />
             </Field>
+            <Field
+              label="描述"
+              hint="这个音色听起来什么样 —— 选择器里的第二行，选填"
+              htmlFor="voice-edit-desc"
+            >
+              <TextInput
+                id="voice-edit-desc"
+                value={description}
+                placeholder="温柔、偏慢的年轻女声"
+                onChange={setDescription}
+              />
+            </Field>
 
-            <div className={`add-voice-preview${previewReady ? ' is-ready' : ''}`}>
-              <div className="add-voice-preview-eyebrow">预览</div>
-              <div className="add-voice-preview-card">
-                <div className="add-voice-preview-name">{name || '—'}</div>
-                <div className="add-voice-preview-id">
-                  <code>{id || 'voice-id'}</code>
-                </div>
-                <div className="add-voice-preview-engine">{providerId || '—'}</div>
-              </div>
-            </div>
           </div>
         </div>
         {phase === 'error' && error ? (

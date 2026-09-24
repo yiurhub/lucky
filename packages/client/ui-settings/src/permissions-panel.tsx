@@ -14,10 +14,10 @@
 
 import { useEffect, useState, type CSSProperties } from 'react'
 import {
-  IconCheckOutline16,
-  IconPlusOutline16,
-  IconRefreshOutline16,
-  IconWarningOutline16,
+  IconCheckOutlineRegular,
+  IconPlusOutlineRegular,
+  IconRefreshOutlineRegular,
+  IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, useAdaptiveCount } from '@lucky/ui-primitives'
 import {
@@ -275,7 +275,7 @@ export function PermissionsPanel(): React.JSX.Element {
               void reload()
             }}
           >
-            <IconRefreshOutline16 size={14} /> 刷新
+            <IconRefreshOutlineRegular size={14} /> 刷新
           </Button>
         </div>
       </header>
@@ -331,7 +331,7 @@ export function PermissionsPanel(): React.JSX.Element {
           }}
           disabled={!spec.trim() || adding}
         >
-          <IconPlusOutline16 size={14} /> {adding ? '…' : '添加'}
+          <IconPlusOutlineRegular size={14} /> {adding ? '…' : '添加'}
         </Button>
       </div>
 
@@ -459,7 +459,7 @@ function RuleGroup({
           return (
             <div key={key} className={sc(`perm-row${removing === key ? ' is-removing' : ''}`)}>
               <span className={sc(`perm-row-glyph perm-row-glyph--${variant}`)} aria-hidden>
-                {variant === 'deny' ? <IconWarningOutline16 size={14} /> : <IconCheckOutline16 size={14} />}
+                {variant === 'deny' ? <IconWarningOutlineRegular size={14} /> : <IconCheckOutlineRegular size={14} />}
               </span>
               <code className={sc('perm-row-pattern')} title={label}>
                 {label}

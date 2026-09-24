@@ -9,7 +9,7 @@
 // action panel hands on open. No React context means no `useStores()`.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { getSpeed, getVolume, setSpeed as setBodySpeed, setVolume as setBodyVolume, type Persona } from '@lucky/contracts/types.js'
+import type { Persona } from '@lucky/contracts/types.js'
 import { Toggle, Slider, Skeleton } from '@lucky/ui-primitives'
 import { TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
@@ -169,13 +169,6 @@ interface TtsInit {
   autoPlayTTS?: boolean
   voiceVolume?: number
   voiceSpeed?: number
-  /** ID of the preset the pet is using; the flyout patches this preset
-   *  on slider change so the next /chat ships the new value. */
-  activePresetId?: string
-  /** Full preset list — the flyout uses this to re-derive voice / speed
-   *  on settings:update without a second IPC. */
-  ttsPresets?: Array<{ id: string; name: string; body: Record<string, unknown> }>
-  ttsActivePresetId?: string
 }
 
 function TtsFlyout(): React.JSX.Element {
@@ -192,7 +185,6 @@ function TtsFlyout(): React.JSX.Element {
   const [minChars, setMinChars] = useState<number>(TTS_DEFAULTS.ttsMinSegmentChars)
   const [volume, setVolume] = useState<number>(TTS_DEFAULTS.voiceVolume)
   const [speed, setSpeed] = useState<number>(TTS_DEFAULTS.voiceSpeed)
-  const [activePresetId, setActivePresetId] = useState<string>('')
   const [loaded, setLoaded] = useState(false)
 
   /** Pull the live persisted settings and re-apply them to local
@@ -203,12 +195,8 @@ function TtsFlyout(): React.JSX.Element {
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
       if (typeof s.ttsMinSegmentChars === 'number') setMinChars(s.ttsMinSegmentChars)
-      const preset = s.ttsPresets.find(p => p.id === s.ttsActivePresetId) ?? s.ttsPresets.at(0)
-      if (preset) {
-        setActivePresetId(preset.id)
-        setVolume(getVolume(preset.body))
-        setSpeed(getSpeed(preset.body))
-      }
+      if (typeof s.ttsVolume === 'number') setVolume(s.ttsVolume)
+      if (typeof s.ttsSpeed === 'number') setSpeed(s.ttsSpeed)
     } finally {
       // The bones hold the rows only until values are known — a failed read
       // must not leave the window stuck on them.
@@ -230,7 +218,6 @@ function TtsFlyout(): React.JSX.Element {
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
       if (typeof s.voiceVolume === 'number') setVolume(s.voiceVolume)
       if (typeof s.voiceSpeed === 'number') setSpeed(s.voiceSpeed)
-      if (typeof s.activePresetId === 'string') setActivePresetId(s.activePresetId)
     })
     // Live updates from any other window (settings panel) reach us here so
     // the slider/toggle never reads stale. The payload's own preference fields
@@ -247,24 +234,6 @@ function TtsFlyout(): React.JSX.Element {
     }
   }, [])
 
-  /** Write a runtime knob back to the active preset. Patches the
-   *  matching preset's `body` (volume = body.voice_setting.vol,
-   *  speed = body.voice_setting.speed) and ships via settings.update. */
-  function patchActivePreset(patch: { volume?: number; speed?: number }): void {
-    if (!activePresetId) return
-    void getSettings().then((settings) => {
-      const idx = settings.ttsPresets.findIndex(p => p.id === activePresetId)
-      if (idx < 0) return
-      const updated = settings.ttsPresets.map((p, i) => {
-        if (i !== idx) return p
-        let nextBody = p.body
-        if (patch.volume !== undefined) nextBody = setBodyVolume(nextBody, patch.volume)
-        if (patch.speed !== undefined) nextBody = setBodySpeed(nextBody, patch.speed)
-        return { ...p, body: nextBody }
-      })
-      void updateSettings({ ttsPresets: updated })
-    })
-  }
 
   return (
     <div className="flyout-root" ref={rootRef}>
@@ -313,7 +282,7 @@ function TtsFlyout(): React.JSX.Element {
                 step={0.05}
                 onChange={(v) => {
                   setVolume(v)
-                  patchActivePreset({ volume: v })
+                  void updateSettings({ ttsVolume: v })
                 }}
               />
             </FlyoutRow>
@@ -325,7 +294,7 @@ function TtsFlyout(): React.JSX.Element {
                 step={0.1}
                 onChange={(v) => {
                   setSpeed(v)
-                  patchActivePreset({ speed: v })
+                  void updateSettings({ ttsSpeed: v })
                 }}
               />
             </FlyoutRow>

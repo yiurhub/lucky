@@ -7,7 +7,7 @@ export { probeHealth, type HealthState, type HealthProbeResult } from '../apis/h
 export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from '../apis/base'
 export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from '../apis/config'
 export { streamChat, type ChatRequest } from '../apis/chat'
-export { tts, readTTSStream, substitute, type TTSStream } from '../apis/tts'
+export { tts, readTTSStream, type TtsOptions, type TTSStream } from '../apis/tts'
 export {
   getFileReferences,
   getSessionReferences,

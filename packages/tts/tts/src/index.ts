@@ -1,6 +1,45 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
 import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers'
+import { engineVoice } from './voices.js'
+import { engineStream, type PcmConfig } from './pcm.js'
+import { loadConfig } from '@lucky/settings/store.js'
+
+/** One engine's preset: the request-body template it posts to its provider,
+ *  from `defaults.tts.enginePresets`. Undefined when it has none and the flat
+ *  `{ text, voice, … }` body is what goes out. */
+export function enginePreset(engineId: string): Record<string, unknown> | undefined {
+  return loadConfig().defaults.tts.enginePresets?.[engineId]
+}
+
+/** A template's `:name` placeholders filled from `vars`. A whole-string
+ *  placeholder keeps the value's own type (`":speed"` stays a number, so the
+ *  provider gets JSON's number and not its string), a substring one is
+ *  stringified, and a name with no value is left as written — a typo then
+ *  shows up in the provider's own error instead of going out blank. */
+function substitute(template: unknown, vars: Record<string, unknown>): unknown {
+  if (typeof template === 'string') {
+    const whole = /^:(\w+)$/.exec(template)
+    if (whole) {
+      const value = vars[whole[1]]
+      return value === undefined ? template : value
+    }
+    return template.replace(/:(\w+)/g, (placeholder, name: string) => {
+      const value = vars[name]
+      if (value === undefined) return placeholder
+      // Anything that is not a string is JSON-encoded, so a number reaches the
+      // provider as a number and an object as the object it is.
+      return typeof value === 'string' ? value : JSON.stringify(value)
+    })
+  }
+  if (Array.isArray(template)) return template.map(item => substitute(item, vars))
+  if (template !== null && typeof template === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(template)) out[key] = substitute(value, vars)
+    return out
+  }
+  return template
+}
 
 const log = createLogger('tts')
 
@@ -14,32 +53,38 @@ export interface TTSEngine {
   readonly id: string
   readonly displayName: string
   readonly url?: string
+  /** Set when this engine's row streams PCM: the mode and the format its
+   *  bytes end up in (`@lucky/tts/pcm.js`). Absent = whole-decode delivery. */
+  readonly pcm?: PcmConfig
   synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>
 }
 
 /** The /api/v1/tts request body. The route hands the parsed data
- *  straight through to the engine. The index signature carries the
- *  renderer's preset extras (voice_setting, audio_setting, …) through
- *  to the provider — the engine spreads the whole object. */
+ *  straight through to the engine, which spreads it into the provider's
+ *  request body — `voice` is always resolved before this point. */
 export type TTSRequest = {
   text: string
   voice: string
   speed?: number
   volume?: number
   pitch?: number
-  [key: string]: unknown
 }
 
 // ── Edge TTS (special: msedge-tts npm package, no credentials) ──
 class EdgeTTSEngine implements TTSEngine {
   readonly id = 'edge'
   readonly displayName = 'Microsoft Edge TTS'
+  constructor(readonly pcm?: PcmConfig) {}
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import('msedge-tts')
     const tts = new MsEdgeTTS()
     await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
     const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined
-    const { audioStream } = tts.toStream(data.text, { rate })
+    // An absent rate must be an absent KEY: `toStream` spreads its options over
+    // the package's own defaults, so `{ rate: undefined }` would overwrite the
+    // default with a hole and the SSML would go out as `rate="undefined"` —
+    // which Microsoft answers by dropping the socket before `turn.end`.
+    const { audioStream } = tts.toStream(data.text, rate === undefined ? {} : { rate })
     return nodeReadableToWeb(audioStream, signal)
   }
 }
@@ -48,9 +93,7 @@ class EdgeTTSEngine implements TTSEngine {
 //
 // One engine class for every HTTP-based TTS provider. The body sent
 // to the provider is built from the request primitives; `model` is
-// auto-injected at the top level from the model's id (config-driven,
-// not a user preference). Backend supplies no default body — the
-// renderer is the source of truth for the provider request shape.
+// auto-injected at the top level from the model's id.
 //
 // Response extraction walks common JSON envelope shapes for hex audio
 // payloads. The route streams chunks as they arrive; JSON extraction
@@ -65,6 +108,7 @@ class GenericHttpTTSEngine implements TTSEngine {
     private providerId: string,
     private modelId: string,
     url: string,
+    readonly pcm?: PcmConfig,
   ) {
     this.displayName = `${providerId}/${modelId}`
     this.url = url
@@ -77,7 +121,12 @@ class GenericHttpTTSEngine implements TTSEngine {
       throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`)
     }
 
-    const body: Record<string, unknown> = { ...data }
+    // The engine's preset shapes the request when it has one: the template's
+    // `:text` / `:voice` / `:speed` / `:volume` / `:pitch` are filled from the
+    // resolved request, and the flat values ride along at the top level the way
+    // the renderer used to send them (a provider reading either shape finds it).
+    const preset = enginePreset(this.id)
+    const body: Record<string, unknown> = preset ? { ...(substitute(preset, data) as object), ...data } : { ...data }
     body.model = this.modelId
 
     const res = await fetch(this.url, {
@@ -124,13 +173,44 @@ class GenericHttpTTSEngine implements TTSEngine {
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
+/** How long a synthesis may produce nothing before it counts as dead. A
+ *  provider streams continuously while it works, so this much silence is a
+ *  stall — and a response that never ends hangs every client reading it. */
+const STALL_MS = 15_000
+
 /** Wrap a Node Readable so the route can stream it to the client without
  *  buffering. Honors AbortSignal on the controller side — cancelling the
  *  upstream HTTP request tears down the source stream too. */
 function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): ReadableStream<Uint8Array> {
+  // Outside `start()` so `cancel()` can clear it: a consumer that walks away
+  // cancels the source, and a deadline left armed would then fire into a
+  // stream nobody is reading.
+  let stall: ReturnType<typeof setTimeout> | undefined
+  const clearStall = (): void => {
+    if (stall !== undefined) clearTimeout(stall)
+    stall = undefined
+  }
   return new ReadableStream<Uint8Array>({
     start(controller) {
+      /** Arm (or re-arm) the deadline: any byte of audio restarts it. */
+      const armStall = (): void => {
+        clearStall()
+        stall = setTimeout(() => {
+          // msedge-tts can leave the socket open without ever sending
+          // `turn.end`. Nothing downstream can tell that apart from a slow
+          // synthesis, so the source is destroyed and the response ends.
+          log.warn('audio stream stalled mid-synthesis')
+          ;(node as unknown as { destroy?: () => void }).destroy?.()
+          try {
+            controller.error(new Error('audio stream stalled'))
+          } catch {
+            /* already closed */
+          }
+        }, STALL_MS)
+      }
+      armStall()
       node.on('data', (chunk: Buffer | string) => {
+        armStall()
         const u8 =
           typeof chunk === 'string'
             ? new TextEncoder().encode(chunk)
@@ -142,6 +222,7 @@ function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): R
         }
       })
       node.on('end', () => {
+        clearStall()
         try {
           controller.close()
         } catch {
@@ -149,6 +230,11 @@ function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): R
         }
       })
       node.on('error', (e) => {
+        clearStall()
+        // The response headers are already out by now, so the client sees an
+        // aborted transfer and no status can say why — the log is the only
+        // place a mid-stream failure is visible.
+        log.warn({ err: errorMessage(e) }, 'audio stream failed mid-synthesis')
         try {
           controller.error(e)
         } catch {
@@ -168,8 +254,9 @@ function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): R
         else signal.addEventListener('abort', onAbort, { once: true })
       }
     },
-    cancel() {
-      (node as unknown as { destroy?: () => void }).destroy?.()
+    cancel: () => {
+      clearStall()
+      ;(node as unknown as { destroy?: () => void }).destroy?.()
     },
   })
 }
@@ -209,12 +296,19 @@ class TTSService {
     return [...this.engines.values()].map((e) => {
       const slash = e.id.indexOf('/')
       const providerId = slash > 0 ? e.id.slice(0, slash) : e.id
+      const voice = engineVoice(e.id)
+      const preset = enginePreset(e.id)
       return {
         id: e.id,
         displayName: e.displayName,
         providerId,
         modelId: slash > 0 ? e.id.slice(slash + 1) : e.id,
         url: e.url,
+        ...(voice ? { voice } : {}),
+        ...(preset ? { preset } : {}),
+        // The streaming row's three fields, with the defaults the response
+        // header will carry — a consumer reads the real format here.
+        ...(e.pcm ? { stream: e.pcm.mode, rate: e.pcm.rate, channels: e.pcm.channels } : {}),
       }
     })
   }
@@ -225,7 +319,7 @@ class TTSService {
   rebuild() {
     for (const k of [...this.engines.keys()]) this.engines.delete(k)
 
-    this.register(new EdgeTTSEngine()) // id === "edge"
+    this.register(new EdgeTTSEngine(engineStream('edge'))) // id === "edge"
 
     for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
       const ttsModels = provider.models.filter(m => m.input.includes('tts') && m.url)
@@ -233,7 +327,7 @@ class TTSService {
         const url = model.url
         if (!url) continue
         const engineId = `${providerId}/${model.id}`
-        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, url))
+        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, url, engineStream(engineId)))
       }
     }
   }

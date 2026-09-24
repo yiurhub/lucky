@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-一只背后站着本地 agent 的 Live2D 桌面宠物。
+本地运行的 AI agent，窗口是一个 Live2D 角色。
 
 应用本体是 `apps/web` —— 宠物窗口、设置控制台、ask/approval 弹窗，一次 vite 构建覆盖 `packages/client/*` —— 而 `apps/desktop` 是它外面的 Electron 外壳：自己没有 UI、不开端口，只做 OS 层那一半，并把构建产物交给自己的窗口。二者都通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。`apps/mobile` 是一个 Capacitor 外壳，在手机上打开后端自己内嵌的 web 界面。agent 运行时是 `deepseek-harness`（`dsh`）—— Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径，也没有自己的 profile 层。
 
@@ -43,7 +43,7 @@ scripts/        lucky.mjs（全局 `lucky` 命令）、build-plugins.mjs
 pnpm dev             # 后端 + 桌面端（并发）
 pnpm serve           # 仅后端
 pnpm web             # web head：构建 apps/web，在 127.0.0.1:5173 提供应用与其 API，并打开浏览器
-pnpm desktop         # 先构建 apps/web，再构建外壳
+pnpm desktop         # 先完整构建各 lib 与 apps/web，再在运行外壳的同时监听两者
 pnpm typecheck       # 静态门禁之一
 pnpm lint            # 之二（根目录单一 .oxlintrc.json）
 pnpm check           # typecheck + lint
@@ -52,6 +52,8 @@ pnpm build:plugins   # 仅插件与共享包的 lib
 pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装包
 pnpm --filter lucky selfcheck  # 与模块同目录的 *.selfcheck.mts（node:test）
 ```
+
+运行中的开发会话按 dsh 的方式自更新。`vite build --watch` 重写后端所提供的那份文档，后端的 stat 轮询随之宣告重建，于是每个窗口都重载到新 bundle。dsh 自己的 `hmr` 行 —— 由 bundle 补丁指向 `plugins/` 与 `packages/` —— 在监听构建重写出插件 lib 后，把它们重新载入运行中的 host，因此那里的改动无需重启即可生效。后端**进程**本身的代码两者都不是：改动 `apps/server` 或 `packages/api` 仍需重启。
 
 ## `lucky` 命令
 

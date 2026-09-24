@@ -42,6 +42,9 @@ const log = logger('scheduler')
 interface BridgeTurnOptions {
   onDelta?: (delta: string) => void
   images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
+  /** Every other attachment the platform sent, committed verbatim to the dsh
+   *  attachment store so the turn reads them as file blocks. */
+  files?: Array<{ data: Uint8Array; name?: string }>
   /** The instance asked for dsh's unattended stance: the turn's session is
    *  established under the `never` approval policy, so no approval is put to a
    *  chat that cannot answer one. Absent leaves the session as dsh has it. */
@@ -66,6 +69,7 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
       chat: false,
       unattended: opts.unattended,
       images: opts.images,
+      files: opts.files,
     })) as AsyncGenerator<{ type: string; data: unknown }>
     let out = ''
     let error = ''

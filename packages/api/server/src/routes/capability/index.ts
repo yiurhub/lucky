@@ -7,6 +7,7 @@ import toolsRoute from './tools.js'
 import skillsRoute from './skills.js'
 import mcpRoute from './mcp.js'
 import ttsRoute from './tts.js'
+import ttsDecodersRoute from './tts-decoders.js'
 import live2dRoute from './live2d.js'
 import referencesRoute from './references.js'
 
@@ -15,5 +16,8 @@ capabilityRouter.route('/api/v1/tools', toolsRoute)
 capabilityRouter.route('/api/v1/skills', skillsRoute)
 capabilityRouter.route('/api/v1/mcp', mcpRoute)
 capabilityRouter.route('/api/v1/tts', ttsRoute)
+// The decoder rows carry their own `/tts/decoders` paths, so they mount on the
+// version root the way `references` does, not under the tts router.
+capabilityRouter.route('/api/v1', ttsDecodersRoute)
 capabilityRouter.route('/api/v1/live2d', live2dRoute)
 capabilityRouter.route('/api/v1', referencesRoute)

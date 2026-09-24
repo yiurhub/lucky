@@ -2,7 +2,6 @@ import { memo, useEffect, useRef } from 'react'
 import { getChatSnapshot } from '@lucky/client-runtime/stores/chat-selector.js'
 import { activeStage } from '@lucky/live2d-stage/stage.js'
 import { Icon, type IconName } from '@lucky/ui-primitives'
-import { getSpeed, getVolume } from '@lucky/contracts/types.js'
 import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { useChatSelector, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
@@ -100,9 +99,8 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
       openFlyout('tts', {
         ttsEnabled: chat.ttsEnabled,
         autoPlayTTS: chat.autoPlayTTS,
-        voiceVolume: getVolume(chat.ttsPreset.body),
-        voiceSpeed: getSpeed(chat.ttsPreset.body),
-        activePresetId: chat.ttsPreset.id,
+        voiceVolume: chat.ttsVolume,
+        voiceSpeed: chat.ttsSpeed,
       })
       close()
     },

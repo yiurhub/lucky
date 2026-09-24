@@ -19,10 +19,9 @@ export async function listLive2dModels(): Promise<ModelInfo[]> {
   }
 }
 
-/** The prompt the pet session runs under, read through the backend from the
- *  dsh settings namespace the lucky-persona plugin renders. Throws the
- *  backend's message when that seam is unreachable — an unknown prompt must
- *  not read as an empty one. */
+/** dsh's user-global instructions text (`$DSH_HOME/AGENTS.md`), read through
+ *  the backend. Throws the backend's message rather than reporting an
+ *  unreadable file as an empty prompt. */
 export async function getLive2dPrompt(): Promise<string> {
   const base = await getApiBaseUrl()
   const res = await fetch(`${base}/api/v1/live2d/prompt`)
@@ -31,8 +30,8 @@ export async function getLive2dPrompt(): Promise<string> {
   return body.prompt ?? ''
 }
 
-/** Persist that prompt; an empty string clears it (the section then renders
- *  nothing). Returns what the backend stored. */
+/** Persist that text; an empty string clears the file (dsh then renders no
+ *  instructions). Returns what the backend stored. */
 export async function setLive2dPrompt(prompt: string): Promise<string> {
   const base = await getApiBaseUrl()
   const res = await fetch(`${base}/api/v1/live2d/prompt`, {

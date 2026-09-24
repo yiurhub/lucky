@@ -11,8 +11,11 @@ import {
   setLive2dPrompt,
   type WorkspaceOption,
 } from '@lucky/client-runtime/core/api-client.js'
-import { TextInput, TextArea, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
+import { TextInput, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
+import { FormModal } from '@lucky/ui-components/form-modal/index.js'
+import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { CHAT_INPUT_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
 import type { Settings as SettingsT } from '@lucky/contracts/types.js'
 import { formatHotkey, previewFromEvent, serializeFromEvent } from '@lucky/client-runtime/core/hotkey.js'
@@ -235,9 +238,9 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // field is stored and read through the config API rather than the settings
   // patch above. Loaded once on mount; a session's cwd is fixed at creation,
   // so only conversations started later mount here.
-  // 系统提示词 — 值住在 dsh 的 `lucky-persona` 设置命名空间，经后端 settings
-  // 接口读取；面板只持有显示副本，写入由卡片防抖后直接落盘。dsh 未就绪时留空，
-  // 卡片自己的保存会报出接口的原话。
+  // System prompt — dsh's own instructions file, read through the backend. The
+  // panel holds a display copy only; the card's modal owns writes and reports
+  // the route's own message when one fails.
   const [promptValue, setPromptValue] = useState('')
   useEffect(() => {
     let cancelled = false
@@ -567,105 +570,87 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   )
 }
 
-/** 无条件追加在人物卡后的两块 — 表达式清单与情绪标签，写不写引用都在，模型因此
- *  始终知道这只模型能做什么（点按反应不追加：由前端在点击时自己播）。 */
-const RUNTIME_BLOCKS = ['persona_expressions', 'persona_emotion_vector']
+/** The two blocks the plugin appends to the persona card unconditionally —
+ *  expression names and emotion-vector labels — so the model always knows what
+ *  this model can do (click reactions stay out: the renderer fires those). */
+const RUNTIME_BLOCKS = ['表达式清单', '情绪标签']
 
-// 系统提示词编辑卡 — 自持 draft 状态 + 尾随防抖写入。原实现在 GeneralPanel 内，
-// 每按键都触发整面板重渲染；独立后输入只重渲染本卡片，写入等停顿后再落盘。
-// 值归 dsh 的 settings 命名空间所有，这里只走它的读写口，lucky 不留副本。
+// The system prompt is one entry row that opens a markdown modal (CodeEditor's
+// markdown face + FormModal's save phases) — no inline textarea on the page.
+// It edits dsh's own user-global instructions file ($DSH_HOME/AGENTS.md):
+// discovery, byte budget and injection belong to @deepseek-ai/dsh-agent-
+// instructions, so lucky contributes only this editing surface.
 function SystemPromptCard({
   persisted,
   onSaved,
 }: {
-  /** 后端当前值（dsh settings 的解析结果；未加载完前为 ''）。 */
+  /** Current file content from the backend ('' until loaded). */
   persisted: string
-  /** 写入成功后的值 — 面板侧视图跟进，自己的回显不会被当成外部改动。 */
+  /** The saved value — the entry row's summary follows it. */
   onSaved: (value: string) => void
 }): React.JSX.Element {
-  const [, dispatchUI] = useUI()
+  const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(persisted)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // 最近一次实际发出的写入值 — 自己的回显（persisted 等于它）不视为外部改动。
-  // 只在 timer 真正触发时更新，防抖期间多次按键不会误标。
-  const writtenRef = useRef<string | null>(null)
+  const { phase, error, submit, reset } = useSaveAction({
+    action: async () => setLive2dPrompt(draft),
+    onSuccess: saved => { onSaved(saved) },
+    onComplete: () => { setOpen(false) },
+  })
 
-  // 尾随防抖写入 — 按键即时更新本地状态，停顿 400ms 后才发请求。
-  useEffect(() => {
-    if (draft === persisted) return
-    const t = setTimeout(() => {
-      writtenRef.current = draft
-      setSaving(true)
-      void setLive2dPrompt(draft)
-        .then((saved) => {
-          setError(null)
-          onSaved(saved)
-        })
-        .catch((e: unknown) => {
-          // 写失败不算自己的回显 — 否则下一次按键会以为已经同步过了。
-          writtenRef.current = null
-          setError(e instanceof Error ? e.message : String(e))
-          dispatchUI({ type: 'toast', text: `保存失败：${e instanceof Error ? e.message : String(e)}`, durationMs: 8000 })
-        })
-        .finally(() => { setSaving(false) })
-    }, 400)
-    return () => { clearTimeout(t) }
-  }, [draft, persisted, onSaved, dispatchUI])
-
-  // 采用外部改动（dsh 自己的设置页 / 另一个窗口）— 忽略自己的回显。draft 故意
-  // 不进依赖：输入期间不重跑，避免用旧值覆盖仍在输入的按键。
-  useEffect(() => {
-    if (persisted === draft || persisted === writtenRef.current) return
+  function openEditor(): void {
     setDraft(persisted)
-  }, [persisted])
-
-  const promptBytes = useMemo(() => new TextEncoder().encode(draft).length, [draft])
-
-  function reset(): void {
-    // 清空 — 写盘交给防抖 effect（空提示词 = 该区块不注入）。
-    setDraft('')
+    reset(true)
+    setOpen(true)
   }
 
   return (
-    <GroupCard
-      icon="sparkles"
-      title="系统提示词"
-      hint="每轮对话前注入宠物会话的系统提示词，由 dsh 组装；值存在 dsh 的设置里。留空则不注入。"
-      trailing={
-        <button type="button" className={m('command-action')} onClick={reset} title="清空提示词">
-          <Icon name="sparkles" size={14} />
-          <span>清空</span>
+    <>
+      <GroupCard
+        icon="sparkles"
+        title="系统提示词"
+        hint="dsh 原生的用户级指令文件（~/.dsh/AGENTS.md）：dsh 自己加载并注入每个会话（持久的 instructions 上下文）。留空则不注入。"
+      >
+        <button type="button" className={m('prompt-open')} onClick={openEditor}>
+          <span className={m('prompt-open-text')}>
+            {persisted.trim() ? persisted : '未设置 — 点击编写'}
+          </span>
+          <span className={m('prompt-open-action')}>
+            <Icon name="sparkles" size={13} />
+            <span>编辑</span>
+          </span>
         </button>
-      }
-    >
-      <TextArea
-        id="cfg-systemPrompt"
-        rows={9}
-        value={draft}
-        placeholder={
-          '可用变量：{{persona_name}} {{persona_character}} {{persona_traits}} {{persona_voice}} {{persona_expressions}} {{persona_emotion_vector}} {{persona_click_actions}}。未注册的变量会让本轮组装报错；表情与情绪标签未引用时也自动追加在人物卡后。'
-        }
-        onChange={setDraft}
-      />
-      <div className={m('prompt-runtime')}>
-        <span className={m('prompt-runtime-label')}>
-          <Icon name="sparkles" size={11} />
-          <span>运行时自动追加</span>
-        </span>
-        <div className={m('prompt-runtime-tags')}>
-          {RUNTIME_BLOCKS.map(v => (
-            <code key={v} className={m('cfg-template-tag')}>{`{{${v}}}`}</code>
-          ))}
+        <div className={m('prompt-runtime')}>
+          <span className={m('prompt-runtime-label')}>
+            <Icon name="sparkles" size={11} />
+            <span>人物卡自动追加</span>
+          </span>
+          <div className={m('prompt-runtime-tags')}>
+            {RUNTIME_BLOCKS.map(v => (
+              <code key={v} className={m('cfg-template-tag')}>{v}</code>
+            ))}
+          </div>
         </div>
-      </div>
-      <div className={m('prompt-meta')}>
-        <span>{promptBytes} B</span>
-        <span className={m('prompt-meta-sep')} aria-hidden />
-        <span className={error ? undefined : m('prompt-meta-saved')}>
-          {error ? `保存失败：${error}` : saving ? '保存中…' : '实时保存'}
-        </span>
-      </div>
-    </GroupCard>
+      </GroupCard>
+      <FormModal
+        open={open}
+        size="lg"
+        onClose={() => { setOpen(false) }}
+        phase={phase}
+        error={error}
+        submit={() => void submit()}
+        hint="保存"
+        title="系统提示词"
+        noEnterSubmit
+      >
+        <CodeEditor
+          id="cfg-systemPrompt"
+          language="markdown"
+          height="380px"
+          value={draft}
+          onChange={setDraft}
+          placeholder={'写给所有会话的指令（dsh 原样注入，不做变量插值）。人物卡由插件单独渲染，表情与情绪标签始终跟在卡后。'}
+        />
+      </FormModal>
+    </>
   )
 }

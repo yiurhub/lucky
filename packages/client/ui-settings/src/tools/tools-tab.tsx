@@ -131,7 +131,9 @@ export function ToolsTab(): React.JSX.Element {
 
   return (
     // No wrapping Card — grouped flat page: one zone-head + hit-list per source.
-    <section className="panel-page">
+    // Same shell as the other list tabs: the header keeps its row and the
+    // grouped body scrolls under it, so the panel's tab strip stays put.
+    <section className="panel-page panel-page--list">
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Tools</h3>
@@ -139,49 +141,51 @@ export function ToolsTab(): React.JSX.Element {
         </div>
       </header>
 
-      {loadError ? (
-        <EmptyState
-          variant="error"
-          title="加载失败"
-          hint={loadError}
-          action={{ label: '重试', onClick: () => void reload() }}
-        />
-      ) : data === null ? (
-        <AdaptiveGridSkeleton
-          variant="row"
-          rowHeight={CARD_ROW_PX}
-          staggerMs={ROW_STAGGER_MS}
-          min={3}
-          onSkip={() => { setData({ tools: [], enabled: {} }) }}
-          skipHint="点击跳过加载"
-        />
-      ) : merged.length === 0 ? (
-        <EmptyState variant="empty" title="没有任何 tool" />
-      ) : (
-        groups.map(g => (
-          <div className={m('skills-group')} key={g.key}>
-            <div className="skills-zone-head">
-              <span className="skills-zone-eyebrow">{g.label}</span>
-              <span className="skills-zone-meta">{g.items.length} 个</span>
+      <div className="skills-installed">
+        {loadError ? (
+          <EmptyState
+            variant="error"
+            title="加载失败"
+            hint={loadError}
+            action={{ label: '重试', onClick: () => void reload() }}
+          />
+        ) : data === null ? (
+          <AdaptiveGridSkeleton
+            variant="row"
+            rowHeight={CARD_ROW_PX}
+            staggerMs={ROW_STAGGER_MS}
+            min={3}
+            onSkip={() => { setData({ tools: [], enabled: {} }) }}
+            skipHint="点击跳过加载"
+          />
+        ) : merged.length === 0 ? (
+          <EmptyState variant="empty" title="没有任何 tool" />
+        ) : (
+          groups.map(g => (
+            <div className={m('skills-group')} key={g.key}>
+              <div className="skills-zone-head">
+                <span className="skills-zone-eyebrow">{g.label}</span>
+                <span className="skills-zone-meta">{g.items.length} 个</span>
+              </div>
+              <div className="hit-list">
+                {g.items.map((t, i) => (
+                  <ToolCard
+                    key={`${g.key}:${t.name}`}
+                    tool={t}
+                    readonly={g.key === 'mcp'}
+                    onToggle={() => {
+                      void toggle(t.name, !t.enabled)
+                    }}
+                    toggling={toggling.has(t.name)}
+                    delay={i}
+                  />
+                ))}
+              </div>
+              {g.note ? <p className={m('skills-group-note')}>{g.note}</p> : null}
             </div>
-            <div className="hit-list">
-              {g.items.map((t, i) => (
-                <ToolCard
-                  key={`${g.key}:${t.name}`}
-                  tool={t}
-                  readonly={g.key === 'mcp'}
-                  onToggle={() => {
-                    void toggle(t.name, !t.enabled)
-                  }}
-                  toggling={toggling.has(t.name)}
-                  delay={i}
-                />
-              ))}
-            </div>
-            {g.note ? <p className={m('skills-group-note')}>{g.note}</p> : null}
-          </div>
-        ))
-      )}
+          ))
+        )}
+      </div>
     </section>
   )
 }

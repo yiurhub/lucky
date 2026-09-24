@@ -10,10 +10,12 @@
  * whether or not the user's prompt mentions it.
  *
  * The same card backs the persona prompt variables (`{{persona_name}}` …), so
- * the user prompt — this plugin's `lucky-persona` settings namespace, rendered
- * as the `lucky:persona-prompt` section — can reference the persona's own text
- * and that vocabulary deliberately. Every variable resolves to a string (empty
- * when the persona has nothing to say), because dsh's interpolation is strict.
+ * a prompt that wants the persona's own text or that vocabulary can reference
+ * them deliberately. Every variable resolves to a string (empty when the
+ * persona has nothing to say), because dsh's interpolation is strict.
+ *
+ * The operator's own instructions are not this plugin's: dsh loads
+ * `$DSH_HOME/AGENTS.md` itself and renders it into every session's context.
  *
  * Section text providers are synchronous, so renders come from a per-session
  * cache: the facade is read eagerly at apply (default card + every bound
@@ -36,7 +38,7 @@ import type { ClickAction, Persona } from '@lucky/settings'
 export const name = '@lucky/dsh-persona'
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['systemPrompt', 'settings'] as const
+export const inject = ['systemPrompt'] as const
 
 /** Plugin configuration schema (no options — the card is self-owned). */
 export const Config = z.object({})
@@ -50,19 +52,6 @@ interface PersonaCard extends Pick<Persona, 'name' | 'character' | 'traits' | 'v
   expressions?: string[]
   clickActions?: Record<string, ClickAction>
 }
-
-/** The persona attributes a user prompt may reference, by dsh variable name
- *  (`[a-z][a-z0-9_]*` — dots are not legal in a reference). */
-const PERSONA_VARIABLES = [
-  'persona_name',
-  'persona_character',
-  'persona_traits',
-  'persona_voice',
-  'persona_expressions',
-  'persona_emotion_vector',
-  'persona_click_actions',
-] as const
-type PersonaVariable = (typeof PERSONA_VARIABLES)[number]
 
 /** Fallback when the facade is unreachable — keeps host-less dsh boots on a
  *  sane card. Once the facade resolves, the on-disk default persona takes
@@ -124,48 +113,20 @@ function block(name: string, body: string): string {
   return body ? `## ${name}\n${body}` : ''
 }
 
-/** The card as prompt variables. Each value is a rendered block or '' — never
- *  `undefined`, which dsh's strict interpolation would throw on. */
-function variables(p: PersonaCard): Record<PersonaVariable, string> {
-  const expressions = p.expressions ?? []
-  const clicks = Object.entries(p.clickActions ?? {}).filter(([, a]) => a.expressions?.length || a.params?.length)
-  return {
-    persona_name: p.name,
-    persona_character: p.character ?? '',
-    persona_traits: block('Personality Traits', p.traits?.length ? `- ${p.traits.join('\n- ')}` : ''),
-    persona_voice: block('Voice', p.voice ?? ''),
-    persona_expressions: block(
-      'Available Expressions (call live2d_expression with the name)',
-      expressions.length ? `- ${expressions.join(', ')}` : '',
-    ),
-    persona_emotion_vector: block(
-      'Emotion Vector Label (use inline in replies when natural)',
-      p.emotionVector?.length ? p.emotionVector.map(t => `- ${t}`).join('\n') : '',
-    ),
-    persona_click_actions: block(
-      'Click Reactions (managed client-side)',
-      clicks
-        .map(([partId, a]) => {
-          const bits: string[] = []
-          if (a.expressions?.length) bits.push(`expressions=[${a.expressions.join(', ')}]`)
-          if (a.params?.length) {
-            const hold = a.durationMs ? ` for ${a.durationMs}ms` : ''
-            bits.push(`params=[${a.params.join(', ')}]=${a.value ?? '?'}${hold}`)
-          }
-          return `- ${partId}: ${bits.join('; ')}`
-        })
-        .join('\n'),
-    ),
-  }
-}
-
-/** The vocabulary every session sees whether or not the prompt references it:
- *  the expression names, then the emotion-vector labels, each block only when
- *  the persona has one. Click reactions stay out — the renderer fires them
+/** The vocabulary every session sees whether or not a prompt mentions it: the
+ *  expression names, then the emotion-vector labels, each block only when the
+ *  persona has one. Click reactions stay out — the renderer fires them
  *  client-side on touch and the model never authors them. */
 function runtimeAppend(p: PersonaCard): string {
-  const vars = variables(p)
-  return [vars.persona_expressions, vars.persona_emotion_vector].filter(Boolean).join('\n\n')
+  const expressions = block(
+    'Available Expressions (call live2d_expression with the name)',
+    p.expressions?.length ? `- ${p.expressions.join(', ')}` : '',
+  )
+  const emotionVector = block(
+    'Emotion Vector Label (use inline in replies when natural)',
+    p.emotionVector?.length ? p.emotionVector.map(t => `- ${t}`).join('\n') : '',
+  )
+  return [expressions, emotionVector].filter(Boolean).join('\n\n')
 }
 
 /** The card for one assembly's session, filling the cache on a miss (the
@@ -216,9 +177,8 @@ function sidOf(context: AssembleContext): string | undefined {
 
 /**
  * Plugin apply function — wires the facade loader, prewarms, and registers the
- * `lucky:persona` section (order 1: right after dsh's deployment persona),
- * the `lucky:persona-prompt` section (order 2) carrying the user prompt, and
- * the persona variables that prompt interpolates.
+ * `lucky:persona` section (order 1: right after dsh's deployment persona) plus
+ * the persona variables a prompt can interpolate.
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
@@ -245,14 +205,6 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       .catch(() => {
         ctx.logger.warn('lucky-persona: persona facade unavailable — rendering the default card')
       })
-    // The user prompt is this plugin's own settings namespace: dsh resolves the
-    // schema default, the composition base and the user layer, and `get()` is
-    // read at each assembly, so a save applies to the next turn with no watcher
-    // of our own. The value lives in dsh's user document — lucky keeps no copy.
-    const promptScope = ctx.settings.register('lucky-persona', z.object({ prompt: z.string().default('') }), {
-      applies: 'live',
-    })
-
     const watchers: Array<ReturnType<typeof watch>> = []
     try {
       // Persona file edits: card text re-renders for every cached session.
@@ -282,24 +234,10 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         return append ? `${text}\n\n${append}` : text
       },
     })
-    // The user's own prompt, right behind the card. Empty text contributes
-    // nothing (dsh drops empty sections), so an unconfigured lucky adds none.
-    const disposePrompt = ctx.systemPrompt.section({
-      name: 'lucky:persona-prompt',
-      order: 2,
-      text: () => promptScope.get().prompt,
-    })
-    // Persona attributes referenced from that prompt. Synchronous view of the
-    // same per-session card cache, so prompt and card can never disagree.
-    const variableDisposers = PERSONA_VARIABLES.map(variable =>
-      ctx.systemPrompt.variable(variable, context => variables(cardFor(context))[variable]),
-    )
     return () => {
       for (const w of watchers) w.close()
       clearInterval(timer)
       dispose()
-      disposePrompt()
-      for (const d of variableDisposers) d()
       cards.clear()
     }
   }, 'lucky-persona.apply()')

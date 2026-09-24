@@ -14,7 +14,7 @@ import type { StageController } from '@lucky/live2d-stage/stage.js'
 import { listLive2dModels } from '@lucky/client-runtime/core/api-client.js'
 import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { createPersona, setPersonaAvatar, updatePersona } from '@lucky/client-runtime/apis/personas.js'
-import { ttsEngines, type TtsEngine } from '@lucky/client-runtime/apis/tts.js'
+import { ttsEngines, ttsVoices, type TtsEngine, type TtsVoice } from '@lucky/client-runtime/apis/tts.js'
 import type { ClickAction, Persona, ModelInfo } from '@lucky/contracts/types.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
@@ -56,11 +56,15 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   const [name, setName] = useState('')
   const [id, setId] = useState('')
   const [character, setCharacter] = useState('')
+  // The `## Voice` style block the model reads — prose, never a voice id.
   const [voice, setVoice] = useState('')
   // The engine this character speaks through; '' follows the global default.
   const [ttsEngine, setTtsEngine] = useState('')
+  // The voice it is spoken with; '' follows that engine's own voice.
+  const [ttsVoice, setTtsVoice] = useState('')
   const [engineList, setEngineList] = useState<TtsEngine[]>([])
   const [globalEngine, setGlobalEngine] = useState('')
+  const [voiceList, setVoiceList] = useState<TtsVoice[]>([])
   const [traits, setTraits] = useState<string[]>([])
   const [idDirty, setIdDirty] = useState(false)
   const [live2d, setLive2d] = useState('')
@@ -108,6 +112,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         // "unchanged" and the cleared voice comes back.
         voice: voice.trim(),
         ttsEngine: ttsEngine.trim(),
+        ttsVoice: ttsVoice.trim(),
         traits,
         live2d_model: live2d || undefined,
         emotionVector: emotionVector.length > 0 ? emotionVector : undefined,
@@ -150,6 +155,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setCharacter(editing.character ?? '')
       setVoice(editing.voice ?? '')
       setTtsEngine(editing.ttsEngine ?? '')
+      setTtsVoice(editing.ttsVoice ?? '')
       setTraits(Array.isArray(editing.traits) ? editing.traits : [])
       setLive2d(editing.live2d_model ?? '')
       setExpressionCategories(readExpressionCategories(editing))
@@ -165,6 +171,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setCharacter('')
       setVoice('')
       setTtsEngine('')
+      setTtsVoice('')
       setTraits([])
       setLive2d('')
       setExpressionCategories({})
@@ -184,6 +191,25 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setGlobalEngine(info.active)
     })
   }, [open])
+
+  // The voices the picker offers: the ones the engine this character speaks
+  // through offers — its own when the card names one, the global engine's
+  // otherwise. Read through the same route the registry panel edits.
+  const boundEngine = ttsEngine || globalEngine
+  const voiceProviderId = boundEngine.includes('/') ? (boundEngine.split('/')[0] ?? '') : boundEngine
+  useEffect(() => {
+    if (!open || !voiceProviderId) {
+      setVoiceList([])
+      return
+    }
+    let live = true
+    void ttsVoices().then((all) => {
+      if (live) setVoiceList(all[voiceProviderId] ?? [])
+    })
+    return () => {
+      live = false
+    }
+  }, [open, voiceProviderId])
 
   useEffect(() => {
     if (!open) return
@@ -264,6 +290,18 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       ...engineList.map(e => ({ value: e.id, label: e.displayName, sub: e.id })),
     ],
     [engineList, globalEngine],
+  )
+
+  const voiceItems = useMemo(
+    () => [
+      {
+        value: '',
+        label: '跟随引擎音色',
+        sub: engineList.find(e => e.id === boundEngine)?.voice ?? voiceList.at(0)?.id ?? '引擎未指定音色',
+      },
+      ...voiceList.map(v => ({ value: v.id, label: v.name, sub: v.description ?? v.id })),
+    ],
+    [voiceList, engineList, boundEngine],
   )
 
   useEffect(() => {
@@ -435,7 +473,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               <FormField label="特征" hint="回车或逗号分隔, 点击 × 删除。">
                 <ChipInput values={traits} onChange={setTraits} placeholder="活泼, 好奇, 热情" />
               </FormField>
-              <FormField label="音色" hint="TTS 用的音色描述; 留空回退到默认。">
+              <FormField label="说话风格" hint="写进角色卡给模型读的文风描述——不是 TTS 音色，发声的音色在下面选。">
                 <div className={sc('psn-voice')}>
                   <span className={sc('psn-voice-mark')} aria-hidden>
                     「
@@ -447,12 +485,20 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 </div>
               </FormField>
             </div>
-            <FormField
-              label="TTS 引擎"
-              hint="这个角色用哪个引擎说话。留空跟随全局默认——音色是引擎自己的 id，换引擎时记得一起改。"
-            >
-              <Dropdown block value={ttsEngine} onChange={setTtsEngine} items={engineItems} />
-            </FormField>
+            <div className={sc('psn-grid is-cols-2')}>
+              <FormField
+                label="TTS 引擎"
+                hint="这个角色用哪个引擎说话。留空跟随全局默认——换引擎时音色要一起重选。"
+              >
+                <Dropdown block value={ttsEngine} onChange={setTtsEngine} items={engineItems} />
+              </FormField>
+              <FormField
+                label="TTS 音色"
+                hint={`来自 ${voiceProviderId || '—'} 的音色库。留空跟随引擎自己的音色。`}
+              >
+                <Dropdown block value={ttsVoice} onChange={setTtsVoice} items={voiceItems} />
+              </FormField>
+            </div>
           </div>
         ) : null}
 

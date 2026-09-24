@@ -10,6 +10,11 @@ import { startPersonaWatch } from './watch.js'
 export const DEFAULT_PERSONA: Persona = {
   id: 'lucky',
   name: 'LUCKY',
+  // Which engine voice this character is spoken with (`voice` above is the
+  // `## Voice` style block the model reads, not an engine id — filling it with
+  // one would have the character describe itself as a speech-synthesis model).
+  // A card with no `ttsVoice` is spoken in its engine's own default.
+  ttsVoice: 'zh-CN-XiaoxiaoNeural',
   live2d_model: 'lucky/model',
   live2d_config: {
     // expressions / emotionVector / clickActions belong to the frontend

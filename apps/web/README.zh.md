@@ -24,7 +24,7 @@ pnpm --filter @lucky/web build        # 只构建，不启动
 
 页面与 `/api/v1/*` 同源，所以 `@lucky/client-runtime/apis/*` 下的 API 客户端不需要任何 host 配置——`getApiBaseUrl()` 直接答页面自己的 origin；桌面壳包着文档时答壳的 `apiBaseUrl`。所有数据面（persona、模型、会话、provider、skill、MCP、tool、用量、TTS engine）都走 HTTP；`window.lucky` 只承载壳才能做的事（窗口控制、原生对话框、本地识别器、气泡浮层），由 `@lucky/client-runtime/host.js` 解析一次，UI 据此判断它在不在。
 
-客户端偏好——TTS 预设、语音输入配置、聊天输入框的 idle 延时——存在本 origin 的 storage 里（`@lucky/client-runtime/stores/client-settings.ts`），这也是浏览器标签页和桌面窗口各存各的原因。窗口跟随哪个会话不是偏好：那是后端的 active-session 标记。
+客户端偏好——宠物怎么说话（是否发声、多快、多响）、语音输入配置、聊天输入框的 idle 延时——存在本 origin 的 storage 里（`@lucky/client-runtime/stores/client-settings.ts`），这也是浏览器标签页和桌面窗口各存各的原因。用哪个引擎、哪个音色不是窗口偏好：那是后端配置。窗口跟随哪个会话也不是偏好：那是后端的 active-session 标记。
 
 ## 开发说明
 

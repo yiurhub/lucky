@@ -19,8 +19,8 @@
     "@deepseek-ai/cordis": "^4.0.2"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-skill-filesystem": "^0.1.5-rc.2",
-    "@deepseek-ai/schemastery": "^3.18.1",
+    "@deepseek-ai/dsh-skill-filesystem": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
     "@lucky/skill": "workspace:*"
   },
   "isLuckyPlugin": true,

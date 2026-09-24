@@ -10,7 +10,40 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-const { extractOutboundMedia, mediaCaptionSplit, mediaKindOf, shouldSendMediaAsAudio } = await import('./media.js')
+// The module graph reaches the ffmpeg resolver, and that one reads the config
+// store and builds the process logger. Send the logger to stdout at silent
+// level — the real ~/.lucky log sink never opens, and its flush-on-exit (which
+// cannot run under `--test-force-exit`) is never armed.
+process.env.LUCKY_LOG_STDOUT = '1'
+process.env.LUCKY_LOG_LEVEL = 'silent'
+
+const { describeAttachments, extractOutboundMedia, fileTurnInputs, mediaCaptionSplit, mediaKindOf, shouldSendMediaAsAudio } =
+  await import('./media.js')
+
+void test('a file with bytes rides the turn, not the prompt text', () => {
+  // dsh commits it verbatim and projects the saved path back to the model —
+  // a description here would be the gateway guessing at bytes it never opens.
+  const bytes = Buffer.from('clip').toString('base64')
+  const files = fileTurnInputs([
+    { kind: 'video', name: 'clip.mp4', mediaType: 'video/mp4', data: bytes },
+    { kind: 'image', mediaType: 'image/png', data: bytes },
+  ])
+  assert.deepEqual(files?.map(f => f.name), ['clip.mp4'])
+  assert.equal(describeAttachments([{ kind: 'video', name: 'clip.mp4', data: bytes }]), '')
+})
+
+void test('an opaque platform key gains the media type extension', () => {
+  const key = Buffer.from('x').toString('base64')
+  const files = fileTurnInputs([{ kind: 'voice', name: 'file_v3_abc', mediaType: 'audio/ogg; codecs=opus', data: key }])
+  assert.deepEqual(files?.map(f => f.name), ['file_v3_abc.ogg'])
+})
+
+void test('an attachment whose bytes never arrived is named in the prompt', () => {
+  assert.equal(
+    describeAttachments([{ kind: 'file', name: 'report.pdf' }]),
+    '\n\n[file: report.pdf could not be downloaded]',
+  )
+})
 
 void test('the reply text rides a lone captionable file', () => {
   // send_message_senders.py:25 — the media bubble carries the text.

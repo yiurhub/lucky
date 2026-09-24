@@ -167,6 +167,12 @@ function parkFrame(sid: string, kind: 'approval' | 'ask', payload: unknown): IRe
  *  tool name are recovered from the paired `tool/call` log entry. */
 function callFromLog(session: SessionType, callId?: string): { name: string; args: unknown } | undefined {
   if (!callId) return undefined
+  // dsh deprecated synchronous event-history readers ("existing logic may remain
+  // unmigrated for now, but new calls are prohibited" —
+  // .agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-
+  // session-event-reads): this cold-session lookup waits for the migration onto
+  // a projection.
+  // oxlint-disable-next-line no-deprecated
   const events = session.snapshotEvents()
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i] as { type: string; data?: { callId?: string; name?: string; arguments?: string } }
@@ -323,7 +329,9 @@ export async function ensureDshAgent(
       // A log-less twin is either a just-created one (nothing lost) or a live
       // agent whose store vanished (nothing to heal — no handle to rebuild
       // with). Only the second is worth a warning.
-      if (existing.session.snapshotEvents().length > 0) {
+      // The sequence number is dsh's own answer to "has anything been logged"
+      // (`blank`'s live fallback reads it the same way) — no history scan.
+      if (existing.session.seq > 0) {
         log.warn({ sid }, 'persisted log missing under an externally-owned agent — heal skipped')
       }
       liveSessions.set(sid, existing.session)
@@ -413,6 +421,8 @@ interface HubState {
   msgId: string
   open: boolean
   usage: FinishUsage
+  /** Epoch ms the open step was appended on — the model call's start. */
+  stepStartedAt?: number
   subscribers: Set<(f: IResponseMessage) => void>
 }
 
@@ -445,7 +455,12 @@ function hubPush(sid: string, frame: IResponseMessage): void {
  *  TokenUsage is DISJOINT — `inputTokens` is uncached input, cache rides the
  *  sibling fields — while the store wants TOTAL input with per-call costs, so
  *  the buckets re-add here. Best-effort: a failure never reaches the firehose. */
-function recordCallUsage(sid: string, message: unknown, u: Record<string, number | undefined>): void {
+function recordCallUsage(
+  sid: string,
+  message: unknown,
+  u: Record<string, number | undefined>,
+  latencyMs: number | null,
+): void {
   try {
     const src = (message as { source?: { provider?: string; model?: string }; id?: string }).source ?? {}
     const model = typeof src.model === 'string' && src.model ? src.model : null
@@ -464,7 +479,7 @@ function recordCallUsage(sid: string, message: unknown, u: Record<string, number
       reasoningTokens: u.reasoningTokens ?? null,
       model,
       provider: model ? (getEffectiveModelConfig(model)?.provider ?? src.provider ?? null) : null,
-      latencyMs: null,
+      latencyMs,
       statusCode: 200,
       inputTokenSemantics: 1,
       ...computeCallCost(model, fresh, output, cacheRead, cacheWrite),
@@ -473,6 +488,23 @@ function recordCallUsage(sid: string, message: unknown, u: Record<string, number
   } catch {
     /* audit-only — a usage write never blocks a turn */
   }
+}
+
+/** Structural face of the gateway's turn claim — the `luckyGateway` service
+ *  member of the same name, kept local so the loop has no package edge into
+ *  the plugin (the shape the gateway route layer reads it with). */
+interface GatewayTurnsFace {
+  turnTargetOf?(sessionId: string): unknown
+}
+
+/** Whether a chat platform owns this session's in-flight turn. The claim is
+ *  the gateway's own — the one its park relay asks before an approval reaches
+ *  that chat — so wherever the conversation happens is where it is answered,
+ *  and the only surface that voices it. Read off the host ctx rather than kept
+ *  here: nothing to clear, and a tree without the gateway row has none. */
+function platformOwnsTurn(ctx: Context, sid: string): boolean {
+  const gateway = ctx.get('luckyGateway') as GatewayTurnsFace | undefined
+  return gateway?.turnTargetOf?.(sid) !== undefined
 }
 
 /** Install the dsh session taps: the `session/event` → wire-frame transformer,
@@ -520,6 +552,15 @@ export function installFirehose(ctx: Context): void {
         h.msgId = randomUUID()
         h.usage = {}
         hubPush(sid, { type: 'start', data: {}, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
+        return
+      }
+      case 'step/start': {
+        // One step is one model call, and the step's assistant message lands
+        // when that call settles — the tool executions it requested run after
+        // it. The pair is therefore the call's wall time, the only per-call
+        // latency the log offers; a step whose message never arrives leaves
+        // the usage row's latency null.
+        h.stepStartedAt = event.time
         return
       }
       case 'tool/call': {
@@ -573,14 +614,16 @@ export function installFirehose(ctx: Context): void {
         return
       }
       case 'assistant/message': {
-        // A turn lucky's chat is not driving — the dsh web UI, cron, a platform
-        // bridge — streams to no window that speaks it. The pet speaks its own
-        // turns from the live stream, so this settled reply is handed to the
-        // window that follows the session (the WS bridge delivers it by
-        // sessionId; nothing speaks it when no window is connected). The text
-        // comes off the settled message itself — the same blocks the transcript
-        // reader walks, so nothing is accumulated to know it.
-        if (!chatDriven.has(sid)) {
+        // A turn lucky's chat is not driving — the dsh web UI, cron — streams
+        // to no window that speaks it. The pet speaks its own turns from the
+        // live stream, so this settled reply is handed to the window that
+        // follows the session (the WS bridge delivers it by sessionId; nothing
+        // speaks it when no window is connected). The text comes off the
+        // settled message itself — the same blocks the transcript reader
+        // walks, so nothing is accumulated to know it. A turn a chat platform
+        // owns is the exception: that surface holds the conversation, so the
+        // window streams it without voicing it.
+        if (!chatDriven.has(sid) && !platformOwnsTurn(ctx, sid)) {
           const blocks = (d.message as { content?: ContentBlock[] } | undefined)?.content
           const text = blocks ? textOfBlocks(blocks) : ''
           if (text.trim()) dispatch(EVENTS.TTS_SPEAK, { sessionId: sid, text })
@@ -594,7 +637,9 @@ export function installFirehose(ctx: Context): void {
           if (u.reasoningTokens) h.usage.reasoning_tokens = (h.usage.reasoning_tokens ?? 0) + u.reasoningTokens
           // One `assistant/message` = one model call (dsh keeps no separate usage
           // record) — the per-call usage row rides the same tap.
-          recordCallUsage(sid, d.message, u)
+          const startedAt = h.stepStartedAt
+          h.stepStartedAt = undefined
+          recordCallUsage(sid, d.message, u, startedAt === undefined ? null : Math.max(0, event.time - startedAt))
         }
         return
       }
@@ -742,6 +787,12 @@ export interface InvokeOptions {
    *  the dsh attachment store and appended to the user message as native
    *  image blocks; admission failure degrades to the text-only message. */
   images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
+  /** Every other attachment riding this turn (gateway multimedia: audio,
+   *  video, documents). Committed verbatim through the dsh attachment store
+   *  and appended as native file blocks, which request assembly projects to a
+   *  handle the model reads the saved bytes with — dsh never hands a file to a
+   *  provider natively. */
+  files?: Array<{ data: Uint8Array; name?: string }>
   /** Accepted for wire compat — passthrough attachments are not model-visible
    *  on the native path yet. */
   content?: unknown
@@ -768,6 +819,29 @@ interface ImageStore {
   ): Promise<readonly ImageRef[]>
 }
 
+type FileRef = ContentBlockMap['file']['attachment']
+interface FileStore {
+  saveFile(input: { data: Uint8Array; name?: string }): Promise<FileRef>
+}
+
+/** Commit the turn's non-image attachments through the same store, one by one;
+ *  a refused file is skipped, never failing the turn it rides. */
+async function admitFiles(files: NonNullable<InvokeOptions['files']>): Promise<ContentBlock[]> {
+  const ctx = await getDshContext()
+  const store = (ctx as unknown as { attachments?: FileStore }).attachments
+  if (!store) return []
+  const blocks: ContentBlock[] = []
+  for (const file of files) {
+    try {
+      const attachment = await store.saveFile({ data: file.data, ...(file.name ? { name: file.name } : {}) })
+      blocks.push({ type: 'file', attachment })
+    } catch (e) {
+      log.warn({ err: errorMessage(e) }, 'file admission failed — attachment dropped')
+    }
+  }
+  return blocks
+}
+
 /** Admit the turn's images through the attachment store; unknown media types
  *  are skipped here, admission failures degrade to a text-only message. */
 async function admitImages(images: NonNullable<InvokeOptions['images']>): Promise<ContentBlock[]> {
@@ -787,13 +861,18 @@ async function admitImages(images: NonNullable<InvokeOptions['images']>): Promis
   }
 }
 
-async function userMessageOf(text: string, images?: InvokeOptions['images']): Promise<UserMessage> {
+async function userMessageOf(
+  text: string,
+  images?: InvokeOptions['images'],
+  files?: InvokeOptions['files'],
+): Promise<UserMessage> {
   // dsh-native prompt shape (dsh-acp admitAcpPrompt): an empty text chunk
-  // never becomes a text block — a media-only message is image blocks only,
-  // and content with neither a block nor text is rejected outright.
+  // never becomes a text block — a media-only message is attachment blocks
+  // only, and content with neither a block nor text is rejected outright.
   const content: ContentBlock[] = text.length ? [{ type: 'text', text }] : []
   if (images?.length) content.push(...(await admitImages(images)))
-  if (!content.some(b => b.type === 'image' || (b.type === 'text' && b.text.trim()))) {
+  if (files?.length) content.push(...(await admitFiles(files)))
+  if (!content.some(b => b.type === 'image' || b.type === 'file' || (b.type === 'text' && b.text.trim()))) {
     throw new Error('empty prompt')
   }
   return createMessage({
@@ -846,7 +925,7 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
   // Subscribe BEFORE the followup so no early frame is lost; a running agent
   // steers (nearest step boundary) instead of queueing a second turn.
   const pump = framePump(sid, opts)
-  const message = await userMessageOf(text, opts.images)
+  const message = await userMessageOf(text, opts.images, opts.files)
   if (agent.status === 'running' && text.trim()) agent.steer(message)
   else agent.followup(message)
 

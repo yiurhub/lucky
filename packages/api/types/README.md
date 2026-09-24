@@ -35,7 +35,7 @@ Use it when a value crosses the usage API boundary — the backend producing it,
 
 - **The aggregate body.** `AggregateBody` (`available`, `days`, the range dates, an `all: Block`, and a `Block[]` per session) and `Block` (the daily buckets, the weekday/hour heatmap, the totals and the total cost).
 - **The trend series.** `TrendPoint` — one day of input, output, cache-read, cache-write and cost for the charts.
-- **The request log.** `RequestLogRow` (one call: request id, provider, model, token buckets, cost, latency, status, timestamp, data source) and `RequestLogsBody` (the paged envelope around it).
+- **The request log.** `RequestLogRow` (one call: request id, provider, model, token buckets, cost, latency, status, timestamp, the session it ran in) and `RequestLogsBody` (the paged envelope around it).
 - **The breakdown rows.** `Bucket` (one local day of the aggregate, with the cache hit rate), `ModelStatRow` and `ProviderStatRow` for the per-model and per-provider tables.
 - **The provider quota.** `UsageResult` and `UsageData` — the script and native quota paths answer with the same shape, so the settings panel parses one thing.
 
@@ -50,7 +50,7 @@ There is nothing to observe: the package is types only. A mismatch shows up as a
 
 ### Design concept
 
-One file per concern, one barrel, no runtime. `index.ts` re-exports `usage.ts` and nothing else; a new contract gets a new file and a new export line, which keeps each shape's blast radius visible in the diff. Field-level JSDoc is reserved for the ones whose meaning is not in their name (`dataSource`, `available`, the cache-hit rate), because a comment that restates a field name rots without ever being wrong.
+One file per concern, one barrel, no runtime. `index.ts` re-exports `usage.ts` and nothing else; a new contract gets a new file and a new export line, which keeps each shape's blast radius visible in the diff. Field-level JSDoc is reserved for the ones whose meaning is not in their name (`sessionId`, `available`, the cache-hit rate), because a comment that restates a field name rots without ever being wrong.
 
 ### Source map
 

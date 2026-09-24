@@ -67,27 +67,60 @@ export const ChatRequestSchema = z
 // both the route handler (runtime validation) and the openapi spec
 // (documentation) so the contract can't drift between the two.
 //
-// Provider selection is BACKEND config — the named session's persona card
-// (`ttsEngine`) when the body carries one, else `defaults.tts.primary`.
-// The renderer never names a provider.
+// Provider AND voice selection are BACKEND config — the named session's
+// persona card (`ttsEngine`, `voice`) when the body carries one, else the
+// active engine's own voice, else its provider's first built-in. The
+// renderer never names a provider; the voice it may name is an override
+// for a caller (a skill, a test) that wants one specific voice.
+export const TTSRequestSchema = z.object({
+  text: z.string().min(1).max(5000),
+  voice: z.string().min(1).optional(),
+  speed: z.number().min(0.5).max(2.0).optional(),
+  volume: z.number().min(0).max(1).optional(),
+  pitch: z.number().min(-20).max(20).optional(),
+  /** Whose speech this is: the engine and the voice come from that session's
+   *  persona card and its engine. Optional — a caller that names no session
+   *  speaks through the global engine. The id is lucky's own bookkeeping and
+   *  never reaches the provider. */
+  sessionId: z.string().min(1).optional(),
+})
+
+// The engine registry's bodies, at the same single source as the TTS request:
+// the route validates against them and the openapi spec documents them.
 //
-// `.passthrough()` keeps the renderer's preset extras (`voice_setting`,
-// `audio_setting`, `pronunciation_dict`, `stream`, `subtitle_enable`,
-// …) — the engine spreads the whole body to the provider, only adding
-// the config-driven `model`. Without passthrough Zod strips them and
-// the provider falls back to its own defaults (or errors out when a
-// required provider field is missing).
-export const TTSRequestSchema = z
-  .object({
-    text: z.string().min(1).max(5000),
-    voice: z.string().min(1),
-    speed: z.number().min(0.5).max(2.0).optional(),
-    volume: z.number().min(0).max(1).optional(),
-    pitch: z.number().min(-20).max(20).optional(),
-    /** Whose speech this is: the engine comes from that session's persona
-     *  card (`ttsEngine`), else `defaults.tts.primary`. Optional — a caller
-     *  that names no session speaks through the global engine. The id is
-     *  lucky's own bookkeeping and never reaches the provider. */
-    sessionId: z.string().min(1).optional(),
-  })
-  .passthrough()
+// `stream` names how an engine's audio arrives — `pcm` when the provider
+// already answers raw PCM, `transcode` when it answers a compressed container
+// the server decodes (`@lucky/tts/pcm.js`) — with the `rate` (default 24000)
+// and `channels` (default 1) it is decoded to. Absent = the engine's own bytes,
+// whole-decode on the client. An update clears the mode with `stream: ""`, the
+// same rule `voice: ""` follows; a create reads it as absent.
+const StreamFieldsSchema = {
+  stream: z.union([z.literal(''), z.enum(['pcm', 'transcode'])]).optional(),
+  rate: z.number().int().positive().optional(),
+  channels: z.number().int().positive().optional(),
+}
+
+export const CreateEngineSchema = z.object({
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+  displayName: z.string().min(1),
+  url: z.string().url(),
+  voice: z.string().optional(),
+  /** The request body template this engine posts — `:text` / `:voice` /
+   *  `:speed` / `:volume` / `:pitch` are substituted at synthesis time. */
+  preset: z.record(z.string(), z.unknown()).optional(),
+  ...StreamFieldsSchema,
+  setActive: z.boolean().optional(),
+})
+
+export const UpdateEngineSchema = z.object({
+  displayName: z.string().min(1),
+  url: z.string().url().optional(),
+  /** Omitted leaves the engine's template alone; an empty object clears it. */
+  preset: z.record(z.string(), z.unknown()).optional(),
+  /** The voice this engine speaks with. Empty clears it back to the
+   *  provider's first built-in. */
+  voice: z.string().optional(),
+  ...StreamFieldsSchema,
+  setActive: z.boolean().optional(),
+})

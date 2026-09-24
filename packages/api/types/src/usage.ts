@@ -38,7 +38,8 @@ export interface RequestLogRow {
   latencyMs: number | null
   statusCode: number
   createdAt: number
-  dataSource: string
+  /** The session the call was made in — the log's own 来源 (its thread id). */
+  sessionId: string
 }
 
 export interface RequestLogsBody {

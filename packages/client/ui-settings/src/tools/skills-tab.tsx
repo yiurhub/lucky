@@ -167,7 +167,7 @@ export function SkillsTab(): React.JSX.Element {
   return (
     // No wrapping Card — the panel IS the page: dsh-style header row
     // (title left, actions right) above a flat hit-list on the canvas.
-    <section className="panel-page">
+    <section className="panel-page panel-page--list">
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Skills</h3>

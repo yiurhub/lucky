@@ -59,9 +59,9 @@ kind: "package-reference"
 | `reply_to_mode` | `first` | 平台支持时的回复线程：`off` / `first` / `all` |
 | `gateway_restart_notification` | `false` | 冷启动或手动重连成功时，在该实例对话的聊天里发一条通知；自动的传输重连永不通知 |
 | `typing_indicator` / `typing_status_text` | `true` / — | 按实例的输入状态设置，随实例带到适配器；有输入状态接缝的平台会在回合进行中发送提示 |
-| `auto_tts` | `false` | 用语音消息回复语音消息：回复本身经当前激活引擎、以会话人格的音色合成后先于文本发出，文本照发（Telegram 上文本作为语音消息的 caption）。对应 hermes 的 `voice.auto_tts`；合成无法完成时回复仍以普通文本发出。下面的 `/voice` 模式优先于它 |
+| `auto_tts` | `false` | 用语音消息回复语音消息：回复本身经该会话角色自己的引擎（卡上的 `ttsEngine`，没有则用当前激活引擎）、以卡上的 `ttsVoice` 合成后先于文本发出，文本照发（Telegram 上文本作为语音消息的 caption）。对应 hermes 的 `voice.auto_tts`；合成无法完成时回复仍以普通文本发出。下面的 `/voice` 模式优先于它 |
 | `voice_modes` | 未设 | `/voice` 命令设定的按聊天模式：聊天 id → `off` / `voice_only` / `all`（语音进→语音出，或每条回复都朗读）。不在表里的聊天由 `auto_tts` 决定。对应 hermes 的 `_voice_mode`，其键是 `<platform>:<chat_id>` —— 本条目提供其中的实例那一半 |
-| `stt_enabled` | `true` | 转写入站的语音消息，让 agent 读到说了什么，而不是拿到一个占位。识别器就是桌面那套（模型在 `~/.lucky/voice-models/`），本机没下过的模型会在首次使用时下载；转写不了的片段保留占位并说明原因。对应 hermes 的 `stt_enabled` |
+| `stt_enabled` | `true` | 转写入站的语音消息，让 agent 读到说了什么，而不是拿到一个占位。识别器就是桌面那套（模型在 `~/.lucky/voice-models/`），本机没下过的模型会在首次使用时下载；转写不了的片段保留占位符而不是转写结果——有意不写原因，因为写进历史的理由会让模型从此一直主动提供配置建议。对应 hermes 的 `stt_enabled` |
 | `stt_echo_transcripts` | `true` | 把原始转写作为一条短消息回显到聊天里，让发送者看到自己被听成了什么。对应 hermes 的 `stt_echo_transcripts` |
 | `extra` | `{}` | 适配器专属设置。`allow_from` 列出被放行驱动本实例的用户 id。Discord 的语音频道另读两项：`voice_channel_inactivity_timeout_seconds`（默认 300，`0` 关闭自动断开）与 `voice_playback_timeout_seconds`（默认 120，等待一段音频播完的下限） |
 
@@ -88,7 +88,7 @@ kind: "package-reference"
 ### 设计理念
 
 - **按实例，而不是按平台。** 注册表、状态表、计数与会话绑定全部以实例 id 为键，适配器类型只存在于条目内部。这正是两台 Telegram 机器人在各处都是两行的原因，也是 `SessionSource.platform` 在回程上携带实例 id 的原因。
-- **回合是 dsh 的，停泊属于提出它的聊天。** 引擎从不自己跑循环：它把文本（以及被准入的图片）交给后端的 `luckyAgentBridge`，由后者驱动 `invoke` —— 与聊天路由同一个入口 —— 而会话经 dsh 自己的会话控制器创建，因此没有任何 lucky 侧代码会铸造出删除后还能借尸还魂的 id。中继只为一个当前正被网关回合驱动的会话作答，并且从该回合来源的那个聊天作答；其它会话一律落回 dsh 自己的链。
+- **回合是 dsh 的，停泊属于提出它的聊天。** 引擎从不自己跑循环：它把文本（以及被准入的图片）交给后端的 `luckyAgentBridge`，由后者驱动 `invoke` —— 与聊天路由同一个入口 —— 而会话经 dsh 自己的会话控制器创建，因此没有任何 lucky 侧代码会铸造出删除后还能借尸还魂的 id。中继只为一个当前正被网关回合驱动的会话作答，并且从该回合来源的那个聊天作答；其它会话一律落回 dsh 自己的链。同一个主张 —— `turnTargetOf`，某个会话在途回合所属的实例与入站消息 —— 也发布在服务上，因此其他任何需要知道"这段对话发生在哪里"的表面都向它询问、而不是各自留一份：跟随该会话的窗口会把平台的回复流式显示，但不会出声。
 - **对话状态不是 lucky 的。** 绑定的会话 id 就是全部持久状态 —— 重置就是丢掉它，因为 dsh 的日志只追加，重新开始就是新开一个会话。
 
 ### 源码导览
@@ -102,7 +102,7 @@ kind: "package-reference"
 | [`src/parks.ts`](src/parks.ts) | 审批 / 提问中继：提示渲染、回复解析、每实例单停泊的持有与其截止时间 |
 | [`src/streaming.ts`](src/streaming.ts) | 渐进式编辑槽：对同一条平台消息做节流编辑、一段助手回复一条消息（空增量即封段）、按类型的长度上限、任何编辑失败即退化为一次普通发送 |
 | [`src/markdown.ts`](src/markdown.ts) | `chunkMarkdown`（感知代码围栏的切分，带 `(i/n)` 指示）与 Telegram MarkdownV2 的转换与还原 |
-| [`src/media.ts`](src/media.ts) | 从回复文本抽取出站媒体（`MEDIA:<path>` 标签、markdown 图片、裸路径/URL）、按扩展名分派发送器（图片 / 语音 / 视频 / 文件）、带大小上限的字节加载，以及附件降级为提示词文本 |
+| [`src/media.ts`](src/media.ts) | 从回复文本抽取出站媒体（`MEDIA:<path>` 标签、markdown 图片、裸路径/URL）、按扩展名分派发送器（图片 / 语音 / 视频 / 文件）、带大小上限的字节加载，以及入站附件拆成 bridge 的 image/file 输入 |
 | [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` —— 每个平台都要实现的连接器契约、其中可选的语音频道部分（没有语音频道的平台不实现），以及 `PlatformAdapterFactory` |
 | [`src/voice-audio.ts`](src/voice-audio.ts) | 语音频道的音频转换：把合成好的音频解码成 48 kHz 立体声 s16le —— libopus 唯一接受的形状 |
 | [`src/crypto.ts`](src/crypto.ts) | `secretEquals` —— 用于回调与 webhook 签名的常量时间比较 |
@@ -138,7 +138,7 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-本包不贡献任何东西 —— 网关不提供提示词段，也不注册任何工具。模型仍然看得到对话：被放行的消息作为回合的提示词文本抵达，而无法作为媒体准入的附件会被一行方括号占位描述代替。模型看不到聊天本身，也没有任何东西告诉它消息来自哪里（`SessionContext` 只是被导出的一个类型，没有东西把它组合进回合）。停泊无论如何都是 dsh 自己的请求 —— 模型看到的是任何其它界面都会产生的裁定，而不是产生该裁定的聊天往来。
+本包不贡献任何东西 —— 网关不提供提示词段，也不注册任何工具。模型仍然看得到对话：被放行的消息作为回合的提示词文本抵达，附件随同一个回合以 dsh 附件块同行 —— 位图是原生 image 块，其余按原样提交进附件存储，其句柄给出保存路径供模型自己的文件工具读取；只有字节根本没拿到的附件才留一行方括号说明。模型看不到聊天本身，也没有任何东西告诉它消息来自哪里（`SessionContext` 只是被导出的一个类型，没有东西把它组合进回合）。停泊无论如何都是 dsh 自己的请求 —— 模型看到的是任何其它界面都会产生的裁定，而不是产生该裁定的聊天往来。
 
 ## 已知限制与待办
 

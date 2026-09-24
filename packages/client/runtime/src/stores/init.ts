@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { Settings, TtsPreset, Persona } from '@lucky/contracts/types.js'
-import { defaultTtsBody } from '@lucky/contracts/types.js'
+import type { Settings, Persona } from '@lucky/contracts/types.js'
 import { useStores } from './context'
 import type { ChatAction } from './chat-store'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
@@ -9,7 +8,7 @@ import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
-import { getSettings, setActiveSession } from '@lucky/client-runtime/stores/index.js'
+import { getSettings, setActiveSession, subscribeClientSettings } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '../host.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
@@ -22,12 +21,6 @@ const INIT_TIMEOUT_MS = 10_000
  *  sessions, so the first reads after boot come back empty. */
 const PERSONA_RETRY_MS = 400
 
-const DEFAULT_TTS_PRESET: TtsPreset = {
-  id: 'default',
-  name: '默认音色',
-  body: defaultTtsBody(),
-}
-
 /** Pull every persisted TTS field out of a settings patch and push it into
  *  chat state. Chat state is the runtime cache the pet window's TTS playback
  *  reads from; settings is the source of truth on disk. Called on initial
@@ -36,13 +29,8 @@ function syncTtsToChat(s: Partial<Settings>, chat: React.Dispatch<ChatAction>): 
   if (s.ttsEnabled !== undefined) chat({ type: 'set-tts-enabled', enabled: s.ttsEnabled })
   if (s.autoPlayTTS !== undefined) chat({ type: 'set-auto-play', enabled: s.autoPlayTTS })
   if (s.ttsMinSegmentChars !== undefined) chat({ type: 'set-tts-min-segment-chars', value: s.ttsMinSegmentChars })
-  // Pick the active preset; fall back to the first preset if id is
-  // stale (user deleted it, hand-edited the file, etc).
-  if (s.ttsPresets !== undefined || s.ttsActivePresetId !== undefined) {
-    const presets = s.ttsPresets ?? []
-    const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets.at(0) ?? DEFAULT_TTS_PRESET
-    chat({ type: 'set-tts-preset', preset: active })
-  }
+  if (s.ttsVolume !== undefined) chat({ type: 'set-tts-volume', volume: s.ttsVolume })
+  if (s.ttsSpeed !== undefined) chat({ type: 'set-tts-speed', speed: s.ttsSpeed })
 }
 
 export function useInit() {
@@ -127,6 +115,14 @@ export function useInit() {
     // included; the frame carries no sessionId, so the bridge broadcasts it.
     const offEvents = connectEvents(
       (event, payload) => {
+        // A rebuilt web bundle: this document is stale (vite's asset names are
+        // content-hashed), so the window reloads onto the new build. The same
+        // signal dsh's host broadcasts after a rebuild; the poll lives
+        // server-side (`web-build-watch.ts`).
+        if (event === 'dev.rebuilt') {
+          window.location.reload()
+          return
+        }
         // Both carry the same instruction: re-read. `config.changed` moves the
         // session's persona binding (it lives in config.json), `personas.changed`
         // moves the files themselves, and `session.active-changed` moves which
@@ -173,10 +169,26 @@ export function useInit() {
       })
     })
 
+    // …and the same re-read for a write that never reaches the host: the
+    // preferences this store owns are written to this origin's storage by the
+    // panel that edits them (and by a sibling window of the same origin), so
+    // the store's own notification is what tells a controlled input to read
+    // the value it just saved. Without it the write lands and the panel keeps
+    // rendering the old list.
+    const offClient = subscribeClientSettings(() => {
+      if (cancelled) return
+      void getSettings().then((settings) => {
+        if (cancelled) return
+        dispatchUI({ type: 'set-settings', settings })
+        syncTtsToChat(settings, chat)
+      })
+    })
+
     return () => {
       cancelled = true
       offEvents()
       offSettings()
+      offClient()
     }
   }, [dispatchUI, dispatchPersonas, chat, loadPersonasTriple])
 

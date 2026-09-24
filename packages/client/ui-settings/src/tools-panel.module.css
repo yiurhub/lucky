@@ -1,3 +1,18 @@
+/* The tabs' host: the skills / mcp / tools strip stays put and the active
+   tab's page takes the rest of the height, scrolling its own list. */
+.tools-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+/* flex-basis 0 outranks the page's own height: 100%, so the page measures
+   from under the strip rather than the whole column. */
+.tools-panel > :global(.panel-page) {
+  flex: 1;
+  min-height: 0;
+}
+
 .skills-stat {
   display: inline-flex;
   align-items: baseline;
@@ -31,6 +46,14 @@
   flex-direction: column;
   gap: 10px;
   position: relative;
+  flex-shrink: 0;
+}
+/* Search mode — the hit rows replace the installed list, so the search block
+   takes the height the list would have had and the rows scroll inside it
+   (the bar, the source tabs and the prompt chips stay put). */
+.skills-search:global(.is-results) {
+  flex: 1;
+  min-height: 0;
 }
 .skills-search-bar {
   position: relative;
@@ -200,7 +223,20 @@
 }
 .skills-hub {
   margin-top: 6px;
-  padding: 6px 2px 12px;
+  /* Right padding + matching negative margin: the scrollport (and so the
+     scrollbar) sits in the panel's gutter, not over the hit rows — plus the
+     left breathing room the rows' own pop needs. Same arrangement as
+     .skills-installed. */
+  padding: 6px 24px 12px 10px;
+  margin: 0 -24px 0 -8px;
+  /* The live hits are the only body below the search bar — they take the
+     leftover height and scroll, vertically only (same reason as the
+     installed list). */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
 }
 .skills-group { padding: 8px 0 4px; }
 .skills-group + .skills-group { border-top: 1px dashed var(--dsw-alias-border-l1); margin-top: 6px; }

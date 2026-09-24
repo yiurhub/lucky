@@ -17,9 +17,9 @@ pnpm desktop                          # from the repo root
 pnpm --filter lucky-live2d start      # skip the shell build, relaunch electron
 ```
 
-`scripts/dev.ts` builds the shell (unless `--skip-build`), checks that the two artifacts Electron loads are on disk, and launches Electron; `pnpm desktop` builds `apps/web` first for it. There is no dev server: the shell serves the built application itself, so a frontend edit is a rebuild and a window reload rather than a second origin with its own storage.
+`scripts/dev.ts` builds the shell (unless `--skip-build`), checks that the two artifacts Electron loads are on disk, and launches Electron; `pnpm desktop` builds every lib and `apps/web` once, then runs their watch builds beside the shell. There is no dev server: the shell serves the built application itself — the watch build rewrites that tree in place, the backend announces the rebuild and the windows reload themselves onto it, rather than a second origin with its own storage. What a running session reloads and what still needs a restart is in the root README's commands section.
 
-Web-app edits do not hot-reload — the shell serves the built tree, so a change needs `pnpm build:web` and a window reload. Main-process edits need a launcher restart: `tsc -b` + `tsdown` write `lib/`, and Electron holds the old bundle. A change under `packages/client/*` reaches the next web-app build, and needs the shell rebuilt too whenever the main process or the preload imports it, because `tsdown` inlines the workspace packages.
+Main-process edits need a launcher restart: `tsc -b` + `tsdown` write `lib/`, and Electron holds the old bundle. A change under `packages/client/*` reaches the next web-app build, and needs the shell rebuilt too whenever the main process or the preload imports it, because `tsdown` inlines the workspace packages.
 
 Chat streams over SSE (`POST /api/v1/chat`); the request carries no tools, because the Live2D stage tools are registered in `ctx.tools` like every other Lucky tool and the *pet window* executes the calls it receives on the stream (`client-tool:<name>` / `client-tool-end:<name>`).
 

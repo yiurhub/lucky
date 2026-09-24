@@ -45,7 +45,7 @@ Use it when you are the backend entry point, or when you need one of the wire co
   | `orgRouter` | `/api/v1/personas`, `/api/v1/permissions`, `/api/v1/memory`, `/api/v1/gateway`, the webhook and feishu callback paths |
   | `openaiRouter` | `/v1/chat/completions`, `/v1/responses`, `/v1/models` |
 - **The documentation surface.** `openapiSpec` (OpenAPI 3.1, served at `/openapi.json`, rendered by Scalar at `/docs`, theme `purple`) with the chat and TTS request bodies generated from the same Zod objects the handlers validate against. It carries one entry per route the API mounts — the whole surface, not a sample — and `openapi.selfcheck.mts` fails the `selfcheck` run when a mounted route and the spec disagree in either direction.
-- **The request schemas.** `ChatRequestSchema` (message / content / stream / system / continue / resume, with the `resume` verdict vocabulary and the "one of message, content, resume, continue" refinement) and `TTSRequestSchema` (text, voice, speed, volume, pitch, passthrough).
+- **The request schemas.** `ChatRequestSchema` (message / content / stream / system / continue / resume, with the `resume` verdict vocabulary and the "one of message, content, resume, continue" refinement) and `TTSRequestSchema` (text, optional voice, speed, volume, pitch) — the engine and the voice are resolved server-side, so a caller names neither.
 - **The event bridge.** `attachEventsWebSocket(httpServer)` serves `/api/v1/chat/events`.
 - **Type-only contracts other trees import.** The client tree imports `DshPresetSpec` / `PermissionModeState` from `./routes/org/permissions.js` (`@lucky/client-runtime/apis/permissions.js`) and `MemoryGraphBody` / `MemoryTarget` from `./routes/org/memory.js` (`@lucky/ui-settings`), so the wire shapes are declared once.
 - **The session helpers**, re-exported for entry points that used to import them: `createSession`, `getSession`, `listSessions`, `setActiveSession`, `getActiveSession`.
@@ -102,7 +102,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/routes/capability/tools.ts`](src/routes/capability/tools.ts) | The embedded host's root tool registry, with per-tool enable toggles |
 | [`src/routes/capability/skills.ts`](src/routes/capability/skills.ts) | Installed skills: list, install, uninstall, search |
 | [`src/routes/capability/mcp.ts`](src/routes/capability/mcp.ts) | MCP servers: list, add, remove, test |
-| [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | Synthesis, with the JSON envelope decoded to raw audio |
+| [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | Synthesis with the JSON envelope decoded to raw audio, plus the engine and voice registries it writes: `GET/POST /api/v1/tts/engines`, `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`, `GET/POST /api/v1/tts/voices`, `PUT/DELETE /api/v1/tts/voices/:providerId/:voiceId` |
 | [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | The Live2D model tree the persona modal (`@lucky/ui-settings`) populates from |
 | [`src/routes/capability/references.ts`](src/routes/capability/references.ts) | The `@` file / session and `/` command candidates for the input trigger |
 | [`src/routes/org/index.ts`](src/routes/org/index.ts) | The org-of-self mounts |

@@ -1,12 +1,14 @@
 /**
  * Voice delivery — the resolution spoken audio goes through: the gateway's
- * auto-TTS leg, for both its voice replies and the `/voice` modes. Hermes
+ * auto-TTS leg, for both its voice replies and the `/voice` modes, and the
+ * TTS route the client's own playback posts to. Hermes
  * `gateway/platforms/base.py:4015` `_synthesize_auto_tts` is the original; the
  * voice stack here is lucky's own — the session's persona card carries both
- * halves of *how that character sounds* (its `voice`, and the `ttsEngine` it
- * speaks through, falling back to `config.defaults.tts.primary`) — and this
- * package's registry for the synthesis. No caller invents a voice
- * implementation of its own.
+ * halves of *how that character sounds* (its `ttsVoice`, and the `ttsEngine` it
+ * speaks through, falling back to `config.defaults.tts.primary`; a card whose
+ * `voice` is prose about how the character talks is the prompt's business, not
+ * this one's) — and this package's registry for the synthesis. No caller
+ * invents a voice implementation of its own.
  */
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
@@ -14,6 +16,7 @@ import { loadConfig } from '@lucky/settings/store.js'
 import type { Persona } from '@lucky/settings'
 import { getSessionPersona } from '@lucky/persona'
 import { ttsService } from './index.js'
+import { voiceFor } from './voices.js'
 
 const log = createLogger('tts')
 
@@ -42,10 +45,10 @@ export function engineForPersona(persona: Persona): string {
 
 /**
  * Synthesize one reply as speech through lucky's TTS service. Undefined — the
- * caller then delivers the text as usual — when no engine is configured, the
- * persona carries no voice, the text says nothing once spoken, or synthesis
- * fails; a missing voice never costs the user their answer. `speed` is the
- * per-call rate override, clamped to hermes' 0.25-4.0 band.
+ * caller then delivers the text as usual — when no engine is configured, no
+ * voice resolves, the text says nothing once spoken, or synthesis fails; a
+ * missing voice never costs the user their answer. `speed` is the per-call
+ * rate override, clamped to hermes' 0.25-4.0 band.
  */
 export async function synthesizeVoice(text: string, sessionId: string, speed?: number): Promise<Buffer | undefined> {
   try {
@@ -54,7 +57,7 @@ export async function synthesizeVoice(text: string, sessionId: string, speed?: n
     const persona = await getSessionPersona(sessionId)
     const engineId = engineForPersona(persona)
     if (!engineId) return undefined
-    const voice = persona.voice
+    const voice = voiceFor(engineId, persona.ttsVoice)
     if (!voice) return undefined
     const spoken = prepareSpokenText(text)
     if (!spoken) return undefined

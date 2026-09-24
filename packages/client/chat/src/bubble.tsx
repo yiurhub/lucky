@@ -1,7 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import { animate } from 'animejs'
-import { DisclosureRow, IconThinkOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { DisclosureRow, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import { playBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import thinkCss from './think-row.module.css'
@@ -35,7 +35,7 @@ const STICK_TO_BOTTOM_PX = 4
 
 /* ── dsh message-list Think row (ReasoningRow), 1:1 ──────────────────────
  * ThinkRow below is dsh-client-ui-conversation's ReasoningRow verbatim,
- * rendered on the REAL DisclosureRow + IconThinkOutline14 imported from
+ * rendered on the REAL DisclosureRow + IconThinkOutlineRegular imported from
  * @deepseek-ai/dsh-client-ui-primitives — the same lib the dsh app's
  * message list renders (DisclosureRow + icons verified byte-identical
  * between our pinned version and the app's). ReasoningRow itself ships
@@ -114,7 +114,7 @@ function ThinkRow({ text, running, status }: { text: string; running: boolean; s
         leadingClassName={thinkCss.leading}
         titleClassName={thinkCss.title}
         chevronClassName={thinkCss.chevron}
-        icon={<IconThinkOutline14 size={14} />}
+        icon={<IconThinkOutlineRegular size={14} />}
         title="Think"
         open={expanded}
         expandable={true}

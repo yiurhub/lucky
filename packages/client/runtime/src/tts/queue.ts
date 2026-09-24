@@ -1,11 +1,20 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-// TTS streaming queue — owns the single AudioContext playback path so
-// multiple TTS requests can never overlap.
+// TTS streaming queue — owns the playback path so multiple TTS requests can
+// never overlap.
 //
-// One queue, one AudioContext, one segment at a time. As tokens stream in,
-// the queue slices complete sentences and plays them sequentially — an MP3
-// segment decoded chunk by chunk while it still arrives, anything else
-// buffered whole. `reset()` (called on a new user turn) stops the segment's
+// One queue, one segment at a time. As tokens stream in, the queue slices
+// complete sentences and plays them sequentially, in one of the two arms
+// hermes' speaker owns:
+//
+//  - a chunked PCM engine (`audio/pcm; rate=…`) plays the bytes as they land,
+//    through an AudioWorklet ring — hermes' `_StreamerPlayback` writing straight
+//    into a sounddevice OutputStream, and the arm that starts audio on the
+//    first sentence's first chunk;
+//  - every other engine is synthesized and decoded whole before it starts —
+//    hermes' `_SyncSentencePipeline` / "providers with no chunked API ... get
+//    per-sentence playback via the sync path" (edge, lucky's default engine).
+//
+// `reset()` (called on a new user turn) stops the segment's
 // audio, clears pending segments, AND bumps a generation counter so any
 // in-flight `play()` that just finished loading its audio bails out
 // before scheduling playback — what guarantees no overlap.
@@ -13,12 +22,14 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // AudioContext is created lazily on first use; environments without Web
 // Audio (tests, headless) skip playback.
 
-import { tts, readTTSStream, type TTSStream } from '@lucky/client-runtime/core/api-client.js'
-import { parseMp3Format, type Mp3Format } from './mp3.js'
+import { tts, readTTSStream, type TtsOptions, type TTSStream } from '@lucky/client-runtime/core/api-client.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { TOAST_DURATION_ERROR_MS } from '@lucky/client-runtime/core/config.js'
 import { getChatSnapshot } from '@lucky/client-runtime/stores/chat-selector.js'
 import createLog from '@lucky/client-runtime/logging.js'
+// `?worker&url` is the only suffix that compiles the TS and emits it as a
+// standalone chunk — the same import the mic path uses for its worklet.
+import pcmPlayerUrl from './pcm-worklet.ts?worker&url'
 
 const log = createLog('tts')
 
@@ -53,25 +64,33 @@ export function takeSpeechInterrupted(): boolean {
 
 interface Segment {
   text: string
-  preset: Record<string, unknown>
+  /** The knobs this segment is spoken with — captured when it was queued, so
+   *  a slider moved mid-reply doesn't retroactively change the audio. */
+  opts: TtsOptions
 }
 
-/** One segment's audio: a whole decoded buffer (a cache hit, or a response
- *  that is not an MP3 stream), or the MP3 stream itself with its first chunk
- *  already read — the format lives in that chunk's frame header. */
-type SegmentAudio =
-  | { kind: 'buffer'; buffer: AudioBuffer }
-  | { kind: 'stream'; stream: ReadableStream<Uint8Array>; head: Uint8Array; format: Mp3Format }
-
-/** One segment's playback: a single gain node every source of the segment
- *  connects through, the sources still scheduled, and the decoder feeding a
- *  streamed segment. A segment owns these rather than one `current` source —
- *  a streamed sentence is many sources started as its frames decode. */
+/** One segment's playback: a single gain node every producer of the segment
+ *  connects through, plus whatever is producing it. A segment owns these rather
+ *  than one `current` source — a sentence with several sources (a repeat) is
+ *  many nodes, and stop() has to silence all of them. */
 interface Voice {
   gain: GainNode
   sources: AudioBufferSourceNode[]
-  decoder: AudioDecoder | null
+  /** Set by the PCM arm: the worklet holding the ring, and the reader feeding
+   *  it — stop() has to poke both. */
+  pcm?: PcmVoice
 }
+
+interface PcmVoice {
+  node: AudioWorkletNode
+  reader: ReadableStreamDefaultReader<Uint8Array>
+}
+
+/** One segment's audio, in whichever arm the engine answered with: raw PCM
+ *  still arriving, or a buffer decoded whole. */
+type SegmentAudio =
+  | { kind: 'pcm'; stream: TTSStream; rate: number; channels: number }
+  | { kind: 'buffer'; buffer: AudioBuffer }
 
 interface LipSyncHandle {
   setMouthOpen: (v: number) => void
@@ -85,8 +104,34 @@ function getCtx(): AudioContext {
   return ctx
 }
 
+// The PCM arm's own context, opened at the stream's declared rate: this
+// window's equivalent of hermes opening its device at `streamer.sample_rate`
+// (`_create_output_stream`), so one ring frame is one output frame and nothing
+// resamples between the wire and the speaker. Reopened when a response
+// declares a different rate.
+let pcmCtx: AudioContext | null = null
+let pcmRate = 0
+async function getPcmCtx(rate: number): Promise<AudioContext> {
+  if (pcmCtx && pcmRate === rate) return pcmCtx
+  if (pcmCtx) {
+    const old = pcmCtx
+    pcmCtx = null
+    void old.close().catch(() => undefined)
+  }
+  const c = new AudioContext({ sampleRate: rate })
+  try {
+    await c.audioWorklet.addModule(pcmPlayerUrl)
+  } catch (e) {
+    void c.close().catch(() => undefined)
+    throw e
+  }
+  pcmCtx = c
+  pcmRate = rate
+  return c
+}
+
 const cache = new Map<string, AudioBuffer>()
-// LRU cap — long sessions would otherwise pin every distinct (preset, sentence)
+// LRU cap — long sessions would otherwise pin every distinct (options, sentence)
 // AudioBuffer forever; eviction kicks in once we exceed the cap and drops the
 // oldest entry. Map preserves insertion order, so the first key is the oldest.
 const CACHE_MAX = 200
@@ -148,9 +193,9 @@ class TTSQueue {
     await new Promise<void>(resolve => setTimeout(resolve, RESET_SETTLE_MS))
   }
 
-  /** Stop everything one segment has playing: every scheduled source, and the
-   *  decoder still feeding a streamed one. Each source's own `onended` then
-   *  unwinds the segment (its promise resolves), so nothing is left waiting. */
+  /** Stop everything one segment has playing: every source it scheduled. Each
+   *  source's own `onended` then unwinds the segment (its promise resolves), so
+   *  nothing is left waiting. */
   private stopVoice(voice: Voice): void {
     for (const source of voice.sources) {
       try {
@@ -159,40 +204,47 @@ class TTSQueue {
         /* already stopped, or never started */
       }
     }
-    try {
-      voice.decoder?.close()
-    } catch {
-      /* already closed */
+    const pcm = voice.pcm
+    if (pcm) {
+      // The worklet zeroes its ring on the next quantum; cancelling the reader
+      // unwedges one parked on a read, and the stop message wakes one parked on
+      // a credit. Either way playPcm's own unwind still runs.
+      try {
+        pcm.node.port.postMessage({ type: 'stop' })
+      } catch {
+        /* port already gone */
+      }
+      void pcm.reader.cancel().catch(() => undefined)
     }
   }
 
   /** Push streamed text. The queue slices off complete sentences and
-   *  enqueues them with the resolved preset. A sentence boundary is any
-   *  of `。！？.!?\n`, but only once the head reaches the user's minimum
-   *  sentence length; the rest stays in the tail until the next push
-   *  or `flush()`. Long tails (>= MAX_TAIL_CHARS since the last
+   *  enqueues them with the options the reply is spoken with. A sentence
+   *  boundary is any of `。！？.!?\n`, but only once the head reaches the
+   *  user's minimum sentence length; the rest stays in the tail until the
+   *  next push or `flush()`. Long tails (>= MAX_TAIL_CHARS since the last
    *  boundary) are force-split so a reply that never closes a sentence
    *  still plays. */
-  pushText(chunk: string, preset: Record<string, unknown>): void {
+  pushText(chunk: string, opts: TtsOptions): void {
     if (!chunk) return
     this.tail += chunk
     const segs = sliceSentences(this.tail, getChatSnapshot().ttsMinSegmentChars)
     if (segs.complete.length > 0) {
-      this.enqueue(segs.complete, preset)
+      this.enqueue(segs.complete, opts)
       this.tail = segs.remainder
     }
     if (this.tail.length >= MAX_TAIL_CHARS) {
-      this.enqueue([this.tail.trim()], preset)
+      this.enqueue([this.tail.trim()], opts)
       this.tail = ''
     }
     void this.drain()
   }
 
   /** Flush the tail as a final segment. Call when the AI stream ends. */
-  flush(preset: Record<string, unknown>): void {
+  flush(opts: TtsOptions): void {
     const text = this.tail.trim()
     this.tail = ''
-    if (text) this.pending.push({ text, preset })
+    if (text) this.pending.push({ text, opts })
     void this.drain()
   }
 
@@ -202,9 +254,9 @@ class TTSQueue {
     this.lip = handle
   }
 
-  private enqueue(texts: string[], preset: Record<string, unknown>): void {
+  private enqueue(texts: string[], opts: TtsOptions): void {
     for (const t of texts) {
-      if (t.trim()) this.pending.push({ text: t.trim(), preset })
+      if (t.trim()) this.pending.push({ text: t.trim(), opts })
     }
   }
 
@@ -244,17 +296,20 @@ class TTSQueue {
     }
   }
 
-  /** Play one segment: a whole buffer as a single source, or an MP3 stream
-   *  decoded as it arrives. Resolves when the audio has played out — or when
+  /** Play one segment's audio. Resolves when it has played out — or when
    *  reset() stopped it, which is the same unwind. */
   private async playSegment(sound: SegmentAudio, gen: number): Promise<void> {
     if (this.generation !== gen) return
+    // The PCM arm needs a context opened at the rate it was told to speak at;
+    // the buffer arm decodes into whatever rate this window's context runs at.
+    const audio = sound.kind === 'pcm' ? await getPcmCtx(sound.rate) : getCtx()
+    if (this.generation !== gen) return
     // Best-effort resume: ctx.state can be 'suspended' before the first
     // user gesture, after the window blurs, or after a long idle. We
-    // still create + start the source — source.start() on a suspended
+    // still create + start the producer — a source.start() on a suspended
     // ctx queues the playback and fires onended when ctx eventually
-    // resumes (i.e. the next user interaction).
-    const audio = getCtx()
+    // resumes (i.e. the next user interaction), and a PCM reader simply
+    // parks on its first credit until the ring starts draining.
     if (audio.state !== 'running') {
       try {
         await audio.resume()
@@ -266,12 +321,12 @@ class TTSQueue {
     await new Promise<void>((resolve) => {
       const analyser = audio.createAnalyser()
       analyser.fftSize = LIP_FFT_SIZE
-      // One gain per segment: every source of a streamed segment lands here,
-      // then the analyser (lip-sync, unchanged) and the destination.
+      // One gain per segment: the segment's source lands here, then the
+      // analyser (which drives the lip sync) and the destination.
       const gain = audio.createGain()
       gain.connect(analyser)
       analyser.connect(audio.destination)
-      const voice: Voice = { gain, sources: [], decoder: null }
+      const voice: Voice = { gain, sources: [] }
       this.voice = voice
       this.lip?.onStart?.()
       const data = new Uint8Array(analyser.fftSize)
@@ -292,9 +347,13 @@ class TTSQueue {
       // Shared end-of-segment cleanup: stops the lip loop, clears
       // `voice` / `playResolve`, fires the onEnd lip callback, then resolves
       // the await. Every ending path runs it — a source's own onended, a start
-      // failure, a decoder failure, reset() — so the drain loop is never left
-      // waiting.
+      // failure, a stream failure, reset() — so the drain loop is never left
+      // waiting. Idempotent because reset() resolves `playResolve` itself and
+      // the arm's own unwind then runs behind it.
+      let done = false
       const finish = (): void => {
+        if (done) return
+        done = true
         cancelAnimationFrame(raf)
         if (this.voice === voice) this.voice = null
         this.lip?.setMouthOpen(0)
@@ -303,15 +362,8 @@ class TTSQueue {
         resolve()
       }
       this.playResolve = resolve
-      if (sound.kind === 'stream') {
-        void this.playStream(sound, voice, gen).then(finish, (e: unknown) => {
-          bus.emit('ui:toast', {
-            text: `语音播放失败: ${errorMessage(e)}`,
-            durationMs: TOAST_DURATION_ERROR_MS,
-          })
-          log.warn({ err: e }, 'stream decode failed')
-          finish()
-        })
+      if (sound.kind === 'pcm') {
+        void this.playPcm(sound, audio, gain, voice, gen, finish)
         return
       }
       const source = audio.createBufferSource()
@@ -333,123 +385,97 @@ class TTSQueue {
     })
   }
 
-  /** Decode one MP3 stream frame by frame and schedule each frame the moment
-   *  it comes out, so speech starts while the sentence is still arriving.
-   *  Chunk boundaries are the network's, not frame boundaries — the decoder is
-   *  expected to carry a frame across them; a codec or rate it refuses
-   *  surfaces as this segment rejecting (the queue logs it, toasts, and moves
-   *  on) rather than as a wedged drain. */
-  private async playStream(
-    sound: Extract<SegmentAudio, { kind: 'stream' }>,
+  /** The PCM arm: push the response's bytes into the worklet's ring as it
+   *  drains them. Resolves through `finish` once the response ended and the
+   *  ring has played out — or as soon as reset() stopped the segment. */
+  private async playPcm(
+    sound: { stream: TTSStream; channels: number },
+    audio: AudioContext,
+    gain: GainNode,
     voice: Voice,
     gen: number,
+    finish: () => void,
   ): Promise<void> {
-    const audio = getCtx()
-    let decoderError: unknown
-    // Chunk timestamps are bookkeeping — scheduling reads AudioData.duration
-    // off each decoded frame — but the decoder wants a moving timeline.
-    let fedUs = 0
-    /** When the next frame is due; 0 means "now", for the first one. */
-    let nextStart = 0
-    let lastEnded = Promise.resolve()
-    const decoder = new AudioDecoder({
-      output: (frame) => {
-        // reset() mid-stream: drop the frame instead of scheduling audio for a
-        // turn that is over.
-        if (this.generation !== gen) {
-          frame.close()
-          return
-        }
-        // The frame's own rate is the stream's true rate; the context
-        // resamples a buffer that disagrees with it.
-        const buffer = audio.createBuffer(frame.numberOfChannels, frame.numberOfFrames, frame.sampleRate)
-        for (let ch = 0; ch < frame.numberOfChannels; ch++) {
-          frame.copyTo(buffer.getChannelData(ch), { planeIndex: ch, format: 'f32-planar' })
-        }
-        const at = nextStart === 0 ? audio.currentTime : Math.max(nextStart, audio.currentTime)
-        const source = audio.createBufferSource()
-        source.buffer = buffer
-        source.connect(voice.gain)
-        source.start(at)
-        voice.sources.push(source)
-        lastEnded = new Promise<void>((ended) => {
-          source.onended = () => {
-            // Drop what has played so a long sentence does not accumulate one
-            // dead node per frame.
-            const i = voice.sources.indexOf(source)
-            if (i >= 0) voice.sources.splice(i, 1)
-            ended()
-          }
-        })
-        nextStart = at + frame.duration / 1e6
-        fedUs = frame.timestamp + frame.duration
-        frame.close()
-      },
-      error: (e) => {
-        decoderError = e
-      },
-    })
-    voice.decoder = decoder
-    decoder.configure({
-      codec: 'mp3',
-      sampleRate: sound.format.sampleRate,
-      numberOfChannels: sound.format.channels,
-    })
-    const reader = sound.stream.getReader()
+    const reader = sound.stream.body.getReader()
     try {
-      decoder.decode(new EncodedAudioChunk({ type: 'key', data: sound.head, timestamp: fedUs }))
-      for (;;) {
+      const node = new AudioWorkletNode(audio, 'pcm-player')
+      node.connect(gain)
+      voice.pcm = { node, reader }
+      // The reader's view of the ring, kept on one holder because the worklet's
+      // messages are what move it: `free` is the room it last reported (the
+      // reader parks until a credit lands — this side of hermes' bounded
+      // per-sentence chunk queue, so a slow drain throttles the read instead of
+      // growing a backlog), `drained` the end of playback, `wake` whoever is
+      // parked on either.
+      const ring: { free: number; drained: boolean; wake: (() => void) | null } = {
+        free: 0,
+        drained: false,
+        wake: null,
+      }
+      node.port.onmessage = (e: MessageEvent): void => {
+        const m = e.data as { type: string; free?: number }
+        if (m.type === 'credit') ring.free = m.free ?? 0
+        else if (m.type === 'drained') ring.drained = true
+        else if (m.type === 'overflow') log.warn('PCM ring overflow — oldest audio dropped')
+        const w = ring.wake
+        ring.wake = null
+        w?.()
+      }
+      const wait = (): Promise<void> =>
+        new Promise<void>((resolve) => {
+          ring.wake = resolve
+        })
+      // s16le, little-endian, interleaved — the wire format the streaming
+      // engine answers in. An odd byte can straddle two chunks; carry it.
+      let carry = new Uint8Array(0)
+      while (this.generation === gen) {
         const { value, done } = await reader.read()
         if (done) break
-        if (this.generation !== gen) {
-          await reader.cancel().catch(() => undefined)
-          return
+        let bytes = value
+        if (carry.length > 0) {
+          bytes = new Uint8Array(carry.length + value.length)
+          bytes.set(carry)
+          bytes.set(value, carry.length)
         }
-        decoder.decode(new EncodedAudioChunk({ type: 'key', data: value, timestamp: fedUs }))
+        const frame = 2 * sound.channels
+        const whole = bytes.length - (bytes.length % frame)
+        carry = bytes.slice(whole)
+        if (whole === 0) continue
+        const samples = pcmToFloat(bytes, whole, sound.channels)
+        while (ring.free < samples.length && this.generation === gen) await wait()
+        if (this.generation !== gen) break
+        const frames = samples.length
+        node.port.postMessage({ type: 'chunk', samples }, [samples.buffer])
+        ring.free -= frames
       }
-    } finally {
-      reader.releaseLock()
-    }
-    try {
-      await decoder.flush()
+      if (this.generation === gen) {
+        node.port.postMessage({ type: 'end' })
+        while (!ring.drained && this.generation === gen) await wait()
+      }
     } catch (e) {
-      // The decoder's own error names more than flush()'s generic one.
-      throw decoderError ?? e
+      // reset() cancels the reader, so a parked read rejects — that is the
+      // stop, not a failed response; reset() already unwound the segment.
+      if (this.generation === gen) log.warn({ err: e }, 'PCM playback failed')
     } finally {
-      try {
-        decoder.close()
-      } catch {
-        /* reset() closed it first */
-      }
+      finish()
     }
-    await lastEnded
   }
 
-  /** Resolve one segment's audio. A cache hit or a non-MP3 response is
-   *  decoded whole — Web Audio's `decodeAudioData` covers whatever an engine
-   *  returns, and only some of them are MP3; an MP3 response is handed back as
-   *  its stream for the caller to decode as it arrives. */
+  /** Resolve one segment's audio: a cache hit, else the response in whichever
+   *  arm its Content-Type announces. A PCM response stays live — decoding it
+   *  whole would give back the whole-sentence latency the streaming arm exists
+   *  to remove — and so is never cached. Every other engine is drained and
+   *  decoded in one piece; `decodeAudioData` covers whatever it returns, since
+   *  the engine and the format are the backend's choice, not this window's. */
   private async loadSegment(seg: Segment): Promise<SegmentAudio> {
-    const key = JSON.stringify(seg.preset) + '|' + seg.text
+    const key = JSON.stringify(seg.opts) + '|' + seg.text
     const cached = cache.get(key)
     if (cached) return { kind: 'buffer', buffer: cached }
     try {
-      const stream = await tts(seg.text, seg.preset)
-      // The default engine's MP3 is the one format lucky can start on early,
-      // and the frame header carries the rate its decoder must be configured
-      // with. Every other response — and a browser without WebCodecs — takes
-      // the whole-buffer path.
-      if (stream.contentType.startsWith('audio/mpeg') && typeof AudioDecoder !== 'undefined') {
-        const [probe, rest] = stream.body.tee()
-        const reader = probe.getReader()
-        const { value } = await reader.read()
-        reader.releaseLock()
-        await probe.cancel()
-        const format = value ? parseMp3Format(value) : undefined
-        if (value && format) return { kind: 'stream', stream: rest, head: value, format }
-        return { kind: 'buffer', buffer: await this.decodeWhole({ ...stream, body: rest }, key) }
-      }
-      return { kind: 'buffer', buffer: await this.decodeWhole(stream, key) }
+      const res = await tts(seg.text, seg.opts)
+      const pcm = res.pcm
+      if (pcm) return { kind: 'pcm', stream: res, rate: pcm.rate, channels: pcm.channels }
+      return { kind: 'buffer', buffer: await this.decodeWhole(res, key) }
     } catch (e) {
       bus.emit('ui:toast', {
         text: `语音合成失败: ${errorMessage(e)}`,
@@ -462,9 +488,8 @@ class TTSQueue {
     }
   }
 
-  /** Drain a stream and decode it in one piece — the only path that produces
-   *  a whole AudioBuffer, so the only one the LRU caches; a streamed segment
-   *  has nothing whole to keep. */
+  /** Drain a response and decode it in one piece, keeping the result under the
+   *  segment's key so a repeat of the same sentence costs no synthesis. */
   private async decodeWhole(stream: TTSStream, key: string): Promise<AudioBuffer> {
     const buffer = await getCtx().decodeAudioData((await readTTSStream(stream)).slice(0))
     if (cache.size >= CACHE_MAX) {
@@ -482,6 +507,21 @@ export const ttsQueue = new TTSQueue()
  *  — most call sites don't need this since loadSegment evicts LRU on insert. */
 export function clearTtsCache(): void {
   cache.clear()
+}
+
+/** s16le bytes → mono floats. Each frame is averaged across its channels: the
+ *  wire is mono (hermes plays the same bytes to a mono device), and a stereo
+ *  engine's pair must not come out at half scale. 32768 keeps +1.0 in range. */
+function pcmToFloat(bytes: Uint8Array, length: number, channels: number): Float32Array {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, length)
+  const frames = length / (2 * channels)
+  const out = new Float32Array(frames)
+  for (let i = 0; i < frames; i++) {
+    let sum = 0
+    for (let c = 0; c < channels; c++) sum += view.getInt16((i * channels + c) * 2, true)
+    out[i] = sum / channels / 32768
+  }
+  return out
 }
 
 /** Cut complete sentences, keeping a boundary whose head is shorter than

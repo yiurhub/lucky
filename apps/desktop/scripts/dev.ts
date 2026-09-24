@@ -2,8 +2,10 @@
  *  `scripts/dev.ts`). The shell (main + preload) is built with `tsc` + `tsdown`;
  *  the shell then starts the backend, which serves the web application, and the
  *  windows load that application at its own address — there is no separate dev
- *  server, the way dsh's own desktop development has none. Rebuild the web app
- *  (`pnpm build:web`, or its `vite build --watch`) and reload the window. */
+ *  server, the way dsh's own desktop development has none: `pnpm dev:web` keeps
+ *  the web app and every lib rebuilt on source change (vite's watch build, dsh's
+ *  own loop), and the backend announces each rebuild so the windows reload
+ *  themselves onto it. */
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'

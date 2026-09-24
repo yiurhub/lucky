@@ -357,20 +357,6 @@
   color: var(--dsw-alias-label-primary);
   font-weight: 600;
 }
-/* The persona picker is a form field here, not a filter pill: it takes
-   the .dsh-field geometry so both rows of the grid are one control
-   height (the trigger ships as a 36px r18 capsule). */
-.new-session-field :global(.ui-dropdown-trigger) {
-  height: 32px;
-  min-width: 0;
-  padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1);
-  font-size: 14px;
-  line-height: 22px;
-}
-
 /* The ledger: what the create will produce. Key column first so the four
    keys scan as a column, values in the code face because they are machine
    strings (an id, a path, a route) — the face says which half of the row a

@@ -43,8 +43,12 @@ function exportsTargetsLib(dir) {
 }
 
 // Optional single-target filter: `node scripts/build-plugins.mjs lucky-skill`
-// rebuilds one lib without touching the others.
-const only = process.argv[2];
+// rebuilds one lib without touching the others. `--watch` keeps every target
+// rebuilt on source change instead (the libs half of `pnpm dev:web`; dsh's own
+// dev loop is a watch build, not a dev server).
+const argv = process.argv.slice(2);
+const watch = argv.includes('--watch');
+const only = argv.find((arg) => !arg.startsWith('--'));
 
 for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targets) {
   const dir = join(root, target);
@@ -70,6 +74,9 @@ for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targ
       target: 'node22',
       minify: false,
       sourcemap: false,
+      // `--watch`: keep this target rebuilt on source change (the rollup
+      // watcher; it rebuilds without re-emptying the lib dir).
+      ...(watch ? { watch: {} } : {}),
       // Node-oriented build: keeps node builtins external and, crucially,
       // leaves `process.env.NODE_ENV` untouched (the client pipeline would
       // statically replace it).

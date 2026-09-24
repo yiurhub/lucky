@@ -37,6 +37,10 @@ export interface DropdownProps<V extends string = string> {
   placeholder?: string
   trailing?: ReactNode
   compact?: boolean
+  /** Form-field face (dsh field geometry: border-l2 hairline, r8, 32px)
+   *  instead of the borderless filter pill. The one place that face lives —
+   *  a panel never restyles the trigger itself. */
+  field?: boolean
   block?: boolean
   disabled?: boolean
   /** Filter input inside the trigger. */
@@ -68,6 +72,7 @@ export function Dropdown<V extends string = string>({
   placeholder,
   trailing,
   compact,
+  field,
   block,
   disabled,
   searchable = false,
@@ -408,7 +413,7 @@ export function Dropdown<V extends string = string>({
 
   return (
     <div
-      className={`ui-dropdown${compact ? ' is-compact' : ''}${block ? ' is-block' : ''}${open ? ' is-open' : ''}${searchable ? ' is-searchable' : ''}`}
+      className={`ui-dropdown${compact ? ' is-compact' : ''}${field ? ' is-field' : ''}${block ? ' is-block' : ''}${open ? ' is-open' : ''}${searchable ? ' is-searchable' : ''}`}
     >
       {label ? <span className="ui-dropdown-label">{label}</span> : null}
       {searchable ? (

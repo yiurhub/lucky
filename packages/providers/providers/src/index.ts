@@ -165,9 +165,9 @@ async function mirrorCredential(ctx: Context, ref: string, value: string): Promi
 async function persistProvider(ctx: Context, key: string, provider: Provider): Promise<void> {
   const desired = desiredProfile(key, provider)
   // Key first, section second: writing the section is what wakes the
-  // settings/updated handler, and the adopt it runs resolves the credential
-  // by ref. Persisting the other way round races it — the adopt reads an
-  // empty credential for a provider that is already stored.
+  // settings/document-updated handler, and the adopt it runs resolves the
+  // credential by ref. Persisting the other way round races it — the adopt
+  // reads an empty credential for a provider that is already stored.
   await mirrorCredential(ctx, deriveKeyRef(key), provider.apiKey || 'unused')
   const ops: SectionOp[] = [
     desired ? { op: 'set', path: ['providers', key], value: desired } : { op: 'unset', path: ['providers', key] },
@@ -288,10 +288,12 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
       if (stale) await persistProvider(ctx, key, provider)
     }
   }
-  ctx.on('settings/updated', (ns: unknown, next: unknown) => {
+  ctx.on('settings/document-updated', (ns: SettingsNamespace) => {
     if (ns !== EDITOR_NS) return
     void (async () => {
-      const now = profileDict(next)
+      // The event carries no values — re-read the section it names, then run
+      // the same diff against the store.
+      const now = profileDict(settingsOf(ctx).describe().find(d => d.ns === EDITOR_NS)?.user)
       for (const key of Object.keys(store.providers)) {
         if (key in now) continue
         Reflect.deleteProperty(store.providers, key)
@@ -311,7 +313,7 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
   // (e.g. the direct adapter's own) changes a route's facts.
   void refreshDshDefaults(ctx)
   ctx.on('llm/adapters-updated', () => void refreshDshDefaults(ctx))
-  ctx.on('settings/updated', (ns: unknown) => {
+  ctx.on('settings/document-updated', (ns: SettingsNamespace) => {
     if (ns !== EDITOR_NS) void refreshDshDefaults(ctx)
   })
 }

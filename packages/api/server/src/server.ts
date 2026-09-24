@@ -20,6 +20,7 @@ import { orgRouter } from './routes/org/index.js'
 import { openaiRouter } from './routes/openai/index.js'
 import webRouter, { openDefaultBrowser } from './routes/core/web.js'
 import { attachEventsWebSocket } from './ws-events.js'
+import { watchWebBuild } from './web-build-watch.js'
 import { initTTS } from '@lucky/tts'
 import { cleanupMcpClients } from '@lucky/mcp/index.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -176,6 +177,12 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     web.route('/', webRouter)
     await listen(WEB_PORT, web)
   }
+
+  // The served document's rebuild signal: `pnpm dev:web` rebuilds the trees,
+  // this announces the change and every window reloads onto the new bundle.
+  // The same seam whether or not THIS head serves the document — the desktop's
+  // windows read the same tree over the app scheme and the same event socket.
+  watchWebBuild()
 
   // Hermes parity (web_server.py ready surface): after the socket binds,
   // print one machine-parseable sentinel — for the lucky-live2d desktop

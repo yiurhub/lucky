@@ -152,7 +152,7 @@ export function ProvidersPanel(): React.JSX.Element {
 
   return (
     // No wrapping Card — flat page: header row + catalog search + list on canvas.
-    <section className="panel-page">
+    <section className="panel-page panel-page--list">
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Providers</h3>

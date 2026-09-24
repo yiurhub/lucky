@@ -242,8 +242,9 @@ function projectSurfaceEvent(
       const m = ev.data.message
       const callId = m.source.callId
       const entry = callIndex.get(callId)
-      const block = m.content[0]
-      const content = textOfBlocks(block.content)
+      // The result's text IS the message's own content (dsh's block map has no
+      // nested tool-result block): read the blocks directly.
+      const content = textOfBlocks(m.content)
       return {
         ...base,
         id: m.id,

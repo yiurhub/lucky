@@ -7,8 +7,9 @@ description: Send a message to a chat platform (QQ, Feishu, Telegram, Discord, W
 
 The gateway runs platform bots. Each configured bot is an **instance**: an id
 chosen by the operator, a platform type, its own credentials, and the session it
-talks in. You never touch the credentials — they live in the dsh credential
-store — you address the instance by id and send through the backend API.
+talks in. The credentials are the operator's — they live in the dsh credential
+store and have routes of their own below — while you address the instance by id
+and send through the backend API.
 
 An instance answers the chat it is bound to, and a message you send comes back
 in as that instance's next turn. Tell the user when you have sent something, and
@@ -20,13 +21,33 @@ send one message per thought rather than a burst.
 curl -sS http://127.0.0.1:14521/api/v1/gateway/status
 ```
 
-`platforms[]` carries one entry per instance: `platform` (the instance id you
-address), `type` (the adapter), `state` (`connected` / `error` / `disabled`),
-and `homeChannel` — the chat the operator marked as the instance's own. The same
-response carries `metrics` and the recent `logs` ring.
+`platforms[]` carries one entry per instance: `id` — the instance id you
+address — `platform` (the adapter type running it), `state` (`connected` /
+`error` / `disabled`) and `error?` (why the last connect failed). The same
+response carries `connected` (the instance ids that are up), `metrics` (per
+instance: `inbound`, `outbound`, `failed`) and the recent `logs` ring.
 
 `503` with `available: false` means the dsh host has not finished booting.
 Nothing is wrong with the configuration; ask again shortly.
+
+`GET /api/v1/gateway/logs` is the same ring on its own — `{logs}`, the last 200
+lines rather than the snapshot's 100.
+
+The status snapshot carries no chat. `GET /api/v1/gateway/config` is where an
+instance's `homeChannel`, its `sessionId` and its credential *references* live —
+never a secret value, only `credentialConfigured` per slot. That document is
+also the only way to add or remove an instance.
+
+**The two directions speak different dialects.** `GET` answers camelCase
+(`sessionId`, `credentialRefs`, `homeChannel`, `autoTts`, `voiceModes`…); `PUT`
+is stored verbatim as the on-disk document, whose keys are snake_case —
+`session_id`, `credential_refs`, `home_channel`, `auto_tts`, `voice_modes` and
+the rest of what the file carries. So a `GET` body written straight back is not
+a no-op: every camelCase key reads as absent, which costs the instance its
+session binding and its credential references, and the reconnect that follows
+fails. Read `~/.lucky/gateway.json` itself, change that document, and `PUT` it
+back — the console converts on the way in, and you have to as well. Every
+instance reconnects on a write, so confirm before making one.
 
 ## Send a message
 
@@ -41,10 +62,11 @@ fenced blocks, and `> quote` all arrive as such on platforms that support them.
 Each platform gets the dialect it understands — write plain Markdown and do not
 hand-escape anything.
 
-`chatId` picks the target. Omit it and the message goes to the instance's
-`homeChannel` — the usual choice. Pass one when the user names a different chat;
-`chatId` is the platform's own id, and the one to use is the value on the
-instance's home channel or the origin of a message you were shown.
+`chatId` picks the target. Omit it and the message goes to the chat the instance
+last talked to, else to its configured `homeChannel` — the usual choice. Pass
+one when the user names a different chat; `chatId` is the platform's own id, and
+the one to use is the value on the instance's home channel or the origin of a
+message you were shown.
 
 The response is `{ok: true, messageId?}` on success, or `{error}` with `502`.
 A `502` is the platform refusing — the text is fine, the transport is not. Read
@@ -57,7 +79,9 @@ own form), a Markdown image, or a bare path or URL — and it is delivered as
 media where the adapter supports it. The text rides as that media's caption
 when the message references exactly one captionable file (a picture, a video or
 a document — never a voice note) and it fits the platform's caption cap;
-otherwise it goes out as its own message:
+otherwise it goes out as its own message. That caption form belongs to the
+*reply* leg; on a `send` the text always goes as its own message and the media
+follows it:
 
 ```
 curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send \
@@ -67,15 +91,18 @@ curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send
 
 Sources the backend resolves: an `http(s)://` URL it fetches, or a **local
 path** it opens itself — `/…`, `~/…`, or `C:\…`, from the machine the backend
-runs on. The file's own kind picks the sender: audio (`.ogg .opus .mp3 .wav
+runs on. The file's own kind picks the sender: audio (`.ogg .opus .mp3 .m2a .wav
 .m4a .flac`) arrives as a voice message, video (`.mp4 .mov .avi .mkv .webm
 .3gp`) as a video, raster images (`.png .jpg .jpeg .gif .webp .bmp`) as
-pictures, and everything else as a document. Add `[[audio_as_voice]]` to send
-audio of any format through the voice sender — the adapter transcodes where the
-platform needs it — and `[[as_document]]` to keep audio as a plain file; both
-markers are stripped before the text goes out. One item is capped at 8 MB, and
-an oversized or unreadable source leaves its reference as plain text rather
-than failing the send.
+pictures, and everything else as a document — `.amr`, `.silk`, `.aac` and the
+like are outside the audio set and stay documents whatever the markers say. Add
+`[[audio_as_voice]]` to put any listed audio format through the voice sender —
+the adapter transcodes where the platform needs it — and `[[as_document]]` to
+keep audio as a plain file; both markers are stripped before the text goes out.
+One item is capped at 8 MB, but that cap only bounds what the backend loads
+itself: past it the item goes to the adapter as the reference you wrote, which
+resolves it again — an oversized file is still attempted, and only the send's
+own answer says whether it landed.
 
 An image the adapter cannot deliver falls back to its link in the text; any
 other kind that fails is answered with a short "couldn't deliver" notice, so a
@@ -88,10 +115,10 @@ not an error.
 There is no "speak this text" switch on the send call, and no tool that
 synthesizes one: speech is a property of the conversation, not of a single
 message. A chat that wants voice gets it through `/voice` below — the reply
-itself is synthesized, in the session character card's voice, through the
-engine active in the settings console. An instance sitting in a Discord voice
-channel speaks there instead of sending the audio, the same synthesis either
-way.
+itself is synthesized through the engine the session's character card names
+(its `ttsEngine`, else the active one), in that card's `ttsVoice`. An instance
+sitting in a Discord voice channel speaks there instead of sending the audio,
+the same synthesis either way.
 
 An audio file you already have is ordinary media: send its reference the way
 any other file goes out, and the `.ogg`/`.mp3`/… extension routes it to the
@@ -109,8 +136,12 @@ model: the command runs on its own and its answer comes back as the reply.
 /voice status  which mode is in force
 /voice channel join the voice channel the sender is in (Discord)
 /voice leave   disconnect from the voice channel
-/voice         no argument: toggles on and off
+/voice         no argument: toggles (enable / disable are the explicit pair,
+               and join is channel's other spelling)
 ```
+
+Anything else toggles rather than erroring, so a typo flips the mode silently —
+read the answer back rather than assuming the word was understood.
 
 The mode belongs to the chat it is typed in, so two chats one bot serves keep
 separate modes; it is stored in `gateway.json` as that instance's `voice_modes`.
@@ -124,16 +155,16 @@ While the bot is in a channel its spoken replies are played into the channel
 instead of sent as voice messages, and the text reply still arrives in the chat.
 It leaves on `/voice leave`, when the instance's gateway reconnects, or by
 itself after the configured inactivity timeout; a chat set to `/voice off` keeps
-it in the channel instead. Nothing about this is audible to you: lucky has no
-speech-to-text, so you never hear what is said in the channel, and the bot's own
-replies are played silently from your side — say what was sent, not what was
-"said in the call".
+it in the channel instead. Nothing about this is audible to you: the Discord
+adapter has no audio receiver, so nothing said in the channel reaches you — the
+bot's own replies are played silently from your side too, so say what was sent,
+not what was "said in the call".
 
-A spoken reply is synthesized through lucky's own TTS: the active engine from
-the settings console, speaking in the voice on the session's character card.
-The text still goes out alongside, except on Telegram, where the whole reply
-rides as the voice message's caption when it fits. A synthesis that fails, or a
-character with no voice set, leaves the reply as ordinary text.
+A spoken reply is synthesized through lucky's own TTS: the engine the session's
+character card names (its `ttsEngine`, else the active one), speaking in that
+card's `ttsVoice`. The text still goes out alongside, except on Telegram, where
+the whole reply rides as the voice message's caption when it fits. A synthesis
+that fails, or a character with no voice set, leaves the reply as ordinary text.
 
 A long reply is split at paragraph boundaries and delivered as successive
 messages, each carrying an `(i/n)` tail, so one call may produce several. Do not
@@ -141,21 +172,31 @@ pre-split your own text and do not add your own numbering — the split does it.
 
 ## What arrives from a chat
 
-A picture a user sends reaches you as a real image you can look at, and a voice
-note reaches you as its transcript in quoted lines above the rest of the
-message — the gateway transcribes them with the same offline recognizer the
-desktop's dictation uses. A clip nothing could turn into words (silence, an
-audio format this machine cannot decode, or transcription switched off for the
-instance) arrives as a bracketed note instead: either
-`[voice message could not be transcribed automatically]` or, when the
-recognizer heard nothing at all, a note telling you so and asking the sender to
-resend. Treat a transcript as what they said, and never answer as if you had
-heard the audio itself.
+A picture a user sends reaches you as a real image you can look at. A voice note
+reaches you as its transcript in quoted lines above the rest of the message —
+the gateway transcribes it with the same offline recognizer the desktop's
+dictation uses, when the instance transcribes at all and the note carries no
+text of its own (one sent with a caption arrives as a file instead). Treat a
+transcript as what they said, and never answer as if you had heard the audio
+itself.
 
-Videos and other files do not reach you: they arrive as a one-line note
-(`[video: clip.mp4]`, `[file: report.pdf]`), sometimes with a link. That is the
-platform's media as lucky can admit it — say so when asked, rather than
-claiming to have watched something you only saw named.
+Every other file arrives too, as an attachment riding the same turn. No provider
+receives the bytes: the gateway saves them, and what you read is a handle naming
+the saved read-only copy and its path. When the message refers to one — a PDF, a
+spreadsheet, a video clip — read that path with your own file tools rather than
+claiming you only saw it named, and copy it somewhere writable before you change
+it.
+
+Two attachments do not come through as words or as content. A clip nothing could
+turn into words (silence, an audio format this machine cannot decode, or
+transcription switched off for the instance) still rides the turn as a file, and
+a bracketed note stands in for its transcript: either
+`[voice message could not be transcribed automatically]` or, when the recognizer
+heard nothing at all, a note telling you so and asking the sender to resend. An
+attachment whose bytes never arrived at all has nothing to open and is named in
+the message text instead — `[file: report.pdf](https://…)`, or
+`[image: photo.jpg could not be downloaded]` when not even a link came. A line
+like that is a real loss, not a placeholder for something you have.
 
 ## Operational moves
 
@@ -163,16 +204,26 @@ claiming to have watched something you only saw named.
 # Reconnect one instance (credentials changed, transport dropped)
 curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/reconnect
 
-# Rebind which session the instance talks in
+# Rebind which session the instance talks in (`null` clears it, so the next
+# message creates a session of its own)
 curl -sS -X PUT http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/session \
   -H 'Content-Type: application/json' -d '{"sessionId":"<id>"}'
 
-# Clear every instance's session binding
-curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/sessions/reset
+# Start one instance's conversation over — clears its binding, archives nothing
+curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/sessions/reset \
+  -H 'Content-Type: application/json' -d '{"platform":"<instance>"}'
 ```
 
 Rebinding and resetting change which conversation the bot is in — confirm with
 the user before doing either.
+
+Credentials are the operator's, and the console's: `GET` and `PUT` on
+`/api/v1/gateway/platforms/<instance>/credentials/<slot>` write and read one
+slot's secret through the host credential store. The write takes
+`{"value":"<the secret>"}`; a slot the instance's platform does not take is
+refused with a `400` rather than written where nothing reads it. Take the value
+from the user, and never print the `GET`'s answer back — it is the secret
+itself.
 
 ## When something is wrong
 
@@ -186,11 +237,13 @@ lifecycle there, and the ring is the fastest answer to "why is the bot silent".
 - Sending works but nothing arrives — the target `chatId` belongs to a
   different instance. Each instance is its own bot account; a chat is reachable
   only through the instance that is in it.
-- A sender's messages are ignored (they may see 抱歉，我还没有被授权与你对话) —
-  the operator listed allowed senders (`allow_from` in gateway.json) and this
-  sender is not among them. That is a configuration choice, not a fault; the
-  operator adds them or removes the list.
+- A sender's messages are ignored (they may see 抱歉，我还没有被授权与你对话。) —
+  the operator listed allowed senders (`allow_from`, under that instance's
+  `extra` in gateway.json) and this sender is not among them. That is a
+  configuration choice, not a fault; the operator adds them or removes the list.
 
 An approval or a question the bot raises in a chat waits for a human reply, and
-a long-running turn is normal. A bot the operator configured as unattended never
-asks at all — it answers from the session's own rules.
+a long-running turn is normal. A bot the operator configured as unattended does
+not ask there at all: the session runs under dsh's `never` policy, which refuses
+an approval-needing call outright before any rule or relay is consulted, so the
+turn answers without it rather than parking — an `allow` rule does not rescue it.

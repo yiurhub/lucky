@@ -1,10 +1,12 @@
-// Request log table — 1:1 cc-switch RequestLogTable: per-LLM-call rows with a
+// Request log table — cc-switch RequestLogTable: per-LLM-call rows with a
 // status filter and pageSize-20 pagination (prev/next + windowed page numbers +
 // ellipsis + jump input). Columns: 时间 / Provider / 模型 / 输入 / 输出 / 总成本 /
-// 延迟 / 状态 / 来源. Cost uses the backend's stored totalCostUsd; cache
-// read/write shown as a sub-line under the fresh-input cell.
+// 延迟 / 状态 / 会话. The last column replaces cc-switch's 来源 (its capture
+// channel) with the session the call was made in, which is the provenance a
+// single-channel ledger can actually state. Cost uses the backend's stored
+// totalCostUsd; cache read/write shown as a sub-line under the fresh-input cell.
 import { useMemo, useState } from 'react'
-import { Skeleton } from '@lucky/ui-primitives'
+import { Dropdown, Skeleton } from '@lucky/ui-primitives'
 import css from '../usage-panel.module.css'
 import { makeScoped } from '../scoped'
 import { useRequestLogs } from './query'
@@ -51,23 +53,18 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
   return (
     <div className={m('usage-table-card')}>
       <div className={m('usage-table-toolbar')}>
-        <select
-          className={m('usage-table-status')}
+        <Dropdown
+          field
           value={status?.toString() ?? 'all'}
-          onChange={(e) => {
-            setStatus(e.target.value === 'all' ? undefined : Number(e.target.value))
+          onChange={(v) => {
+            setStatus(v === 'all' ? undefined : Number(v))
             setPage(0)
           }}
-          aria-label="按状态筛选"
-        >
-          <option value="all">全部状态</option>
-          {STATUS_OPTIONS.map(s => (
-            <option key={s} value={String(s)}>
-              {s}
-              {s === 200 ? ' OK' : ''}
-            </option>
-          ))}
-        </select>
+          items={[
+            { value: 'all', label: '全部状态' },
+            ...STATUS_OPTIONS.map(s => ({ value: String(s), label: s === 200 ? '200 OK' : String(s) })),
+          ]}
+        />
       </div>
       {isLoading ? (
         <div className={m('usage-table-loading')}>
@@ -86,7 +83,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
                 <th>总成本</th>
                 <th>延迟</th>
                 <th>状态</th>
-                <th>来源</th>
+                <th className={m('session-col')}>会话</th>
               </tr>
             </thead>
             <tbody>
@@ -129,7 +126,11 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
                           {log.statusCode}
                         </span>
                       </td>
-                      <td className="dim">{log.dataSource}</td>
+                      <td className={`mono dim ${m('session-col')}`}>
+                        <span className={m('session-cell')} title={log.sessionId}>
+                          {log.sessionId}
+                        </span>
+                      </td>
                     </tr>
                   )
                 })

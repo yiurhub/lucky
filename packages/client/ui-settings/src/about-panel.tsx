@@ -4,7 +4,6 @@
 import { useEffect, useState } from 'react'
 import { DataRow, Button, Modal, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { getVoiceId } from '@lucky/contracts/types.js'
 import css from './about-panel.module.css'
 import { makeScoped } from './scoped'
 import { useStores, useUIActions } from '@lucky/client-runtime/stores/index.js'
@@ -34,7 +33,6 @@ export function AboutPanel(): React.JSX.Element {
 
   const s = uiState.settings
   const p = personasState.current
-  const activePreset = s?.ttsPresets.find(x => x.id === s.ttsActivePresetId)
 
   async function doReset(): Promise<void> {
     const def = defaultClientSettings()
@@ -91,14 +89,7 @@ export function AboutPanel(): React.JSX.Element {
             <DataRow label="后端地址" value={s?.apiBaseUrl ?? '—'} />
             <DataRow label="当前 session" value={s?.sessionId ?? '—'} />
             <DataRow label="当前 persona" value={p ? `${p.name} (${p.id})` : '—'} />
-            <DataRow
-              label="活跃音色"
-              value={
-                activePreset
-                  ? `${activePreset.name} (${activePreset.voice || getVoiceId(activePreset.body) || '未指定 voice_id'})`
-                  : '—'
-              }
-            />
+            <DataRow label="角色音色" value={p?.voice ?? '—'} />
           </div>
         </div>
 

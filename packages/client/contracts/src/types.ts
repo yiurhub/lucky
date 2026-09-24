@@ -34,8 +34,7 @@ export type { Persona } from '@lucky/settings'
 
 /** TTS provider identifier — backend-only concept. The renderer
  *  does NOT pick providers; backend config (`defaults.tts.primary`)
- *  selects the active engine. Kept exported so the backend's
- *  TtsPresetSchema can reuse the enum if it wants to. */
+ *  selects the active engine. */
 export type TtsProviderKind = 'edge' | 'elevenlabs' | 'openai' | 'azure' | 'custom'
 
 /** One transcript row — the backend's own `SessionMessage`, taken by import.
@@ -132,129 +131,24 @@ export interface ProviderPreview {
 
 export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview
 
-/** A user-saved TTS voice configuration. The renderer stores the
- *  **body template** the backend sends to the provider: dynamic
- *  fields (text / voice / speed / volume / pitch) are `:placeholder`
- *  strings the backend substitutes at request time, static defaults
- *  (audio_setting, pronunciation_dict, subtitle_enable, stream)
- *  are concrete values. Provider selection lives on the backend —
- *  the frontend doesn't choose engines, doesn't carry apiKey. */
-export interface TtsPreset {
-  id: string
-  name: string
-  /** Selected voice id for this preset, lifted to the top level at
-   *  request time so the body template can keep `voice_setting.voice_id`
-   *  as the `:voice` placeholder and the substitute step can fill it in.
-   *  Optional: presets migrated from the old format read the voice
-   *  from `body.voice_setting.voice_id` instead. */
-  voice?: string
-  /** JSON body template. Backend substitutes `:text` / `:voice` /
-   *  `:speed` / `:volume` / `:pitch` against the active preset +
-   *  chat payload at request time. Provider-specific fields (apiKey,
-   *  region, model id) belong in backend config, NOT in this body. */
-  body: Record<string, unknown>
-}
-
-/** Read `voice_setting.voice_id` out of a body template. Returns
- *  empty string when unset; preserves the `:voice` placeholder so
- *  callers can tell a chosen voice from the unset default. */
-export function getVoiceId(body: Record<string, unknown>): string {
-  const vs = body.voice_setting
-  if (!vs || typeof vs !== 'object' || Array.isArray(vs)) return ''
-  const id = (vs as Record<string, unknown>).voice_id
-  if (typeof id !== 'string' || !id) return ''
-  return id
-}
-
-/** Read `voice_setting.speed`. Coerces numeric strings; falls back
- *  to 1.0 when unset or invalid. */
-export function getSpeed(body: Record<string, unknown>): number {
-  const v = readNumber((body.voice_setting as Record<string, unknown> | undefined)?.speed)
-  return v ?? 1.0
-}
-
-/** Read `voice_setting.vol`. Falls back to 0.8. */
-export function getVolume(body: Record<string, unknown>): number {
-  const v = readNumber((body.voice_setting as Record<string, unknown> | undefined)?.vol)
-  return v ?? 0.8
-}
-
-/** Read `voice_setting.pitch`. Falls back to 0. */
-export function getPitch(body: Record<string, unknown>): number {
-  const v = readNumber((body.voice_setting as Record<string, unknown> | undefined)?.pitch)
-  return v ?? 0
-}
-
-/** Return a new body with `voice_setting.vol` replaced. */
-export function setVolume(body: Record<string, unknown>, volume: number): Record<string, unknown> {
-  const vsRaw = body.voice_setting
-  const vs =
-    vsRaw && typeof vsRaw === 'object' && !Array.isArray(vsRaw) ? { ...(vsRaw as Record<string, unknown>) } : {}
-  vs.vol = volume
-  return { ...body, voice_setting: vs }
-}
-
-/** Return a new body with `voice_setting.speed` replaced. */
-export function setSpeed(body: Record<string, unknown>, speed: number): Record<string, unknown> {
-  const vsRaw = body.voice_setting
-  const vs =
-    vsRaw && typeof vsRaw === 'object' && !Array.isArray(vsRaw) ? { ...(vsRaw as Record<string, unknown>) } : {}
-  vs.speed = speed
-  return { ...body, voice_setting: vs }
-}
-
-function readNumber(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isFinite(v)) return v
-  if (typeof v === 'string') {
-    const n = Number(v)
-    return Number.isFinite(n) ? n : null
-  }
-  return null
-}
-
-/** Canonical body template. The same default ships in the renderer's
- *  `defaultPreset()` and on the backend's TTS route; one place would
- *  be cleaner but the renderer can't import from the backend, so the
- *  two copies are kept in sync manually. The backend's job at request
- *  time is to substitute the `:text` / `:voice` / `:speed` /
- *  `:volume` / `:pitch` placeholders and forward the rest. */
-export function defaultTtsBody(): Record<string, unknown> {
-  return {
-    text: ':text',
-    stream: false,
-    voice_setting: {
-      voice_id: ':voice',
-      speed: ':speed',
-      vol: ':volume',
-      pitch: ':pitch',
-    },
-    pronunciation_dict: { tone: [] },
-    audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
-    subtitle_enable: false,
-  }
-}
-
 export interface Settings {
   sessionId: string
   apiBaseUrl: string
   alwaysOnTop: boolean
-  // TTS preferences live ENTIRELY on the renderer side now — the
-  // backend's ~/.lucky/config.json no longer carries per-user voice /
-  // speed / volume. Active preset is sent with every /chat request.
+  // TTS preferences live ENTIRELY on the renderer side — the backend's
+  // ~/.lucky/config.json carries the engines, the voice registry and each
+  // engine's voice, none of which are per-window preferences. What a window
+  // owns is how the pet speaks: whether it speaks, how fast and how loud.
   ttsEnabled: boolean
   autoPlayTTS: boolean
   /** Shortest sentence (characters) the TTS queue speaks on its own — a
    *  shorter boundary keeps accumulating into the next sentence. 20 suits
    *  English; lower it for CJK, where 5-7 characters is already a clause. */
   ttsMinSegmentChars: number
-  /** Preset library — user can store many voices and switch instantly. */
-  ttsPresets: TtsPreset[]
-  /** ID of the currently active preset; read at /chat time. */
-  ttsActivePresetId: string
-  /** User-added TTS voices (layered on top of the built-in
-   *  VOICES_BY_ENGINE registry in src/shared/voices.ts). Keyed by
-   *  engine id; the editor's voice picker unions both lists. */
-  ttsVoices?: Record<string, Array<{ id: string; name: string }>>
+  /** How loud the pet speaks (0..1), sent with every synthesis request. */
+  ttsVolume: number
+  /** How fast the pet speaks (0.5..2), sent with every synthesis request. */
+  ttsSpeed: number
   /** Voice input (offline Whisper STT): press the hotkey while the pet
    *  window is focused to dictate a chat message. Optional — absent =
    *  defaults. */

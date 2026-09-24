@@ -1,16 +1,9 @@
 import { useMemo } from 'react'
-import { defaultTtsBody, type TtsPreset } from '@lucky/contracts/types.js'
 import { CHAT_LIMITS, TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import type { ChatMessage } from '@lucky/client-runtime/core/types.js'
 import { toolBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import { useChat } from './context'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
-
-const DEFAULT_TTS_PRESET: TtsPreset = {
-  id: 'default',
-  name: '默认音色',
-  body: defaultTtsBody(),
-}
 
 export interface ChatState {
   messages: ChatMessage[]
@@ -22,10 +15,12 @@ export interface ChatState {
   /** Shortest sentence (characters) spoken on its own — see
    *  `TTS_DEFAULTS.ttsMinSegmentChars`. The queue reads it at push time. */
   ttsMinSegmentChars: number
-  /** Active TTS preset — the renderer-side source of truth for
-   *  voice / speed / volume / pitch. Read at /chat time and sent
-   *  to the backend as `tts` override. */
-  ttsPreset: TtsPreset
+  /** How loud the pet speaks (0..1) — sent with every synthesis request.
+   *  The voice itself is not a window preference: the backend resolves it
+   *  from the session's persona card and the engine's own row. */
+  ttsVolume: number
+  /** How fast the pet speaks (0.5..2) — sent with every synthesis request. */
+  ttsSpeed: number
   aiSideCounter: number
   /** True while the ask window is open. */
   askPending: boolean
@@ -122,7 +117,8 @@ export type ChatAction =
   | { type: 'set-tts-enabled'; enabled: boolean }
   | { type: 'set-auto-play'; enabled: boolean }
   | { type: 'set-tts-min-segment-chars'; value: number }
-  | { type: 'set-tts-preset'; preset: TtsPreset }
+  | { type: 'set-tts-volume'; volume: number }
+  | { type: 'set-tts-speed'; speed: number }
   | { type: 'set-ask-pending'; pending: boolean }
   | { type: 'push-anime'; anime: string }
   | { type: 'reset'; messages: ChatMessage[] }
@@ -416,8 +412,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, autoPlayTTS: action.enabled }
     case 'set-tts-min-segment-chars':
       return { ...state, ttsMinSegmentChars: action.value }
-    case 'set-tts-preset':
-      return { ...state, ttsPreset: action.preset }
+    case 'set-tts-volume':
+      return { ...state, ttsVolume: action.volume }
+    case 'set-tts-speed':
+      return { ...state, ttsSpeed: action.speed }
     case 'set-ask-pending':
       return { ...state, askPending: action.pending }
     case 'reset':
@@ -447,7 +445,8 @@ export const initialChat: ChatState = {
   ttsEnabled: TTS_DEFAULTS.ttsEnabled,
   autoPlayTTS: TTS_DEFAULTS.autoPlayTTS,
   ttsMinSegmentChars: TTS_DEFAULTS.ttsMinSegmentChars,
-  ttsPreset: DEFAULT_TTS_PRESET,
+  ttsVolume: TTS_DEFAULTS.voiceVolume,
+  ttsSpeed: TTS_DEFAULTS.voiceSpeed,
   aiSideCounter: 0,
   askPending: false,
   // Default to pet: each renderer (main.tsx for the pet window,
@@ -485,7 +484,8 @@ export function useChatActions() {
       setSending: (s: boolean) => { dispatch({ type: 'set-sending', sending: s }) },
       setTtsEnabled: (e: boolean) => { dispatch({ type: 'set-tts-enabled', enabled: e }) },
       setAutoPlay: (e: boolean) => { dispatch({ type: 'set-auto-play', enabled: e }) },
-      setTtsPreset: (preset: TtsPreset) => { dispatch({ type: 'set-tts-preset', preset }) },
+      setTtsVolume: (volume: number) => { dispatch({ type: 'set-tts-volume', volume }) },
+      setTtsSpeed: (speed: number) => { dispatch({ type: 'set-tts-speed', speed }) },
       setAskPending: (pending: boolean) => { dispatch({ type: 'set-ask-pending', pending }) },
       reset: (messages: ChatMessage[]) => { dispatch({ type: 'reset', messages }) },
     }),

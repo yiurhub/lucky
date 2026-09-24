@@ -128,6 +128,13 @@ const paths = {
   'arrow-right': <path d="M9 5l7 7-7 7" />,
   // Mirror of arrow-right (kept here so the two read as a pair).
   'arrow-left': <path d="M15 5l-7 7 7 7" />,
+  /* upstream Heart icon — exact @icon-park "like" outline (Apache-2.0),
+     scaled 48 → 24. The mark the console's voice library picks with. */
+  heart: (
+    <>
+      <path d="M12 20.5C7 17 3.5 14 3.5 10.2A4.7 4.7 0 0 1 12 7.4a4.7 4.7 0 0 1 8.5 2.8c0 3.8-3.5 6.8-8.5 10.3Z" />
+    </>
+  ),
   // Single arrowhead = undo (one step back). Reset has two arrowheads.
   undo: (
     <>

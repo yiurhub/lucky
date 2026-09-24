@@ -12,15 +12,25 @@ import assert from 'node:assert/strict'
 
 const { transcribeInbound } = await import('./transcribe.js')
 
-void test('an attachment no recognizer can read keeps its placeholder', async () => {
-  // A non-voice kind, and a voice note whose bytes never arrived, must come
-  // back untouched — otherwise the placeholder the adapter built disappears
-  // and the model is told nothing about the file at all.
+void test('an attachment no recognizer is ever asked about comes back untouched', async () => {
+  // A non-voice kind, and a voice note whose bytes never arrived, must both
+  // survive: the first rides the turn as a file block, the second is named in
+  // the prompt text — dropping either tells the model nothing was sent.
   const doc = { kind: 'file' as const, name: 'report.pdf', data: 'AAAA' }
   const voiceless = { kind: 'voice' as const, name: 'note.ogg' }
   const { rest, prefix, echo } = await transcribeInbound([doc, voiceless], true)
   assert.deepEqual(rest, [doc, voiceless])
   assert.equal(prefix, '')
+  assert.deepEqual(echo, [])
+})
+
+void test('a clip nothing can decode is noted and still rides the turn', async () => {
+  // hermes caches an untranscribed voice so its bytes stay reachable
+  // (run_inbound.py:2006) — the note alone would leave the model guessing.
+  const clip = { kind: 'voice' as const, name: 'note.ogg', data: Buffer.from('not audio').toString('base64') }
+  const { rest, prefix, echo } = await transcribeInbound([clip], true)
+  assert.equal(prefix, '[voice message could not be transcribed automatically]\n\n')
+  assert.deepEqual(rest, [clip])
   assert.deepEqual(echo, [])
 })
 

@@ -19,7 +19,7 @@
     "@deepseek-ai/cordis": "^4.0.2"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.18.1",
+    "@deepseek-ai/schemastery": "catalog:",
     "@lucky/live2d": "workspace:*",
     "@lucky/mcp": "workspace:*",
     "@lucky/persona": "workspace:*",

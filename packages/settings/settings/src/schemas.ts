@@ -313,12 +313,18 @@ export const PersonaSchema = z.object({
    *  hand-written persona file may carry one, and the memory graph reads it
    *  defensively — so it stays optional rather than being dropped. */
   backstory: z.string().optional(),
-  /** Voice id the character speaks with. */
+  /** The `## Voice` style block — prose describing how the character talks,
+   *  which the prompt carries for the model to read. NOT a voice id. */
   voice: z.string().optional(),
   /** TTS engine this character speaks through — an engine id (`edge`, or
    *  `"<providerId>/<modelId>"`), the same id `defaults.tts.primary` stores.
    *  Absent → the global engine. */
   ttsEngine: z.string().optional(),
+  /** The engine voice this character is spoken with, by id (`zh-CN-XiaoxiaoNeural`).
+   *  Distinct from `voice` above, which is the `## Voice` style block the model
+   *  reads — an engine id written there would have the character describe
+   *  itself as a speech synthesizer. Absent → the engine's own voice. */
+  ttsVoice: z.string().optional(),
   /**
    * Voice / emotion tags the character can produce inline in their text
    * (e.g. "(laughs)", "(sighs)"). Surfaced in the system prompt so the
@@ -400,8 +406,48 @@ export const LuckyConfigSchema = z.object({
     // (`ctx.agentDefaultModel`, the agent-default-model settings section), and
     // lucky keeps no copy of it. Every reader goes through
     // `getGlobalDefaultModel()`; every writer through dsh's `saveSelection`.
-    /** TTS selection in "provider/model" format */
-    tts: z.object({ primary: z.string() }),
+    /** TTS selection in "provider/model" format, plus the voice registry the
+     *  `/api/v1/tts/voices` routes own. */
+    tts: z.object({
+      primary: z.string(),
+      /** provider id → the voices the user added for it. Absent (or empty)
+       *  means the provider still offers the built-ins in `@lucky/tts`. */
+      voices: z
+        .record(
+          z.string(),
+          z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional() })),
+        )
+        .optional(),
+      /** engine id → the voice that engine speaks with, for a session whose
+       *  persona card names none of its own. */
+      engineVoices: z.record(z.string(), z.string()).optional(),
+      /** engine id → the preset: the request body template that engine posts
+       *  to its provider, with `:text` / `:voice` / `:speed` / `:volume` /
+       *  `:pitch` substituted at synthesis time. Absent → the flat
+       *  `{ text, voice, … }` body every provider that takes one understands. */
+      enginePresets: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+      /** Which decoder turns a compressed engine answer into the PCM a
+       *  streaming engine delivers: the bundled wasm one, or ffmpeg — and
+       *  ffmpeg is only selectable once its binary is installed. Absent → wasm. */
+      decoder: z.enum(['wasm', 'ffmpeg']).optional(),
+      /** engine id → how that engine's audio is delivered: `pcm` when the
+       *  provider already answers PCM, `transcode` when the server decodes a
+       *  container into PCM. Absent → the bytes go out whole, as they always
+       *  have. Beside `engineVoices` for the same reason: `edge` has no model
+       *  row to hang a delivery choice on, and a provider engine's row is the
+       *  provider's data, not the operator's. `rate`/`channels` are the format
+       *  the PCM is in — 24000 and 1 when unnamed. */
+      engineStreams: z
+        .record(
+          z.string(),
+          z.object({
+            mode: z.enum(['pcm', 'transcode']),
+            rate: z.number().int().positive().optional(),
+            channels: z.number().int().positive().optional(),
+          }),
+        )
+        .optional(),
+    }),
     /** Working directory a conversation with no cwd of its own mounts into
      *  (`~` accepted). Empty = the backend process cwd. Only consulted when a
      *  session is created — a dsh header's cwd is immutable. */

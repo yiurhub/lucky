@@ -27,7 +27,7 @@
     "@codemirror/lang-javascript": "^6.2.0",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.0",
-    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
     "@icon-park/react": "^1.4.2",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",

@@ -75,7 +75,7 @@ kind: "package-reference"
 
 `writeUsageRow` 只做一件事：先 `open()`（建目录、`CREATE TABLE IF NOT EXISTS`、`ensureColumns`、两个索引），再执行一条准备好的、插入 20 列的 `INSERT OR IGNORE`，然后若 `changes > 0` 则 `dispatch(EVENTS.USAGE_RECORDED)`。全部包在吞掉异常的 try/catch 中，连接在 `finally` 里关闭。成本列以 TEXT 写入，因为 cc-switch 就是这样存钱的；需要算术的读者自行解析。
 
-语义由调用方提供：`inputTokens` 必须已经是总量，`inputTokenSemantics` 必须为 `1`，逐次成本来自 `computeCallCost`。dsh 循环传 `latencyMs: null`、`statusCode: 200` 与 `task: 'main'`，因为它所挂的 tap 对这些都无观测。
+语义由调用方提供：`inputTokens` 必须已经是总量，`inputTokenSemantics` 必须为 `1`，逐次成本来自 `computeCallCost`。dsh 循环自己计量这次调用：`latencyMs` 是该 step 的墙钟耗时（dsh 的 `step/start` 到该 step 的 `assistant/message`，工具执行在其后），而 `statusCode: 200` 与 `task: 'main'` 仍是这个 tap 的常量。
 
 ### 读取路径
 
@@ -115,7 +115,7 @@ kind: "package-reference"
 
 这些限制界定了账本不去主张的内容。它们是当前的包约束，不是任务清单。
 
-- **dsh 路径把三列填成常量**——`latency_ms` 恒为 null、`status_code` 恒为 200、`task` 恒为 `main`，因为写行的那个 tap 对它们都无观测；失败的调用则完全不留行。
+- **dsh 路径不陈述结果**——`status_code` 恒为 200、`task` 恒为 `main`：只有落定的 assistant 消息才写行，所以失败或重试的尝试完全不留行，而写下的每一行都来自 turn 循环。`latency_ms` 是实测值（该 step 的墙钟耗时），仅在 tap 没看到 step 开始时留空。
 - **总量口径要求读者自行推导未命中输入**——把 `input_tokens` 当作未命中输入来读的消费方会把未命中输入高估出缓存桶的量；语义列的存在是为了让这一点显式，而不是强制。
 - **每次调用打开一个连接**——每次写入与读取都打开并关闭一个 `better-sqlite3` 句柄；在 WAL 下正确性没问题，但高频读者每次轮询都要付打开成本。
 - **账本没有任何清理机制**——没有保留期、vacuum 或容量上限；请求日志的窗口是调用方的过滤条件，而不是存储级策略。

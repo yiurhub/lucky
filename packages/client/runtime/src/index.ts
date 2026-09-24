@@ -7,7 +7,6 @@ export * from './stores'
 export * from './core/api-client'
 export * from './core/config'
 export * from './core/types'
-export * from './tts/preset'
 export * from './voice/audio-engine'
 // Two different `HealthState`s ride the two star exports above: the probe's
 // answer (`apis/health.ts`) and the store's machine state, which adds

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to turn text into an audio stream through whichever TTS engine the user configured. It keeps one registry of engines — Microsoft Edge TTS plus one generic HTTP engine per TTS model declared on any effective provider — and rebuilds that registry from config, so adding a model row is what adds a voice. Every engine returns a `ReadableStream` of audio bytes rather than a buffered payload, because the route pipes it straight to the client. The package also owns the one resolution of *who speaks* — the session's persona card, which carries both halves of how that character sounds (its `voice`, and the `ttsEngine` it speaks through, falling back to `defaults.tts.primary`), with chat markdown stripped to a spoken script — which the gateway's auto-TTS answers voice messages through, so no caller invents a voice path of its own. The package synthesizes only: it ships no voice catalog, no playback, no speech-to-text, and no Live2D lip-sync — the client tree owns all of that.
+Use this package to turn text into an audio stream through whichever TTS engine the user configured. It keeps one registry of engines — Microsoft Edge TTS plus one generic HTTP engine per TTS model declared on any effective provider — and rebuilds that registry from config, so adding a model row is what adds an engine. Every engine returns a `ReadableStream` of audio bytes rather than a buffered payload, because the route pipes it straight to the client. The package also owns voices and the one resolution of *who speaks*: the voices a provider offers (its built-in table while the user has added none of their own, the user's own list afterwards), the voice each engine speaks with, and the voice a turn is synthesized with — the session's persona card naming it, else the engine's own, else the provider's first built-in — with chat markdown stripped to a spoken script. That one resolution is what the gateway's auto-TTS answers voice messages through, and what `POST /api/v1/tts` serves the client's own playback with, so no caller invents a voice path of its own. The package synthesizes only: no playback, no speech-to-text, and no Live2D lip-sync — the client tree owns all of that.
 
 ## Table of Contents
 
@@ -38,20 +38,27 @@ Import the module and call `initTTS()` once from the serve path — it rebuilds 
 | Location | Role |
 |---|---|
 | `~/.lucky/config.json` → `defaults.tts.primary` | The active engine id (`edge`, or `"<providerId>/<modelId>"`) — what a character with no engine of its own speaks through |
-| `~/.lucky/characters/<id>/persona.json` → `ttsEngine`, `voice` | One character's own engine and voice; `ttsEngine` naming an unregistered id falls back to `defaults.tts.primary`, `voice` is the id the engine receives |
+| `~/.lucky/config.json` → `defaults.tts.engineVoices` | engine id → the voice that engine speaks with, for a persona card that names none; written and read through the engine routes |
+| `~/.lucky/config.json` → `defaults.tts.voices` | provider id → the voices the user added there; absent or empty means the provider still offers the built-in table |
+| `~/.lucky/config.json` → `defaults.tts.enginePresets` | engine id → the request body template that engine posts, with `:text` / `:voice` / `:speed` / `:volume` / `:pitch` substituted at synthesis time; absent or empty means the flat `{ text, voice, … }` body goes out; written and read through the engine routes |
+| `~/.lucky/characters/<id>/persona.json` → `ttsEngine`, `ttsVoice` | One character's own engine and voice; `ttsEngine` naming an unregistered id falls back to `defaults.tts.primary`; `ttsVoice` is the id that person speaks with, while the engine's own voice answers for a card that names none. The card's `voice` field is the `## Voice` style block the model reads, never a voice id |
 | Provider store, model rows with `input` containing `tts` **and** a `url` | One `GenericHttpTTSEngine` each; the `url` is the generation endpoint |
 | Provider store, the provider's `apiKey` | Read on every `synthesize`, so a rotated key takes effect on the next call |
 
 ### What @lucky/tts gives you
 
 - **The engine contract.** `TTSEngine` — `id`, `displayName`, optional `url`, and `synthesize(data, signal) → Promise<ReadableStream<Uint8Array>>`. An engine that buffers its whole payload violates the contract, not just the perf guidance.
-- **`TTSRequest`.** The request body: `text`, `voice`, optional `speed` / `volume` / `pitch`, plus an index signature that carries the client's preset extras (`voice_setting`, `audio_setting`, …) straight through to the provider — the generic engine spreads the whole object into the request body.
-- **The registry.** `ttsService.listEngines()` returns `{id, displayName, providerId, modelId, url}` rows (the ids split on the first `/`, so `edge` reports itself as its own provider and model); `getEngine(id)`; `register(engine)`; `rebuild()`.
+- **`TTSRequest`.** The request body: `text`, `voice`, optional `speed` / `volume` / `pitch`. The generic engine spreads it into the provider's request body with `model` injected, so what a vendor needs is a change to this shape rather than a body a client builds.
+- **The registry.** `ttsService.listEngines()` returns `{id, displayName, providerId, modelId, url, voice?, preset?}` rows (the ids split on the first `/`, so `edge` reports itself as its own provider and model; `voice` and `preset` are that engine's own, present only when it names them); `getEngine(id)`; `register(engine)`; `rebuild()`.
 - **Synthesis.** `ttsService.synthesize(engineId, data, signal)` forwards to the engine, logs and rethrows an engine failure, and throws `Unknown TTS engine: <id>` for an id the registry does not hold.
-- **The generic HTTP engine.** `GenericHttpTTSEngine` builds `{...data, model: modelId}`, POSTs it with a Bearer key, and normalizes the response: an `audio/*` content type passes `res.body` straight through, a JSON envelope is buffered once and its hex audio field decoded, and anything else is re-emitted as a single-chunk stream.
+- **The generic HTTP engine.** `GenericHttpTTSEngine` POSTs the request with a Bearer key and normalizes the response: an `audio/*` content type passes `res.body` straight through, a JSON envelope is buffered once and its hex audio field decoded, and anything else is re-emitted as a single-chunk stream. The body is the engine's preset with its `:text` / `:voice` / `:speed` / `:volume` / `:pitch` placeholders filled in — a whole-string placeholder keeps the value's own type, a substring one is stringified, an unknown name is left as written — and with the flat `text` / `voice` / `speed` / `volume` / `pitch` spread over it plus `model` injected from the model id. Without a preset the flat `{...data, model}` body is what goes out, which is what every provider that accepts one understands.
 - **`initTTS()`.** Rebuild + `onConfigChange(() => ttsService.rebuild())`.
-- **The voice seam** (`@lucky/tts/voice.js`). `prepareSpokenText(text)` reduces a reply to a spoken script (think blocks and fenced code dropped, emphasis markers stripped); `synthesizeVoice(text, sessionId, speed?)` resolves the engine and the voice, synthesizes through the registry, and returns the audio as a `Buffer` — or `undefined`, never a throw, when no engine is configured, the persona carries no voice, the text says nothing once spoken, or the synthesis fails. The optional `speed` is the per-call rate override, clamped to hermes' 0.25-4.0 band before it reaches the engine. Its one caller is the gateway's auto-TTS leg, which the `/voice` modes decide when to run — the console's own playback resolves its engine the same way but streams through the registry directly, because the client names the voice and the vendor body.
-- **Which engine a character speaks through.** `engineForPersona(persona)` is the one answer: the card's `ttsEngine` while that id is still registered in the registry, else `defaults.tts.primary` — a card naming an engine somebody deleted sounds on the global engine rather than going silent. `synthesizeVoice` reads it and the card's `voice` off the same `getSessionPersona(sessionId)` call, so one character is one voice on one engine wherever it speaks. The card itself is written by the persona package and the console's persona editor — this package only reads it.
+- **The voice seam** (`@lucky/tts/voice.js`). `prepareSpokenText(text)` reduces a reply to a spoken script (think blocks and fenced code dropped, emphasis markers stripped); `synthesizeVoice(text, sessionId, speed?)` resolves the engine and the voice, synthesizes through the registry, and returns the audio as a `Buffer` — or `undefined`, never a throw, when no engine is configured, no voice resolves, the text says nothing once spoken, or the synthesis fails. The optional `speed` is the per-call rate override, clamped to hermes' 0.25-4.0 band before it reaches the engine. Its caller is the gateway's auto-TTS leg, which the `/voice` modes decide when to run — the client's own playback posts to `POST /api/v1/tts`, which resolves the same way and streams through the registry.
+- **The voice registry** (`@lucky/tts/voices.js`). `VOICES_BY_ENGINE` is the built-in table, keyed by provider; `voicesFor(providerId)` answers with the user's own list while they have one and the built-ins otherwise, `customVoices(providerId)` with the user's list alone, and `engineVoice(engineId)` with the voice an engine's row names. `voiceFor(engineId, personaVoice?)` is the whole precedence in one call: the persona card's voice, else the engine's, else the provider's first built-in — empty only when nothing names one, which is the caller's cue to report rather than synthesize.
+- **The streaming seam** (`@lucky/tts/pcm.js`). `engineStream(engineId)` reads `defaults.tts.engineStreams` — how that engine's audio is delivered: `pcm` when the provider already answers raw PCM, `transcode` when the server decodes a container (edge answers MP3) into PCM. It sits beside `engineVoices` and `enginePresets` for the same reason: `edge` has no model row to hang a delivery choice on. `pcmContentType(config)` is the header that format is declared in (`audio/pcm; rate=24000; channels=1`) and `pcmStream(source, config)` is the framing — a `pcm` engine passes through untouched, a `transcode` one goes through the decoder the config names, and a decoder this machine cannot run leaves the engine its own bytes instead of answering a format nothing will fill.
+- **The decoder seam** (`@lucky/tts/decoders.js`). `selectedDecoder()` reads `defaults.tts.decoder` (absent → `wasm`); `decoderStatus()` reports every decoder with what this machine can run and why; `decodeToPcm(input, {rate, channels})` answers interleaved s16le at exactly that format — from the bundled mpg123 WASM decoder, or from ffmpeg, whose binary resolves `LUCKY_FFMPEG` → `~/.lucky/bin/ffmpeg.exe` → `ffmpeg-static` → `PATH`. `installFfmpeg()` downloads the pinned build, verifies its sha256 and lands it in `~/.lucky/bin/`, with `ffmpegInstalling()` as the progress flag. A decoder that cannot run throws before yielding anything, which is what lets the selecting route refuse it with a `400`.
+- **The routes that write all of it** (`api/routes/capability/tts.ts`). `GET /api/v1/tts/voices` answers every provider's list at once and one provider's with `?providerId=`; `POST /api/v1/tts/voices` adds one to that list, `PUT /api/v1/tts/voices/:providerId/:voiceId` edits its `name` / `description` in place, and `DELETE /api/v1/tts/voices/:providerId/:voiceId` removes one — the built-ins are the fallback list, so an id the effective list already holds is a `409` on add. `GET/POST /api/v1/tts/engines` and `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId` carry each engine's voice beside its identity, and removing the last user voice of a provider restores its built-in list.
+- **Which engine a character speaks through, and with which voice.** `engineForPersona(persona)` is the one engine answer: the card's `ttsEngine` while that id is still registered in the registry, else `defaults.tts.primary` — a card naming an engine somebody deleted sounds on the global engine rather than going silent. `voiceFor` is the one voice answer, and `synthesizeVoice` takes both off the same `getSessionPersona(sessionId)` call, so one character is one voice on one engine wherever it speaks. The card itself is written by the persona package and the console's persona editor — this package only reads it.
 
 ### Observable success and failures
 
@@ -75,16 +82,21 @@ This section explains why the registry looks the way it does; the observable beh
 
 The registry is a `Map<string, TTSEngine>` rebuilt wholesale from config rather than patched. That is the deliberate simplification: engine rows are derived state, so `rebuild()` deleting everything and re-registering is cheaper to reason about than incremental updates, and it makes config the only source of truth.
 
-The second decision is that the backend does not own the provider request shape. The generic engine sends the request body it was handed, with `model` injected from the model id, because the client's per-provider presets (`voice_setting`, `audio_setting`, …) are the source of truth for what each vendor expects — the schema's index signature exists to carry them through unexamined.
+The second decision is that voices are config, not provider data. A voice list belongs to a provider and an engine's own voice belongs to an engine id, but only HTTP engines have a model row to hang either on — `edge` has neither — so both live in `config.json` beside `defaults.tts.primary`, and the routes decorate the engine rows with them. The provider body is config for the same reason: vendors disagree about its shape, and the preset is the one place that disagreement is written down, per engine, instead of being hardcoded here or assembled by a client. An engine without one posts the flat `{...data, model}` body, so a provider that needs nothing special needs no preset.
 
 Streaming is a contract, not a preference. `synthesize` returns a `ReadableStream` so the route can hand it to `new Response(stream)` and let the first bytes reach the client before synthesis finishes; the Node-to-Web adapter exists only for Edge TTS, whose library hands back a Node `Readable`.
+
+Streaming *to the ear* is a second, separate decision, and it is the operator's rather than the provider's: an engine row may name a stream mode, and then the route answers PCM (`audio/pcm; rate=…; channels=…`) instead of the engine's container, decoding it on the way out. Which decoder is config (`defaults.tts.decoder`) for the same reason the request body is: a machine may have ffmpeg or not, the bundled WASM decoder always works, and the choosing route refuses a decoder the machine cannot run — so a streaming engine can never promise a format nothing will fill.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The engine contract, the Edge engine, the generic HTTP engine, the response normalizers, the registry service and `initTTS` |
-| [`src/voice.ts`](src/voice.ts) | The voice seam: `prepareSpokenText`, `synthesizeVoice`, and `engineForPersona` — the one engine + voice resolution the gateway's voice replies and the TTS route both call |
+| [`src/index.ts`](src/index.ts) | The engine contract, the Edge engine, the generic HTTP engine, the preset substitution and the default body it fills, the response normalizers, the registry service and `initTTS` |
+| [`src/voice.ts`](src/voice.ts) | The voice seam: `prepareSpokenText`, `synthesizeVoice`, and `engineForPersona` — the delivery the gateway's voice replies go through |
+| [`src/voices.ts`](src/voices.ts) | The voice registry: the built-in table, the config reads behind `defaults.tts.voices` and `defaults.tts.engineVoices`, and `voiceFor` |
+| [`src/pcm.ts`](src/pcm.ts) | The streaming seam: `engineStream`, `pcmContentType`, `pcmStream`, and the PCM format's own defaults |
+| [`src/decoders.ts`](src/decoders.ts) | The decoders: the wasm MP3 decoder, the ffmpeg binary's resolution and pipe, and the pinned, checksum-verified install |
 
 ### The two engines
 
@@ -106,9 +118,9 @@ Streaming is a contract, not a preference. `synthesize` returns a `ReadableStrea
 ## Further Exploration
 
 - [TTS domain](../README.md) — how this package sits beside the providers, usage and Live2D domains.
-- [`api/routes/capability/tts.ts`](../../api/server/src/routes/capability/tts.ts) — `GET/POST /api/v1/tts/engines`, `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`, and `POST /api/v1/tts` (the streaming synthesis).
+- [`api/routes/capability/tts.ts`](../../api/server/src/routes/capability/tts.ts) — `GET/POST /api/v1/tts/engines`, `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`, `GET/POST /api/v1/tts/voices`, `PUT/DELETE /api/v1/tts/voices/:providerId/:voiceId`, and `POST /api/v1/tts` (the streaming synthesis).
 - [`providers/index.ts`](../../providers/providers/src/index.ts) — the merged provider view the registry iterates and the key it reads per call.
-- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — the `Model` row (`input`, `url`) and the `defaults.tts.primary` config field.
+- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — the `Model` row (`input`, `url`), the `Persona` card's `ttsEngine` / `ttsVoice`, and the `defaults.tts` config fields (`primary`, `voices`, `engineVoices`, `enginePresets`).
 - [`packages/client/runtime/src/apis/tts.ts`](../../client/runtime/src/apis/tts.ts) — the client that posts text and plays the returned stream.
 - [`plugins/lucky-gateway/src/media.ts`](../../../plugins/lucky-gateway/src/media.ts) — where a reply is scanned for media references before delivery.
 
@@ -117,20 +129,15 @@ Streaming is a contract, not a preference. `synthesize` returns a `ReadableStrea
 <a id="model-experience"></a>
 ## Model Experience
 
-None — no prompt surface. Synthesis is driven by the client and by the gateway, and no tool exposes the registry to a model.
-
-#### KV Cache effect
-
-None — nothing here reaches a request prefix.
-
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
 These limits define when the registry is a poor fit or needs operational care. They are current package constraints, not a task backlog.
 
-- **The engine list is exactly the provider store's TTS rows** — there is no independent voice catalog and no way to register a one-off voice, so a provider that is not in the store cannot be spoken through.
-- **A card outlives the engine it names** — deleting an engine leaves its id on every card that chose it, and the next synthesis falls back to `defaults.tts.primary` silently; the console's persona editor keeps showing the stale id until someone changes it. Nothing validates a voice either, so a voice id the engine rejects fails the synthesis, which surfaces as "no audio" rather than as a bad voice.
+- **The engine list is exactly the provider store's TTS rows** — a provider that is not in the store cannot be spoken through, and a voice registered for a provider with no engine is not reachable until one is added.
+- **A card outlives the engine it names** — deleting an engine leaves its id on every card that chose it, and the next synthesis falls back to `defaults.tts.primary` silently; the console's persona editor keeps showing the stale id until someone changes it. Nothing validates a voice either, so a voice id the engine rejects fails the synthesis, which surfaces as "no audio" rather than as a bad voice. A card that names no voice speaks with its engine's, and with the provider's first built-in when the engine names none either; a provider with no built-ins and no user list leaves nothing to speak with, which `POST /api/v1/tts` answers with a 400 rather than silence.
+- **A preset cannot rename what the flat body carries** — `text` / `voice` / `speed` / `volume` / `pitch` are spread over the template at the top level and `model` is injected from the model id, so a vendor whose field for the spoken text is named otherwise needs it nested, not renamed. A `:name` with no value goes out as written, so a typo surfaces as the provider's own error rather than as a lucky-side refusal.
 - **The `url` is captured at construction** — changing a model's endpoint in place requires a rebuild; only the key is re-read per call.
 - **The generic engine's output is always MP3-framed by the route** — the response sets `Content-Type: audio/mpeg` regardless of what the provider returned, so a provider serving another audio format is labelled wrongly.
 - **Edge TTS is unpinned** — it follows the library's current public endpoint and formats, with no fallback when that endpoint changes.
@@ -146,8 +153,8 @@ These limits define when the registry is a poor fit or needs operational care. T
 This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
 
 - The registry is config-derived, so the cheapest way to reason about a voice bug is to read the merged provider view first: whether the model row has `input` containing `tts` and a `url`, and whether the provider key resolves.
-- The client's preset extras ride through the request body untouched by design; a new vendor quirk belongs in the client's preset, not in a per-vendor branch here.
+- The provider request body is `TTSRequest` plus the engine's preset, and the preset is where a vendor's own shape lives — reach for it before changing `TTSRequest` or the generic engine, because the client that used to assemble that body is gone and the config row is what replaced it.
 - `initTTS` lives in the serve path rather than in a bootstrap phase, because a registry with no listener is useful to nobody — keep it out of the dsh command head.
-- The voice seam exists so a producer of speech calls one function instead of the registry directly: `synthesizeVoice` is what the gateway's voice replies use, and a second producer should join that path rather than re-resolve the engine and the voice for itself.
+- The voice seam exists so a producer of speech resolves once instead of re-deriving precedence: `synthesizeVoice` for a buffered reply, `voiceFor` for a caller that streams through the registry itself (the TTS route does), never a third answer to "which voice".
 
 </details>

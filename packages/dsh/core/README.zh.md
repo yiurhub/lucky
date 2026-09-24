@@ -34,7 +34,7 @@ host 由 `@lucky/bootstrap` 的 `dsh` 阶段启动一次，其后所有消费方
 ### dsh-core 提供什么
 
 - **Host 生命周期。** `startDshHost()`（幂等——重复调用共享同一个 promise）、`stopDshHost()`、`restartDshHost()`、`getDshContext()`、`isDshHostReady()`、`getDshHostState()`，以及 `setDshBootHook(fn)`——用于注册重启后必须重跑的启动后安装。
-- **回合。** `invoke(prompt, opts)` 返回助手文本，或返回一串 wire 帧的 `AsyncGenerator<IResponseMessage>`。`opts` 承载 `sessionId`、`streaming`、`unattended`、`chat`、`signal`、`system`、`images`、`cwd`，以及供已暂停回合使用的 `resume` / `continue` 裁定对。其余接口为 `ensureDshAgent()`、`disposeDshTwin()` / `disposeDshTwinAwaited()`、`resolvePark()`、`isChatDrivenSession()`、`getDshSession()`、`attachWorkspace()` 与 `resetDshRuntimeState()`。
+- **回合。** `invoke(prompt, opts)` 返回助手文本，或返回一串 wire 帧的 `AsyncGenerator<IResponseMessage>`。`opts` 承载 `sessionId`、`streaming`、`unattended`、`chat`、`signal`、`system`、`images` / `files`、`cwd`，以及供已暂停回合使用的 `resume` / `continue` 裁定对。其余接口为 `ensureDshAgent()`、`disposeDshTwin()` / `disposeDshTwinAwaited()`、`resolvePark()`、`isChatDrivenSession()`、`getDshSession()`、`attachWorkspace()` 与 `resetDshRuntimeState()`。
 - **会话读取。** `loadDshSurface()`、`loadDshRawLog()`、`dshSessionLog()`、`dshSessionViews()`、`dshSurfaceMessages()`、`dshTranscriptMessages()`、`dshTrajectoryKinds()`、`dshFirstUserPrompt()`、`dshLogVersion()` 与 `invalidateDshReads()`。
 - **文件系统接缝。** 工具层用的 `readFile()` / `writeFile()` / `getFileSize()`（读取窗口、token 上限、二进制拒绝、CRLF 安全行编辑、unified diff），加上原始接缝原语 `seamResolve`、`seamStat`、`seamReadBytesAt`、`seamReadTextAt`、`seamWrite`、`seamEditGuard`、`seamWriteGuarded`、`hasFsSeam()`，以及 `SeamFsError` / `seamErrorCode()` 错误分类。
 - **凭据。** `setStoredCredential()` 与 `describeStoredCredential()` 作用于 host 的凭据存储——配置里只保留引用名。
@@ -57,7 +57,7 @@ host 由 `@lucky/bootstrap` 的 `dsh` 阶段启动一次，其后所有消费方
 
 三个决定塑造了本包。第一，host 通过 dsh 自己的启动器（`runProfile`，`dsh` 二进制本身启动的那个模块）抵达，而不是 lucky 侧的启动，lucky 的组合行以官方 `--patch` 覆盖层形式到来——于是 dsh 的 profile 模型、模块 heal 与补丁语义全部保持上游所有。第二，启动出的 context 与监督计数器挂在 `Symbol.for` 全局上：后端两次加载本模块（tsx 下的源码，以及插件侧构建出的 lib），两个实例必须对“哪棵树在跑”达成一致。第三，模块监督自己的树，因为 cordis effect 会在根发出那记本应报告自身销毁的状态变更之前被注销——树内的监听器永远观察不到树的死亡。
 
-回合是原生驱动的：lucky 没有自己的循环。`invoke()` 通过 `ctx.agents` 解析会话、经附件存储接纳图片、把以 `/` 开头的行交给 dsh 命令注册表（一次不开启回合的模型外执行），然后 steer 或 followup。路由所流式输出的 wire 帧是推导出来的，不是发出来的——`installFirehose` 从 `session/event` 取已定帧、从 `agent/assistant-stream` 取实时增量。
+回合是原生驱动的：lucky 没有自己的循环。`invoke()` 通过 `ctx.agents` 解析会话、经附件存储接纳图片与文件、把以 `/` 开头的行交给 dsh 命令注册表（一次不开启回合的模型外执行），然后 steer 或 followup。路由所流式输出的 wire 帧是推导出来的，不是发出来的——`installFirehose` 从 `session/event` 取已定帧、从 `agent/assistant-stream` 取实时增量。
 
 ### 源码导览
 

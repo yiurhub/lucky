@@ -13,11 +13,11 @@
 // on their own and refresh the panel's queries instead.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  IconCheckOutline16,
-  IconNewChatOutline16,
-  IconPlusOutline16,
-  IconRefreshOutline16,
-  IconTrashOutline16,
+  IconCheckOutlineRegular,
+  IconNewChatOutlineRegular,
+  IconPlusOutlineRegular,
+  IconRefreshOutlineRegular,
+  IconTrashOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Badge, Button, Dropdown, Modal, Skeleton, TextArea, TextInput, Toggle } from '@lucky/ui-primitives'
 import {
@@ -500,14 +500,14 @@ export function PlatformForm({
                 disabled={busy !== null}
                 onClick={() => void run(selected, 'reconnect', () => reconnectGatewayInstance(selected))}
               >
-                <IconRefreshOutline16 size={14} />{' '}
+                <IconRefreshOutlineRegular size={14} />{' '}
                 {busy?.id === selected && busy.action === 'reconnect' ? '重连中…' : '重连'}
               </Button>
               <Button variant="secondary" disabled={busy !== null} onClick={() => { setConfirmReset(true) }}>
-                <IconNewChatOutline16 size={14} /> 重置会话
+                <IconNewChatOutlineRegular size={14} /> 重置会话
               </Button>
               <Button variant="danger" disabled={busy !== null} onClick={() => { setConfirmRemove(selected) }}>
-                <IconTrashOutline16 size={14} /> 移除
+                <IconTrashOutlineRegular size={14} /> 移除
               </Button>
             </div>
           </div>
@@ -603,7 +603,7 @@ export function PlatformForm({
                       disabled={busy !== null || !secrets[secretKey(selected, f.key)]}
                       onClick={() => void run(selected, 'secret', () => saveSecret(selected, f.key))}
                     >
-                      <IconCheckOutline16 size={14} />{' '}
+                      <IconCheckOutlineRegular size={14} />{' '}
                       {busy?.id === selected && busy.action === 'secret' ? '保存中…' : '保存密钥'}
                     </Button>
                   </div>
@@ -762,7 +762,7 @@ export function PlatformForm({
         </div>
       ) : (
         <div className={m('gw-config-editor is-empty')}>
-          <IconPlusOutline16 size={16} />
+          <IconPlusOutlineRegular size={16} />
           <p>从左侧添加或选择一个平台开始配置。</p>
         </div>
       )}

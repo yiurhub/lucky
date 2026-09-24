@@ -695,8 +695,12 @@
    CSS entrance animations - reg-card-in / ui-section-in / shell-rise all
    restart when an element re-enters the render tree from display:none.
    .is-cached is applied after the first show; killing the animations here
-   makes the switch back instant. */
-.settings-panel-scroll.is-cached .reg-card{
+   makes the switch back instant. The hit rows carry the same entrance
+   (reg-card-in) as the card grid they replaced, so they are silenced the
+   same way — except while one is collapsing out, whose animation is its
+   own state, not an entrance. */
+.settings-panel-scroll.is-cached .reg-card,
+.settings-panel-scroll.is-cached .hit-card:not(.is-removing) {
   animation: none;
 }
 

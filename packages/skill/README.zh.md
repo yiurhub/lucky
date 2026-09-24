@@ -27,7 +27,7 @@ kind: "package-group"
 | [`skill/`](skill/README.zh.md) | `~/.lucky/skills` 仓库：扫描与解析、经七个适配器的枢纽搜索/下载、安装隔离审查、完整性检查、正文加载与预处理 | ——（纯模块） |
 | [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh 插件：把 dsh 自己的文件系统技能 provider 挂到 lucky 的技能根上，发现、frontmatter 解析、调用策略与目录监听全归 dsh | 仅提供该行 |
 
-本家族只放一个包。lucky 自身代码树携带的技能位于 `.agents/skills/`（`lucky-character`、`lucky-knowledge`、`lucky-gateway`），由同一个插件挂为第二个根；其中 knowledge 的提示词上下文是 `plugins/lucky-knowledge`。
+本家族只放一个包。lucky 自身代码树携带的技能位于 `.agents/skills/`（`lucky-character`、`lucky-knowledge`、`lucky-providers`、`lucky-tts`、`lucky-gateway`），由同一个插件挂为第二个根；其中 knowledge 的提示词上下文是 `plugins/lucky-knowledge`。
 
 仓库还有两个非 dsh 消费者：[`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) 经 `/api/v1/skills` 承担全部管理操作，[`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) 把 `initDefaultSkills()` 作为 `skills` 启动阶段调用。
 

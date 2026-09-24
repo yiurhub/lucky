@@ -23,6 +23,22 @@
     surfaceContext: true
     trustedHosts: !!js ctx.webStartup.trustedHosts
 
+# dsh's own module hot reload, over the trees lucky's dev loop rebuilds:
+# `plugins/*/lib/index.js` is what the host loads by package name, and
+# `packages/*/*/lib/**` is what those plugins import through the exports map.
+# Roots resolve against `base`, the tree root above the app package — the
+# default base is the profile dir, which holds no lucky code. A change to a
+# module the backend process itself already imported classifies as an
+# `external` (dsh's framework-dependency policy, and cordis' `loader.exit()`
+# hook is the default no-op here), so the backend process still needs a restart.
+- id: hmr
+  disabled: false
+  config:
+    base: !!js "process.getBuiltinModule('node:path').resolve(ctx.get('profileContext').installAnchor, '../../..')"
+    root:
+      - plugins
+      - packages
+
 - insert:
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh
     # ecosystem visibility).

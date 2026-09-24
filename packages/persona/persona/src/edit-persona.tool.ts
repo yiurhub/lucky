@@ -14,11 +14,19 @@ const editPersonaParameters = {
   name: { type: 'string', description: 'New display name for the persona.' },
   character: { type: 'string', description: 'The `## Character` block: who the persona is.' },
   traits: { type: 'array', items: { type: 'string' }, description: 'The `## Personality Traits` list.' },
-  voice: { type: 'string', description: 'The voice id used for speech synthesis.' },
+  voice: {
+    type: 'string',
+    description: 'The `## Voice` block: how the character talks, as prose the model reads. Not an engine voice id.',
+  },
   ttsEngine: {
     type: 'string',
     description:
       'The TTS engine this persona speaks through, by id (e.g. "edge"). Pass "" to follow the configured global default again.',
+  },
+  ttsVoice: {
+    type: 'string',
+    description:
+      'The engine voice id this persona is spoken with (e.g. "zh-CN-XiaoxiaoNeural"). Pass "" to follow the engine\'s own voice again.',
   },
   emotionVector: { type: 'array', items: { type: 'string' }, description: 'The emotion vector labels.' },
 } as const
@@ -29,7 +37,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
       // The declaration cannot say "at least one field" (dsh's parameter DSL
       // carries shape, enum and description only), so the rule lives here.
       if (Object.keys(patch).length === 0) {
-        return 'Error: nothing to change. Pass at least one of: name, character, traits, voice, ttsEngine, emotionVector.'
+        return 'Error: nothing to change. Pass at least one of: name, character, traits, voice, ttsEngine, ttsVoice, emotionVector.'
       }
       const sid = (config?.configurable?.sessionId) ?? DEFAULT_SESSION
       // Resolve the active persona's id from the session. If the session
@@ -59,6 +67,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         traits: patch.traits ?? current.traits,
         voice: patch.voice ?? current.voice,
         ttsEngine: patch.ttsEngine ?? current.ttsEngine,
+        ttsVoice: patch.ttsVoice ?? current.ttsVoice,
         emotionVector: patch.emotionVector ?? current.emotionVector,
         live2d_model: current.live2d_model,
         live2d_config: current.live2d_config,

@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Config } from '@deepseek-ai/dsh-llm-pi-ai'
-import { chatRows, desiredProfile, modalityOf } from './section-profile.js'
+import { chatRows, desiredProfile, modalityOf, type PiAiModelRow } from './section-profile.js'
 import type { Provider } from '@lucky/settings'
 
 const provider = {
@@ -79,12 +79,19 @@ void test('a declared output budget is written as it stands', () => {
 
 void test('dsh keeps the row’s lucky-side facts', () => {
   const profile = desiredProfile('example', provider)
+  assert.ok(profile)
   // The whole profile round-trips through the schema dsh itself registers.
-  const resolved = Config({ providers: { example: profile } }).providers.example
-  assert.deepEqual(resolved?.models?.[0]?.cost, { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.1 })
-  assert.deepEqual(resolved?.models?.[0]?.output, ['text'])
-  assert.equal(resolved?.models?.[0]?.url, 'https://api.example.com/v1/generate')
-  assert.equal(resolved?.models?.[0]?.contextWindow, 128_000)
+  // The section's `providers` is a volatile config reference in dsh 0.1.7
+  // (`Config` → `Volatile<Record<string, PiAiProviderProfile>>`), so the
+  // validated section is read back through `get()`.
+  const stored = Config({ providers: { example: profile } }).providers.get().example
+  // Read back as the row lucky wrote: a model row declares no cost, output or
+  // url, and the schema keeps keys it does not declare, so they arrive whole.
+  const row = stored?.models?.[0] as PiAiModelRow | undefined
+  assert.deepEqual(row?.cost, { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.1 })
+  assert.deepEqual(row?.output, ['text'])
+  assert.equal(row?.url, 'https://api.example.com/v1/generate')
+  assert.equal(row?.contextWindow, 128_000)
 })
 
 void test('a profile with no chat model is not written at all', () => {

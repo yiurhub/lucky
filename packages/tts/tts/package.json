@@ -26,10 +26,12 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@lucky/home-paths": "workspace:*",
     "@lucky/persona": "workspace:*",
     "@lucky/providers": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*",
+    "mpg123-decoder": "^1.0.3",
     "msedge-tts": "^2.0.0"
   },
   "publishConfig": {

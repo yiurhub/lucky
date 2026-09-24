@@ -35,7 +35,8 @@ export interface RequestLogRow {
   latencyMs: number | null
   statusCode: number
   createdAt: number
-  dataSource: string
+  /** The session the call was made in — the log's own 来源 (its thread id). */
+  sessionId: string
 }
 
 export interface RequestLogsBody {
@@ -251,7 +252,7 @@ app.get('/request-logs', (c) => {
       totalCostUsd: r.total_cost_usd,
       latencyMs: r.latency_ms,
       statusCode: r.status_code ?? 0,
-      dataSource: r.task ?? 'main',
+      sessionId: r.thread_id,
     })),
     total,
     page,

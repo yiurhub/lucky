@@ -49,7 +49,7 @@ The one piece of persona-adjacent configuration is the user's own prompt, which 
 ### What persona gives you
 
 - **The character store.** `DEFAULT_PERSONA`, `ensureDefaultPersona()`, `writePersona(persona)`, `listPersonas()`, `getPersona(id)`.
-- **How a character sounds.** The card carries both halves: `voice` (the id the engine receives) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). `@lucky/tts`'s `synthesizeVoice` reads the pair off the card, and the TTS route resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
+- **How a character sounds.** The card carries both halves: `ttsVoice` (the engine voice id it is spoken with) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). The card's `voice` field is not part of this — it is the `## Voice` block, prose about how the character talks that the prompt carries for the model to read. `@lucky/tts`'s `synthesizeVoice` reads the pair off the card, and the TTS route resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
 - **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `listPersonaBindings()`.
 - **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by the `@lucky/dsh-tools` plugin's `src/persona.ts`.
 
@@ -142,7 +142,7 @@ Follows the prompt that interpolates them.
 
 #### What the model sees
 
-`edit_persona` takes any subset of `name`, `character`, `traits`, `voice`, `ttsEngine`, `emotionVector`; omitted fields are left untouched, and the result names the persona and the changed fields. It errors out when the session has no persona, and it cannot touch `live2d_config`.
+`edit_persona` takes any subset of `name`, `character`, `traits`, `voice`, `ttsEngine`, `ttsVoice`, `emotionVector`; omitted fields are left untouched, and the result names the persona and the changed fields. It errors out when the session has no persona, and it cannot touch `live2d_config`.
 
 #### Token effect
 
@@ -150,7 +150,7 @@ One tool definition plus its result line. The edited card changes the next assem
 
 #### KV Cache effect
 
-An edit that changes the card changes the reusable prefix from the first changed block; an edit that only touches a field the card does not render (for example `voice` on a persona whose prompt never references it) leaves the prompt text identical.
+An edit that changes the card changes the reusable prefix from the first changed block; an edit that only touches a field the card never renders (for example `ttsVoice`, which is a synthesis fact and not prompt text) leaves the prompt text identical.
 
 ## Known Limitations and Deferred Work
 

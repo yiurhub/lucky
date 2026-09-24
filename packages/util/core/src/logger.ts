@@ -3,8 +3,6 @@ import { existsSync, mkdirSync, renameSync, statSync, truncateSync } from 'fs'
 import pino, { type Logger } from 'pino'
 import { getLuckyDir } from '@lucky/home-paths'
 
-const prettyPrint = process.env.NODE_ENV !== 'production'
-
 /** Hermes parity: ALL process logs go to ~/.lucky/logs/process.log, never to
  *  stdout — stdout is reserved for user-facing output (serve's ready line,
  *  CLI results). Otherwise logs interleave with that output and corrupt a
@@ -101,17 +99,11 @@ export default function logger(name: string) {
       /* keep functional */
     }
   }
-  // Debug override: force stdout.
+  // Debug override: force stdout. The sink moves, the record does not — one
+  // format in every process and every destination (`@lucky/contracts/log.ts`);
+  // a pretty printer here would be a second rendering of the same line.
   if (process.env.LUCKY_LOG_STDOUT === '1') {
-    return scoped(pino({
-      ...options,
-      transport: prettyPrint
-        ? {
-          target: 'pino-pretty',
-          options: { colorize: true, translateTime: 'SYS:standard', messageKey: 'text', timestampKey: 'ts' },
-        }
-        : undefined,
-    }), name)
+    return scoped(pino(options), name)
   }
   // Default: file destination (Hermes parity).
   const dest = logFileDest()

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Stage, type StageController } from '@lucky/live2d-stage/stage-component.js'
 import { activeStage } from '@lucky/live2d-stage/stage.js'
 import { Input } from '@lucky/chat/input.js'
@@ -24,7 +24,6 @@ import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } f
 import type { ApprovalReply } from '@lucky/contracts/approval-config.js'
 import { useVoiceDictation } from '@lucky/client-runtime/voice/use-voice-dictation.js'
 import { warmVoiceAudio } from '@lucky/client-runtime/voice/audio-engine.js'
-import { resolvePreset } from '@lucky/client-runtime/tts/preset.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
@@ -65,6 +64,13 @@ export default function App(): React.JSX.Element {
   // thinking phase without re-subscribing on every store change.
   const chatStateRef = useRef(chatState)
   chatStateRef.current = chatState
+  // How this window speaks. The engine and the voice are not here: the backend
+  // resolves both from the session's persona card and the engine's own row, so
+  // the pet and the gateway's voice replies speak as one character.
+  const ttsOptions = useMemo(
+    () => ({ volume: chatState.ttsVolume, speed: chatState.ttsSpeed }),
+    [chatState.ttsVolume, chatState.ttsSpeed],
+  )
 
   // Subscribe to ask window lifecycle — chat input blocks while the LLM
   // waits for an answer. 'ask:opened' fires on OS-window show, 'ask:closed'
@@ -850,29 +856,25 @@ export default function App(): React.JSX.Element {
       // while the LLM is still generating the second — playback
       // stays synchronised with the streamed text.
       if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
-      if (!preset) return
-      ttsQueue.pushText(t, preset)
+      ttsQueue.pushText(t, ttsOptions)
     })
-  }, [dispatchChat, chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice])
+  }, [dispatchChat, chatState.ttsEnabled, chatState.autoPlayTTS, ttsOptions])
 
   useEffect(() => {
     // A turn this window did not drive — the dsh web UI, cron, a platform
     // bridge — arrives settled rather than streamed, so the backend hands it
-    // over whole. Same queue, same preset, same mouth: this window is the one
+    // over whole. Same queue, same options, same mouth: this window is the one
     // that speaks, and it only hears about turns of the session it follows.
     const speak = (_event: string, payload: unknown): void => {
       const text = (payload as { text?: unknown } | null)?.text
       if (typeof text !== 'string' || !text.trim()) return
       if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
-      if (!preset) return
-      ttsQueue.pushText(text, preset)
-      ttsQueue.flush(preset)
+      ttsQueue.pushText(text, ttsOptions)
+      ttsQueue.flush(ttsOptions)
     }
     registerHandler('tts.speak', speak)
     return () => { registerHandler('tts.speak', null) }
-  }, [chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice])
+  }, [chatState.ttsEnabled, chatState.autoPlayTTS, ttsOptions])
 
   useEffect(() => {
     // Mid-stream bubble boundary: freeze the current bubble's text (no drop,
@@ -886,9 +888,7 @@ export default function App(): React.JSX.Element {
       // single-flight — this enqueues and the drain loop plays it as soon
       // as the previous segment ends.
       if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
-      if (!preset) return
-      ttsQueue.flush(preset)
+      ttsQueue.flush(ttsOptions)
     }
     // True stream end: drop empty trailing bubble, trigger overlay auto-fade,
     // flush the TTS tail. Fade fires on every ai-end — UI concern, not gated
@@ -902,9 +902,7 @@ export default function App(): React.JSX.Element {
       // this renderer's bus.
       if (chatState.surface === 'pet') void shell?.bubble.notifyAiEnd()
       if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
-      if (!preset) return
-      ttsQueue.flush(preset)
+      ttsQueue.flush(ttsOptions)
     }
     const offBubble = bus.on('chat:ai-bubble-end', finaliseBubble)
     const offAi = bus.on('chat:ai-end', finaliseStream)
@@ -917,8 +915,7 @@ export default function App(): React.JSX.Element {
     chatState.surface,
     chatState.ttsEnabled,
     chatState.autoPlayTTS,
-    chatState.ttsPreset,
-    personasState.current?.voice,
+    ttsOptions,
   ])
 
   // Multi-agent delegate (Claude Code Task model) — the leader LLM called

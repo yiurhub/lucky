@@ -45,7 +45,7 @@ kind: "package-reference"
   | `orgRouter` | `/api/v1/personas`、`/api/v1/permissions`、`/api/v1/memory`、`/api/v1/gateway`，以及 webhook 与飞书回调路径 |
   | `openaiRouter` | `/v1/chat/completions`、`/v1/responses`、`/v1/models` |
 - **文档接口。** `openapiSpec`（OpenAPI 3.1，发布于 `/openapi.json`，由 Scalar 在 `/docs` 渲染，主题 `purple`），其中 chat 与 TTS 的请求体由处理器实际校验的同一批 Zod 对象生成。它为 API 挂载的每条路由都持有一条记录——是整个表面而不是抽样——`openapi.selfcheck.mts` 会在已挂载路由与文档两个方向上出现分歧时让 `selfcheck` 失败。
-- **请求 schema。** `ChatRequestSchema`（message / content / stream / system / continue / resume，含 `resume` 裁定词汇表与“message、content、resume、continue 四者必有其一”的 refine）与 `TTSRequestSchema`（text、voice、speed、volume、pitch，passthrough）。
+- **请求 schema。** `ChatRequestSchema`（message / content / stream / system / continue / resume，含 `resume` 裁定词汇表与“message、content、resume、continue 四者必有其一”的 refine）与 `TTSRequestSchema`（text、可选 voice、speed、volume、pitch）——引擎与音色都在服务端解析，调用方两者都不指定。
 - **事件桥。** `attachEventsWebSocket(httpServer)` 服务于 `/api/v1/chat/events`。
 - **供其他树导入的纯类型契约。** 客户端树从 `./routes/org/permissions.js` 导入 `DshPresetSpec` / `PermissionModeState`（`@lucky/client-runtime/apis/permissions.js`），从 `./routes/org/memory.js` 导入 `MemoryGraphBody` / `MemoryTarget`（`@lucky/ui-settings`），于是这些线上形态只声明一次。
 - **会话辅助函数**，为原先从这里导入的入口再导出：`createSession`、`getSession`、`listSessions`、`setActiveSession`、`getActiveSession`。
@@ -102,7 +102,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/routes/capability/tools.ts`](src/routes/capability/tools.ts) | 嵌入式 host 的根工具注册表，含按工具的启用开关 |
 | [`src/routes/capability/skills.ts`](src/routes/capability/skills.ts) | 已安装 skills：列出、安装、卸载、搜索 |
 | [`src/routes/capability/mcp.ts`](src/routes/capability/mcp.ts) | MCP 服务：列出、添加、移除、测试 |
-| [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | 语音合成，把 JSON 信封解码为原始音频 |
+| [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | 语音合成（把 JSON 信封解码为原始音频），以及它写入的引擎表与音色表：`GET/POST /api/v1/tts/engines`、`PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`、`GET/POST /api/v1/tts/voices`、`PUT/DELETE /api/v1/tts/voices/:providerId/:voiceId` |
 | [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | persona 弹窗（`@lucky/ui-settings`）据以填充的 Live2D 模型树 |
 | [`src/routes/capability/references.ts`](src/routes/capability/references.ts) | 输入触发器所用的 `@` 文件／会话与 `/` 命令候选 |
 | [`src/routes/org/index.ts`](src/routes/org/index.ts) | 自我组织面的各挂载 |

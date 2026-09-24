@@ -238,7 +238,10 @@ export function SessionsPanel(): React.JSX.Element {
     setNewId('')
     // Creating is not switching: the new row is in the list on its own (the
     // list shows what exists), and which session the windows follow is the
-    // user's bind.
+    // user's bind. The create carries the chosen persona, and that binding is
+    // also what marks the row as lucky's own — a session with no turns yet is
+    // listed by its binding as well as by being the seat
+    // (`routes/session/sessions.ts`).
     await refresh(true)
   }
 
@@ -479,6 +482,7 @@ function NewSessionForm({
           <span className={m('new-session-field-label')}>Persona</span>
           <Dropdown
             block
+            field
             value={newPersona}
             onChange={setNewPersona}
             disabled={personas.length === 0}

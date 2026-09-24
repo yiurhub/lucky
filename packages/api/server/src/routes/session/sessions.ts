@@ -9,6 +9,7 @@ import { bus } from '@lucky/events'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { dshSessionViews } from '@lucky/dsh-core/read.js'
+import { isVisibleSession } from './visibility.js'
 import {
   isDeleted,
   listSessions,
@@ -84,12 +85,8 @@ app.get('/', async (c) => {
       }
     }),
   )
-  // Every row lucky knows about is listed. A blank rule was tried here — dsh's
-  // own, where an empty Session is the current seat rather than a row — and it
-  // is wrong for THIS surface: the console lists what lucky has, and a session
-  // somebody just created is blank until its first turn. Filtering it made the
-  // creation look like it vanished the moment it stopped being the active seat.
-  const visible = data
+  const bindings = await persona.listPersonaBindings()
+  const visible = data.filter(s => isVisibleSession(s, bindings))
   // Hermes api_server.py:3278 pagination shape parity: {object:"list",
   // data, limit, offset, has_more}. `sessions` kept as a legacy key for
   // backward compat with frontend consumers that read `.sessions`.

@@ -45,7 +45,7 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 - **`stores/`** — the React context (`StoresProvider`, `useStores`) plus the chat, personas, UI and health stores, their reducers and action hooks, and `init.ts` for the boot fetch.
 - **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble facade the stream feeds).
 - **`core/`** — `config` (the client's constants), `hotkey`, `types`, `code-highlighter`, the health probe hook, the inspector-seal state vocabulary, and `api-client`, a deprecated re-export barrel kept for older call sites — new code imports `apis/*`.
-- **`tts/`** — `preset` and `queue`: the speech queue that plays a streamed reply segment by segment.
+- **`tts/`** — `queue` (the speech queue that plays a streamed reply segment by segment, decoding an MP3 frame by frame as it arrives) and `mp3` (`parseMp3Format`, the frame header the queue reads the decoder's rate and channel count out of).
 - **`voice/`** — `audio-engine` (the AudioWorklet capture path and level meter) and `use-voice-dictation`.
 - **`utils/`** — `animations` (the shared enter/exit helpers, reduced-motion aware), `tool-anime`, `markdown`, `error-text`, `error-codes`, `error-titles`.
 - **`hooks/`** — `use-save-action` (the modal save-phase machine) and the upload-state hook.
@@ -77,7 +77,7 @@ The layer is split by *lifetime*, not by feature. The API modules are stateless 
 | [`src/stores/`](src/stores) | The React context, the four stores with their reducers/actions, and `init.ts` |
 | [`src/events/`](src/events) | `bus`, `dispatchServerEvent`, `bubble-api` |
 | [`src/core/`](src/core) | `config`, `hotkey`, `types`, `code-highlighter`, the health probe, the seal vocabulary, and the deprecated `api-client` barrel |
-| [`src/tts/`](src/tts) | The speech preset resolver and the playback queue |
+| [`src/tts/`](src/tts) | The playback queue and the MP3 frame-header reader |
 | [`src/voice/`](src/voice) | The AudioWorklet capture engine and the dictation hook |
 | [`src/utils/`](src/utils) | Animation helpers, tool-status animation, markdown, error copy |
 | [`src/hooks/`](src/hooks) | The save-phase machine and the upload-state hook |
@@ -113,7 +113,7 @@ These limits define when the package is a poor fit or needs operational care. Th
 - **The stores are module-level singletons** — one instance per window document, not per component tree. Two `StoresProvider`s in one document share state, which is fine today and would surprise a future multi-tree window.
 - **The API modules resolve failures instead of throwing** — a caller that forgets to check for `null` renders a skeleton forever rather than erroring. The contract is deliberate; the discipline is on the call site.
 - **It is consumed by path, not built** — `exports` point at `src/`, so vite compiles these sources directly and there is no `lib/`. A consumer outside the web app's bundler cannot use it.
-- **The barrel pulls a lot** — `src/index.ts` re-exports the API clients, the stores, the TTS preset and the voice engine together; the subpaths exist so a caller that needs one does not pay for the rest.
+- **The barrel pulls a lot** — `src/index.ts` re-exports the API clients, the stores and the voice engine together; the subpaths exist so a caller that needs one does not pay for the rest.
 - **No tests** — the layer is covered by the typecheck gate and by running the app; there is no unit suite for the reducers or the queue.
 
 <a id="dev-note"></a>

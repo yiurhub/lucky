@@ -34,11 +34,16 @@
   flex-wrap: wrap;
   gap: 8px;              /* cc-switch gap-2 */
 }
+/* Height is the system's control size — one control tall (36px, the session
+   dropdown's own .ui-dropdown-trigger beside it): 1px border + 3px padding +
+   28px pill lands exactly on 36. The look stays the capsule's own (cc-switch's
+   rounded track / rounded pills), never a second pill shape. */
 .usage-range-capsule {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 3px;
+  height: 36px;
   border-radius: 8px;
   background: var(--dsw-alias-bg-skeleton);
   border: 1px solid var(--dsw-alias-border-l1);
@@ -47,7 +52,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 22px;
+  height: 28px;
   padding: 0 10px;
   border-radius: 6px;
   border: 0;
@@ -101,6 +106,7 @@
   justify-content: center;
   gap: 4px;
   padding: 4px;
+  height: 36px;          /* the system's control height, as the range capsule */
   border-radius: 8px;
   background: var(--dsw-alias-bg-skeleton);
 }
@@ -109,7 +115,8 @@
   align-items: center;
   justify-content: center;
   min-width: 120px;
-  padding: 6px 14px;
+  height: 28px;
+  padding: 0 14px;
   border-radius: 6px;
   border: 0;
   font-size: 13px;
@@ -230,12 +237,23 @@
   display: flex; align-items: center; gap: 8px; padding: 10px 12px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
-.usage-table-status {
-  height: 28px; padding: 0 8px; font-size: 12px;
-  border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
-}
 .usage-table-scroll { overflow-x: auto; }
+/* The session column is FIXED narrow — the id is an identifier, not prose: the
+   column carries the width and the span's cap must be an absolute length — a
+   percentage, or none at all, leaves the nowrap id's full width as the
+   column's minimum, which is what made a long session id stretch the whole
+   table. 110 = 130px column − 2×10px cell padding; the full id stays in the
+   cell's title. */
+.usage-table th.session-col,
+.usage-table td.session-col { width: 130px; }
+.session-cell {
+  display: inline-block;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .usage-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .usage-table th {
   text-align: center; padding: 8px 10px; font-weight: 600; white-space: nowrap;

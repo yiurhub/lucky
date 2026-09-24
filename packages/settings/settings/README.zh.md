@@ -46,7 +46,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 |---|---|
 | `models.providers` | provider 映射：base URL、密钥、API 协议、类别，以及各 provider 的模型行（模态、成本与限额） |
 | `api.port` | 后端 HTTP 端口 |
-| `defaults` | `tts.primary` 与新会话的起始工作目录。没有 model 键 —— 全局默认模型是 dsh 自己的（`ctx.agentDefaultModel`），lucky 不保留副本 |
+| `defaults` | TTS 那一块（`primary`，加上音色注册表、每个引擎的音色与请求体模板）与新会话的起始工作目录。没有 model 键 —— 全局默认模型是 dsh 自己的（`ctx.agentDefaultModel`），lucky 不保留副本 |
 | `compaction` | token 预算、摘要上限、触发阈值、blob 外置大小、冷却期与防抖阈值 |
 | `mcpServers` | 要连接的外部 MCP server，采用 Claude Code `.mcp.json` 的形状 |
 | `personas`、`sessionMeta`、`providerUsage` | 会话日志无法承载的按会话绑定：persona id、会话列表 UI 状态，以及某 provider 的编码套餐用量查询 |

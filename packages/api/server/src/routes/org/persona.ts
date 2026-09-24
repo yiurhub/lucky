@@ -76,6 +76,7 @@ const CreateSchema = z.object({
   character: z.string().optional(),
   voice: z.string().optional(),
   ttsEngine: z.string().optional(),
+  ttsVoice: z.string().optional(),
   traits: z.array(z.string()).optional(),
   backstory: z.string().optional(),
   emotionVector: z.array(z.string()).optional(),
@@ -89,6 +90,7 @@ const UpdateSchema = z.object({
   character: z.string().optional(),
   voice: z.string().optional(),
   ttsEngine: z.string().optional(),
+  ttsVoice: z.string().optional(),
   traits: z.array(z.string()).optional(),
   backstory: z.string().optional(),
   emotionVector: z.array(z.string()).optional(),
@@ -109,7 +111,7 @@ app.post('/', async (c) => {
   >[0])
   invalidate('personas:list')
   log.info({ id: data.id }, 'persona created')
-  return c.json({ ok: true, id: data.id, persona: await persona.getPersona(data.id) })
+  return c.json({ ok: true, id: data.id, persona: await persona.getPersona(data.id) }, 201)
 })
 
 app.put('/:id', async (c) => {

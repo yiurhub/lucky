@@ -47,7 +47,7 @@ Reach for it from the console window. It is not a component library: a panel is 
 - **`prefetch-vendors.js`** — `prefetchConsoleVendors()`: load the editor, chart and diff-viewer chunks before a panel that needs them opens, so the first open does not flash a skeleton.
 - **`appearance.js`** — `useAppearance()` and the nav-mode accessors: side or top nav, collapsed or not, persisted per window.
 - **`scoped.ts`** — `makeScoped(styles)`, the class-name scoper every panel renders through.
-- **The panels** — `general/` (session, effort, workdir, hotkeys, voice model), `personas/`, `memory/` (with its force graph), `sessions/` (charts, diff viewer, occupancy), `usage/` (KPIs, heatmap, trend, tables), `tools/` (MCP, skills, the hub), `providers/` (catalogue, add/edit modals, usage scripts), `tts/` (engines, presets, the voice registry), `gateway/` (platforms, logs, metrics), `backend/`, `permissions/`, `about/`.
+- **The panels** — `general/` (session, effort, workdir, hotkeys, voice model), `personas/`, `memory/` (with its force graph), `sessions/` (charts, diff viewer, occupancy), `usage/` (KPIs, heatmap, trend, tables), `tools/` (MCP, skills, the hub), `providers/` (catalogue, add/edit modals, usage scripts), `tts/` (the engines and the per-provider voice library behind them), `gateway/` (platforms, logs, metrics), `backend/`, `permissions/`, `about/`.
 
 ### Observable success and failures
 
@@ -81,7 +81,7 @@ A panel is a leaf: it renders, it reads the runtime's stores, and it calls the b
 | [`src/usage/`](src/usage) | KPIs, heatmap, trend, request/model/provider tables |
 | [`src/gateway/`](src/gateway) | Messaging platforms, logs, metrics |
 | [`src/memory/`](src/memory) | The knowledge base and its force graph |
-| [`src/tts/`](src/tts) | Engines, presets, the voice registry |
+| [`src/tts/`](src/tts) | The voice library behind an engine's voice, grouped by provider |
 | [`src/assets/platforms/`](src/assets/platforms) | The gateway platform marks |
 
 ### The readiness gate

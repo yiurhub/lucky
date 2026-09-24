@@ -11,11 +11,13 @@
 // request bodies that DO have a schema are derived from it, so a field added
 // to the schema reaches the spec with no edit here.
 import { zodToJsonSchema } from 'zod-to-json-schema'
-import { ChatRequestSchema, TTSRequestSchema } from './schemas.js'
+import { ChatRequestSchema, CreateEngineSchema, TTSRequestSchema, UpdateEngineSchema } from './schemas.js'
 import { getApiPort } from '@lucky/settings/store.js'
 
 const chatRequestJson = zodToJsonSchema(ChatRequestSchema, { target: 'openApi3' })
 const ttsRequestJson = zodToJsonSchema(TTSRequestSchema, { target: 'openApi3' })
+const createEngineJson = zodToJsonSchema(CreateEngineSchema, { target: 'openApi3' })
+const updateEngineJson = zodToJsonSchema(UpdateEngineSchema, { target: 'openApi3' })
 
 /** Error envelope every 4xx/5xx shares. */
 const errorResponse = {
@@ -1165,8 +1167,9 @@ export const openapiSpec = {
         tags: ['TTS'],
         summary: 'Synthesize speech',
         description:
-          'Returns audio bytes. The engine is selected server-side: from the `sessionId` session’s persona card ' +
-          '(`ttsEngine`) when the body names one, else `defaults.tts.primary`. Clients never pick an engine. ' +
+          'Returns audio bytes. The engine AND the voice are selected server-side: from the `sessionId` session’s ' +
+          'persona card (`ttsEngine`, `voice`) when the body names one, else the active engine’s own voice, else ' +
+          'that engine’s provider’s first built-in voice. An explicit `voice` in the body overrides the resolution. ' +
           'The API key is re-read from the provider store on every call (hot rotation).',
         operationId: 'tts',
         requestBody: {
@@ -1175,8 +1178,16 @@ export const openapiSpec = {
         },
         responses: {
           '200': {
-            description: 'Synthesized audio bytes.',
-            content: { 'audio/mpeg': { schema: { type: 'string', format: 'binary' } } },
+            description:
+              'Synthesized audio bytes. An engine whose row names a `stream` mode answers PCM — `audio/pcm` with ' +
+              'the rate and channel count in the content type — and every other engine answers its own container ' +
+              '(`audio/mpeg`), whole-decode on the client. A `transcode` engine whose decoder cannot run here ' +
+              'serves its own bytes and content type instead (the bundled wasm decoder always can; see ' +
+              '`/api/v1/tts/decoders`).',
+            content: {
+              'audio/pcm': { schema: { type: 'string', format: 'binary' } },
+              'audio/mpeg': { schema: { type: 'string', format: 'binary' } },
+            },
           },
           '400': errorResponse,
           '500': errorResponse,
@@ -1193,8 +1204,15 @@ export const openapiSpec = {
       post: {
         tags: ['TTS'],
         summary: 'Register an engine',
+        description:
+          'Registers one TTS engine. `stream` names how its audio arrives — `pcm` when the provider already ' +
+          'answers raw PCM, `transcode` when it answers a compressed container the selected decoder turns into ' +
+          'PCM — with the `rate` (default 24000) and `channels` (default 1) its bytes are decoded to.',
         operationId: 'addTtsEngine',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: createEngineJson as Record<string, unknown> } },
+        },
         responses: { '201': jsonResponse('Added.', { type: 'object' }), '400': errorResponse },
       },
     },
@@ -1202,12 +1220,19 @@ export const openapiSpec = {
       put: {
         tags: ['TTS'],
         summary: 'Update an engine binding',
+        description:
+          'Rewrites the engine’s row. A `stream` / `rate` / `channels` field is written when the body names a ' +
+          'value; an absent one leaves the row’s own value alone. `stream: ""` clears the streaming mode and the ' +
+          'format it declared, the way `voice: ""` clears the voice — the engine goes back to whole-file playback.',
         operationId: 'updateTtsEngine',
         parameters: [
           { name: 'providerId', in: 'path', schema: { type: 'string' }, required: true },
           { name: 'modelId', in: 'path', schema: { type: 'string' }, required: true },
         ],
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: updateEngineJson as Record<string, unknown> } },
+        },
         responses: { '200': jsonResponse('Updated.', { type: 'object' }), '404': errorResponse },
       },
       delete: {
@@ -1217,6 +1242,96 @@ export const openapiSpec = {
         parameters: [
           { name: 'providerId', in: 'path', schema: { type: 'string' }, required: true },
           { name: 'modelId', in: 'path', schema: { type: 'string' }, required: true },
+        ],
+        responses: { '200': jsonResponse('Removed.', { type: 'object' }), '404': errorResponse },
+      },
+    },
+    '/api/v1/tts/decoders': {
+      get: {
+        tags: ['TTS'],
+        summary: 'Which decoder streaming engines decode with',
+        description:
+          'The selected decoder, whether an ffmpeg install is in flight, and every decoder this machine can run. ' +
+          '`available: false` is a decoder the UI must not offer; `detail` is the row’s second line.',
+        operationId: 'listTtsDecoders',
+        responses: { '200': jsonResponse('Decoders.', { type: 'object' }) },
+      },
+      put: {
+        tags: ['TTS'],
+        summary: 'Select the decoder',
+        description:
+          'Writes `defaults.tts.decoder`. A decoder this machine cannot run is refused with 400 rather than ' +
+          'selected, so a streaming engine never answers in a format the server cannot produce.',
+        operationId: 'selectTtsDecoder',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { selected: { type: 'string', enum: ['wasm', 'ffmpeg'] } },
+                required: ['selected'],
+              },
+            },
+          },
+        },
+        responses: { '200': jsonResponse('Selected.', { type: 'object' }), '400': errorResponse },
+      },
+    },
+    '/api/v1/tts/decoders/ffmpeg/install': {
+      post: {
+        tags: ['TTS'],
+        summary: 'Install ffmpeg',
+        description:
+          'Starts the download of the ffmpeg build the ffmpeg decoder runs. `{ started: true }` once a download is ' +
+          'in flight — which the decoders GET then reports as `installing` — and `{ ok: true }` when one already is.',
+        operationId: 'installTtsFfmpeg',
+        responses: { '200': jsonResponse('Started, or already in flight.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/tts/voices': {
+      get: {
+        tags: ['TTS'],
+        summary: 'Voices a provider offers',
+        description:
+          'The voices for one provider — the user’s own list while they have one, the built-in table otherwise. ' +
+          'Naming no provider answers every provider’s list at once, keyed by provider id.',
+        operationId: 'listTtsVoices',
+        parameters: [{ name: 'providerId', in: 'query', schema: { type: 'string' }, required: false }],
+        responses: { '200': jsonResponse('Voices.', { type: 'object' }) },
+      },
+      post: {
+        tags: ['TTS'],
+        summary: 'Add a voice to a provider',
+        description: 'Adds one voice to the provider’s list. An id the list already carries is refused.',
+        operationId: 'addTtsVoice',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { '201': jsonResponse('Added.', { type: 'object' }), '400': errorResponse, '409': errorResponse },
+      },
+    },
+    '/api/v1/tts/voices/{providerId}/{voiceId}': {
+      put: {
+        tags: ['TTS'],
+        summary: 'Edit a voice',
+        description: 'Relabels one voice of a provider and rewrites its description. The id itself is the identity.',
+        operationId: 'updateTtsVoice',
+        parameters: [
+          { name: 'providerId', in: 'path', schema: { type: 'string' }, required: true },
+          { name: 'voiceId', in: 'path', schema: { type: 'string' }, required: true },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { '200': jsonResponse('Edited.', { type: 'object' }), '400': errorResponse, '404': errorResponse },
+      },
+      delete: {
+        tags: ['TTS'],
+        summary: 'Remove a voice from a provider',
+        description:
+          'Removes one voice from the provider’s list. The written list is the resolved one, so removing a ' +
+          'built-in shadows the built-in table from then on.',
+        operationId: 'deleteTtsVoice',
+        parameters: [
+          { name: 'providerId', in: 'path', schema: { type: 'string' }, required: true },
+          { name: 'voiceId', in: 'path', schema: { type: 'string' }, required: true },
         ],
         responses: { '200': jsonResponse('Removed.', { type: 'object' }), '404': errorResponse },
       },
@@ -1254,13 +1369,15 @@ export const openapiSpec = {
       get: {
         tags: ['Live2D'],
         summary: 'The live2d stage system prompt',
-        description: 'Stored in dsh’s `lucky-persona` settings namespace.',
+        description: 'The text of dsh’s own user-global instructions file, `$DSH_HOME/AGENTS.md`.',
         operationId: 'getLive2dPrompt',
         responses: { '200': jsonResponse('The prompt.', { type: 'object' }) },
       },
       put: {
         tags: ['Live2D'],
         summary: 'Set the stage system prompt',
+        description:
+          'Rewrites that file atomically; dsh loads and injects it. An empty string clears it.',
         operationId: 'setLive2dPrompt',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
         responses: { '200': jsonResponse('Stored.', { type: 'object' }), '400': errorResponse },
@@ -1302,7 +1419,20 @@ export const openapiSpec = {
         summary: 'Every persona',
         operationId: 'listPersonas',
         responses: {
-          '200': jsonResponse('Personas.', { type: 'array', items: { $ref: '#/components/schemas/Persona' } }),
+          '200': jsonResponse('Every persona, each row carrying `hasAvatar`.', {
+            type: 'object',
+            properties: {
+              personas: {
+                type: 'array',
+                items: {
+                  allOf: [
+                    { $ref: '#/components/schemas/Persona' },
+                    { type: 'object', properties: { hasAvatar: { type: 'boolean' } } },
+                  ],
+                },
+              },
+            },
+          }),
         },
       },
       post: {
@@ -1310,7 +1440,18 @@ export const openapiSpec = {
         summary: 'Create a persona',
         operationId: 'createPersona',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { '201': jsonResponse('Created.', { $ref: '#/components/schemas/Persona' }), '400': errorResponse },
+        responses: {
+          '201': jsonResponse('Created.', {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              id: { type: 'string' },
+              persona: { $ref: '#/components/schemas/Persona' },
+            },
+          }),
+          '400': errorResponse,
+          '409': errorResponse,
+        },
       },
     },
     '/api/v1/personas/{id}': {
@@ -1320,7 +1461,17 @@ export const openapiSpec = {
         operationId: 'updatePersona',
         parameters: [{ name: 'id', in: 'path', schema: { type: 'string' }, required: true }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { '200': jsonResponse('Updated.', { $ref: '#/components/schemas/Persona' }), '404': errorResponse },
+        responses: {
+          '200': jsonResponse('Updated.', {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              id: { type: 'string' },
+              persona: { $ref: '#/components/schemas/Persona' },
+            },
+          }),
+          '404': errorResponse,
+        },
       },
       delete: {
         tags: ['Personas'],
@@ -1344,7 +1495,17 @@ export const openapiSpec = {
         operationId: 'setPersonaAvatar',
         parameters: [{ name: 'id', in: 'path', schema: { type: 'string' }, required: true }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { '200': jsonResponse('Stored.', { type: 'object' }), '400': errorResponse },
+        responses: {
+          '200': jsonResponse('Stored.', {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              id: { type: 'string' },
+              persona: { $ref: '#/components/schemas/Persona' },
+            },
+          }),
+          '400': errorResponse,
+        },
       },
     },
 

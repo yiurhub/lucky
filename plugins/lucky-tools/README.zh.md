@@ -65,7 +65,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 ### 设计理念
 
 - **一个插件，一条行。** dsh 每行加载一个插件，而 lucky 把这一条行花在整个工具池上：一个工具是本包内部、作为子 fiber 挂载的一个模块。逐工具的包与逐工具的行都被否决了 —— 新增一个工具绝不能意味着新增一个插件。
-- **挂载，而非重写。** 工具实体是对 `@lucky/mcp`、`@lucky/persona` 与 `@lucky/live2d` 的真实模块边 —— 不是副本。因此一个子插件只拥有一件事：`ctx.tools.register` 调用，且是经 `mountToolSet` 发出的。zod → JSON Schema 投影与待执行调用卡片提示是一份实现，在 `@lucky/tools`（`src/dsh.ts`）里。
+- **挂载，而非重写。** 工具实体是对 `@lucky/mcp`、`@lucky/persona`、`@lucky/tts` 与 `@lucky/live2d` 的真实模块边 —— 不是副本。因此一个子插件只拥有一件事：`ctx.tools.register` 调用，且是经 `mountToolSet` 发出的。zod → JSON Schema 投影与待执行调用卡片提示是一份实现，在 `@lucky/tools`（`src/dsh.ts`）里。
 - **声明留在它的领域包里。** `mcp_auth` 声明在 `@lucky/mcp`，`edit_persona` 声明在 `@lucky/persona`，舞台工具声明在 `@lucky/live2d`；这里的模块只负责点名那个 const 与服务名。正因如此，宠物渲染器与后端读的是同一份声明，而不是两份。
 - **注册即可见。** 没有注册的工具就不在回合所绑定的目录里，这就是每个子插件都用"注册与注销"而不是"请求时过滤"来落实设置开关的原因。
 - **失败被隔离。** 挂载不上的子插件意味着少一个工具，而不是后端死掉：本插件记一条日志，其余子插件照常。
@@ -88,7 +88,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 ### 三个子插件
 
 - **`mcp.ts`**（`luckyToolMcp`）注册 `mcp_auth`，声明在 [`@lucky/mcp`](../../packages/mcp/mcp/src/mcp-auth.tool.ts)。该工具接收一个必填字符串 `server`，其实体动态 import `@lucky/mcp/index.js` 并调用 `triggerMcpAuth(server)` —— 动态 import 是刻意的，这样加载本插件不会把 MCP 那一栈拖进模块图。成功时回答 `Authorized MCP server "<server>" — its tools are now available.`；失败时给出原因，并附上仍停泊着的服务器（`Servers awaiting auth: …`，或 `No servers are currently awaiting auth.`）。这次调用是交互式的：它打开浏览器并等待回调，因此工具在下一回合可用，而不是这一回合。
-- **`persona.ts`**（`luckyToolPersona`）注册 `edit_persona`，声明在 [`@lucky/persona`](../../packages/persona/persona/src/edit-persona.tool.ts)。五个可选字段 —— `name`、`character`、`traits`（字符串数组）、`voice`、`emotionVector`（字符串数组）—— 并用一条 refine 要求至少填一个，然后合并到磁盘上已有的角色卡之上。`id` 永不可写，`live2d_model` / `live2d_config` 原样带过，因此一次调用既不能把文件挪走，也扰动不了舞台配置。实体会从 `config?.configurable?.sessionId` 解析会话（回退到 lucky 的默认会话），再解析绑定到该会话的角色卡；成功时写入合并后的角色卡并返回 `Persona "<id>" updated. Changed: <字段列表>.` 写入路径归服务所有 —— 本插件从不碰任何角色文件。
+- **`persona.ts`**（`luckyToolPersona`）注册 `edit_persona`，声明在 [`@lucky/persona`](../../packages/persona/persona/src/edit-persona.tool.ts)。七个可选字段 —— `name`、`character`、`traits`（字符串数组）、`voice`（`## Voice` 块，是散文而不是引擎音色 id）、`ttsEngine`、`ttsVoice`、`emotionVector`（字符串数组）—— 并用一条 refine 要求至少填一个，然后合并到磁盘上已有的角色卡之上。`id` 永不可写，`live2d_model` / `live2d_config` 原样带过，因此一次调用既不能把文件挪走，也扰动不了舞台配置。实体会从 `config?.configurable?.sessionId` 解析会话（回退到 lucky 的默认会话），再解析绑定到该会话的角色卡；成功时写入合并后的角色卡并返回 `Persona "<id>" updated. Changed: <字段列表>.` 写入路径归服务所有 —— 本插件从不碰任何角色文件。
 - **`live2d.ts`**（`luckyLive2dTools`）注册来自 `LIVE2D_TOOLS` 的四个舞台工具（[`@lucky/live2d`](../../packages/live2d/live2d/src/tools.ts)）。它们正是"子插件"这个形状存在的原因：声明住在一个渲染器也会 import 的包里，宿主侧实体报告"由客户端执行"，真正执行的是宠物渲染器。
 
 </details>
@@ -115,7 +115,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 #### 模型看到什么
 
-六个工具定义，由各子插件组装：`mcp_auth`（一个必填字符串 `server`）、`edit_persona`（五个可选字段，至少填一个），以及舞台工具 `live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param` 与 `play_motion`。每个都带着其声明写下的描述，包括它为什么存在、返回什么。
+六个工具定义，由各子插件组装：`mcp_auth`（一个必填字符串 `server`）、`edit_persona`（七个可选字段，至少填一个），以及舞台工具 `live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param` 与 `play_motion`。每个都带着其声明写下的描述，包括它为什么存在、返回什么。
 
 #### Token 影响
 

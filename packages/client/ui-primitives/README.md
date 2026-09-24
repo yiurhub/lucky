@@ -46,7 +46,7 @@ Reach for the kit before writing any element that another window already renders
 - **Controls** — `TextInput`, `TextArea`, `Toggle`, `Slider`, `Button`, `Link` (`controls.tsx`), plus `Dropdown`, `SearchableSelect` and `ChipInput` for choosing from a set.
 - **Layout** — `Section`/`Field` for a titled group, `Card`, `DataRow`, `ChannelStrip`, `NavTabs`/`Tabs`, `AdaptiveGridSkeleton` with its `useAdaptiveCount` hook.
 - **Overlays** — `Modal`, `ModalShell` and `useModalPresence` for the enter/exit transition.
-- **Window chrome** — `Titlebar` and `WindowControls` (the frameless-window buttons, over `shell.window.windowControls`), and `useDragWindow` for the drag-to-move region.
+- **Window chrome** — `Titlebar` and `WindowControls` (the frameless-window buttons, over `shell.window.windowControls`), `useDragWindow` for the drag-to-move region, and `TITLEBAR_HEIGHT_VAR` — the `--ui-titlebar-h` custom property a mounted titlebar publishes its measured height under, for anything that has to sit clear of the chrome rather than assume an offset.
 - **State placeholders** — `EmptyState`, `Skeleton`, `AsyncContent` (loading/error/empty in one wrapper), `Badge`.
 - **The icon set** — `Icon` and the `IconName` union, over the inline `paths` map in `icon.tsx`.
 - **`code-editor.js` / `config-viewer.js`** — the CodeMirror editor and the JSON viewer, by subpath only.

@@ -1,5 +1,5 @@
-// Client preferences — the values the UI owns rather than the backend: TTS
-// presets, the voice-input configuration, the chat input's idle delay. They
+// Client preferences — the values the UI owns rather than the backend: how the
+// pet speaks, the voice-input configuration, the chat input's idle delay. They
 // live in the window's own storage, so every host reads the same place and a
 // browser has one at all.
 //
@@ -7,8 +7,7 @@
 // desktop shell owns them and a browser has neither, so they are read from and
 // written to the host bridge while the preference half stays local.
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
-import { defaultVoices } from '@lucky/contracts/voices.js'
-import { defaultTtsBody, type Settings } from '@lucky/contracts/types.js'
+import type { Settings } from '@lucky/contracts/types.js'
 import { shell } from '../host.js'
 
 /** The half of `Settings` this store owns. */
@@ -23,9 +22,8 @@ export function defaultClientSettings(): ClientSettings {
     ttsEnabled: TTS_DEFAULTS.ttsEnabled,
     autoPlayTTS: TTS_DEFAULTS.autoPlayTTS,
     ttsMinSegmentChars: TTS_DEFAULTS.ttsMinSegmentChars,
-    ttsPresets: [{ id: 'default', name: '默认音色', body: defaultTtsBody() }],
-    ttsActivePresetId: 'default',
-    ttsVoices: defaultVoices(),
+    ttsVolume: TTS_DEFAULTS.voiceVolume,
+    ttsSpeed: TTS_DEFAULTS.voiceSpeed,
     voiceInput: { ...VOICE_INPUT_DEFAULTS },
     chatInputIdleMs: CHAT_INPUT_DEFAULTS.idleMs,
   }

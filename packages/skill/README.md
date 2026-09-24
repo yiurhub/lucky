@@ -27,7 +27,7 @@ The skill family makes reusable task instructions discoverable and loadable on d
 | [`skill/`](skill/README.md) | The `~/.lucky/skills` store: scan and parse, hub search/download through seven adapters, install quarantine, integrity checks, body loading and preprocessing | — (plain module) |
 | [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh plugin: mounts dsh's own filesystem skill provider over lucky's skills root, so discovery, frontmatter parsing, invocation policy and the catalog watch are dsh's | the row only |
 
-The family holds one package. The skills lucky's own tree ships live in `.agents/skills/` (`lucky-character`, `lucky-knowledge`, `lucky-gateway`), which the same plugin mounts as a second root; the knowledge one's prompt context is `plugins/lucky-knowledge`.
+The family holds one package. The skills lucky's own tree ships live in `.agents/skills/` (`lucky-character`, `lucky-knowledge`, `lucky-providers`, `lucky-tts`, `lucky-gateway`), which the same plugin mounts as a second root; the knowledge one's prompt context is `plugins/lucky-knowledge`.
 
 The store has two non-dsh consumers: [`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) serves every management operation over `/api/v1/skills`, and [`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) calls `initDefaultSkills()` as its `skills` boot phase.
 

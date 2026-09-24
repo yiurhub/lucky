@@ -17,9 +17,9 @@ pnpm desktop                          # 从仓库根
 pnpm --filter lucky-live2d start      # 跳过外壳构建，直接重启 electron
 ```
 
-`scripts/dev.ts` 构建外壳（除非 `--skip-build`）、确认 Electron 要加载的两个产物都在盘上，然后启动 Electron；`pnpm desktop` 会先为它构建 `apps/web`。这里没有开发服务器：外壳自己提供构建后的应用，所以前端改动是「重新构建 + 重载窗口」，而不是多出一个带着自己存储的 origin。
+`scripts/dev.ts` 构建外壳（除非 `--skip-build`）、确认 Electron 要加载的两个产物都在盘上，然后启动 Electron；`pnpm desktop` 会先完整构建各 lib 与 `apps/web`，随后在外壳旁边运行两者的监听构建。这里没有开发服务器：外壳自己提供构建后的应用 —— 监听构建就地重写那棵树，后端宣告重建，窗口随之重载到新产物，而不是多出一个带着自己存储的 origin。运行中的会话会重载什么、什么仍需重启，见仓库根 README 的命令一节。
 
-web 应用的改动不会热重载 —— 外壳提供的是构建产物，所以要 `pnpm build:web` 加重载窗口。主进程的改动要重启 launcher：`tsc -b` + `tsdown` 写的是 `lib/`，而 Electron 拿着旧 bundle。改动 `packages/client/*` 会进入下一次 web 应用构建；只要主进程或 preload 引用了它，还得重建外壳 —— `tsdown` 会把工作区包内联进去。
+主进程的改动要重启 launcher：`tsc -b` + `tsdown` 写的是 `lib/`，而 Electron 拿着旧 bundle。改动 `packages/client/*` 会进入下一次 web 应用构建；只要主进程或 preload 引用了它，还得重建外壳 —— `tsdown` 会把工作区包内联进去。
 
 聊天走 SSE（`POST /api/v1/chat`）；请求不携带工具，因为 Live2D stage 工具与其他 Lucky 工具一样注册在 `ctx.tools` 里，而**宠物窗口**执行它在流上收到的调用（`client-tool:<name>` / `client-tool-end:<name>`）。
 

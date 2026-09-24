@@ -46,6 +46,7 @@ import { clearTurn, installParkRelay, noteTurn, takeVerdict, turnTargetOf } from
 import {
   describeAttachments,
   extractOutboundMedia,
+  fileTurnInputs,
   imageTurnInputs,
   loadOutboundMedia,
   MAX_MEDIA_BYTES,
@@ -928,12 +929,21 @@ export class LuckyGatewayService extends Service {
       : { ok: false, error: `instance "${instanceId}" not configured` }
   }
 
+  /** The instance and inbound message a session's in-flight gateway turn
+   *  belongs to — the same claim the park relay asks (parks.ts's `activeTurn`),
+   *  published for every other surface that has to know where a conversation is
+   *  happening: the window's voice, the console, a command line. Undefined for
+   *  a session no chat is driving — the console, a cron job. */
+  turnTargetOf(sessionId: string): { instanceId: string; source: SessionSource } | undefined {
+    return turnTargetOf(sessionId)
+  }
+
   /** The instance, chat and sender a session's in-flight gateway turn belongs
    *  to — what the `/voice` command resolves before it reads or writes a mode,
    *  and who `/voice channel` joins for. Undefined for a session no chat is
    *  driving: the console, a cron job. */
   voiceTargetOf(sessionId: string): VoiceTarget | undefined {
-    const turn = turnTargetOf(sessionId)
+    const turn = this.turnTargetOf(sessionId)
     if (!turn) return undefined
     return {
       instanceId: turn.instanceId,
@@ -1039,8 +1049,8 @@ export class LuckyGatewayService extends Service {
     }
     // One content field, hermes' shape (send_message_tool.py:755): the text and
     // its media references are the whole message. A voice message is an audio
-    // reference here, never a second text to speak — that synthesis is the
-    // `text_to_speech` tool's job, and speaking a reply is the auto-TTS policy.
+    // reference here, never a second text to speak — speaking a reply is the
+    // `/voice` / auto-TTS policy, never a per-send field.
     const { media, remainder } = extractMedia(adapter, content)
     if (remainder.trim()) {
       const sent = await adapter.send(chat, remainder)
@@ -1206,16 +1216,13 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
             opts?: {
               onDelta?: (delta: string) => void
               images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
+              files?: Array<{ data: Uint8Array; name: string }>
               unattended?: boolean
             }
           ): Promise<{ sessionId: string; reply: string }>
         }
         | undefined
       if (!bridge) throw new Error('agent bridge unavailable — lucky backend not ready')
-      // Admitted raster attachments ride the turn as native dsh image blocks;
-      // everything else (no in-band bytes, non-image kinds) degrades to a
-      // prompt text placeholder.
-      const images = imageTurnInputs(msg.attachments)
       const instanceId = msg.source.platform
       /** Bind the instance to a session; a failed write is a panel showing the
        *  wrong session, never a failed reply. */
@@ -1254,11 +1261,18 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         for (const line of voice.echo) {
           await adapters.get(instanceId)?.send(msg.source.chatId, line).catch(() => undefined)
         }
+        // Whatever the turn carries as media rides it as attachment blocks —
+        // raster as native images, everything else as files dsh commits
+        // verbatim; only an attachment with no bytes of its own is text.
         // `voice.prefix` is empty or ends in a blank line, so the transcript
         // block rides above whatever the sender typed.
-        const result = await bridge.turn(id, `${voice.prefix}${msg.text}${describeAttachments(voice.rest)}`, {
+        const rest = voice.rest
+        const images = imageTurnInputs(rest)
+        const files = fileTurnInputs(rest)
+        const result = await bridge.turn(id, `${voice.prefix}${msg.text}${describeAttachments(rest)}`, {
           ...(onDelta ? { onDelta } : {}),
           ...(images ? { images } : {}),
+          ...(files ? { files } : {}),
           ...(unattended ? { unattended } : {}),
         })
         // The bound session was deleted while the turn was being prepared and the

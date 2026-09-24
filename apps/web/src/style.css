@@ -1542,7 +1542,14 @@ html[data-window='approval'] .approval-root.is-closing {
 /* Settings/secondary windows pin the stack to the viewport (no positioned
    pet container to anchor `absolute` against) and lift it above the
    portaled modals (z 1100 > .ui-modal-backdrop 1000). */
-.toast-stack--window { position: fixed; z-index: 1100; }
+.toast-stack--window {
+  position: fixed;
+  /* Clear of the window's own chrome: the titlebar publishes its measured
+     height on the root (`--ui-titlebar-h`, titlebar.tsx), so a toast sits
+     under it at any font or zoom instead of over the drag area. */
+  top: calc(var(--ui-titlebar-h, 0px) + 12px);
+  z-index: 1100;
+}
 
 .toast {
   width: 100%;

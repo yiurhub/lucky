@@ -2,15 +2,20 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 /** deepseek-harness web host — boots the user's own dsh web profile through
  *  the official launcher path (`runProfile`, the same module the dsh CLI
  *  boots), on dsh web's default port. Lucky's composition rows ride along as a
- *  `--patch` overlay; there is no lucky profile layer on disk. */
-import { readFileSync, readdirSync, rmSync } from 'node:fs'
+ *  `--patch` overlay; there is no lucky profile layer on disk.
+ *
+ *  The profile is loaded against lucky's own package as the install anchor —
+ *  dsh's own shape for an application that owns its plugin set (`apps/desktop-
+ *  host` loads it the same way). The anchor is what makes the overlay's plugin
+ *  packages resolve from this tree; the dsh side keeps resolving from dsh's. */
+import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
-import { healProfilesModuleFallback, loadLayeredEnv } from '@deepseek-ai/dsh-app-boot'
+import { loadLayeredEnv, loadProfile } from '@deepseek-ai/dsh-app-boot'
+import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import { appAsset, appPackageJson } from '@lucky/util-core/app-paths.js'
-import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -138,7 +143,6 @@ export function setDshBootHook(boot: () => Promise<void>): void {
   hostGlobal.boot = boot
 }
 
-
 /** The lucky bundle patch file — composition rows applied as an official
  *  `--patch` overlay, never a profile layer. Lives in a `plugins/` dir above
  *  the app package: the workspace root in dev, the app dir itself in the
@@ -147,30 +151,6 @@ function luckyBundlePatch(): string {
   const path = appAsset(join('plugins', 'lucky-bundle', 'cordis.patch.yml'))
   if (!path) throw new Error('lucky-bundle cordis.patch.yml not found above the app package')
   return path
-}
-
-/** dsh's heal guards its module-fallback write with a pid lock; a killed
- *  holder orphans it and every later boot times out ("atomic-write: timed
- *  out waiting for the writer lock" — dsh treats orphan recovery as an
- *  operator action). Automate exactly that operator step: when the lock
- *  names a dead pid, remove it before healing. A live pid (or an unreadable
- *  lock) is left alone — another boot owns it. */
-function recoverOrphanHealLock(): void {
-  try {
-    const lock = dshHomePath('profiles', 'node_modules.lock')
-    const pid = Number(readFileSync(lock, 'utf-8').trim())
-    if (!Number.isInteger(pid) || pid <= 0) return
-    try {
-      process.kill(pid, 0)
-      return // holder alive — legitimate lock
-    } catch (e: unknown) {
-      if ((e as NodeJS.ErrnoException | null)?.code !== 'ESRCH') return // EPERM etc. — treat as alive
-    }
-    rmSync(lock, { force: true })
-    log.warn({ pid }, 'removed orphaned dsh heal lock (holder dead)')
-  } catch {
-    /* no lock / unreadable — the heal creates its own */
-  }
 }
 
 /** Read the dsh version from the boot core's own manifest (dsh CLI parity:
@@ -187,34 +167,6 @@ function readDshVersion(): string {
   }
 }
 
-/** dsh's `runProfile` ships as a hash-named chunk with no exports-map
- *  subpath — glob it like the plugin command does; the re-export shim is the
- *  stable surface. */
-async function loadRunProfile(): Promise<
-  (options: {
-    environment: unknown
-    profile: string
-    patchFiles: string[]
-    args: string[]
-  }) => Promise<{ ctx: Context; shutdown: unknown }>
-> {
-  const require = createRequire(import.meta.url)
-  const libDir = join(require.resolve('@deepseek-ai/dsh/package.json'), '..', 'lib')
-  const shim = readdirSync(libDir)
-    .filter(f => /^profile-boot-.*\.js$/.test(f))
-    .find(f => readFileSync(join(libDir, f), 'utf8').includes('export { runProfile }'))
-  if (!shim) throw new Error('dsh profile-boot module not found in @deepseek-ai/dsh/lib')
-  const mod = (await import(`file://${join(libDir, shim).replaceAll('\\', '/')}`)) as {
-    runProfile: (options: {
-      environment: unknown
-      profile: string
-      patchFiles: string[]
-      args: string[]
-    }) => Promise<{ ctx: Context; shutdown: unknown }>
-  }
-  return mod.runProfile
-}
-
 /** Boot the dsh host and return the listening port + version.
  *  Idempotent: returns the same Promise on repeated calls. */
 export async function startDshHost(): Promise<{ port: number; version: string }> {
@@ -225,15 +177,14 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
 
   const bootPromise = (async () => {
     try {
-      const runProfile = await loadRunProfile()
-      // Heal lucky's own closure into the shared profile fallback: the
-      // overlay rows resolve @lucky/* from it, while runProfile heals the
-      // dsh side. Both are additive symlink closures.
-      recoverOrphanHealLock()
-      await healProfilesModuleFallback({ installAnchor: appPackageJson() })
+      // The profile loads against lucky's own package as the install anchor,
+      // dsh's shape for an application that owns its plugin set.
+      const installAnchor = appPackageJson()
+      const profile = loadProfile('lucky', 'web', installAnchor)
       const { ctx } = await runProfile({
         environment: loadLayeredEnv('dsh'),
         profile: 'web',
+        resolvedProfile: { profile, installAnchor },
         patchFiles: [luckyBundlePatch()],
         // No --port: dsh web's own default (the webStartup ?? 3080 bundle
         // expression) applies — a stable port across restarts, so surfaces

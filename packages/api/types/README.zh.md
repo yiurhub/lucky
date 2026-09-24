@@ -35,7 +35,7 @@ kind: "package-reference"
 
 - **聚合体。** `AggregateBody`（`available`、`days`、区间起止日期、一个 `all: Block`，以及按会话的 `Block[]`）与 `Block`（每日桶、星期／小时热力图、各项总量与总花费）。
 - **趋势序列。** `TrendPoint`——图表所需的某一天的输入、输出、缓存读、缓存写与花费。
-- **请求日志。** `RequestLogRow`（一次调用：请求 id、provider、model、token 各桶、花费、延迟、状态、时间戳、数据来源）与包裹它的分页信封 `RequestLogsBody`。
+- **请求日志。** `RequestLogRow`（一次调用：请求 id、provider、model、token 各桶、花费、延迟、状态、时间戳、所属会话）与包裹它的分页信封 `RequestLogsBody`。
 - **明细行。** `Bucket`（聚合中的某一天，含缓存命中率）、按模型与按 provider 表格用的 `ModelStatRow` 与 `ProviderStatRow`。
 - **provider 配额。** `UsageResult` 与 `UsageData`——脚本路径与原生路径作答同一形态，设置面板因此只解析一种东西。
 
@@ -50,7 +50,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-一事一文件、一个 barrel、零运行时。`index.ts` 只再导出 `usage.ts`；新契约新增一个文件与一行导出，使每个形态的影响面在 diff 中可见。字段级 JSDoc 只留给含义不在名字里的那些（`dataSource`、`available`、缓存命中率），因为复述字段名的注释只会在不犯错的前提下逐年变质。
+一事一文件、一个 barrel、零运行时。`index.ts` 只再导出 `usage.ts`；新契约新增一个文件与一行导出，使每个形态的影响面在 diff 中可见。字段级 JSDoc 只留给含义不在名字里的那些（`sessionId`、`available`、缓存命中率），因为复述字段名的注释只会在不犯错的前提下逐年变质。
 
 ### 源码导览
 

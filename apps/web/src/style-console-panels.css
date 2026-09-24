@@ -12,6 +12,10 @@
   display: flex;
   flex-direction: column;
 }
+/* The list tabs (skills / mcp / providers) own the viewport: head and search
+   row stay put, only the list scrolls. The definite height resolves because
+   .settings-panel-scroll is absolutely positioned (inset: 0). */
+.panel-page--list { height: 100%; }
 .panel-page-head {
   display: flex;
   align-items: center;
@@ -19,6 +23,9 @@
   gap: 12px;
   margin-bottom: 28px;
   flex-wrap: wrap;
+  /* A definite-height page hands its leftover to the list alone — the head
+     keeps its box even on a window shorter than head + search. */
+  flex-shrink: 0;
 }
 .panel-page-title {
   display: flex;
@@ -725,11 +732,35 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* Zone wrapper for the live search results. No internal scroll box —
-   the hit rows replace the installed list (parent tab hides it) and
-   grow with the page, so plain flow padding is all it needs. */
-
-.skills-installed { padding-top: 4px; }
+/* The list page's scroll body — the installed rows on the skills / MCP /
+   providers pages, the grouped tool rows on the Tools page. It takes the
+   height the head (and the search row, where there is one) leave and scrolls
+   inside it, so the panel's tab strip and the controls above the rows stay
+   where the user left them however long the list grows. */
+.skills-installed {
+  padding-top: 4px;
+  flex: 1;
+  min-height: 0;
+  /* Vertical only: the rows wrap or ellipsize on their own, so the x axis is
+     clipped rather than laid out as a second scroll axis — a list that short
+     has no business growing a horizontal scrollbar. */
+  overflow-y: auto;
+  overflow-x: clip;
+  /* A row's text may be a single unbreakable token (a model id, an endpoint,
+     an id-only description). Breaking anywhere keeps that token from setting
+     the row's minimum width and pushing the list wider than its panel. */
+  overflow-wrap: anywhere;
+  /* Side gutters, both pulled out of the panel's own padding so the rows
+     keep the width they had when the panel itself was the scroller:
+     - right 24px is the scrollbar's lane — an overlay bar paints over
+       whatever sits under the scrollport edge, and that must not be a row;
+     - left 8px is breathing room for the row's own pop (is-toggling scales
+       it just past 1), which the scrollport's clip would otherwise shave. */
+  margin-right: -24px;
+  padding-right: 24px;
+  margin-left: -8px;
+  padding-left: 8px;
+}
 
 /* Source group — the Tools tab stacks these (Builtin / Live2D / MCP),
    each with its own zone-head + grid. A hairline divider between groups
@@ -2165,7 +2196,116 @@ input[type="range"]::-moz-range-thumb {
   background: radial-gradient(90px 60px at 12% 0%, hsl(var(--hue) 75% 92%), transparent 70%);
   pointer-events: none;
 }
-.voice-card:hover {
+/* The voice the engine speaks with: the card breathes in its own hue with a
+   light sweeping across it, and a beating heart sits where the switch button
+   sits on every other card. Picking one plays the pop once — the animations
+   ride the class, so gaining it is the transition. */
+.voice-card.is-current {
+  border-color: hsl(var(--hue) 68% 74%);
+  box-shadow:
+    0 0 0 1px hsl(var(--hue) 72% 84%),
+    0 8px 22px -8px color-mix(in srgb, hsl(var(--hue) 68% 64%) 70%, transparent);
+  animation: voice-select-pop 0.44s var(--ease-spring);
+}
+.voice-card.is-current::before {
+  background: radial-gradient(130px 78px at 12% 0%, hsl(var(--hue) 92% 88%), transparent 74%);
+  animation: voice-aura-breath 2.8s var(--ds-ease-in-out) infinite alternate;
+}
+.voice-card.is-current::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 42%, color-mix(in srgb, var(--dsw-static-neutral-00) 62%, transparent) 50%, transparent 58%);
+  animation: voice-shimmer 4.6s var(--ds-ease-in-out) 0.6s infinite;
+  pointer-events: none;
+}
+@keyframes voice-select-pop {
+  from { transform: scale(0.95); }
+  62% { transform: scale(1.03); }
+  to { transform: scale(1); }
+}
+@keyframes voice-aura-breath {
+  from { opacity: 0.7; transform: scale(1); }
+  to { opacity: 1; transform: scale(1.08); }
+}
+@keyframes voice-shimmer {
+  0%, 52% { transform: translateX(-115%); }
+  88%, 100% { transform: translateX(115%); }
+}
+
+.voice-card-picked {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--dsw-static-neutral-00);
+  background: linear-gradient(135deg, hsl(var(--hue) 92% 84%), hsl(var(--hue) 80% 64%));
+  box-shadow:
+    0 2px 8px -1px color-mix(in srgb, hsl(var(--hue) 72% 60%) 66%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent);
+  animation: voice-sticker-in 0.42s var(--ease-spring), voice-heart-beat 1.7s var(--ds-ease-in-out) 0.5s infinite;
+}
+/* A candy shine, the way the card's own aura sits above its gradient. */
+.voice-card-picked::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  width: 7px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-static-neutral-00) 72%, transparent);
+  transform: rotate(-24deg);
+}
+.voice-card-picked::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid hsl(var(--hue) 72% 72%);
+  animation: voice-halo 1.7s var(--ds-ease-in-out) 0.5s infinite;
+}
+@keyframes voice-sticker-in {
+  from { transform: scale(0.2); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes voice-heart-beat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.17); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.1); }
+  56% { transform: scale(1); }
+}
+@keyframes voice-halo {
+  from { transform: scale(0.85); opacity: 0.75; }
+  to { transform: scale(1.35); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-card.is-current,
+  .voice-card.is-current::before,
+  .voice-card.is-current::after,
+  .voice-card-picked,
+  .voice-card-picked::after { animation: none; }
+}
+/* The engine window's second view, whose title carries the router's edge: a
+   back button in the header, so one window holds the engine form and the body
+   it posts. */
+.preset-window-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.preset-back { margin-left: -6px; }
+/* A view with nothing to commit leaves the footer empty — it should not
+   reserve the buttons' room. */
+.fm-foot:empty { display: none; }
+.voice-card[role="button"]:hover {
   transform: translateY(-1px);
   border-color: hsl(var(--hue) 55% 74%);
   box-shadow:
@@ -2177,6 +2317,19 @@ input[type="range"]::-moz-range-thumb {
   font-size: 12.5px;
   font-weight: 600;
   color: hsl(var(--hue) 45% 40%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voice-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.voice-card-desc {
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2196,7 +2349,7 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0;
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.voice-card:hover .ui-btn,
+.voice-card[role="button"]:hover .ui-btn,
 .voice-card:focus-within .ui-btn { opacity: 1; }
 
 /* ============================================================================
@@ -2518,55 +2671,6 @@ input[type="range"]::-moz-range-thumb {
   font-weight: 700;
   margin-bottom: 4px;
 }
-.add-voice-preview-card {
-  position: relative;
-  padding: 12px 14px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent), color-mix(in srgb, var(--dsw-static-neutral-00) 18%, transparent));
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 10px;
-  box-shadow: none;
-  overflow: hidden;
-}
-.add-voice-preview-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--dsw-alias-state-business-primary), transparent);
-  opacity: 0.6;
-}
-.add-voice-preview-name {
-  font-family: var(--dsw-font-family);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-  letter-spacing: 0.2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.add-voice-preview-id {
-  font-family: 'Courier New', monospace;
-  font-size: 10px;
-  color: var(--dsw-alias-label-tertiary);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.add-voice-preview-engine {
-  font-family: 'Courier New', monospace;
-  font-size: 9px;
-  letter-spacing: 0.5px;
-  color: var(--dsw-alias-state-business-primary);
-  margin-top: 6px;
-  text-transform: uppercase;
-  font-weight: 700;
-  opacity: 0.85;
-}
-
 /* ============================================================================
    Editor frame — chrome around a CodeEditor inside a modal/panel.
    ----------------------------------------------------------------------------
@@ -4370,6 +4474,20 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
 }
 .ui-dropdown.is-compact .ui-dropdown-trigger { min-width: 0; height: 28px; padding: 0 10px; border-radius: 14px; font-size: 12px; line-height: 18px; }
+/* Form-field face: the dsh field geometry a settings form uses, for a dropdown
+   that is a value the user fills in rather than a filter pill. The trigger
+   keeps the base min-width, so the field does not resize as the selected
+   option's text changes; a block field takes its row's width instead. */
+.ui-dropdown.is-field .ui-dropdown-trigger {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 14px;
+  line-height: 22px;
+}
+.ui-dropdown.is-field.is-block .ui-dropdown-trigger { min-width: 0; }
 .ui-dropdown-value { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .ui-dropdown-value-label { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-dropdown-value { min-width: 0; overflow: hidden; }
@@ -5827,6 +5945,40 @@ input[type='number'] { -moz-appearance: textfield; }
   font-style: italic;
   letter-spacing: 0.005em;
   line-height: 1.5;
+}
+
+/* The preset strip — the same console channel as the fields above, folded. Its
+   rail carries the `{}` it edits instead of a step number: the fields above are
+   a sequence of inputs, this is one optional request body, and numbering it 05
+   said otherwise. Closed it is one line that still says what it holds; the head
+   is the fold. */
+.tce-strip-head.is-toggle {
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tce-strip-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tce-strip-chevron {
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.tce-strip-head.is-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dsw-alias-state-business-tertiary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tce-strip-chevron { transition: none; }
 }
 
 /* Inline error *//* Inline error */

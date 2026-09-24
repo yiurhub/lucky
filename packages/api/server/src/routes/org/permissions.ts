@@ -168,7 +168,7 @@ async function attachModeWatch(): Promise<void> {
     const ctx = await getDshContext()
     if (modeWatchCtx === ctx) return
     modeWatchCtx = ctx
-    ctx.on('settings/updated', (ns: unknown) => {
+    ctx.on('settings/document-updated', (ns: SettingsNs) => {
       if (ns !== PRESET_NS) return
       dispatch(EVENTS.PERMISSION_MODE_CHANGED)
     })

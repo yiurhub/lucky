@@ -33,7 +33,7 @@ const RESERVED = ['/api/', '/docs', '/openapi.json', '/favicon.ico']
 
 /** The built web tree. Resolved from the app package manifest rather than
  *  configured: the same fact in a workspace run and in the staged backend. */
-function distRoot(): string {
+export function webDistRoot(): string {
   const require = createRequire(import.meta.url)
   return join(dirname(require.resolve('@lucky/web/package.json')), 'dist')
 }
@@ -62,7 +62,7 @@ app.get('*', async (c) => {
   const pathname = decodeURIComponent(new URL(c.req.url).pathname)
   if (RESERVED.some(prefix => pathname.startsWith(prefix))) return c.notFound()
 
-  const root = resolve(distRoot())
+  const root = resolve(webDistRoot())
   const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
   // `resolve` normalizes `..` away, so containment is a prefix test on the
   // resolved root — a traversal never reaches this read.

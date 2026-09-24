@@ -7,7 +7,7 @@
 // boots renders the offline state, never an error page.
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconRefreshOutline16, IconCheckOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import {
   gatewayConfig,
@@ -222,7 +222,7 @@ export function GatewayPanel(): React.JSX.Element {
         </div>
         <div className="panel-page-actions">
           <Button variant="secondary" onClick={refresh}>
-            <IconRefreshOutline16 size={14} /> 刷新
+            <IconRefreshOutlineRegular size={14} /> 刷新
           </Button>
         </div>
       </header>
@@ -344,7 +344,7 @@ export function GatewayPanel(): React.JSX.Element {
                 if (draft) save.mutate(draft)
               }}
             >
-              <IconCheckOutline16 size={14} /> {save.isPending ? '保存中…' : '保存并重连'}
+              <IconCheckOutlineRegular size={14} /> {save.isPending ? '保存中…' : '保存并重连'}
             </Button>
           )}
         </div>

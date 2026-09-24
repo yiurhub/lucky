@@ -75,7 +75,7 @@ The second decision is that the row is written by the consumer, not by the layer
 
 `writeUsageRow` is one statement: `open()` (create the dir, `CREATE TABLE IF NOT EXISTS`, `ensureColumns`, the two indexes), one prepared `INSERT OR IGNORE` of the 20 columns, then `dispatch(EVENTS.USAGE_RECORDED)` if `changes > 0`. Everything is wrapped in a try/catch that swallows, and the connection is closed in a `finally`. Cost columns are written as TEXT because that is how cc-switch stores money; a reader that needs arithmetic parses them.
 
-The caller supplies the semantics: `inputTokens` must already be TOTAL, `inputTokenSemantics` must be `1`, and per-call costs come from `computeCallCost`. The dsh loop passes `latencyMs: null`, `statusCode: 200` and `task: 'main'` because the tap it runs on measures none of those.
+The caller supplies the semantics: `inputTokens` must already be TOTAL, `inputTokenSemantics` must be `1`, and per-call costs come from `computeCallCost`. The dsh loop measures the call itself: `latencyMs` is the step's wall time (dsh's `step/start` to that step's `assistant/message`, the tool executions running after the message), while `statusCode: 200` and `task: 'main'` are still constants of that tap.
 
 ### The read path
 
@@ -115,7 +115,7 @@ None — nothing here reaches a request prefix.
 
 These limits define what the ledger does not claim. They are current package constraints, not a task backlog.
 
-- **The dsh path fills three columns with constants** — `latency_ms` is always null, `status_code` always 200, `task` always `main`, because the tap that writes the row observes none of them; a failed call leaves no row at all.
+- **The dsh path states no outcome** — `status_code` is always 200 and `task` always `main`: a row is only written for a settled assistant message, so a failed or retried attempt leaves no row, and every row it does write came off the turn loop. `latency_ms` is measured (the step's wall time) and stays null only when the tap never saw the step open.
 - **TOTAL input requires the reader to derive fresh input** — a consumer that reads `input_tokens` as uncached input will overstate fresh input by the cache buckets; the semantics column exists to make that explicit, not to enforce it.
 - **A connection is opened per call** — each write and each read opens and closes a `better-sqlite3` handle; correctness is fine under WAL, but a high-frequency reader pays the open cost every poll.
 - **Nothing prunes the ledger** — there is no retention, vacuum or size cap; the request log's window is the caller's filter, not a store-level policy.

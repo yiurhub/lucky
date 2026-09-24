@@ -21,8 +21,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-app-boot": "^0.1.5-rc.2",
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-app-boot": "catalog:",
     "@lucky/util-core": "workspace:*",
     "commander": "^13.0.0"
   },
