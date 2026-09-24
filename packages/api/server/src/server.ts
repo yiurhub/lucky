@@ -112,8 +112,8 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     live.release()
   }
   app.post('/shutdown', (c) => {
-    // The API listens on every interface (the mobile shell and the gateway's
-    // webhooks reach it over the network) and carries no authentication, so
+    // The API listens on every interface (the gateway's webhooks reach it
+    // over the network) and carries no authentication, so
     // the one route that acts on the PROCESS is the one route that asks where
     // the request came from: only the machine itself may end it. The desktop
     // calls this on `http://127.0.0.1:<port>`, which is a loopback peer.

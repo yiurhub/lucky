@@ -2,8 +2,8 @@
   // The host-side umbrella: `noEmit`, one program over every server-side
   // source that no package/plugin tsconfig of its own owns, plus the trees no
   // project owns at all (repository scripts, the desktop's build scripts, the
-  // app-root build configs, the mobile shell). dsh carries the same shape in
-  // its own tsconfig.host.json; this file exists for the editor and for
+  // app-root build configs). dsh carries the same shape in its own
+  // tsconfig.host.json; this file exists for the editor and for
   // `tsc -b tsconfig.json`.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
@@ -18,7 +18,6 @@
   "include": [
     "apps/desktop/*.config.ts",
     "apps/desktop/scripts/**/*.ts",
-    "apps/mobile/**/*.ts",
     "packages/*/*/src/**/*.selfcheck.mts",
     "packages/api/server/src/**/*",
     "packages/api/types/src/**/*",

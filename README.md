@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 A local AI agent whose window is a Live2D character.
 
-The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. `apps/mobile` is a Capacitor shell that opens the backend's own embedded web surface on a phone. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
+The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
 
 ## Requirements
 
@@ -27,7 +27,6 @@ The first run seeds a complete `~/.lucky/config.json` and the default persona. N
 apps/server/    backend: the run-mode dispatcher and its tsconfigs (package "lucky")
 apps/web/       the web application (package "@lucky/web"), served by the backend
 apps/desktop/   Live2D Electron shell around the web application (package "lucky-live2d")
-apps/mobile/    Capacitor shell onto the backend's embedded web surface
 packages/       every capability, dsh-shaped as packages/<domain>/<name>
                 (core session settings permissions memory persona skill mcp providers tts
                  usage live2d registry util boot api client dsh, plus assets)

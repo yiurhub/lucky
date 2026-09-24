@@ -4,7 +4,7 @@
 
 本地运行的 AI agent，窗口是一个 Live2D 角色。
 
-应用本体是 `apps/web` —— 宠物窗口、设置控制台、ask/approval 弹窗，一次 vite 构建覆盖 `packages/client/*` —— 而 `apps/desktop` 是它外面的 Electron 外壳：自己没有 UI、不开端口，只做 OS 层那一半，并把构建产物交给自己的窗口。二者都通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。`apps/mobile` 是一个 Capacitor 外壳，在手机上打开后端自己内嵌的 web 界面。agent 运行时是 `deepseek-harness`（`dsh`）—— Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径，也没有自己的 profile 层。
+应用本体是 `apps/web` —— 宠物窗口、设置控制台、ask/approval 弹窗，一次 vite 构建覆盖 `packages/client/*` —— 而 `apps/desktop` 是它外面的 Electron 外壳：自己没有 UI、不开端口，只做 OS 层那一半，并把构建产物交给自己的窗口。二者都通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。agent 运行时是 `deepseek-harness`（`dsh`）—— Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径，也没有自己的 profile 层。
 
 ## 环境要求
 
@@ -27,7 +27,6 @@ pnpm dev     # 后端 :14521 + Live2D 客户端
 apps/server/    后端：运行模式分派器及其 tsconfig（包名 "lucky"）
 apps/web/       web 应用（包名 "@lucky/web"），由后端提供
 apps/desktop/   web 应用外面的 Live2D Electron 外壳（包名 "lucky-live2d"）
-apps/mobile/    Capacitor 外壳，打开后端内嵌的 web 界面
 packages/       每一项能力，按 dsh 的形状组织为 packages/<domain>/<name>
                 （core session settings permissions memory persona skill mcp providers tts
                   usage live2d registry util boot api client dsh，另有 assets）

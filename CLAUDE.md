@@ -9,7 +9,6 @@ lucky/
   apps/server/    ← the backend app: the run-mode dispatcher (src/index.ts) and its tsconfigs — no logic of its own
   apps/web/       ← the web application (package name "@lucky/web"): the vite build over packages/client/* — one index.html dispatching on ?window= plus the ask/approval MPA entries. The backend serves its dist/, and the desktop shell serves that same built tree to its windows over the `lucky-app://` scheme it owns
   apps/desktop/   ← Live2D Electron shell (package name "lucky-live2d"; dsh desktop's shape — a flat src/ (main + preload), scripts/ build + packaging, tsdown.config.ts, electron-builder.config.mjs). It holds no UI and opens no port: it spawns the **web head** (so the backend it talks to is the very instance a browser reaches at the web app's URL), serves that application's built tree to its windows over its own `lucky-app://` scheme, and owns the OS-level capabilities (window control, native dialogs, the local recognizer, the bubble overlay)
-  apps/mobile/    ← Capacitor shell (package name "lucky-mobile"): the WebView points straight at the backend's embedded dsh web host, so it holds no UI of its own
   packages/       ← every capability, dsh-shaped as packages/<domain>/<name> (`packages/*/*` is a workspace glob; a flat `packages/<name>` also works):
                     core/{agent,tools}   session/session   settings/settings   permissions/permissions
                     memory/memory  persona/persona  skill/skill  mcp/mcp  providers/providers  tts/tts
