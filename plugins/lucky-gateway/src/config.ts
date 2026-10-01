@@ -88,6 +88,7 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
     platform,
     enabled: coerceBool(data.enabled, false),
     ...(typeof data.session_id === 'string' && data.session_id ? { sessionId: data.session_id } : {}),
+    ...(typeof data.last_chat_id === 'string' && data.last_chat_id ? { lastChatId: data.last_chat_id } : {}),
     credentialRefs: credentialRefsOf(id, data.credential_refs),
     homeChannel: data.home_channel as PlatformConfig['homeChannel'],
     replyToMode: (data.reply_to_mode as PlatformConfig['replyToMode'] | undefined) ?? 'first',
@@ -95,12 +96,11 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
       data.gateway_restart_notification ?? extra.gateway_restart_notification,
       false,
     ),
-    unattended: coerceBool(data.unattended ?? extra.unattended, false),
     // Minutes; anything that is not a positive number is "unset" so the
     // transport default applies rather than a park that never expires.
     parkTimeoutMinutes: coercePositiveInt(data.park_timeout_minutes ?? extra.park_timeout_minutes),
-    typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     autoTts: coerceBool(data.auto_tts ?? extra.auto_tts, false),
+    typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     // Both on by default, as hermes' gateway has them (config.py:595).
     sttEnabled: coerceBool(data.stt_enabled ?? extra.stt_enabled, true),
     sttEchoTranscripts: coerceBool(data.stt_echo_transcripts ?? extra.stt_echo_transcripts, true),
@@ -108,7 +108,6 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
     // dropped rather than read as `off`: a hand edit must not silently disable
     // replies the operator had turned on.
     ...voiceModesOf(data.voice_modes ?? extra.voice_modes),
-    typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,
     extra,
   }
 }

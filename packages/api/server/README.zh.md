@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用本包提供 lucky 的 HTTP API。`serve()` 构建一个 Hono app，接线四个进程级中间件，挂载六个资源路由加 OpenAI 兼容路由，把事件 WebSocket 挂到同一个 HTTP 服务上，向 stdout 打印就绪哨兵行，并预热热读缓存。它是后端唯一的监听器：web 应用的各个窗口、gateway 的入站 webhook、任何 OpenAI 兼容客户端，以及嵌入式 dsh web host 自己的端口，都以各自的方式抵达进程，而这是 lucky 自己拥有的那一扇门。除挂载以外它不含路由逻辑——各路由目录自己拥有处理器，它们所暴露的能力存在于这些处理器调用的包中。
+用本包提供 lucky 的 HTTP API。`serve()` 构建一个 Hono app，接线四个进程级中间件，挂载六个资源路由加 OpenAI 兼容路由，把事件 WebSocket 挂到同一个 HTTP 服务上，向 stdout 打印就绪哨兵行，在被 spawn 时还回应桌面外壳的生命周期通道（dsh 的 desktop-host 协议：就绪、关停、更新任务锁），并预热热读缓存。它是后端唯一的监听器：web 应用的各个窗口、gateway 的入站 webhook、任何 OpenAI 兼容客户端，以及嵌入式 dsh web host 自己的端口，都以各自的方式抵达进程，而这是 lucky 自己拥有的那一扇门。除挂载以外它不含路由逻辑——各路由目录自己拥有处理器，它们所暴露的能力存在于这些处理器调用的包中。
 
 ## 目录
 
@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### api-server 提供什么
 
-- **`serve(): Promise<void>`**——完整的监听器生命周期，含端口哨兵行与信号驱动的关停。
+- **`serve(): Promise<void>`**——完整的监听器生命周期，含端口哨兵行、桌面生命周期通道，以及唯一的关停路径（一个信号，或外壳的 IPC 请求并以 `shutdown-complete` 应答）。
 - **中间件链**，按此顺序施加，并从 `./middleware/index.js` 单独再导出：`corsMiddleware`、`compressMiddleware`、`slowLogMiddleware`、`withSlotMiddleware`。
 - **各路由**，每个资源目录一个，各自声明自己的挂载路径：
   | 路由 | 挂载点 |
@@ -75,7 +75,8 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | 文件 | 职责 |
 |---|---|
 | [`src/server.ts`](src/server.ts) | `serve()`：中间件、六个路由挂载、favicon、文档、WebSocket 挂载、ready 行、缓存预热与关停 |
-| [`src/concurrency.ts`](src/concurrency.ts) | 进程级在途计数器与 `withSlot()` |
+| [`src/concurrency.ts`](src/concurrency.ts) | 进程级在途计数器、`withSlot()`，以及桌面更新交接的准入锁 |
+| [`src/desktop-channel.ts`](src/desktop-channel.ts) | 外壳的 IPC 生命周期通道（dsh 的 desktop-host 协议）：由 boot 状态发就绪、关停路由、更新任务锁——同时锁在本 app 的信号量与 dsh host 自己的服务器上——以及退出检查 |
 | [`src/middleware/index.ts`](src/middleware/index.ts) | 中间件 barrel |
 | [`src/middleware/cors.ts`](src/middleware/cors.ts) | 默认参数的 `cors()`——API 只在回环地址提供服务 |
 | [`src/middleware/compress.ts`](src/middleware/compress.ts) | `compress()`；Hono 自带的排除规则保证 `text/event-stream` 不被破坏 |

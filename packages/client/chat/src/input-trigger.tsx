@@ -18,10 +18,22 @@
 //   - pick: replacing the live span in the draft instead of dispatching an
 //     insert outcome
 //   - the candidate sources themselves: lucky's HTTP routes
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
-import { rankByName, relativeTime, type RelativeTimeUnit } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  IconCompactOutlineRegular,
+  IconDownloadOutlineRegular,
+  IconGoalOutlineRegular,
+  IconMicrophoneOutlineRegular,
+  IconPaperPlaneOutlineRegular,
+  IconPlanOutlineRegular,
+  PermissionIconFullAccessRegular,
+  rankByName,
+  relativeTime,
+  type IconProps,
+  type RelativeTimeUnit,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   getFileReferences,
   getSessionReferences,
@@ -384,22 +396,61 @@ function sectionRows(rows: readonly InputTriggerCandidate[]): InputTriggerCandid
   return [...add, ...commands]
 }
 
-/** dsh ui-commands rows: the catalog name is the row identity, its
- *  description rides the catalog, and the insertion text is the `/name ` line.
- *  dsh hides a leading-input command (`input.hint`) unless the token opens the
- *  draft, and arranges the empty query into the Add and Commands sections; a
- *  typed one ranks every row by the shared name-and-label ranking.
- *
- *  dsh gives a builtin its localized face (resolution.ts `BUILTINS` keyed off
- *  `descriptor.definitionId` → presentation.ts `HOST_FACES`) and falls back to
- *  the catalog description otherwise. The published dsh this app runs has no
- *  `definitionId` on a catalog row, so every row is on that fallback path. */
+/** dsh resolution.ts `BUILTINS`: the first-party Host definitions whose
+ *  localized client face this composer owns, keyed by the descriptor's
+ *  `definitionId`. */
+const BUILTINS = {
+  goal: '@deepseek-ai/dsh-command-goal',
+  plan: '@deepseek-ai/dsh-plan-mode',
+  feedback: '@deepseek-ai/dsh-command-feedback',
+  compact: '@deepseek-ai/dsh-command-compact',
+  permission: '@deepseek-ai/dsh-permission-presets',
+  export: '@deepseek-ai/dsh-session-log-export',
+} as const
+
+type BuiltinCommandName = keyof typeof BUILTINS
+
+/** dsh presentation.ts `HOST_FACES`, with the `command` dictionary's zh copy:
+ *  a built-in's catalog descriptor carries English text only, so its menu row
+ *  takes its label, description and glyph from here. */
+const HOST_FACES: Record<BuiltinCommandName, { label: string; description: string; icon: ComponentType<IconProps> }> = {
+  goal: { label: '目标', description: '设置或查看长期任务目标', icon: IconGoalOutlineRegular },
+  plan: { label: '计划', description: '进入或退出计划模式', icon: IconPlanOutlineRegular },
+  feedback: { label: '反馈', description: '发送关于当前会话的反馈', icon: IconPaperPlaneOutlineRegular },
+  compact: { label: '压缩', description: '压缩以上对话内容', icon: IconCompactOutlineRegular },
+  permission: { label: '权限', description: '切换权限预设（沙箱模式与审批策略）', icon: PermissionIconFullAccessRegular },
+  export: { label: '下载日志', description: '将当前会话内容导出为 ZIP', icon: IconDownloadOutlineRegular },
+}
+
+/** Lucky's own commands ride the same registry without a dsh definitionId, so
+ *  their face is keyed by the registered name — the identity lucky owns. */
+const LUCKY_FACES: Readonly<Record<string, { label: string; description: string; icon: ComponentType<IconProps> } | undefined>> = {
+  voice: { label: '语音', description: '切换语音回复模式', icon: IconMicrophoneOutlineRegular },
+}
+
+/** The localized menu face of a catalog row — dsh `builtinRowFace` plus the
+ *  product-owned rows above: a faced row replaces its English catalog
+ *  description, an unknown row keeps it. */
+function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'description' | 'icon'> {
+  const builtin = (Object.keys(BUILTINS) as BuiltinCommandName[]).find(name => c.definitionId === BUILTINS[name])
+  if (builtin !== undefined) return HOST_FACES[builtin]
+  return LUCKY_FACES[c.name] ?? { description: c.description }
+}
+
+/** dsh ui-commands rows: the catalog name is the row identity, its face rides
+ *  the tables above, and the insertion text is the `/name ` line. dsh hides a
+ *  leading-input command (`input.hint`) unless the token opens the draft, and
+ *  arranges the empty query into the Add and Commands sections; a typed one
+ *  ranks every row by the shared name-and-label ranking. The insertion stays
+ *  the registered name: this composer submits its draft verbatim, so a
+ *  localized token (dsh resolves one back client-side before submitting)
+ *  would reach the host as a line it cannot resolve. */
 function commandItems(commands: CommandDescriptor[], hit: TriggerHit): readonly InputTriggerCandidate[] {
   const rows = commands
     .filter(c => hit.position === 'leading' || c.input?.hint === undefined)
     .map(c => ({
       name: c.name,
-      description: c.description,
+      ...rowFace(c),
       ...(c.input !== undefined ? { hint: c.input.hint } : {}),
       value: `/${c.name} `,
     }))

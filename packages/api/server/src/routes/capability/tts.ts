@@ -82,20 +82,25 @@ app.post('/engines', async (c) => {
   const parsed = CreateEngineSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const { providerId, modelId, displayName, url, voice, preset, stream, rate, channels, setActive } = parsed.data
+  const { baseUrl, apiKey, api } = parsed.data
   const cfg = loadConfig()
   const store = getEffectiveProvider(providerId)
-  if (!store) return c.json({ error: `Provider "${providerId}" not found` }, 404)
-  if (store.models.some(m => m.id === modelId)) {
+  // An unknown provider id is a provider the engine brings into being: the
+  // create carries its address and protocol, and the engine is its first row.
+  if (!store && !baseUrl) {
+    return c.json({ error: `Provider "${providerId}" not found — pass baseUrl to create it` }, 404)
+  }
+  if (store?.models.some(m => m.id === modelId)) {
     return c.json({ error: `Model "${modelId}" already exists in provider "${providerId}"` }, 409)
   }
   try {
     addProvider(providerId, {
-      baseUrl: store.baseUrl,
-      apiKey: store.apiKey,
-      api: store.api,
-      displayName: store.displayName,
-      ...(store.icon ? { icon: store.icon } : {}),
-      models: [...store.models, { id: modelId, name: displayName, input: ['tts'], url }],
+      baseUrl: store?.baseUrl ?? baseUrl,
+      apiKey: store?.apiKey ?? apiKey ?? '',
+      api: store?.api ?? api ?? 'openai_chat',
+      ...(store?.displayName ? { displayName: store.displayName } : {}),
+      ...(store?.icon ? { icon: store.icon } : {}),
+      models: [...(store?.models ?? []), { id: modelId, name: displayName, input: ['tts'], url }],
     })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 409)

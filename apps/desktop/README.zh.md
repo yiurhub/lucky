@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-桌面应用是一层包住 Lucky **web 应用**的 Electron 外壳。这层外壳刻意做薄、自己不持有任何 UI、也不开端口：它在自带的 Node 上拉起 **web 头**（于是它连的后端就是浏览器在那个 URL 上够到的同一个实例 —— 一个实例、一个地址）、把该应用的构建产物经 `lucky-app://` 协议发给每个窗口（一个外壳自己拥有的 standard + secure origin）、并拥有 OS 层那一半 —— 窗口控制（拖动、缩放、置顶、穿透）、原生对话框、离线识别器、气泡浮层，以及 dsh agents 视图。窗口**渲染**的一切都在 `apps/web` 与 `packages/client/*`，后端**做**的一切都在应用包里。
+桌面应用是一层包住 Lucky **web 应用**的 Electron 外壳。这层外壳刻意做薄、自己不持有任何 UI、也不开端口：它在自带的 Node 上拉起 **web 头**（于是它连的后端就是浏览器在那个 URL 上够到的同一个实例 —— 一个实例、一个地址），经 IPC 通道说 dsh 的 desktop-host 生命周期 —— 就绪与致命启动失败作为事件上报、关停 → shutdown-complete 交互、以及更新交接的任务锁 —— 把该应用的构建产物经 `lucky-app://` 协议发给每个窗口（一个外壳自己拥有的 standard + secure origin）、并拥有 OS 层那一半 —— 窗口控制（拖动、缩放、置顶、穿透）、原生对话框、离线识别器、气泡浮层，以及 dsh agents 视图。窗口**渲染**的一切都在 `apps/web` 与 `packages/client/*`，后端**做**的一切都在应用包里。
 
 这个自定义协议就是 dsh desktop 用来替代 `file://` 的东西：一个应用自己拥有的 standard + secure origin，于是窗口的 storage 与 CSP 属于应用，而不是属于一个 `file://` 文档。`src/web-document.ts:appUrl` 是构造窗口 URL 的唯一位置 —— 默认是 `lucky-app://app/…`（除非 `ELECTRON_RENDERER_URL` 把它指向某个 vite server）—— 而那份文档就是后端所提供的那**同一份** `dist/`（随 backend closure 一起 stage，因此只有一份）。两个 origin 都用绝对 URL 访问 API，所以这里不需要任何转发。agents 窗口不是一个页面：它是一个 `WebContentsView`，导航到内嵌 dsh host 自己的 URL，并注入 dsh 的 token 样式表。
 
@@ -50,7 +50,7 @@ pnpm --filter lucky-live2d package    # 主机自身的目标，不跑根构建
 ## Known limitations
 
 - **macOS 签名与公证没有实现。** `electron-builder.config.mjs` 声明了 mac 目标及其图标，但没有 keychain 设置、没有双通道公证、也没有验签步骤。
-- **自动更新由 feed 驱动。** 打包后的外壳在启动时按 builder 配置声明的 feed 武装 `electron-updater`，检查、下载，并在下次退出时安装；`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），永远无法自我更新。
+- **自动更新由 feed 驱动。** 打包后的外壳在启动时按 builder 配置声明的 feed 武装 `electron-updater`，检查、下载；下次退出时经协调器带门禁的交接安装已就绪的版本 —— 先锁住请求准入、优雅停掉后端，停止不整洁就拒绝本次安装，绝不与可能仍在写入的宿主赛跑。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），永远无法自我更新。
 - **Windows 签名只接了环境驱动的那条路。** unsigned 路径已接好（`package:win:x64:unsigned` 剥掉 `CSC_*` 并关闭身份自动发现）；证书那条路没接。
 - **没有测试。** 外壳靠实跑覆盖；窗口注册表与 IPC 面没有测试套件。
 

@@ -27,8 +27,8 @@ import { registerFlyoutIpc } from './flyout.js'
 import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
 import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
-import { startBundledBackend, stopBundledBackend, waitForBackend } from './backend.js'
-import { autoUpdateAvailable, startAutoUpdate } from './update.js'
+import { startBundledBackend, stopBundledBackend, backendHost } from './backend.js'
+import { autoUpdateAvailable, installPreparedUpdate, preparedUpdateVersion, startAutoUpdate } from './update.js'
 import {
   startVoice,
   feedVoice,
@@ -1213,9 +1213,9 @@ app
     // The backend comes up before any window does: an install shape that owns
     // its backend must not paint a UI against nothing. A backend already
     // serving this address (a user-run `lucky serve`, or `pnpm dev`'s server)
-    // is adopted rather than duplicated.
+    // is adopted rather than duplicated. A spawned backend reports readiness
+    // over its IPC channel; an adopted or external one is polled.
     await startBundledBackend(settings.apiBaseUrl)
-    await waitForBackend(settings.apiBaseUrl)
     // The desktop's remembered session is restored as the backend's active
     // one. That flag is the single authority every window follows, but it is
     // in-memory and starts empty — nothing replayed this file's copy, so a
@@ -1280,10 +1280,11 @@ app
     setTimeout(() => warmupWindow('agents'), 2800)
 
     // Auto-update last: a packaged app checks the feed once the windows are up,
-    // downloads in the background, and installs on the next quit. A source run
-    // has no feed and no prepared package, so the loop never starts.
+    // downloads in the background, and the next quit installs it through the
+    // coordinator's gated handoff. A source run has no feed and no prepared
+    // package, so the loop never starts.
     if (autoUpdateAvailable()) {
-      stopAutoUpdate = startAutoUpdate(settings.apiBaseUrl)
+      stopAutoUpdate = startAutoUpdate()
       log.info('auto-update armed')
     }
   })
@@ -1294,24 +1295,61 @@ app
     log.error({ err: e }, 'app init failed')
   })
 
-let backendStopped = false
+/** Guards the quit handoff: `quitHandoff` holds a second quit request off
+ *  while the teardown runs, `quitAllowed` opens the gate once the backend is
+ *  down or the installer has taken the quit. */
+let quitHandoff = false
+let quitAllowed = false
 app.on('before-quit', (e) => {
   // Let hideOnClose windows die instead of re-hiding — without this a hidden
   // console/agents window would keep the process alive and the app would hang.
   markAppQuitting()
-  // The backend gets a chance to put itself away FIRST: its embedded dsh host
-  // binds a port of its own, and a killed process leaves it held for the next
-  // launch. Deferred once — the quit is re-issued below after it settles.
-  if (!backendStopped) {
-    e.preventDefault()
-    void stopBundledBackend(settings.apiBaseUrl).finally(() => {
-      backendStopped = true
-      app.quit()
-    })
-  }
-  // A prepared package installs during this quit; the disposer only detaches
-  // listeners, so it must not run before the installer has been handed off.
-  stopAutoUpdate?.()
+  if (quitAllowed) return
+  e.preventDefault()
+  if (quitHandoff) return
+  quitHandoff = true
+  void (async () => {
+    // What quitting now interrupts, as a log fact: dsh answers the same
+    // question for its quit-confirmation dialog, which this shell does not have.
+    const host = backendHost()
+    if (host !== undefined) {
+      try {
+        const inspection = await host.inspectQuit()
+        log.info(`quit inspection: activeTasks=${String(inspection.activeTasks)} scheduledTasks=${String(inspection.scheduledTasks)}`)
+      } catch (error) {
+        log.warn(`quit inspection unavailable: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    // A staged update rides this quit through the coordinator's own handoff: it
+    // locks request admission and stops the backend gracefully first, and
+    // refuses installation when that stop was not clean — the update then waits
+    // for the next quit rather than racing a host that may still be writing.
+    const version = preparedUpdateVersion()
+    if (version !== undefined) {
+      const state = await installPreparedUpdate(version).catch((error: unknown) => {
+        log.warn(`update install failed: ${error instanceof Error ? error.message : String(error)}`)
+        return undefined
+      })
+      if (state?.phase === 'installing') {
+        // quitAndInstall owns the quit from here: silent install, and the app
+        // stays closed — the user asked to quit, so it is not relaunched.
+        stopAutoUpdate?.()
+        quitAllowed = true
+        app.quit()
+        return
+      }
+      log.warn('update not installed this quit — quitting without it')
+    }
+    // The backend gets a chance to put itself away FIRST: its embedded dsh host
+    // binds a port of its own, and a killed process leaves it held for the next
+    // launch. Deferred once — the quit is re-issued after it settles.
+    await stopBundledBackend()
+    // The disposer only detaches listeners, so it must not run before the
+    // installer has been handed off (it has not been, on this path).
+    stopAutoUpdate?.()
+    quitAllowed = true
+    app.quit()
+  })()
 })
 
 app.on('window-all-closed', () => {

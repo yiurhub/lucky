@@ -410,6 +410,11 @@
   color: var(--dsw-alias-label-primary);
   letter-spacing: -0.005em;
 }
+/* The idle-motion picker is the one multi-select in this pane: give its box
+   the pane's field height here rather than in the shared trigger rule, which
+   every other multi-select (provider INPUT/OUTPUT…) also wears. */
+.psn-idle-picker :global(.ui-dropdown-trigger.is-multi) { min-height: 36px; }
+
 .psn-pane-hint {
   margin: 0;
   font-size: 11px;

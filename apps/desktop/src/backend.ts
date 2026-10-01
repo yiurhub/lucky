@@ -2,38 +2,55 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import type {
+  DesktopHostEvent,
+  DesktopHostQuitInspection,
+} from '@lucky/contracts/host.js'
 import { scope } from './log.js'
+
+/** The backend child, shell side (dsh desktop's `host-process`): the web head
+ *  is spawned with an IPC channel and speaks the lifecycle protocol in
+ *  `@lucky/contracts/host.js` — readiness and fatal failures arrive as events
+ *  instead of being polled, teardown is a shutdown → shutdown-complete
+ *  exchange with a kill escalation, and the update handoff can lock request
+ *  admission and inspect live work through the same channel.
+ *
+ *  An adopted backend (a `lucky serve` the user started) or an external one
+ *  (`LUCKY_BACKEND_URL`) has no channel: readiness is polled over HTTP and the
+ *  process is never locked or stopped — it is not ours. */
 
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
 const log = scope('backend')
 
-let child: ChildProcess | undefined
-/** Set while the app is tearing down — an exit then is expected, not a crash. */
-let stopping = false
-/** Consecutive respawns since the backend last stayed up; capped so a backend
- *  that cannot start does not spawn forever. */
-let respawns = 0
-let respawnTimer: NodeJS.Timeout | undefined
-
 /** Budget for the adopt-probe. On the boot path, so it stays short — a backend
  *  that misses it is either absent or about to be spawned anyway. */
 const PROBE_TIMEOUT_MS = 800
 
-/** Readiness poll while the backend binds and boots. */
+/** Readiness poll for a backend we did not spawn (adopted / external). */
 const READY_POLL_INTERVAL_MS = 300
 const READY_TIMEOUT_MS = 30_000
-/** How long the shutdown ask may take, and how long its answer may take —
- *  both bounded so a wedged backend still gets killed instead of holding the
- *  quit open. */
-const SHUTDOWN_ASK_MS = 1_500
-const SHUTDOWN_WAIT_MS = 3_000
+
+/** Control-request deadlines — the backend answers over IPC or not at all. */
+const CONTROL_UPDATE_MS = 10_000
+const CONTROL_QUIT_MS = 2_000
+
+/** Teardown escalation: ask, then SIGTERM, then SIGKILL, each bounded so a
+ *  wedged backend still exits and the quit is not held open. */
+const SHUTDOWN_GRACE_MS = 10_000
+const SHUTDOWN_TERM_MS = 5_000
+const SHUTDOWN_KILL_MS = 5_000
 
 /** Respawn policy: this many attempts, doubling from the base, and a run this
  *  long counts as recovered (the counter resets). */
 const MAX_RESPAWNS = 5
 const RESPAWN_BASE_MS = 1_000
 const RESPAWN_STABLE_MS = 30_000
+
+/** The backend exited, but its teardown did not complete gracefully. The
+ *  update handoff refuses installation after one — an install racing a host
+ *  that may still hold its port or its writes is worse than no install. */
+export class BackendHostUncleanExitError extends Error {}
 
 /** True when something already answers the health route — a `lucky serve` the
  *  user started, or another client's backend. */
@@ -51,7 +68,8 @@ async function backendIsUp(baseUrl: string): Promise<boolean> {
  *  phases settle — so liveness alone opens the windows onto a backend whose
  *  session fold does not exist yet, and the panels that mount with them read
  *  404s, 503s and refused connections. The renderer's own health dot draws the
- *  same line: `agent: 'ready'` is what it calls live. */
+ *  same line: `agent: 'ready'` is what it calls live. Only the polled shapes
+ *  need this: a spawned backend reports readiness over IPC. */
 async function backendIsReady(baseUrl: string): Promise<boolean> {
   try {
     const res = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
@@ -60,6 +78,17 @@ async function backendIsReady(baseUrl: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** Poll until a backend we did not spawn is ready. Bounded: one that never
+ *  gets there delays the first window rather than hanging the boot. */
+async function pollBackendReady(baseUrl: string): Promise<void> {
+  const deadline = Date.now() + READY_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    if (await backendIsReady(baseUrl)) return
+    await new Promise(resolve => setTimeout(resolve, READY_POLL_INTERVAL_MS))
+  }
+  log.warn(`backend not ready after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
 }
 
 /** The backend entry by install shape: the staged runtime tree when packaged,
@@ -97,27 +126,317 @@ function resolveNodeBinary(): string {
   return 'node'
 }
 
-/** Bring the backend up unless one is already serving `baseUrl`. The bundled
- *  copy runs on the resolved Node; dev runs the server package through tsx on
- *  the same binary. An adopted backend is never ours to kill, so
- *  `stopBundledBackend` only ever sees what we spawned. `LUCKY_BACKEND_URL`
- *  means the user runs the backend themselves — no probe, no spawn, no
- *  supervision. A spawned backend that dies is respawned (bounded), so a dead
- *  backend — including one dsh's fail-loud took down — is not the end of the
- *  session.
- *
- *  The head it spawns is the web one: the desktop is a shell around that same
- *  application, so there is one instance and one address — a browser tab at the
- *  web head's URL is the very backend these windows talk to. */
+/** True within `milliseconds`, resolving a promise that may never settle. */
+async function exitsWithin(exit: Promise<void>, milliseconds: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<false>((resolve) => {
+    timer = setTimeout(() => { resolve(false) }, milliseconds)
+    timer.unref()
+  })
+  try {
+    return await Promise.race([exit.then(() => true), timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+/** One record per line: a chunk boundary is a pipe buffer, not something the
+ *  backend decided — a chunk holding several of its writes logged as a single
+ *  entry, which left the prefix on the first line and nothing on the rest.
+ *  The tail a stream ends mid-line (a stack trace's last line, a message with
+ *  no newline) is flushed on exit rather than dropped. */
+function lines(write: (line: string) => void): { data: (chunk: Buffer) => void; flush: () => void } {
+  let carry = ''
+  const emit = (line: string): void => {
+    if (line.trim() !== '') write(line.trimEnd())
+  }
+  return {
+    data: (chunk: Buffer): void => {
+      const parts = (carry + chunk.toString()).split('\n')
+      carry = parts.pop() ?? ''
+      for (const line of parts) emit(line)
+    },
+    flush: (): void => {
+      emit(carry)
+      carry = ''
+    },
+  }
+}
+
+function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
+  if (typeof message !== 'object' || message === null || !('type' in message)) return false
+  const candidate = message as Record<string, unknown>
+  switch (candidate.type) {
+    case 'ready':
+      return typeof candidate.url === 'string'
+    case 'fatal':
+      return typeof candidate.message === 'string'
+        && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
+    case 'shutdown-complete':
+      return true
+    case 'update-tasks':
+      return Number.isSafeInteger(candidate.requestId) && typeof candidate.active === 'boolean'
+        && (candidate.error === undefined || typeof candidate.error === 'string')
+    case 'quit-inspection':
+      return Number.isSafeInteger(candidate.requestId) && typeof candidate.activeTasks === 'boolean'
+        && typeof candidate.scheduledTasks === 'boolean'
+        && (candidate.error === undefined || typeof candidate.error === 'string')
+    default:
+      return false
+  }
+}
+
+/** One backend child the shell owns — spawned, supervised, and stopable. */
+class BackendHost {
+  private child: ChildProcess | undefined
+  private stopping = false
+  private shutdownCompleted = false
+  private readySettled = false
+  private readyResolve!: (url: string) => void
+  private readyReject!: (error: Error) => void
+  private readonly ready = new Promise<string>((resolve, reject) => {
+    this.readyResolve = resolve
+    this.readyReject = reject
+  })
+  private exitPromise: Promise<void> | undefined
+  private nextControlId = 1
+  private readonly controls = new Map<number, {
+    resolve: (event: DesktopHostEvent) => void
+    reject: (error: Error) => void
+  }>()
+  private respawns = 0
+  private respawnTimer: NodeJS.Timeout | undefined
+
+  constructor(private readonly plan: { entry: string; cwd: string; nodeFlags: string[] }) {}
+
+  /**
+   * Spawn and await the first readiness report; a timeout proceeds (the
+   * windows open regardless — a slow backend delays them, it does not block
+   * the boot).
+   */
+  async start(): Promise<void> {
+    this.spawn()
+    const settled = await Promise.race([
+      this.ready.then(
+        () => true,
+        (error: unknown) => {
+          log.warn(`backend failed to boot: ${error instanceof Error ? error.message : String(error)}`)
+          return true
+        },
+      ),
+      new Promise<false>((resolve) => {
+        const timer = setTimeout(() => { resolve(false) }, READY_TIMEOUT_MS)
+        timer.unref()
+      }),
+    ])
+    if (!settled) log.warn(`backend not ready after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
+  }
+
+  /**
+   * Inspect active work, lock request admission for an update handoff (refuse
+   * new requests, drain the admitted ones), or recover the lock.
+   */
+  async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
+    const response = await this.control({ type: 'update-tasks', action }, CONTROL_UPDATE_MS,
+      'desktop update: task inspection timed out')
+    if (response.type !== 'update-tasks') {
+      throw new Error('desktop update: backend answered with a different control response')
+    }
+    return response.active
+  }
+
+  /**
+   * Ask what quitting now would interrupt.
+   * @returns Active tasks and armed scheduled reminders; rejects when the
+   *   backend is unavailable or misses the deadline, and the shell treats an
+   *   unknown state as interruptible work.
+   */
+  async inspectQuit(): Promise<DesktopHostQuitInspection> {
+    const response = await this.control({ type: 'quit-inspection' }, CONTROL_QUIT_MS,
+      'desktop quit: inspection timed out')
+    if (response.type !== 'quit-inspection') {
+      throw new Error('desktop quit: backend answered with a different control response')
+    }
+    return response
+  }
+
+  /**
+   * Request teardown and await child exit, escalating termination when needed.
+   * @param requireGraceful - Reject the update handoff after forced termination
+   *   or an unacknowledged shutdown; other callers do not care how it ended.
+   * @throws BackendHostUncleanExitError under `requireGraceful` when exit came
+   *   without the shutdown-complete acknowledgement or before the graceful
+   *   deadline; a plain Error when even SIGKILL did not release the process.
+   */
+  async stop(requireGraceful = false): Promise<void> {
+    this.stopping = true
+    if (this.respawnTimer) clearTimeout(this.respawnTimer)
+    this.respawnTimer = undefined
+    const child = this.child
+    if (child === undefined) return
+    if (child.connected) {
+      const asked = { type: 'shutdown' } as const
+      child.send(asked, (error) => { if (error !== null) log.warn(`shutdown ask failed: ${String(error)}`) })
+    }
+    const exited = this.exitPromise ?? Promise.resolve()
+    const graceful = await exitsWithin(exited, SHUTDOWN_GRACE_MS)
+    if (!graceful) child.kill('SIGTERM')
+    if (!await exitsWithin(exited, SHUTDOWN_TERM_MS)) {
+      child.kill('SIGKILL')
+      if (!await exitsWithin(exited, SHUTDOWN_KILL_MS)) {
+        throw new Error('desktop: backend did not exit after SIGKILL')
+      }
+    }
+    this.child = undefined
+    if (requireGraceful && (!graceful || child.exitCode !== 0 || !this.shutdownCompleted)) {
+      throw new BackendHostUncleanExitError(
+        `backend did not complete graceful teardown (exit ${String(child.exitCode)}, `
+        + `shutdown acknowledged ${String(this.shutdownCompleted)}, graceful deadline exceeded ${String(!graceful)})`,
+      )
+    }
+  }
+
+  private spawn(): void {
+    const node = resolveNodeBinary()
+    // The web head, not the API-only one: this desktop is a shell around the
+    // same application, so the backend it starts is the one a browser reaches at
+    // the web head's URL — one instance, one address, one set of state. It opens
+    // no browser of its own (`--no-open`); the shell is the surface here. The
+    // IPC stdio is the lifecycle channel.
+    const spawned = spawn(node, [...this.plan.nodeFlags, this.plan.entry, 'web', '--no-open'], {
+      cwd: this.plan.cwd,
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    })
+    this.child = spawned
+    this.exitPromise = new Promise<void>((resolve) => { spawned.once('close', () => { resolve() }) })
+    const out = lines((line) => { log.info(line) })
+    const err = lines((line) => { log.warn(line) })
+    spawned.stdout?.on('data', out.data)
+    spawned.stderr?.on('data', err.data)
+    spawned.on('message', (message: unknown) => { this.onMessage(message) })
+    spawned.on('error', (e) => {
+      if (this.child === spawned) this.child = undefined
+      log.warn(`backend failed to start on "${node}": ${String(e)} — install Node 22+ or set LUCKY_NODE`)
+      this.fail(e)
+    })
+    // A run that reaches this age is a working backend, so the next crash starts
+    // from a fresh budget rather than a lifetime tally.
+    const stable = setTimeout(() => {
+      this.respawns = 0
+    }, RESPAWN_STABLE_MS)
+    stable.unref()
+    spawned.once('close', (code) => {
+      out.flush()
+      err.flush()
+      clearTimeout(stable)
+      if (this.child === spawned) this.child = undefined
+      // An exit we caused is not a failure, and the quit path has no logger
+      // left to say so: pino's transport worker is already ending, and a write
+      // against it throws "the worker is ending" straight into the main process.
+      if (this.stopping) return
+      log.warn(`backend exited with code ${code}`)
+      this.fail(new Error(`backend exited with code ${String(code)}`))
+      if (this.respawns >= MAX_RESPAWNS) {
+        log.error(`backend exited ${this.respawns} times without staying up — giving up`)
+        return
+      }
+      const delay = RESPAWN_BASE_MS * 2 ** this.respawns
+      this.respawns += 1
+      log.warn(`respawning backend in ${delay}ms (attempt ${this.respawns}/${MAX_RESPAWNS})`)
+      this.respawnTimer = setTimeout(() => { this.spawn() }, delay)
+    })
+    log.info(`backend spawned on ${node} pid=${spawned.pid} from ${this.plan.entry}`)
+  }
+
+  private onMessage(message: unknown): void {
+    if (!isDesktopHostEvent(message)) {
+      log.warn('backend sent an invalid IPC event')
+      return
+    }
+    if (message.type === 'ready') {
+      log.info(`backend ready at ${message.url}`)
+      if (!this.readySettled) {
+        this.readySettled = true
+        this.readyResolve(message.url)
+      }
+      return
+    }
+    if (message.type === 'fatal') {
+      const diagnostic = message.diagnostic === undefined ? '' : `\n${message.diagnostic}`
+      log.error(`backend fatal: ${message.message}${diagnostic}`)
+      this.fail(new Error(message.message))
+      return
+    }
+    if (message.type === 'shutdown-complete') {
+      if (this.stopping) this.shutdownCompleted = true
+      else log.warn('backend acknowledged an unrequested shutdown')
+      return
+    }
+    const request = this.controls.get(message.requestId)
+    if (request === undefined) return
+    this.controls.delete(message.requestId)
+    if (message.error === undefined) request.resolve(message)
+    else request.reject(new Error(message.error))
+  }
+
+  private async control(
+    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' },
+    deadlineMs: number,
+    deadlineMessage: string,
+  ): Promise<DesktopHostEvent> {
+    const child = this.child
+    if (child === undefined || !child.connected || this.stopping) {
+      throw new Error(`${request.type === 'update-tasks' ? 'desktop update' : 'desktop quit'}: backend is unavailable`)
+    }
+    const requestId = this.nextControlId++
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await new Promise<DesktopHostEvent>((resolve, reject) => {
+        this.controls.set(requestId, { resolve, reject })
+        timer = setTimeout(() => { reject(new Error(deadlineMessage)) }, deadlineMs)
+        child.send({ ...request, requestId }, (error) => { if (error !== null) reject(error) })
+      })
+    } finally {
+      clearTimeout(timer)
+      this.controls.delete(requestId)
+    }
+  }
+
+  /** Settle the pending readiness and controls after a failure; a later
+   *  respawn reports its own readiness in the log only. */
+  private fail(error: Error): void {
+    if (!this.readySettled) {
+      this.readySettled = true
+      this.readyReject(error)
+    }
+    for (const request of this.controls.values()) request.reject(error)
+    this.controls.clear()
+  }
+}
+
+let host: BackendHost | undefined
+
+/** The backend child this shell owns, when it spawned one; undefined while an
+ *  adopted or external backend serves the address. */
+export function backendHost(): BackendHost | undefined {
+  return host
+}
+
+/** Bring the backend up unless one is already serving `baseUrl`, then wait
+ *  until it is ready (IPC for a spawned child, an HTTP poll otherwise). An
+ *  adopted backend is never ours to kill, so `stopBundledBackend` only ever
+ *  sees what we spawned. `LUCKY_BACKEND_URL` means the user runs the backend
+ *  themselves — no probe, no spawn, no supervision. */
 export async function startBundledBackend(baseUrl: string): Promise<void> {
-  stopping = false
-  respawns = 0
   if (process.env.LUCKY_BACKEND_URL) {
     log.info('LUCKY_BACKEND_URL set — running against an external backend')
+    await pollBackendReady(baseUrl)
     return
   }
   if (await backendIsUp(baseUrl)) {
     log.info(`backend already serving ${baseUrl} — adopting it`)
+    await pollBackendReady(baseUrl)
     return
   }
   const plan = backendEntry()
@@ -125,121 +444,19 @@ export async function startBundledBackend(baseUrl: string): Promise<void> {
     log.warn('no backend entry found — the app will start without one')
     return
   }
-  spawnBackend(plan)
+  host = new BackendHost(plan)
+  await host.start()
 }
 
-/** Spawn the backend and wire its supervision. */
-function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] }): void {
-  const node = resolveNodeBinary()
-  // The web head, not the API-only one: this desktop is a shell around the
-  // same application, so the backend it starts is the one a browser reaches at
-  // the web head's URL — one instance, one address, one set of state. It opens
-  // no browser of its own (`--no-open`); the shell is the surface here.
-  const spawned = spawn(node, [...plan.nodeFlags, plan.entry, 'web', '--no-open'], {
-    cwd: plan.cwd,
-    env: process.env,
-    // The backend's own output is the only account of why it dies, and a
-    // packaged app has no console to print it on — pipe it into this log.
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  child = spawned
-  // One record per line: a chunk boundary is a pipe buffer, not something the
-  // backend decided — a chunk holding several of its writes logged as a single
-  // entry, which left the prefix on the first line and nothing on the rest.
-  // The tail a stream ends mid-line (a stack trace's last line, a message with
-  // no newline) is flushed on exit rather than dropped.
-  const lines = (write: (line: string) => void): { data: (chunk: Buffer) => void; flush: () => void } => {
-    let carry = ''
-    const emit = (line: string): void => {
-      if (line.trim() !== '') write(line.trimEnd())
-    }
-    return {
-      data: (chunk: Buffer): void => {
-        const parts = (carry + chunk.toString()).split('\n')
-        carry = parts.pop() ?? ''
-        for (const line of parts) emit(line)
-      },
-      flush: (): void => {
-        emit(carry)
-        carry = ''
-      },
-    }
-  }
-  const out = lines((line) => { log.info(line) })
-  const err = lines((line) => { log.warn(line) })
-  spawned.stdout.on('data', out.data)
-  spawned.stderr.on('data', err.data)
-  spawned.on('error', (e) => {
-    child = undefined
-    log.warn(`backend failed to start on "${node}": ${String(e)} — install Node 22+ or set LUCKY_NODE`)
-  })
-  // A run that reaches this age is a working backend, so the next crash starts
-  // from a fresh budget rather than a lifetime tally.
-  const stable = setTimeout(() => {
-    respawns = 0
-  }, RESPAWN_STABLE_MS)
-  stable.unref()
-  spawned.on('exit', (code) => {
-    out.flush()
-    err.flush()
-    clearTimeout(stable)
-    if (child === spawned) child = undefined
-    // An exit we caused is not a failure, and the quit path has no logger
-    // left to say so: pino's transport worker is already ending, and a write
-    // against it throws "the worker is ending" straight into the main process.
-    if (stopping) return
-    log.warn(`backend exited with code ${code}`)
-    if (respawns >= MAX_RESPAWNS) {
-      log.error(`backend exited ${respawns} times without staying up — giving up`)
-      return
-    }
-    const delay = RESPAWN_BASE_MS * 2 ** respawns
-    respawns += 1
-    log.warn(`respawning backend in ${delay}ms (attempt ${respawns}/${MAX_RESPAWNS})`)
-    respawnTimer = setTimeout(() => { spawnBackend(plan) }, delay)
-  })
-  log.info(`backend spawned on ${node} pid=${spawned.pid} from ${plan.entry}`)
-}
-
-export async function stopBundledBackend(baseUrl: string): Promise<void> {
-  stopping = true
-  if (respawnTimer) clearTimeout(respawnTimer)
-  respawnTimer = undefined
-  const ending = child
-  if (!ending) return
-  child = undefined
-  // Ask it to shut down before killing it. On Windows `child.kill()` is an
-  // immediate TerminateProcess — the process never runs a handler — so its
-  // embedded dsh host is left bound, and the NEXT launch fails its dsh phase
-  // on EADDRINUSE and exits 1 (`no degraded mode`), which reads as "the
-  // desktop won't start". The route runs the same shutdown a SIGTERM would.
-  try {
-    await fetch(`${baseUrl}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(SHUTDOWN_ASK_MS) })
-  } catch {
-    /* already gone, or an older backend without the route — kill it below */
-  }
-  const exited = await Promise.race([
-    new Promise<boolean>((resolve) => { ending.once('exit', () => { resolve(true) }) }),
-    new Promise<boolean>((resolve) => { setTimeout(() => { resolve(false) }, SHUTDOWN_WAIT_MS) }),
-  ])
-  if (!exited) {
-    // Nothing this child does on its way out is ours to report — detaching
-    // first keeps the kill from racing the logger's own teardown (see the
-    // exit handler).
-    ending.removeAllListeners()
-    ending.kill()
-  }
-}
-
-/** Poll until the backend is ready — bound, and past the phases whose absence
- *  the windows' first reads would report as errors. Bounded: a backend that
- *  never gets there delays the first window rather than hanging the boot. */
-export async function waitForBackend(baseUrl: string): Promise<boolean> {
-  const deadline = Date.now() + READY_TIMEOUT_MS
-  while (Date.now() < deadline) {
-    if (await backendIsReady(baseUrl)) return true
-    await new Promise(resolve => setTimeout(resolve, READY_POLL_INTERVAL_MS))
-  }
-  log.warn(`backend not ready after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
-  return false
+/**
+ * Stop the backend this shell spawned; a no-op for an adopted or external one.
+ * @param requireGraceful - Reject after a forced termination or an
+ *   unacknowledged shutdown instead of reporting a clean stop (the update
+ *   handoff refuses installation on it).
+ */
+export async function stopBundledBackend(requireGraceful = false): Promise<void> {
+  const ending = host
+  if (ending === undefined) return
+  host = undefined
+  await ending.stop(requireGraceful)
 }

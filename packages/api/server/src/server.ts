@@ -1,7 +1,6 @@
 import { Server as HttpServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { serve as honoServe } from '@hono/node-server'
-import { getConnInfo } from '@hono/node-server/conninfo'
 import { Scalar } from '@scalar/hono-api-reference'
 import { Hono } from 'hono'
 import { faviconPath } from '@lucky/assets'
@@ -21,6 +20,7 @@ import { openaiRouter } from './routes/openai/index.js'
 import webRouter, { openDefaultBrowser } from './routes/core/web.js'
 import { attachEventsWebSocket } from './ws-events.js'
 import { watchWebBuild } from './web-build-watch.js'
+import { installDesktopChannel, sendShutdownComplete } from './desktop-channel.js'
 import { initTTS } from '@lucky/tts'
 import { cleanupMcpClients } from '@lucky/mcp/index.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -72,18 +72,12 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
 
   /** The one shutdown path. A signal reaches it on a POSIX host; on Windows a
    *  parent's `child.kill()` is an immediate TerminateProcess that no handler
-   *  ever sees, so the desktop calls it over HTTP instead (`POST /shutdown`) —
-   *  otherwise the process dies with its embedded dsh host still bound, and the
-   *  NEXT launch fails its dsh phase on EADDRINUSE and exits 1.
-   *
-   *  Registered HERE, before the web head mounts this app: Hono copies the
-   *  routes a router has at `route()` time, so a route added after that mount
-   *  exists on the API port alone — and the desktop asks for shutdown on
-   *  whichever base URL it was handed, which for an install that stored the web
-   *  head's is that port. A 404 there is not a throw, so the shell would fall
-   *  back to killing the child and orphan the host port. */
+   *  ever sees, so the desktop asks over the IPC channel instead
+   *  (`desktop-channel.ts`) — otherwise the process dies with its embedded dsh
+   *  host still bound, and the NEXT launch fails its dsh phase on EADDRINUSE
+   *  and exits 1. */
   // The keep-alive the shutdown path releases, created HERE rather than after
-  // the listeners bind: a signal or an HTTP shutdown that lands while the
+  // the listeners bind: a signal or an IPC shutdown that lands while the
   // second listener is still coming up must still be able to end the process.
   // With the resolver assigned later, that early shutdown released nothing and
   // the process then sat on a promise nobody could resolve, ignoring every
@@ -91,7 +85,12 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // before that simply has no listener to drain.
   const live: { api?: HttpServer; release: () => void } = { release: () => {} }
   const keepAlive = new Promise<void>((resolve) => { live.release = resolve })
+  let shuttingDown = false
   const shutdown = async (signal: string): Promise<void> => {
+    // One teardown per process: a signal racing the desktop's IPC shutdown
+    // must not run stopDshHost (or the drain) twice.
+    if (shuttingDown) return
+    shuttingDown = true
     // Node registers a default SIGINT/SIGTERM handler that calls
     // process.exit(130). Strip it BEFORE installing ours so the exit code stays
     // 0 (set explicitly below) instead of being raced by Node's listener.
@@ -109,20 +108,17 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     } catch (e) {
       logger('serve').warn({ err: errorMessage(e) }, 'stopDshHost failed')
     }
+    // The shell's shutdown is answered before the process ends — its update
+    // handoff holds installation until this acknowledgement arrives.
+    await sendShutdownComplete()
     live.release()
   }
-  app.post('/shutdown', (c) => {
-    // The API listens on every interface (the gateway's webhooks reach it
-    // over the network) and carries no authentication, so
-    // the one route that acts on the PROCESS is the one route that asks where
-    // the request came from: only the machine itself may end it. The desktop
-    // calls this on `http://127.0.0.1:<port>`, which is a loopback peer.
-    const peer = getConnInfo(c).remote.address ?? ''
-    if (!/^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(peer)) {
-      return c.json({ error: 'shutdown is local-only' }, 403)
-    }
-    void shutdown('http')
-    return c.json({ ok: true })
+  // The desktop's side of the lifecycle: readiness, shutdown, the update-task
+  // lock. Installed before the listeners bind so a teardown that lands while
+  // they are still coming up still reaches `shutdown`.
+  installDesktopChannel({
+    shutdown,
+    url: options.web ? `http://127.0.0.1:${WEB_PORT}` : `http://127.0.0.1:${port}`,
   })
   process.on('SIGINT', () => {
     void shutdown('SIGINT')

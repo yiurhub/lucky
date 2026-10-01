@@ -45,20 +45,14 @@ interface BridgeTurnOptions {
   /** Every other attachment the platform sent, committed verbatim to the dsh
    *  attachment store so the turn reads them as file blocks. */
   files?: Array<{ data: Uint8Array; name?: string }>
-  /** The instance asked for dsh's unattended stance: the turn's session is
-   *  established under the `never` approval policy, so no approval is put to a
-   *  chat that cannot answer one. Absent leaves the session as dsh has it. */
-  unattended?: boolean
 }
 
 /** Drive one gateway turn (streaming consumption, same seam as the
  *  non-streaming chat branch) so a failed turn's error tips-frame surfaces as
  *  the reply instead of collapsing to an empty string. Permissions are dsh's
- *  own: the session runs under the preset dsh pinned at creation, unless the
- *  instance runs unattended (see {@link BridgeTurnOptions.unattended}). `chat:
- *  false` keeps the session off lucky's chat surface — a platform chat has no
- *  window to answer a park, so approval requests stay on dsh's answerer
- *  chain, which fails closed. */
+ *  own: the session runs under whatever preset dsh pinned at creation, and an
+ *  approval that comes up is relayed to the chat the turn came from
+ *  (parks.ts). `chat: false` keeps the session off lucky's window surface. */
 async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOptions): Promise<string> {
   const { invoke } = await import('@lucky/dsh-core/loop.js')
   try {
@@ -67,7 +61,6 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
       sessionId,
       streaming: true,
       chat: false,
-      unattended: opts.unattended,
       images: opts.images,
       files: opts.files,
     })) as AsyncGenerator<{ type: string; data: unknown }>

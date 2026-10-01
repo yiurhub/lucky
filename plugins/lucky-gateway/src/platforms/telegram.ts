@@ -96,6 +96,9 @@ export class TelegramAdapter implements BasePlatformAdapter {
    *  is replaced returns into a loop that is no longer the current one. */
   private pollToken = 0
   private replyToMode: 'off' | 'first' | 'all' = 'first'
+  /** Whether an inbound message lights the typing indicator — the switch the
+   *  console offers for the platforms whose adapter implements sendTyping. */
+  private typingEnabled = true
 
   constructor(instanceId: string) {
     this.platform = instanceId
@@ -110,6 +113,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
     this.token = token
     this.baseUrl = opts.config.extra.base_url as string | undefined
     this.replyToMode = opts.config.replyToMode
+    this.typingEnabled = opts.config.typingIndicator
     // Verify the token with getMe before starting the loop.
     try {
       const me = (await botApi(this.token, 'getMe', {}, this.baseUrl)) as { username?: string }
@@ -258,7 +262,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
       ...(attachments.length ? { attachments } : {}),
     }
     try {
-      await this.sendTyping(String(msg.chat.id))
+      if (this.typingEnabled) await this.sendTyping(String(msg.chat.id))
       const sink = streamSink(inbound)
       const reply = await dispatchInbound(inbound, sink.onDelta)
       if (reply) await deliverReply(inbound, reply, sink)

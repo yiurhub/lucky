@@ -19,6 +19,9 @@ export interface SessionReferenceCandidate {
 }
 
 export interface CommandDescriptor {
+  /** dsh definition identity (`CommandDefinitionId`) for first-party rows the
+   *  client owns a localized face for; absent for lucky's own commands. */
+  definitionId?: string
   name: string
   description: string
   input?: { hint?: string }

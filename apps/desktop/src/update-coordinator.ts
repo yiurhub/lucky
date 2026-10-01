@@ -49,14 +49,10 @@ export class DesktopUpdateCoordinator {
 
   /**
    * @param publish - Receives observable states for every Desktop window.
-   * @param beforeRestart - Releases what the shell owns (the backend it spawned) before the app quits to install.
+   * @param beforeRestart - Releases what the shell owns (locks admission, stops the backend it spawned) before the app quits to install.
    * @param updater - Process-owned Electron updater, replaceable at the test boundary.
    * @param enabled - Whether this process has a packaged update source.
    * @param currentVersion - Actual installed application version.
-   * @param installOnQuit - Whether a prepared package installs when the app exits.
-   *   dsh's dialog hands installation to an explicit confirmation and leaves this
-   *   off; a shell with no dialog — Lucky's — turns it on so the restart the user
-   *   performs anyway is the only one they see.
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
@@ -64,7 +60,6 @@ export class DesktopUpdateCoordinator {
     private readonly updater: AppUpdater = autoUpdater,
     private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
-    installOnQuit = false,
   ) {
     if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
@@ -75,7 +70,9 @@ export class DesktopUpdateCoordinator {
       )
     }
     this.updater.autoDownload = false
-    this.updater.autoInstallOnAppQuit = installOnQuit
+    // Installation is the shell's own quit handoff (`install()`, gated on the
+    // graceful stop), never electron-updater's implicit install-at-quit.
+    this.updater.autoInstallOnAppQuit = false
     this.updater.channel = 'nightly'
     this.updater.allowPrerelease = true
     // Selecting a channel can enable downgrade in electron-updater.
@@ -142,9 +139,11 @@ export class DesktopUpdateCoordinator {
       try {
         if (!await this.beforeRestart()) return this.setState({ phase: 'ready', version })
         this.assertLive()
-        // The first flag installs without showing the platform installer UI; the
-        // second forces the running app to be replaced rather than launched again.
-        this.updater.quitAndInstall(true, true)
+        // The first flag installs without showing the platform installer UI;
+        // the second stays off so the user-initiated quit this rides is not
+        // undone by a relaunch (dsh's dialog path forces it back on for its
+        // own "install and restart").
+        this.updater.quitAndInstall(true, false)
         return this.current
       } catch (error) {
         if (this.current.phase === 'error' && this.current.failedOperation === 'install') return this.current

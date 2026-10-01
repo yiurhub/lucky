@@ -188,6 +188,11 @@ export function createTtsEngine(body: {
   modelId: string
   displayName: string
   url: string
+  /** Creating a provider the store does not have yet: its address (and key /
+   *  protocol, when the provider needs one). */
+  baseUrl?: string
+  apiKey?: string
+  api?: string
   voice?: string
   stream?: 'pcm' | 'transcode'
   rate?: number

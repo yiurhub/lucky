@@ -1,4 +1,8 @@
 .provider-models {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 10px;
   min-width: 0;
 }
@@ -32,6 +36,131 @@
   outline: none;
   box-shadow: 0 0 0 3px var(--dsw-alias-state-business-tertiary);
 }
+/* Group header — quiet spec text over a hairline, the same voice the meta
+   strip uses: it names the capability without competing with the rows. */
+.provider-models-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.provider-models-head::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--dsw-alias-border-l1);
+}
+/* Which group of how many — the row of dots a stepper would need, said once. */
+.provider-models-count {
+  font-style: normal;
+  letter-spacing: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The card shows one capability at a time; the swapped-in rows rise a hair, so
+   the change reads as the list moving rather than the card flickering. */
+.provider-models-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  animation: provider-group-in 0.22s var(--ds-ease-in-out) both;
+}
+@keyframes provider-group-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* The card's lead column: the brand mark, and the capability stepper under it
+   — a vertical pair, so up/down reads as up/down. Revealed on card hover or
+   keyboard focus (opacity only: nothing shifts when they appear). */
+.provider-lead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+/* The chip's trailing margin spaces a horizontal row; in this column it would
+   hold the tile 6px off the stepper's centerline. */
+.provider-lead :global(.hit-card-icon) { margin-right: 0; }
+.provider-models-nav {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+/* Shown while the card is hovered, hidden the moment the pointer leaves; only
+   keyboard focus pins them, so a click's own focus does not keep them up. */
+:global(.hit-card):hover .provider-models-nav,
+.provider-models-nav:has(:focus-visible) { opacity: 1; }
+.provider-models-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* The icon chip's width and corner radius — the stepper is one more box in
+     the same column, sharing its centerline and its rounding. */
+  width: 40px;
+  height: 26px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition:
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.provider-models-nav-btn:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
+.provider-models-nav-btn.is-up > :global(svg) { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .provider-models-body { animation: none; }
+  .provider-models-nav { transition: none; }
+}
+
+/* A provider id the store does not have yet, typed into the engine editor:
+   the fields the create needs to bring that provider into being. */
+.tce-new-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.tce-new-provider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tce-new-provider-field > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+.tce-new-provider-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* A capability pill: the same shell the chat rows wear, with no dot, no
+   pointer and no hover — the only difference the eye needs. */
+.provider-model.is-static {
+  cursor: default;
+  color: var(--dsw-alias-label-tertiary);
+}
+.provider-model.is-static:hover { border-color: var(--dsw-alias-border-l2); color: var(--dsw-alias-label-tertiary); }
+
 .provider-model-dot {
   width: 6px;
   height: 6px;
@@ -222,10 +351,72 @@
 .tce-model:hover { border-color: var(--dsw-alias-border-l2); box-shadow: 0 2px 10px color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent); }
 .tce-model-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
 .tce-model-head-spacer { flex: 1; }
-.tce-model-head > :global(.ui-dropdown).is-block { flex: 0 0 260px; }
+
+/* The preset face of a tts model card: a way back on the left, the model's
+   name beside it, the template filling the card below. */
+.tce-model-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: 500 12px/1.4 var(--dsw-font-family);
+  cursor: pointer;
+  transition: color var(--ds-transition-duration) var(--ds-ease-in-out), border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.tce-model-back:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l1); }
+.tce-model-back-title {
+  font: 500 12px/1.4 var(--dsw-font-family);
+  color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.tce-model-back-status {
+  font: 11px/1.4 var(--ds-font-family-code);
+  color: var(--dsw-alias-label-tertiary);
+}
+.tce-model-back-status.is-err { color: var(--dsw-alias-state-error-primary); }
+
+/* A row that should take the card's height (the template editor). Its own
+   class, never `tce-model-row`: a module rule on a global class name makes the
+   A13 layer claim it, and every plain-string use elsewhere loses the global
+   styles. */
+.tce-preset-fill { flex: 1; min-height: 0; align-items: stretch; }
+
+/* The preset entry owns its row — a document's way in is never half a column. */
+.tce-preset-row { grid-column: 1 / -1; }
+
+/* Two control heights inside a model card: the head's own controls (kind
+   picker, remove / back) stand at 36px, everything the body's field slots
+   carry — text input, dropdown, button — lines up on 32px. Each rule is scoped
+   to its own row, so neither touches the other. Primitive classes are all
+   inside `:global(...)`: unwrapped, the module hashes the selector and it
+   silently stops matching the DOM's plain class. */
+.tce-model-head :global(.ui-dropdown-trigger),
+.tce-model-head > button {
+  height: 36px;
+  min-height: 36px;
+}
+.tce-model :global(.ui-field-control) input,
+.tce-model :global(.ui-field-control) > button,
+.tce-model :global(.ui-field-control) :global(.ui-dropdown-trigger) {
+  height: 32px;
+  min-height: 32px;
+}
+/* The multi-select is a wrapping tag box, not a fixed control: same 32px
+   floor, and it keeps growing to its content. */
+.tce-model :global(.ui-field-control) :global(.ui-dropdown-trigger.is-multi) {
+  height: auto;
+}
+.tce-model-head > :global(.ui-dropdown.is-block) { flex: 0 0 260px; }
 .tce-model-remove {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px;
+  width: 36px; height: 36px;
   border-radius: 6px;
   color: var(--dsw-alias-label-tertiary);
   background: transparent;

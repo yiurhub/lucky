@@ -402,7 +402,7 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
       // chat it talks to, an automatic reconnect stays silent. No known chat
       // (never spoken to, no home channel) means nothing to announce.
       if (resolved.gatewayRestartNotification && !isReconnect) {
-        const chat = lastChat.get(instanceId) ?? resolved.homeChannel?.chatId
+        const chat = lastChat.get(instanceId) ?? resolved.lastChatId ?? resolved.homeChannel?.chatId
         if (chat) void adapter.send(chat, '◐ 网关已重启，连接已恢复。').catch(() => undefined)
       }
     } else {
@@ -684,6 +684,23 @@ const IDLE_MODES = new Set(['idle', 'both'])
 /** Chat each instance last talked to — where a reset notice goes. dsh knows
  *  sessions, not platform chats, so the origin chat is lucky's own fact. */
 const lastChat = new Map<string, string>()
+
+/** Persist the chat an instance last spoke in — a field write on the raw
+ *  document, like the session binding, so a command or a hand edit never
+ *  clobbers another key. Best effort: a notice without a destination is worse
+ *  than none, but a failed write must not cost the message that triggered it. */
+async function rememberChat(instanceId: string, chatId: string): Promise<void> {
+  try {
+    const doc = (await readGatewayConfigFile()) ?? {}
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
+    const entry = platforms[instanceId]
+    if (!entry) return
+    entry.last_chat_id = chatId
+    await writeGatewayConfigDocument({ ...doc, platforms })
+  } catch (e) {
+    log.warn({ err: errorMessage(e) }, 'last-chat write failed')
+  }
+}
 let dailyTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Last activity of the session an instance drives: the final event of the
@@ -723,6 +740,7 @@ function armResetTimer(instanceId: string, due: number, fire: () => void): void 
  *  configured window from now. Called on every admitted inbound message, so
  *  the clock is never older than the last thing said. */
 function noteActivity(instanceId: string, chatId: string, policy: SessionResetPolicy): void {
+  if (lastChat.get(instanceId) !== chatId) void rememberChat(instanceId, chatId)
   lastChat.set(instanceId, chatId)
   if (!IDLE_MODES.has(policy.mode)) return
   armResetTimer(instanceId, Date.now() + policy.idleMinutes * 60_000, () => void fireIdle(instanceId))
@@ -1041,8 +1059,8 @@ export class LuckyGatewayService extends Service {
       bumpMetric(instanceId, 'failed')
       return { success: false, error: `instance "${instanceId}" not connected` }
     }
-    const chat =
-      chatId ?? lastChat.get(instanceId) ?? (await loadGatewayConfig()).platforms[instanceId]?.homeChannel?.chatId
+    const cfg = (await loadGatewayConfig()).platforms[instanceId]
+    const chat = chatId ?? lastChat.get(instanceId) ?? cfg?.lastChatId ?? cfg?.homeChannel?.chatId
     if (!chat) {
       bumpMetric(instanceId, 'failed')
       return { success: false, error: `no chat id + no home channel for "${instanceId}"` }
@@ -1217,7 +1235,6 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
               onDelta?: (delta: string) => void
               images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
               files?: Array<{ data: Uint8Array; name: string }>
-              unattended?: boolean
             }
           ): Promise<{ sessionId: string; reply: string }>
         }
@@ -1245,11 +1262,10 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       noteTurn(instanceId, id, msg.source)
       let claimed = id
       try {
-        // The instance's unattended flag rides the turn: dsh's own establishment
-        // applies its `never` approval policy to the session, so no approval is
-        // put to a chat that cannot answer one.
+        // The session's permissions stay exactly what dsh established for it.
+        // An approval that comes up is put to this chat by the park relay
+        // (parks.ts), the same way hermes answers one in chat.
         const instanceConfig = (await loadGatewayConfig()).platforms[instanceId]
-        const unattended = instanceConfig?.unattended
         // A voice note becomes words before the turn sees it — but only when the
         // message carries no text of its own: a platform that transcribes for us
         // (DingTalk's `recognition`) already delivered the words as text, and
@@ -1273,7 +1289,6 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
           ...(onDelta ? { onDelta } : {}),
           ...(images ? { images } : {}),
           ...(files ? { files } : {}),
-          ...(unattended ? { unattended } : {}),
         })
         // The bound session was deleted while the turn was being prepared and the
         // bridge answered from a fresh one — that id is the instance's now.

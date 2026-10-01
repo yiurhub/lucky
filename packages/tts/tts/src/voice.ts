@@ -68,7 +68,13 @@ export async function synthesizeVoice(text: string, sessionId: string, speed?: n
       ...(rate === undefined ? {} : { speed: rate }),
     })
     const bytes = Buffer.from(await new Response(stream).arrayBuffer())
-    return bytes.length ? bytes : undefined
+    // No audio at all is a synthesis outcome, not a throw: the reply silently
+    // goes out as text, so the log is the only place it is visible.
+    if (!bytes.length) {
+      log.warn({ engineId, voice, chars: spoken.length }, 'voice synthesis returned no audio')
+      return undefined
+    }
+    return bytes
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'voice synthesis failed')
     return undefined

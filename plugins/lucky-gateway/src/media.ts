@@ -275,3 +275,48 @@ export function imageTurnInputs(
     name: a.name,
   }))
 }
+
+/** The rate QQ and WeChat voice is decoded at — the recognizer's own, and what
+ *  hermes' `pilk.silk_to_wav(..., rate=16000)` asks for. */
+const SILK_RATE = 16_000
+
+/** Whether bytes carry Skype's SILK, whatever extension the platform gave them:
+ *  QQ hands a voice note over as `*.amr` while the payload is SILK v3, and the
+ *  marker can sit behind the container's own leading byte (hermes
+ *  `_looks_like_silk`, qqbot/adapter.py:2035, misses that variant and leans on
+ *  the extension instead). */
+function isSilk(bytes: Buffer): boolean {
+  return bytes.subarray(0, 10).toString('latin1').includes('#!SILK')
+}
+
+/** A 44-byte RIFF/WAVE header around 16-bit mono PCM, the container both the
+ *  recognizer and the model's own tools read. */
+function wavOf(pcm: Uint8Array, rate: number): Buffer {
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0)
+  head.writeUInt32LE(36 + pcm.length, 4)
+  head.write('WAVE', 8)
+  head.write('fmt ', 12)
+  head.writeUInt32LE(16, 16)
+  head.writeUInt16LE(1, 20)
+  head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(rate, 24)
+  head.writeUInt32LE(rate * 2, 28)
+  head.writeUInt16LE(2, 32)
+  head.writeUInt16LE(16, 34)
+  head.write('data', 36)
+  head.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([head, pcm])
+}
+
+/** SILK to WAV, the step hermes' `_convert_silk_to_wav` (qqbot/adapter.py:2039)
+ *  takes through `pilk`: neither ffmpeg nor the recognizer reads Skype's codec,
+ *  so a QQ/WeChat voice note never becomes words without it. `silk-wasm` plays
+ *  pilk's part here. Anything that is not SILK comes back untouched, so every
+ *  voice note can be handed to this. */
+export async function silkToWav(bytes: Buffer): Promise<Buffer> {
+  if (!isSilk(bytes)) return bytes
+  const { decode } = await import('silk-wasm')
+  const { data } = await decode(bytes, SILK_RATE)
+  return wavOf(data, SILK_RATE)
+}

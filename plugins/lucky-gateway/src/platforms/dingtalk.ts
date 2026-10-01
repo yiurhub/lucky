@@ -259,9 +259,10 @@ export class DingTalkAdapter implements BasePlatformAdapter {
         ...(item.name ? { name: item.name } : {}),
         ...(url ? { url } : {}),
       }
-      // Raster bytes ride in-band (the attachment seam admits them as native
-      // image blocks); a resolved URL can expire, so pull now.
-      if (item.kind === 'image' && url) {
+      // Raster and voice bytes ride in-band (the attachment seam admits an
+      // image as a native image block; a voice note is what the recognizer
+      // decodes); a resolved URL can expire, so pull now.
+      if ((item.kind === 'image' || item.kind === 'voice') && url) {
         try {
           const res = await fetch(url)
           if (res.ok) {

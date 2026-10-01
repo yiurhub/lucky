@@ -1,6 +1,12 @@
-// Skills / MCP / Tools all render the plugin-market row card now, so a
-// single 120px seeds the AdaptiveGridSkeleton for all of them.
+// Skills / MCP / Tools render the plugin-market row card, so a single pitch
+// seeds the AdaptiveGridSkeleton for all three — and it is the card's own
+// height (`--hit-card-h`), or the list would jump the moment the real rows
+// replace the skeleton.
 export const CARD_ROW_PX = 120
+
+/** The providers list is the taller one: a row carries the provider's model
+ *  groups on top of its identity, so it seeds and sizes its own pitch. */
+export const PROVIDER_ROW_PX = 168
 
 // Entrance stagger shared by every hit-list surface — the three installed
 // lists, the hub hits above them, and the skeleton that stands in for

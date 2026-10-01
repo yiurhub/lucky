@@ -522,11 +522,13 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             </FormField>
 
             <FormField label="闲置动作组" hint="定时器会从这些 motion group 里随机抽一个播放。">
-              <IdleMotionGroupsPicker
-                selected={idleMotionGroups}
-                onChange={setIdleMotionGroups}
-                personaId={editing?.id ?? id}
-              />
+              <div className={sc('psn-idle-picker')}>
+                <IdleMotionGroupsPicker
+                  selected={idleMotionGroups}
+                  onChange={setIdleMotionGroups}
+                  personaId={editing?.id ?? id}
+                />
+              </div>
             </FormField>
 
             <FormField label="点击身体部位的反应" hint="从下方选一个身体部位即可绑定反应。">

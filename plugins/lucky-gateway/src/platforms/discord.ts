@@ -175,6 +175,9 @@ export class DiscordAdapter implements BasePlatformAdapter {
   private awaitingAck = false
   /** The bot's own user id, from READY: a voice state is ours by that id. */
   private selfUserId = ''
+  /** Whether an inbound message lights the typing indicator — the switch the
+   *  console offers for the platforms whose adapter implements sendTyping. */
+  private typingEnabled = true
 
   /** Guild → member id → the voice channel that member is in. Seeded from
    *  `GUILD_CREATE.voice_states` and moved by every `VOICE_STATE_UPDATE` —
@@ -209,6 +212,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const token = opts.config.token
+    this.typingEnabled = opts.config.typingIndicator
     if (!token) {
       log.error('no bot token configured')
       return false
@@ -408,9 +412,10 @@ export class DiscordAdapter implements BasePlatformAdapter {
             ? 'video'
             : 'file'
       const att: InboundAttachment = { kind, mediaType: a.content_type, name: a.filename, url: a.url }
-      // Raster bytes ride in-band (the attachment seam admits them as native
-      // image blocks); the CDN read needs no token and expires, so pull now.
-      if (kind === 'image') {
+      // Raster and voice bytes ride in-band (the attachment seam admits an
+      // image as a native image block; a voice note is what the recognizer
+      // decodes); the CDN read needs no token and expires, so pull now.
+      if (kind === 'image' || kind === 'voice') {
         try {
           const res = await fetch(a.url)
           if (res.ok) {
@@ -441,7 +446,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
       ...(attachments.length ? { attachments } : {}),
     }
     try {
-      await this.sendTyping(msg.channel_id)
+      if (this.typingEnabled) await this.sendTyping(msg.channel_id)
       const sink = streamSink(inbound)
       const reply = await dispatchInbound(inbound, sink.onDelta)
       if (reply) await deliverReply(inbound, reply, sink)

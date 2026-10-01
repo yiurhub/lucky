@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to serve lucky's HTTP API. `serve()` builds one Hono app, wires the four process-wide middlewares, mounts the six resource routers plus the OpenAI-compatible router, attaches the event WebSocket to the same HTTP server, prints the ready sentinels on stdout, and warms the hot read caches. It is the backend's only listener: the web application's windows, the gateway's inbound webhooks, any OpenAI-compatible client and the embedded dsh web host's own port all reach the process through different doors, and this is the one lucky owns. It includes no route logic beyond mounting — each route dir owns its handlers, and the capability they expose lives in the packages those handlers call.
+Use this package to serve lucky's HTTP API. `serve()` builds one Hono app, wires the four process-wide middlewares, mounts the six resource routers plus the OpenAI-compatible router, attaches the event WebSocket to the same HTTP server, prints the ready sentinels on stdout, answers the desktop shell's lifecycle channel when it was spawned with one (dsh's desktop-host protocol: readiness, shutdown, the update-task lock), and warms the hot read caches. It is the backend's only listener: the web application's windows, the gateway's inbound webhooks, any OpenAI-compatible client and the embedded dsh web host's own port all reach the process through different doors, and this is the one lucky owns. It includes no route logic beyond mounting — each route dir owns its handlers, and the capability they expose lives in the packages those handlers call.
 
 ## Table of Contents
 
@@ -33,7 +33,7 @@ Use it when you are the backend entry point, or when you need one of the wire co
 
 ### What api-server gives you
 
-- **`serve(): Promise<void>`** — the whole listener lifecycle, including the port sentinel lines and the signal-driven shutdown.
+- **`serve(): Promise<void>`** — the whole listener lifecycle, including the port sentinel lines, the desktop lifecycle channel and the one shutdown path (a signal, or the shell's IPC request answered with `shutdown-complete`).
 - **The middleware chain**, applied in this order and re-exported individually from `./middleware/index.js`: `corsMiddleware`, `compressMiddleware`, `slowLogMiddleware`, `withSlotMiddleware`.
 - **The routers**, one per resource dir, each of which declares its own mount paths:
   | Router | Mounts |
@@ -75,7 +75,8 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | File | Role |
 |---|---|
 | [`src/server.ts`](src/server.ts) | `serve()`: middleware, the six router mounts, favicon, docs, the WebSocket attach, the ready lines, cache prewarm and shutdown |
-| [`src/concurrency.ts`](src/concurrency.ts) | The process-wide in-flight counter and `withSlot()` |
+| [`src/concurrency.ts`](src/concurrency.ts) | The process-wide in-flight counter, `withSlot()` and the desktop update handoff's admission lock |
+| [`src/desktop-channel.ts`](src/desktop-channel.ts) | The shell's IPC lifecycle channel (dsh's desktop-host protocol): readiness from the boot state, shutdown routing, the update-task lock — on this app's semaphore and the dsh host's own server — and quit inspection |
 | [`src/middleware/index.ts`](src/middleware/index.ts) | The middleware barrel |
 | [`src/middleware/cors.ts`](src/middleware/cors.ts) | `cors()` with defaults — the API is loopback-only |
 | [`src/middleware/compress.ts`](src/middleware/compress.ts) | `compress()`; Hono's own exclusion keeps `text/event-stream` intact |

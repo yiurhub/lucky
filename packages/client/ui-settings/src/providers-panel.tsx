@@ -17,7 +17,7 @@ import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@lucky/ui-primi
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { HubSearch, type CatalogHit } from './tools/hub-search'
-import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './tools/shared'
+import { PROVIDER_ROW_PX, ROW_STAGGER_MS, rowDelay } from './tools/shared'
 import { ProviderAddModal } from './providers/provider-add-modal'
 import { UsageFooter } from './providers/usage-footer'
 import { UsageScriptModal } from './providers/usage-script-modal'
@@ -28,6 +28,7 @@ import {
   removeProvider,
   setDefaultProvider,
 } from '@lucky/client-runtime/apis/providers.js'
+import { ttsEngines, updateTtsEngine } from '@lucky/client-runtime/apis/tts.js'
 
 const sc = makeScoped(css)
 
@@ -40,6 +41,30 @@ interface ProviderModel {
   maxTokens?: number
   url?: string
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+}
+
+/** The capability groups a provider's models are listed under. A model belongs
+ *  to exactly one — the first kind it declares, most specific first. `chat` is
+ *  the only group whose rows a turn can bind. */
+const MODEL_KINDS = [
+  { key: 'chat', label: '对话模型' },
+  { key: 'tts', label: '语音合成' },
+  { key: 'image', label: '图片生成' },
+  { key: 'video', label: '视频生成' },
+  { key: 'audio', label: '语音识别' },
+  { key: 'embedding', label: '向量嵌入' },
+] as const
+
+type ModelKind = (typeof MODEL_KINDS)[number]['key']
+
+function kindOf(m: ProviderModel): ModelKind {
+  const kinds = m.output ?? m.input
+  if (kinds.includes('text')) return 'chat'
+  if (m.input.includes('tts')) return 'tts'
+  if (m.input.includes('image') || kinds.includes('image')) return 'image'
+  if (kinds.includes('video')) return 'video'
+  if (m.input.includes('audio')) return 'audio'
+  return 'embedding'
 }
 interface ProviderRow {
   id: string
@@ -75,6 +100,10 @@ export function ProvidersPanel(): React.JSX.Element {
   // optimistically from setDefault's returned primary so the click has
   // immediate feedback instead of looking like a no-op.
   const [defaultModel, setDefaultModel] = useState('')
+  // The global speech engine (`config.defaults.tts.primary`): the speech group
+  // marks it the way the chat group marks the default model, and clicking a
+  // speech row sets it — the same one-pick-per-capability rule.
+  const [activeTts, setActiveTts] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   // Modal state: null = closed; otherwise an opening reason drives initial seed.
@@ -95,6 +124,7 @@ export function ProvidersPanel(): React.JSX.Element {
       const { providers, defaultModel: dm } = await listProviders()
       setRows(providers)
       setDefaultModel(dm)
+      setActiveTts((await ttsEngines().catch(() => null))?.active ?? '')
       setLoadError(null)
     } catch (e) {
       if (rows === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
@@ -145,6 +175,17 @@ export function ProvidersPanel(): React.JSX.Element {
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
     }
+  }
+
+  /** Point the global speech engine at one of its provider's tts models —
+   *  the call the TTS panel's own set-active makes. */
+  async function setActiveEngine(providerId: string, modelId: string, name: string): Promise<void> {
+    const r = await updateTtsEngine(providerId, modelId, { displayName: name, setActive: true })
+    if (!r.ok) {
+      setLoadError(r.error ?? `HTTP ${r.status}`)
+      return
+    }
+    await fetchRows()
   }
 
   const existingNames = useMemo(() => (rows ?? []).map(r => r.id), [rows])
@@ -198,7 +239,7 @@ export function ProvidersPanel(): React.JSX.Element {
         ) : firstLoad ? (
           <AdaptiveGridSkeleton
             variant="row"
-            rowHeight={CARD_ROW_PX}
+            rowHeight={PROVIDER_ROW_PX}
             staggerMs={ROW_STAGGER_MS}
             min={2}
             onSkip={() => { setRows([]) }}
@@ -211,12 +252,14 @@ export function ProvidersPanel(): React.JSX.Element {
             hint="在上方浏览 catalog 一键添加，或点「手动添加」填一个"
           />
         ) : (
-          <div className="hit-list">
+          <div className="hit-list is-providers">
             {rows.map((r, i) => (
               <ProviderCard
                 key={r.id}
                 provider={r}
                 defaultModel={defaultModel}
+                activeTts={activeTts}
+                onSetActiveEngine={(modelId, name) => void setActiveEngine(r.id, modelId, name)}
                 delay={i}
                 removing={removing.has(r.id)}
                 onEdit={() => { setEditing(r) }}
@@ -275,6 +318,8 @@ export function ProvidersPanel(): React.JSX.Element {
 function ProviderCard({
   provider,
   defaultModel,
+  activeTts,
+  onSetActiveEngine,
   delay,
   removing,
   onEdit,
@@ -284,6 +329,9 @@ function ProviderCard({
 }: {
   provider: ProviderRow
   defaultModel: string
+  /** `provider/modelId` of the global speech engine, and its setter. */
+  activeTts: string
+  onSetActiveEngine: (modelId: string, name: string) => void
   delay: number
   removing: boolean
   onEdit: () => void
@@ -298,7 +346,13 @@ function ProviderCard({
   const isDefault = provider.models.some(m => defaultModel === `${provider.id}/${m.id}`)
   // Models that can serve as the chat default (text output). tts / image /
   // video / audio / embedding stay in the count summary, not switchable.
-  const chatModels = provider.models.filter(m => (m.output ?? m.input).includes('text'))
+  // Everything the provider serves, grouped by capability: the chat rows are
+  // the only controls, and the rest are listed so the provider's whole surface
+  // is visible without pretending to be pickable.
+  const grouped = MODEL_KINDS.map(kind => ({
+    kind,
+    models: provider.models.filter(m => kindOf(m) === kind.key),
+  })).filter(g => g.models.length > 0)
   // Bucket counts: llm / tts / image / video / audio / embedding.
   const counts = {
     llm: 0,
@@ -339,6 +393,16 @@ function ProviderCard({
     .filter(Boolean)
     .join(' ')
 
+  // Which capability group the card shows: the rows swap in place rather
+  // than stacking every group, and the prev/next pair steps through them.
+  const [groupIdx, setGroupIdx] = useState(0)
+  const shownIndex = grouped.length === 0 ? 0 : Math.min(groupIdx, grouped.length - 1)
+  const shown = grouped[shownIndex] ?? { kind: MODEL_KINDS[0], models: [] }
+  const stepGroup = (dir: number): void => {
+    if (grouped.length < 2) return
+    setGroupIdx(i => (i + dir + grouped.length) % grouped.length)
+  }
+
   // Card body click opens the edit modal (local only). Seed providers
   // reject the gesture — they're built-in.
   const handleCardClick = isLocal ? onEdit : () => {}
@@ -371,8 +435,35 @@ function ProviderCard({
     >
       {/* Brand icon rides bare — no gradient tile behind it (ProviderIcon
           supplies its own fallback initials chip when there's no brand). */}
-      <span className="hit-card-icon hit-card-icon--bare" aria-hidden>
-        <ProviderIcon icon={provider.icon} name={provider.displayName} color={provider.iconColor} size={28} />
+      <span className={sc('provider-lead')}>
+        <span className="hit-card-icon hit-card-icon--bare" aria-hidden>
+          <ProviderIcon icon={provider.icon} name={provider.displayName} color={provider.iconColor} size={28} />
+        </span>
+        {/* The capability stepper sits under the mark, where the eye already
+            rests on the card even when every modal-ism (a header hairline, a
+            label) scrolls out of view. */}
+        {grouped.length > 1 ? (
+          <span className={sc('provider-models-nav')}>
+            <button
+              type="button"
+              className={sc('provider-models-nav-btn is-up')}
+              aria-label="上一个分类"
+              title="上一个分类"
+              onClick={(e) => { e.stopPropagation(); stepGroup(-1) }}
+            >
+              <Icon name="chevron-down" size={12} />
+            </button>
+            <button
+              type="button"
+              className={sc('provider-models-nav-btn')}
+              aria-label="下一个分类"
+              title="下一个分类"
+              onClick={(e) => { e.stopPropagation(); stepGroup(1) }}
+            >
+              <Icon name="chevron-down" size={12} />
+            </button>
+          </span>
+        ) : null}
       </span>
 
       <div className="hit-card-info">
@@ -384,32 +475,88 @@ function ProviderCard({
           <Icon name="globe" size={10} /> {provider.baseUrl}
         </div>
 
-        {chatModels.length > 0 ? (
-          <div className={sc('provider-models')} role="group" aria-label={`${provider.displayName} 的默认模型`}>
-            <div className={sc('provider-model-list')}>
-              {chatModels.map((m) => {
-                const active = defaultModel === `${provider.id}/${m.id}`
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={sc(`provider-model${active ? ' is-default' : ''}`)}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (!active) onSetDefault(m.id)
-                    }}
-                    aria-pressed={active}
-                    title={active ? '当前默认模型' : `设为默认模型：${m.name}`}
-                  >
-                    {active ? (
-                      <Icon name="check" size={12} />
-                    ) : (
-                      <span className={sc('provider-model-dot')} aria-hidden />
-                    )}
-                    <span className={sc('provider-model-name')}>{m.name}</span>
-                  </button>
-                )
-              })}
+        {grouped.length > 0 ? (
+          <div
+            className={sc('provider-models')}
+            role="group"
+            aria-label={`${provider.displayName} 的${shown.kind.label}`}
+          >
+            <span className={sc('provider-models-head')}>
+              {shown.kind.label}
+              {grouped.length > 1 ? (
+                <em className={sc('provider-models-count')}>
+                  {shownIndex + 1}/{grouped.length}
+                </em>
+              ) : null}
+            </span>
+            <div key={shown.kind.key} className={sc('provider-models-body')}>
+              {shown.kind.key === 'chat' ? (
+                <div className={sc('provider-model-list')}>
+                  {shown.models.map((m) => {
+                    const active = defaultModel === `${provider.id}/${m.id}`
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={sc(`provider-model${active ? ' is-default' : ''}`)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (!active) onSetDefault(m.id)
+                        }}
+                        aria-pressed={active}
+                        title={active ? '当前默认模型' : `设为默认模型：${m.name}`}
+                      >
+                        {active ? (
+                          <Icon name="check" size={12} />
+                        ) : (
+                          <span className={sc('provider-model-dot')} aria-hidden />
+                        )}
+                        <span className={sc('provider-model-name')}>{m.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+              // Capabilities a turn cannot bind: listed as plain rows — the
+              // header says what they are, and not being a control is the
+              // whole point of the shape.
+              // Speech carries a global pick of its own, so its rows work like
+              // the chat ones. The other capabilities have no global default
+              // to point at, and a row that cannot be picked keeps the same
+              // pill without any of the affordances.
+                <div className={sc('provider-model-list')}>
+                  {shown.models.map((m) => {
+                    if (shown.kind.key === 'tts') {
+                      const active = activeTts === `${provider.id}/${m.id}`
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={sc(`provider-model${active ? ' is-default' : ''}`)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (!active) onSetActiveEngine(m.id, m.name)
+                          }}
+                          aria-pressed={active}
+                          title={active ? '当前全局语音引擎' : `设为全局语音引擎：${m.name}`}
+                        >
+                          {active ? (
+                            <Icon name="check" size={12} />
+                          ) : (
+                            <span className={sc('provider-model-dot')} aria-hidden />
+                          )}
+                          <span className={sc('provider-model-name')}>{m.name}</span>
+                        </button>
+                      )
+                    }
+                    return (
+                      <span key={m.id} className={sc('provider-model is-static')} title={m.id}>
+                        <span className={sc('provider-model-name')}>{m.name}</span>
+                      </span>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         ) : null}

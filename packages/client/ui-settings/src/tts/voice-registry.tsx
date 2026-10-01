@@ -315,6 +315,7 @@ export function AddVoiceModal({
       <Modal
         open
         size="lg"
+        shellClassName="voice-modal"
         noEnterSubmit
         title="01 — VOICE REGISTRY"
         confirmLabel={confirmLabel}

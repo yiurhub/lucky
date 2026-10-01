@@ -408,6 +408,11 @@
   display: flex;
   flex-direction: column;
   height: min(560px, calc(100vh - var(--shell-titlebar-h, 0px) - 48px));
+  /* Wider than the confirm-sized default, and FIXED: the body unmounts the
+     instant the dialog starts closing, and a content-sized card would snap
+     narrow under the mask while it fades out. */
+  width: min(560px, calc(100vw - 48px));
+  max-width: none;
 }
 .delete-session-modal :global(.ui-modal-body) {
   flex: 1;

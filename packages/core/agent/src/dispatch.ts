@@ -35,12 +35,23 @@ const backgroundTasks = new Map<string, BackgroundTask>()
 async function runTurn(
   sid: string,
   prompt: string,
-  opts: { signal?: AbortSignal; cwd?: string; onChunk?: (c: OutChunk) => void; agentName?: string } = {},
+  opts: {
+    signal?: AbortSignal
+    cwd?: string
+    onChunk?: (c: OutChunk) => void
+    agentName?: string
+    /** Mark THIS session unattended. Defaults to true, which only fits a
+     *  session the dispatch owns: dsh's own delegation pins the policy of the
+     *  child it creates, never of a session that already exists (a peer's own
+     *  session keeps whatever its user chose). */
+    unattended?: boolean
+  } = {},
 ): Promise<string> {
+  const unattended = opts.unattended ?? true
   const result = await invoke(prompt, {
     sessionId: sid,
     streaming: true,
-    unattended: true,
+    ...(unattended ? { unattended: true } : {}),
     signal: opts.signal,
     cwd: opts.cwd,
   })
@@ -76,6 +87,7 @@ export async function runPeerDispatch(opts: {
         signal: opts.signal,
         onChunk: opts.onChunk,
         agentName: n,
+        unattended: false,
       })
       return `[@${n} replied]\n${text || '(no response)'}`
     } catch (e) {

@@ -56,9 +56,19 @@ interface FieldSpec {
  *  wider, but those entries have no connector). Labels + icons live in
  *  PLATFORM_META. A webhook instance takes no allowlist: its routes already
  *  authenticated the caller by HMAC, so no sender identity exists to list. */
-const PLATFORM_SPECS: Record<string, { fields: FieldSpec[] }> = {
-  telegram: { fields: [{ key: 'token', label: 'Bot Token', credential: true }] },
-  discord: { fields: [{ key: 'token', label: 'Bot Token', credential: true }] },
+/** What one platform's adapter actually implements — read off the adapter
+ *  classes themselves, so the form never offers a control nothing answers:
+ *  `typing` = sendTyping, `voice` = sendVoice (+ inbound audio), `reply` =
+ *  replyToMode. A flag left out is a capability the adapter does not have. */
+interface PlatformCaps {
+  typing?: true
+  voice?: true
+  reply?: true
+}
+
+const PLATFORM_SPECS: Record<string, { fields: FieldSpec[]; caps?: PlatformCaps }> = {
+  telegram: { fields: [{ key: 'token', label: 'Bot Token', credential: true }], caps: { typing: true, voice: true, reply: true } },
+  discord: { fields: [{ key: 'token', label: 'Bot Token', credential: true }], caps: { typing: true, voice: true } },
   feishu: {
     fields: [
       { key: 'app_id', label: 'App ID' },
@@ -66,12 +76,14 @@ const PLATFORM_SPECS: Record<string, { fields: FieldSpec[] }> = {
       { key: 'encrypt_key', label: 'Encrypt Key', credential: true },
       { key: 'verification_token', label: 'Verification Token', credential: true },
     ],
+    caps: { voice: true },
   },
   wecom: {
     fields: [
       { key: 'bot_id', label: 'Bot ID' },
       { key: 'secret', label: 'Secret', credential: true },
     ],
+    caps: { voice: true },
   },
   dingtalk: {
     fields: [
@@ -84,12 +96,14 @@ const PLATFORM_SPECS: Record<string, { fields: FieldSpec[] }> = {
       { key: 'token', label: 'Token', credential: true },
       { key: 'base_url', label: 'API Base URL（可选）' },
     ],
+    caps: { voice: true },
   },
   qqbot: {
     fields: [
       { key: 'app_id', label: 'App ID' },
       { key: 'client_secret', label: 'Client Secret', credential: true },
     ],
+    caps: { typing: true, voice: true },
   },
   webhook: { fields: [{ key: 'routes', label: 'Routes（JSON：[{path, secret, prompt}]）', json: true }] },
 }
@@ -627,82 +641,115 @@ export function PlatformForm({
             </div>
           )}
 
-          <label className={m('gw-field')}>
-            <span className={m('gw-field-label')}>回复范围（replyTo）</span>
-            <Dropdown
-              value={current.replyToMode}
-              items={REPLY_TO_ITEMS}
-              onChange={(v) => { patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] }) }}
-              compact
-            />
-          </label>
-
-          <div className={m('gw-field-row')}>
+          {spec?.caps?.reply && (
             <label className={m('gw-field')}>
-              <span className={m('gw-field-label')}>主频道 chatId（可选）</span>
-              <TextInput
-                value={current.homeChannel?.chatId ?? ''}
-                onChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } }) }}
-              />
-            </label>
-            <label className={m('gw-field')}>
-              <span className={m('gw-field-label')}>主频道名称（可选）</span>
-              <TextInput
-                value={current.homeChannel?.name ?? ''}
-                onChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } }) }}
-              />
-            </label>
-          </div>
-
-          <Toggle
-            checked={current.typingIndicator}
-            onChange={(v) => { patchCurrent({ typingIndicator: v }) }}
-            label="输入中指示器"
-          />
-          <Toggle
-            checked={current.autoTts}
-            onChange={(v) => { patchCurrent({ autoTts: v }) }}
-            label="语音回复语音（收到语音消息时用语音答）"
-          />
-          <Toggle
-            checked={current.sttEnabled}
-            onChange={(v) => { patchCurrent({ sttEnabled: v }) }}
-            label="转写语音消息（让 agent 读到内容，而不是收到一个占位）"
-          />
-          {current.sttEnabled && (
-            <Toggle
-              checked={current.sttEchoTranscripts}
-              onChange={(v) => { patchCurrent({ sttEchoTranscripts: v }) }}
-              label="把转写结果回显到聊天里"
-            />
-          )}
-          {current.typingIndicator && (
-            <label className={m('gw-field')}>
-              <span className={m('gw-field-label')}>输入中状态文案（可选）</span>
-              <TextInput
-                value={current.typingStatusText ?? ''}
-                onChange={(v) => { patchCurrent({ typingStatusText: v || undefined }) }}
+              <span className={m('gw-field-label')}>回复范围（replyTo）</span>
+              <Dropdown
+                value={current.replyToMode}
+                items={REPLY_TO_ITEMS}
+                onChange={(v) => { patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] }) }}
+                compact
               />
             </label>
           )}
-          <div className={m('gw-field')}>
-            <Toggle
-              checked={current.gatewayRestartNotification}
-              onChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
-              label="网关重启通知"
-            />
-            <span className={m('gw-field-hint')}>开启后，网关启动或手动重连成功时会往该实例的聊天发一条通知；掉线后的自动恢复不通知。</span>
+
+          {current.platform !== 'webhook' && (
+            <div className={m('gw-field-row')}>
+              <label className={m('gw-field')}>
+                <span className={m('gw-field-label')}>主频道 chatId（可选）</span>
+                <TextInput
+                  value={current.homeChannel?.chatId ?? ''}
+                  onChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } }) }}
+                />
+              </label>
+              <label className={m('gw-field')}>
+                <span className={m('gw-field-label')}>主频道名称（可选）</span>
+                <TextInput
+                  value={current.homeChannel?.name ?? ''}
+                  onChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } }) }}
+                />
+              </label>
+            </div>
+          )}
+
+          {/* Behaviour switches — one row per setting, the same two-column
+              shape the fields above use: text on the left, control on the
+              right. The row owns the copy; each Toggle keeps its label for
+              assistive tech only (the stylesheet hides it). */}
+          <div className={m('gw-switches')}>
+            {spec?.caps?.typing && (
+              <div className={m('gw-switch')}>
+                <span className={m('gw-switch-text')}>
+                  <span className={m('gw-switch-label')}>输入中指示器</span>
+                  <span className={m('gw-switch-hint')}>回复前先在聊天里亮起正在输入。</span>
+                </span>
+                <Toggle
+                  checked={current.typingIndicator}
+                  onChange={(v) => { patchCurrent({ typingIndicator: v }) }}
+                  label="输入中指示器"
+                />
+              </div>
+            )}
+            {spec?.caps?.voice && (
+              <>
+                <div className={m('gw-switch')}>
+                  <span className={m('gw-switch-text')}>
+                    <span className={m('gw-switch-label')}>语音回复语音</span>
+                    <span className={m('gw-switch-hint')}>
+                      收到语音消息时用语音作答。没设过 /voice 的聊天按这个默认走；设过的以 /voice 为准。
+                    </span>
+                  </span>
+                  <Toggle
+                    checked={current.autoTts}
+                    onChange={(v) => { patchCurrent({ autoTts: v }) }}
+                    label="语音回复语音"
+                  />
+                </div>
+                <div className={m('gw-switch')}>
+                  <span className={m('gw-switch-text')}>
+                    <span className={m('gw-switch-label')}>转写语音消息</span>
+                    <span className={m('gw-switch-hint')}>让 agent 读到内容，而不是收到一个占位。</span>
+                  </span>
+                  <Toggle
+                    checked={current.sttEnabled}
+                    onChange={(v) => { patchCurrent({ sttEnabled: v }) }}
+                    label="转写语音消息"
+                  />
+                </div>
+                {current.sttEnabled && (
+                  <div className={m('gw-reveal')}>
+                    <div className={m('gw-switch')}>
+                      <span className={m('gw-switch-text')}>
+                        <span className={m('gw-switch-label')}>把转写结果回显到聊天里</span>
+                        <span className={m('gw-switch-hint')}>你能看到听成了什么，便于核对识别质量。</span>
+                      </span>
+                      <Toggle
+                        checked={current.sttEchoTranscripts}
+                        onChange={(v) => { patchCurrent({ sttEchoTranscripts: v }) }}
+                        label="把转写结果回显到聊天里"
+                      />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+            {current.platform !== 'webhook' && (
+              <div className={m('gw-switch')}>
+                <span className={m('gw-switch-text')}>
+                  <span className={m('gw-switch-label')}>网关重启通知</span>
+                  <span className={m('gw-switch-hint')}>
+                    网关启动或手动重连成功时往该实例的聊天发一条通知；掉线后的自动恢复不通知。
+                  </span>
+                </span>
+                <Toggle
+                  checked={current.gatewayRestartNotification}
+                  onChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
+                  label="网关重启通知"
+                />
+              </div>
+            )}
           </div>
-          <div className={m('gw-field')}>
-            <Toggle
-              checked={current.unattended ?? false}
-              onChange={(v) => { patchCurrent({ unattended: v }) }}
-              label="免审批（dsh unattended）"
-            />
-            <span className={m('gw-field-hint')}>
-              开启后该实例的会话走 dsh 自己的 unattended：审批策略固定为 never，不会把审批/提问挂到聊天里等人回。代价是 dsh 按拒绝处理需要审批的调用——放行规则也不会被咨询。
-            </span>
-          </div>
+
           <div className={m('gw-field')}>
             <span className={m('gw-field-label')}>审批超时（分钟，可选）</span>
             <TextInput

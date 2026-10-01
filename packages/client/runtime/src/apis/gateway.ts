@@ -66,16 +66,13 @@ export interface PlatformConfig {
   credentialConfigured?: Record<string, boolean>
   homeChannel?: { platform?: string; chatId?: string; name?: string; threadId?: string; userId?: string }
   replyToMode: 'off' | 'first' | 'all'
+  /** Adapter typing indicator (platforms whose adapter implements it). */
+  typingIndicator: boolean
   /** Announce a cold (re)connect in the chat the instance talks to. */
   gatewayRestartNotification: boolean
-  /** dsh's unattended stance: the instance's session runs under the `never`
-   *  approval policy, so nothing waits on a human the chat cannot reach. */
-  unattended?: boolean
   /** Minutes a relayed approval/ask waits for a chat reply before it settles as
    *  a refusal instead of holding the turn open. Unset → the transport default. */
   parkTimeoutMinutes?: number
-  typingIndicator: boolean
-  typingStatusText?: string
   /** Answer a voice message with a synthesized voice message. */
   autoTts: boolean
   /** Transcribe an arriving voice message so the agent reads it. */
@@ -139,11 +136,9 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
   credential_refs: p.credentialRefs,
   home_channel: p.homeChannel,
   reply_to_mode: p.replyToMode,
-  gateway_restart_notification: p.gatewayRestartNotification,
-  unattended: p.unattended,
-  park_timeout_minutes: p.parkTimeoutMinutes,
   typing_indicator: p.typingIndicator,
-  typing_status_text: p.typingStatusText || undefined,
+  gateway_restart_notification: p.gatewayRestartNotification,
+  park_timeout_minutes: p.parkTimeoutMinutes,
   auto_tts: p.autoTts,
   stt_enabled: p.sttEnabled,
   stt_echo_transcripts: p.sttEchoTranscripts,

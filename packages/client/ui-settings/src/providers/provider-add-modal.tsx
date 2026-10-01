@@ -15,7 +15,9 @@ import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { IconPicker } from '@lucky/ui-components/icon-picker.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
+import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
+import { ttsEngines, updateTtsEngine } from '@lucky/client-runtime/apis/tts.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import type { CatalogHit } from '../tools/hub-search'
 import css from '../providers-panel.module.css'
@@ -106,10 +108,42 @@ interface ModelRow {
    *  the model's main contract is an HTTP POST. Optional for LLM
    *  kinds (which only need baseUrl at the provider level). */
   url: string
+  /** The speech engine's own settings, which live in the engine store rather
+   *  than on the model: how it streams, and the request body it posts. Only a
+   *  `tts` row carries them. */
+  stream: '' | 'pcm' | 'transcode'
+  rate: string
+  channels: string
+  preset: string
   costInput: string
   costOutput: string
   costCacheRead: string
   costCacheWrite: string
+}
+
+/** How one speech engine synthesizes: the empty value is whole-file playback,
+ *  `pcm` is a provider answering raw PCM itself, `transcode` is the server
+ *  decoding a compressed answer. */
+const STREAM_MODES: Array<{ value: '' | 'pcm' | 'transcode'; label: string; sub: string }> = [
+  { value: '', label: '关', sub: '整段播放' },
+  { value: 'pcm', label: 'PCM', sub: 'provider 直出 PCM' },
+  { value: 'transcode', label: '转码', sub: '服务端解码' },
+]
+
+/** The preset editor's text as the object the backend stores: `undefined` for
+ *  empty (no template, so the flat body goes out), `null` for text that is not
+ *  a JSON object — the save refuses that rather than posting something the
+ *  provider cannot read. */
+function parsePreset(text: string): Record<string, unknown> | undefined | null {
+  const trimmed = text.trim()
+  if (!trimmed) return undefined
+  try {
+    const value = JSON.parse(trimmed) as unknown
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+    return value as Record<string, unknown>
+  } catch {
+    return null
+  }
 }
 
 const EMPTY_MODEL: ModelRow = {
@@ -121,6 +155,10 @@ const EMPTY_MODEL: ModelRow = {
   contextWindow: '',
   maxTokens: '',
   url: '',
+  stream: '',
+  rate: '24000',
+  channels: '1',
+  preset: '',
   costInput: '',
   costOutput: '',
   costCacheRead: '',
@@ -261,6 +299,31 @@ export function ProviderAddModal({
   // stores that carry it; not surfaced as a field (cc-switch keeps it internal).
   const [providerType, setProviderType] = useState('')
   const [models, setModels] = useState<ModelRow[]>([{ ...EMPTY_MODEL }])
+  // A tts row's engine settings are the engine store's, not the model's: seed
+  // them from it whenever the form opens on a provider.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    void ttsEngines()
+      .then((info) => {
+        if (cancelled) return
+        const byId = new Map(info.engines.map(e => [e.id, e]))
+        setModels(rows => rows.map((r) => {
+          if (r.kind !== 'tts' || !r.id.trim()) return r
+          const engine = byId.get(`${name.trim()}/${r.id.trim()}`)
+          if (!engine) return r
+          return {
+            ...r,
+            preset: engine.preset ? JSON.stringify(engine.preset, null, 2) : '',
+            stream: engine.stream ?? '',
+            rate: String(engine.rate ?? 24000),
+            channels: String(engine.channels ?? 1),
+          }
+        }))
+      })
+      .catch(() => undefined)
+    return () => { cancelled = true }
+  }, [open, name])
   // Quick-fill preset state — mirrors cc-switch's selectedPresetId + derived
   // category. 'custom' = blank entry; a preset id = quick-fill applied.
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null)
@@ -305,6 +368,23 @@ export function ProviderAddModal({
         ? await updateProvider(editing?.id ?? name.trim(), body)
         : await addProvider(payload.name, body)
       if ('error' in r) throw new Error(r.error)
+      // The engine half of every tts row — how it streams and the body it
+      // posts — rides the engine store, which the provider write never
+      // touches. Same call the TTS panel's own editor made.
+      for (const m of models) {
+        if (m.kind !== 'tts' || !m.id.trim()) continue
+        const preset = parsePreset(m.preset)
+        if (preset === null) throw new Error(`模型 ${m.id.trim()} 的预设不是合法 JSON 对象`)
+        const er = await updateTtsEngine(payload.name, m.id.trim(), {
+          displayName: m.name.trim() || m.id.trim(),
+          preset: preset ?? {},
+          stream: m.stream,
+          ...(m.stream
+            ? { rate: parseIntOrUndef(m.rate) ?? 24000, channels: parseIntOrUndef(m.channels) ?? 1 }
+            : {}),
+        })
+        if (!er.ok) throw new Error(er.error ?? `HTTP ${er.status}`)
+      }
       await onSaved(payload)
     },
     onComplete: onClose,
@@ -397,6 +477,10 @@ export function ProviderAddModal({
           contextWindow: m.contextWindow != null ? String(m.contextWindow) : '',
           maxTokens: m.maxTokens != null ? String(m.maxTokens) : '',
           url: m.url ?? '',
+          stream: '',
+          rate: '24000',
+          channels: '1',
+          preset: '',
           costInput: m.cost ? String(m.cost.input) : '',
           costOutput: m.cost ? String(m.cost.output) : '',
           costCacheRead: m.cost ? String(m.cost.cacheRead) : '',
@@ -427,6 +511,10 @@ export function ProviderAddModal({
           contextWindow: m.contextWindow != null ? String(m.contextWindow) : '',
           maxTokens: m.maxTokens != null ? String(m.maxTokens) : '',
           url: '',
+          stream: '',
+          rate: '24000',
+          channels: '1',
+          preset: '',
           costInput: m.cost ? String(m.cost.input) : '',
           costOutput: m.cost ? String(m.cost.output) : '',
           costCacheRead: m.cost ? String(m.cost.cacheRead) : '',
@@ -820,182 +908,273 @@ function ModelEditor({
   // field set (url + cost) so the form doesn't ask for context window
   // on a video generator.
   const isLlmLike: boolean = model.kind === 'chat' || model.kind === 'vision'
+  // A tts row has two faces: its fields, and the request-body template it
+  // posts. The template is a document, so it gets the whole card and a way
+  // back rather than a box squeezed between two inputs.
+  const [presetOpen, setPresetOpen] = useState(false)
+  const presetFields = (() => {
+    const parsed = parsePreset(model.preset)
+    return parsed === null ? -1 : parsed === undefined ? 0 : Object.keys(parsed).length
+  })()
   return (
     <div className={sc(`tce-model is-${model.kind}`)}>
-      <div className={sc('tce-model-head')}>
-        <Dropdown
-          block
-          value={model.kind}
-          onChange={(v) => {
-            const k = v as ModelKind
-            const km = KIND_BY_VALUE[k]
-            // Kind is a preset: picking it reseeds the explicit
-            // modalities so the tags match the new generator type.
-            onChange({ ...model, kind: k, input: [...km.input], output: [...km.output] })
-          }}
-          items={KIND_OPTIONS as unknown as Array<{ value: string; label: string; sub?: string }>}
-        />
-        <span className={sc('tce-model-head-spacer')} />
-        {onRemove ? (
-          <button type="button" className={sc('tce-model-remove')} onClick={onRemove} title="移除">
-            <Icon name="trash" size={11} />
-          </button>
-        ) : null}
-      </div>
-      <div className="tce-model-row">
-        <Field label="id">
-          <TextInput
-            value={model.id}
-            placeholder={model.kind === 'tts' ? 'speech-02-hd' : 'claude-sonnet-4-6'}
-            onChange={(v) => { onChange({ ...model, id: v }) }}
-            className="is-mono"
-          />
-        </Field>
-        <Field label="显示名称">
-          <TextInput
-            value={model.name}
-            placeholder={model.kind === 'tts' ? 'Speech 02 HD' : 'Claude Sonnet 4.6'}
-            onChange={(v) => { onChange({ ...model, name: v }) }}
-          />
-        </Field>
-      </div>
-      <div className={sc('tce-model-row tce-model-io')}>
-        <Field label="input">
-          <Dropdown
-            value=""
-            items={MODALITY_ITEMS}
-            onChange={() => {}}
-            multi
-            block
-            values={model.input}
-            onToggle={(v) => { onChange({ ...model, input: toggleModality(model.input, v as Modality) }) }}
-            placeholder="input 模态"
-          />
-        </Field>
-        <Field label="output">
-          <Dropdown
-            value=""
-            items={MODALITY_ITEMS}
-            onChange={() => {}}
-            multi
-            block
-            values={model.output}
-            onToggle={(v) => { onChange({ ...model, output: toggleModality(model.output, v as Modality) }) }}
-            placeholder="output 模态"
-          />
-        </Field>
-      </div>
-      {isLlmLike ? (
+      {presetOpen ? (
         <>
-          <div className="tce-model-row">
-            <Field label="context">
-              <TextInput
-                value={model.contextWindow}
-                placeholder="200000"
-                onChange={(v) => { onChange({ ...model, contextWindow: v }) }}
-                className="is-mono"
-              />
-            </Field>
-            <Field label="max out">
-              <TextInput
-                value={model.maxTokens}
-                placeholder="8192"
-                onChange={(v) => { onChange({ ...model, maxTokens: v }) }}
-                className="is-mono"
-              />
-            </Field>
-            <Field label="cost in $/M">
-              <TextInput
-                value={model.costInput}
-                placeholder="3"
-                onChange={(v) => { onChange({ ...model, costInput: v }) }}
-                className="is-mono"
-              />
-            </Field>
-            <Field label="cost out $/M">
-              <TextInput
-                value={model.costOutput}
-                placeholder="15"
-                onChange={(v) => { onChange({ ...model, costOutput: v }) }}
-                className="is-mono"
-              />
-            </Field>
+          <div className={sc('tce-model-head')}>
+            <button
+              type="button"
+              className={sc('tce-model-back')}
+              onClick={() => { setPresetOpen(false) }}
+              title="返回模型设置"
+            >
+              <Icon name="arrow-left" size={14} /> 返回
+            </button>
+            <span className={sc('tce-model-back-title')}>
+              预设（JSON） · {model.name.trim() || model.id.trim() || '新模型'}
+            </span>
+            <span className={sc('tce-model-head-spacer')} />
+            <span className={sc(`tce-model-back-status${presetFields < 0 ? ' is-err' : ''}`)}>
+              {presetFields < 0 ? '不是合法 JSON 对象' : presetFields > 0 ? `${presetFields} 个字段` : '未设置'}
+            </span>
           </div>
-          <div className="tce-model-row">
-            <Field label="cache read $/M">
-              <TextInput
-                value={model.costCacheRead}
-                placeholder="0.3"
-                onChange={(v) => { onChange({ ...model, costCacheRead: v }) }}
-                className="is-mono"
-              />
-            </Field>
-            <Field label="cache write $/M">
-              <TextInput
-                value={model.costCacheWrite}
-                placeholder="3.75"
-                onChange={(v) => { onChange({ ...model, costCacheWrite: v }) }}
-                className="is-mono"
+          <div className={sc('tce-model-row tce-preset-fill')}>
+            <Field
+              label="请求体模板"
+              hint=":text / :voice / :speed / :volume / :pitch 会被替换；留空 = 平铺 body"
+            >
+              <CodeEditor
+                id={`tts-preset-${model.id || 'new'}`}
+                language="json"
+                value={model.preset}
+                onChange={(v) => { onChange({ ...model, preset: v }) }}
+                height="320px"
               />
             </Field>
           </div>
         </>
       ) : (
         <>
+          <div className={sc('tce-model-head')}>
+            <Dropdown
+              block
+              value={model.kind}
+              onChange={(v) => {
+                const k = v as ModelKind
+                const km = KIND_BY_VALUE[k]
+                // Kind is a preset: picking it reseeds the explicit
+                // modalities so the tags match the new generator type.
+                onChange({ ...model, kind: k, input: [...km.input], output: [...km.output] })
+              }}
+              items={KIND_OPTIONS as unknown as Array<{ value: string; label: string; sub?: string }>}
+            />
+            <span className={sc('tce-model-head-spacer')} />
+            {onRemove ? (
+              <button type="button" className={sc('tce-model-remove')} onClick={onRemove} title="移除">
+                <Icon name="trash" size={14} />
+              </button>
+            ) : null}
+          </div>
           <div className="tce-model-row">
-            <Field label="URL" hint="generation endpoint · http(s)://">
+            <Field label="id">
               <TextInput
-                value={model.url}
-                placeholder="https://api.example.com/v1/tts"
-                onChange={(v) => { onChange({ ...model, url: v }) }}
+                value={model.id}
+                placeholder={model.kind === 'tts' ? 'speech-02-hd' : 'claude-sonnet-4-6'}
+                onChange={(v) => { onChange({ ...model, id: v }) }}
                 className="is-mono"
+              />
+            </Field>
+            <Field label="显示名称">
+              <TextInput
+                value={model.name}
+                placeholder={model.kind === 'tts' ? 'Speech 02 HD' : 'Claude Sonnet 4.6'}
+                onChange={(v) => { onChange({ ...model, name: v }) }}
               />
             </Field>
           </div>
-          <div className="tce-model-row">
-            <Field
-              label="cost in $"
-              hint={
-                model.kind === 'image'
-                  ? 'per image'
-                  : model.kind === 'video'
-                    ? 'per second'
-                    : model.kind === 'audio'
-                      ? 'per minute'
-                      : model.kind === 'embedding'
-                        ? 'per 1M tokens'
-                        : 'per call'
-              }
-            >
-              <TextInput
-                value={model.costInput}
-                placeholder="0.04"
-                onChange={(v) => { onChange({ ...model, costInput: v }) }}
-                className="is-mono"
+          <div className={sc('tce-model-row tce-model-io')}>
+            <Field label="input">
+              <Dropdown
+                value=""
+                items={MODALITY_ITEMS}
+                onChange={() => {}}
+                multi
+                block
+                values={model.input}
+                onToggle={(v) => { onChange({ ...model, input: toggleModality(model.input, v as Modality) }) }}
+                placeholder="input 模态"
               />
             </Field>
-            <Field
-              label="cost out $"
-              hint={
-                model.kind === 'image'
-                  ? 'per image'
-                  : model.kind === 'video'
-                    ? 'per second'
-                    : model.kind === 'audio'
-                      ? 'per minute'
-                      : model.kind === 'embedding'
-                        ? 'per 1M tokens'
-                        : 'per call'
-              }
-            >
-              <TextInput
-                value={model.costOutput}
-                placeholder="0.04"
-                onChange={(v) => { onChange({ ...model, costOutput: v }) }}
-                className="is-mono"
+            <Field label="output">
+              <Dropdown
+                value=""
+                items={MODALITY_ITEMS}
+                onChange={() => {}}
+                multi
+                block
+                values={model.output}
+                onToggle={(v) => { onChange({ ...model, output: toggleModality(model.output, v as Modality) }) }}
+                placeholder="output 模态"
               />
             </Field>
           </div>
+          {isLlmLike ? (
+            <>
+              <div className="tce-model-row">
+                <Field label="context">
+                  <TextInput
+                    value={model.contextWindow}
+                    placeholder="200000"
+                    onChange={(v) => { onChange({ ...model, contextWindow: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="max out">
+                  <TextInput
+                    value={model.maxTokens}
+                    placeholder="8192"
+                    onChange={(v) => { onChange({ ...model, maxTokens: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="cost in $/M">
+                  <TextInput
+                    value={model.costInput}
+                    placeholder="3"
+                    onChange={(v) => { onChange({ ...model, costInput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="cost out $/M">
+                  <TextInput
+                    value={model.costOutput}
+                    placeholder="15"
+                    onChange={(v) => { onChange({ ...model, costOutput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+              <div className="tce-model-row">
+                <Field label="cache read $/M">
+                  <TextInput
+                    value={model.costCacheRead}
+                    placeholder="0.3"
+                    onChange={(v) => { onChange({ ...model, costCacheRead: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="cache write $/M">
+                  <TextInput
+                    value={model.costCacheWrite}
+                    placeholder="3.75"
+                    onChange={(v) => { onChange({ ...model, costCacheWrite: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="tce-model-row">
+                <Field label="URL" hint="generation endpoint · http(s)://">
+                  <TextInput
+                    value={model.url}
+                    placeholder="https://api.example.com/v1/tts"
+                    onChange={(v) => { onChange({ ...model, url: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+              {model.kind === 'tts' && (
+                <>
+                  {/* The card's own grid: two columns a row, block controls —
+                      the same shape the modality rows above use. */}
+                  <div className="tce-model-row">
+                    <Field label="流式">
+                      <Dropdown
+                        block
+                        value={model.stream}
+                        items={[...STREAM_MODES]}
+                        onChange={(v) => { onChange({ ...model, stream: v }) }}
+                      />
+                    </Field>
+                    <Field label="采样率（Hz）">
+                      <TextInput
+                        value={model.rate}
+                        placeholder="24000"
+                        onChange={(v) => { onChange({ ...model, rate: v }) }}
+                        className="is-mono"
+                      />
+                    </Field>
+                  </div>
+                  <div className="tce-model-row">
+                    <Field label="声道">
+                      <TextInput
+                        value={model.channels}
+                        placeholder="1"
+                        onChange={(v) => { onChange({ ...model, channels: v }) }}
+                        className="is-mono"
+                      />
+                    </Field>
+                  </div>
+                  {/* The template is a document: its way in spans the row. */}
+                  <div className={sc('tce-model-row tce-preset-row')}>
+                    <Field label="预设（JSON）">
+                      <Button
+                        variant={presetFields < 0 ? 'danger' : 'secondary'}
+                        onClick={() => { setPresetOpen(true) }}
+                      >
+                        {presetFields < 0 ? '预设格式有误 · 修正' : '编辑预设（JSON）'}
+                      </Button>
+                    </Field>
+                  </div>
+                </>
+              )}
+              <div className="tce-model-row">
+                <Field
+                  label="cost in $"
+                  hint={
+                    model.kind === 'image'
+                      ? 'per image'
+                      : model.kind === 'video'
+                        ? 'per second'
+                        : model.kind === 'audio'
+                          ? 'per minute'
+                          : model.kind === 'embedding'
+                            ? 'per 1M tokens'
+                            : 'per call'
+                  }
+                >
+                  <TextInput
+                    value={model.costInput}
+                    placeholder="0.04"
+                    onChange={(v) => { onChange({ ...model, costInput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field
+                  label="cost out $"
+                  hint={
+                    model.kind === 'image'
+                      ? 'per image'
+                      : model.kind === 'video'
+                        ? 'per second'
+                        : model.kind === 'audio'
+                          ? 'per minute'
+                          : model.kind === 'embedding'
+                            ? 'per 1M tokens'
+                            : 'per call'
+                  }
+                >
+                  <TextInput
+                    value={model.costOutput}
+                    placeholder="0.04"
+                    onChange={(v) => { onChange({ ...model, costOutput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

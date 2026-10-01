@@ -354,4 +354,10 @@ export async function initTTS() {
   ttsService.rebuild()
   const { onConfigChange } = await import('@lucky/settings/store.js')
   onConfigChange(() => { ttsService.rebuild() })
+  // Engines ARE a provider's tts models, and the provider store is written
+  // through dsh's settings section — a config-file change never sees it, so
+  // without this subscription a model added in the console stayed invisible
+  // until a restart.
+  const { onStoreChange } = await import('@lucky/providers')
+  onStoreChange(() => { ttsService.rebuild() })
 }

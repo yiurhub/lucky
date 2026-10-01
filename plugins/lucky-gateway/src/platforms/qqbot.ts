@@ -26,7 +26,7 @@ import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
 import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '../types.js'
 import { chunkMarkdown } from '../markdown.js'
 import { deliverReply, dispatchInbound, streamSink } from '../index.js'
-import { MAX_MEDIA_BYTES } from '../media.js'
+import { MAX_MEDIA_BYTES, silkToWav } from '../media.js'
 import logger from '../logger.js'
 
 const log = logger('gateway:qqbot')
@@ -72,6 +72,13 @@ const IMAGE_MEDIA: Record<string, string | undefined> = {
   gif: 'image/gif',
   webp: 'image/webp',
 }
+/** QQ's input-notify message type (hermes constants.py:65) and its timing:
+ *  the indicator QQ shows lives 60 s, so a fresh one goes out at most every
+ *  50 s (adapter.py:160-161 `_TYPING_INPUT_SECONDS` / `_TYPING_DEBOUNCE_SECONDS`). */
+const MSG_TYPE_INPUT_NOTIFY = 6
+const TYPING_INPUT_SECONDS = 60
+const TYPING_DEBOUNCE_MS = 50_000
+
 /** Voice extensions routed to the voice kind inbound (adapter.py:83). */
 const VOICE_EXT = /\.(silk|amr|mp3|wav|ogg|m4a|aac|speex|flac)$/i
 
@@ -173,6 +180,11 @@ export class QQBotAdapter implements BasePlatformAdapter {
   /** Whether replies go out as QQ's markdown type (adapter.py:208,
    *  `extra.markdown_support`, on unless turned off). */
   private markdownSupport = true
+  /** Whether an inbound message lights the typing indicator — the console's
+   *  switch for the platforms whose adapter implements sendTyping. */
+  private typingEnabled = true
+  /** Last indicator per chat (QQ drops one inside its 50 s debounce). */
+  private typingSentAt = new Map<string, number>()
   private accessToken: string | null = null
   private tokenExpiresAt = 0
   private ws: WebSocket | null = null
@@ -203,6 +215,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
       return false
     }
     this.markdownSupport = opts.config.extra.markdown_support !== false
+    this.typingEnabled = opts.config.typingIndicator
     // 1. Get access_token (OAuth).
     const ok = await this.refreshToken()
     if (!ok) return false
@@ -373,6 +386,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
       ...(attachments.length ? { attachments } : {}),
     }
     try {
+      if (this.typingEnabled) await this.sendTyping(route.id).catch(() => undefined)
       const sink = streamSink(inbound)
       const reply = await dispatchInbound(inbound, sink.onDelta)
       if (reply) await deliverReply(inbound, reply, sink)
@@ -412,9 +426,22 @@ export class QQBotAdapter implements BasePlatformAdapter {
         ...(name ? { name } : {}),
         ...(url ? { url } : {}),
       }
-      if (kind === 'image' && mediaType && url) {
+      // Raster and voice bytes ride in-band: an image becomes a native image
+      // block, a voice note is what the inbound recognizer decodes — a media
+      // URL left for the model is a link nobody can open.
+      const pulls = kind === 'voice' || (kind === 'image' && mediaType !== undefined)
+      if (pulls && url) {
         try {
-          const buf = Buffer.from(await (await fetch(url)).arrayBuffer())
+          // QQ's multimedia CDN needs the bot token, or the download answers
+          // non-200 (hermes `_qq_media_headers`, adapter.py:1829).
+          const res = await fetch(url, {
+            headers: this.accessToken ? { Authorization: `QQBot ${this.accessToken}` } : {},
+          })
+          const raw = Buffer.from(await res.arrayBuffer())
+          // QQ names a voice note `*.amr` and sends SILK: decoded here, so the
+          // recognizer and the model both get audio something can read.
+          const buf = kind === 'voice' ? await silkToWav(raw) : raw
+          if (buf !== raw && name) att.name = `${name.replace(/\.[^.]+$/, '')}.wav`
           if (buf.length && buf.length <= MAX_MEDIA_BYTES) att.data = buf.toString('base64')
         } catch {
           log.debug({ url }, 'attachment download failed — placeholder stays')
@@ -449,13 +476,37 @@ export class QQBotAdapter implements BasePlatformAdapter {
   }
 
   /** Resolve the endpoint family for a chat id: the live route inbound
-   *  recorded, else the group default — a configured home channel must be
-   *  addressable with no prior inbound. A colon-bearing id is rejected here
+   *  recorded, else c2c — hermes' `_guess_chat_type` fallback (adapter.py:3150
+   *  "fallback to 'c2c'"), which is the family a chat with no inbound this
+   *  process saw almost always is. Guessing `group` sends a user openid to the
+   *  group endpoint, which QQ answers 11255 "请求的资源不存在(用户/群已注销)" —
+   *  the failure a boot-time notice hits. A colon-bearing id is rejected here
    *  instead of dying on QQ's router. */
   private routeFor(chatId: string): ChatRoute | null {
     const live = this.chatRoutes.get(chatId)
     if (live) return live
-    return NOT_A_CHAT_ID.test(chatId) ? null : { type: 'group' as const, id: chatId }
+    return NOT_A_CHAT_ID.test(chatId) ? null : { type: 'c2c' as const, id: chatId }
+  }
+
+  /** QQ's input-notify (hermes `send_typing`, adapter.py:3072): C2C only —
+   *  the group endpoint has no such message — debounced to one per 50 s, and
+   *  riding the chat's last inbound msg_id the passive bookkeeping holds. A
+   *  failure is swallowed: an indicator nobody sees must not cost a reply. */
+  sendTyping = async (chatId: string): Promise<void> => {
+    const route = this.chatRoutes.get(chatId)
+    if (route?.type !== 'c2c') return
+    // No inbound id to ride = no passive window to notify inside (hermes
+    // returns on the same check, adapter.py:3086).
+    if (!this.passive.get(route.id)) return
+    const now = Date.now()
+    if (now - (this.typingSentAt.get(chatId) ?? 0) < TYPING_DEBOUNCE_MS) return
+    const sent = await this.sendRouted(route, {
+      msg_type: MSG_TYPE_INPUT_NOTIFY,
+      input_notify: { input_type: 1, input_second: TYPING_INPUT_SECONDS },
+    })
+    // Recorded on success only, the way hermes stamps `_typing_sent_at`
+    // inside its try (adapter.py:3109).
+    if (sent.success) this.typingSentAt.set(chatId, now)
   }
 
   private notAChatId(chatId: string): string {

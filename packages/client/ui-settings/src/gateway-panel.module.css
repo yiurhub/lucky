@@ -402,6 +402,68 @@
   display: flex;
   gap: var(--sp-2);
 }
+/* Behaviour switches — one row per setting, the same two-column shape the
+   fields above use: text on the left, control right-aligned. The row owns the
+   copy; the Toggle keeps its label for assistive tech only (visually hidden),
+   so the switch can never drift into the label's line. */
+.gw-switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding-top: var(--sp-1);
+}
+.gw-switch {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.gw-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.gw-switch-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+}
+.gw-switch-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+.gw-switch :global(.ui-toggle) { flex: none; padding-top: 1px; }
+.gw-switch :global(.ui-toggle-label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A field that exists only while its switch is on: a rail on the left names
+   the dependency, and the row enters with a short rise, so the motion says
+   "this appeared" and never moves what was already on screen. */
+.gw-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: 9px;
+  padding-left: var(--sp-3);
+  border-left: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent);
+  animation: gw-reveal-in var(--ds-transition-duration) var(--ds-ease-in-out) both;
+}
+@keyframes gw-reveal-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gw-reveal { animation: none; }
+}
 .gw-editor-error {
   margin: 0;
   font-size: 12px;
@@ -506,6 +568,9 @@
 }
 .gw-log-plat {
   display: inline-flex;
+  /* The row aligns on the text baseline; a mark centred on its own box is the
+     only way a 12px glyph lines up with the 11px line beside it. */
+  align-self: center;
   flex-shrink: 0;
   color: var(--dsw-alias-label-tertiary);
 }

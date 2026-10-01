@@ -309,7 +309,7 @@ export async function ensureDshAgent(
     // never passed the establishment writes below — apply them here.
     if (!handles.has(sid)) establish(sid, existing.session, opts)
     // A session this process has already driven still has to honour a caller
-    // that wants it unattended only now (a gateway instance switched over): the
+    // that wants it unattended only now (a dispatch switching drivers): the
     // policy is durable log state, and `establish` above has already run. Only
     // written when the log does not carry it, so the check costs a fold and
     // never appends an event per turn.

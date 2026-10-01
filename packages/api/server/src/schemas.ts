@@ -102,6 +102,12 @@ const StreamFieldsSchema = {
 
 export const CreateEngineSchema = z.object({
   providerId: z.string().min(1),
+  /** A provider the store does not have yet: the engine is its first model, so
+   *  the create carries what the provider row needs. Ignored for one that
+   *  exists (its own row is kept). */
+  baseUrl: z.string().url().optional(),
+  apiKey: z.string().optional(),
+  api: z.string().optional(),
   modelId: z.string().min(1),
   displayName: z.string().min(1),
   url: z.string().url(),

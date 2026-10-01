@@ -20,7 +20,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
 import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
 import { chunkMarkdown } from '../markdown.js'
-import { MAX_MEDIA_BYTES, resolveBytes } from '../media.js'
+import { MAX_MEDIA_BYTES, resolveBytes, silkToWav } from '../media.js'
 import { dispatchInbound } from '../index.js'
 import logger from '../logger.js'
 
@@ -239,6 +239,9 @@ export class WeixinAdapter implements BasePlatformAdapter {
         : media.aes_key
       const key = keyB64 ? parseAesKey(keyB64) : null
       if (key) data = aesDecrypt(data, key)
+      // WeChat voice is SILK too (hermes decodes it the same way): decoded
+      // before it is measured, since the WAV it becomes is what is read.
+      if (spec.kind === 'voice') data = await silkToWav(data)
       if (!data.length || data.length > MAX_MEDIA_BYTES) return undefined
       return { data, kind: spec.kind, ...(name ? { name } : {}), ...(spec.mime ? { mime: spec.mime } : {}) }
     } catch (e) {

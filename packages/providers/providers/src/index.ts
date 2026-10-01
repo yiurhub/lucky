@@ -14,13 +14,20 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  * time. Catalog fetches go through `fetchCatalogCached` (TTL + single-flight),
  * so a models.dev refresh is shared rather than re-downloaded per request.
  */
-import { existsSync, readFileSync, rmSync } from 'fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { Context } from '@deepseek-ai/cordis'
 import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js'
-import { deriveKeyRef, desiredProfile, modalityOf, type PiAiModelRow, type PiAiProfile } from './section-profile.js'
+import {
+  chatRows,
+  deriveKeyRef,
+  desiredProfile,
+  modalityOf,
+  type PiAiModelRow,
+  type PiAiProfile,
+} from './section-profile.js'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
@@ -30,6 +37,38 @@ import logger from '@lucky/util-core/logger.js'
 
 const log = logger('providers')
 const STORE_FILE = join(getLuckyDir(), 'providers.json')
+
+/** The rows the pi-ai section cannot carry: every non-chat model (tts / image /
+ *  video / audio / embedding), and a provider whose models are ALL non-chat —
+ *  the section drops that provider whole. Those rows are lucky's own fact, so
+ *  they live in lucky's own file; without it a cold boot rebuilt memory from
+ *  the section alone and they were gone with it. */
+const SIDE_FILE = join(getLuckyDir(), 'provider-models.json')
+
+/** One provider's rows the section drops, or [] when it drops none. */
+function sideRows(provider: Provider): Model[] {
+  const chat = new Set(chatRows(provider).map(r => r.id))
+  return provider.models.filter(m => !chat.has(m.id))
+}
+
+/** The whole sidecar. Unreadable reads as empty — a broken file must not cost
+ *  the providers the section still carries. */
+function loadSide(): Record<string, Provider> {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(SIDE_FILE, 'utf-8'))
+    return raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveSide(side: Record<string, Provider>): void {
+  try {
+    writeFileSync(SIDE_FILE, JSON.stringify(side, null, 2))
+  } catch (e) {
+    log.warn({ err: errorMessage(e) }, 'rows the section cannot carry were not persisted')
+  }
+}
 const FETCH_TIMEOUT_MS = 30_000
 
 // ── Local store (memory; durable state = the dsh settings section) ────
@@ -177,6 +216,14 @@ async function persistProvider(ctx: Context, key: string, provider: Provider): P
   } catch (e) {
     log.warn({ err: errorMessage(e), key }, 'section write rejected')
   }
+  // The sidecar follows the same write: a provider the section carries keeps
+  // only its non-chat rows there, one it drops outright keeps its whole row
+  // (the credential stays in the credential store, never in this file).
+  const side = loadSide()
+  const rows = sideRows(provider)
+  if (rows.length === 0 && desired) Reflect.deleteProperty(side, key)
+  else side[key] = { ...provider, apiKey: '', models: rows.length > 0 ? rows : provider.models }
+  saveSide(side)
 }
 
 /** Adopt one section profile into memory (Models-page edit or boot load). */
@@ -268,6 +315,18 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
       'providers.json imported into dsh settings and deleted',
     )
   } else {
+    // Seed the sidecar first: the adopt below merges its rows onto whatever
+    // the section carries, and a provider the section dropped whole survives
+    // on the sidecar alone (its key resolved by the same ref the section uses).
+    for (const [key, row] of Object.entries(loadSide())) {
+      let apiKey = ''
+      try {
+        apiKey = (await credentialsOf(ctx).resolve(credentialRef(deriveKeyRef(key))))?.value ?? ''
+      } catch {
+        /* unreadable ref — keyless until the page stores one */
+      }
+      store.providers[key] = { ...row, apiKey }
+    }
     for (const [key, profile] of Object.entries(current)) {
       await adoptProfile(ctx, key, profile)
     }
@@ -316,6 +375,10 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
   ctx.on('settings/document-updated', (ns: SettingsNamespace) => {
     if (ns !== EDITOR_NS) void refreshDshDefaults(ctx)
   })
+  // A credential write is how a DeepSeek-account sign-in lands; dsh's own
+  // Models page and model-selection service refresh their catalogs on this
+  // same event, and the account route's models exist only once it is stored.
+  ctx.on('credentials/record-updated', () => void refreshDshDefaults(ctx))
 }
 void bridgeReady
 
@@ -525,6 +588,9 @@ export function updateProvider(name: string, payload: unknown): Provider {
 export function deleteProvider(name: string): void {
   if (!store.providers[name]) throw new Error(`Provider "${name}" not found`)
   Reflect.deleteProperty(store.providers, name)
+  const side = loadSide()
+  Reflect.deleteProperty(side, name)
+  saveSide(side)
   notifyStoreChange()
   if (dshCtx) void persistProvider(dshCtx, name, { baseUrl: '', apiKey: '', api: 'openai_chat', models: [] })
 }

@@ -31,8 +31,8 @@ const log = logger('gateway:parks')
 
 /** How long a relayed question waits for the human before it settles as
  *  unanswered. dsh's own asks carry no deadline — they settle on an answer or
- *  on the request's abort — so the chat transport supplies one: an unattended
- *  instance must not hold a turn open forever. */
+ *  on the request's abort — so the chat transport supplies one: a platform
+ *  chat must not hold a turn open forever. */
 const PARK_TIMEOUT_MS = 10 * 60_000
 
 /** The gateway turn driving one session right now — the instance it belongs to

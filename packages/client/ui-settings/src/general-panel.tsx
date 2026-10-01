@@ -593,7 +593,7 @@ function SystemPromptCard({
   const [draft, setDraft] = useState(persisted)
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => setLive2dPrompt(draft),
-    onSuccess: saved => { onSaved(saved) },
+    onSuccess: (saved) => { onSaved(saved) },
     onComplete: () => { setOpen(false) },
   })
 

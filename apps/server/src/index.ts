@@ -98,13 +98,16 @@ if (substantive.length === 0 || substantive[0] === 'serve' || substantive[0] ===
   initServices()
     .then(() => import('@lucky/api-server/server.js'))
     .then(({ serve }) => serve({ web, noOpen: substantive.includes('--no-open') }))
-    .catch((e: unknown) => {
+    .catch(async (e: unknown) => {
       const name = web ? 'web' : 'serve'
       logger(name).error({ err: e }, `${name} failed`)
       // Both: the canonical file holds the record, and stderr is where the
       // desktop supervisor's `[backend]` capture reads a boot failure from —
       // it never opens the log.
       console.error(`[lucky] ${name} failed: ${errorMessage(e)}`)
+      // A desktop-spawned child reports the same failure over its IPC channel.
+      const { sendFatal } = await import('@lucky/api-server/desktop-channel.js')
+      await sendFatal(`lucky ${name} failed: ${errorMessage(e)}`, e instanceof Error ? e.stack : undefined)
       process.exitCode = 1
     })
 } else {

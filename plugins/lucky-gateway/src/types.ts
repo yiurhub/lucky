@@ -80,21 +80,23 @@ export interface PlatformConfig {
   credentialRefs: Record<string, string>
   homeChannel?: HomeChannel
   replyToMode: 'off' | 'first' | 'all'
+  /** Whether the adapter's own typing indicator is used (`sendTyping`). Only
+   *  the platforms whose adapter implements it offer the switch, so this is
+   *  read by exactly those two. */
+  typingIndicator: boolean
   /** Whether a cold (re)connect announces itself in the chat the instance
    *  talks to. Off by default: an operator who wants the notice turns it on,
    *  and an automatic transport reconnect never announces — a flapping socket
    *  would otherwise turn the notice into spam. */
   gatewayRestartNotification: boolean
-  /** dsh's own unattended stance: this instance's session runs under the
-   *  `never` approval policy, so nothing waits on a human the chat cannot
-   *  reach. Unset → the session keeps whatever dsh gave it. */
-  unattended?: boolean
+  /** The chat this instance last spoke in, written as it changes. The
+   *  in-memory map dies with the process, so a notice posted after a restart
+   *  (and the console's send with no chat named) reads the destination here. */
+  lastChatId?: string
   /** How long a relayed approval/ask waits for a chat reply, in minutes. Past
    *  it the park settles as a refusal instead of holding the turn open for
    *  someone who has gone to sleep. Unset → the transport's own default. */
   parkTimeoutMinutes?: number
-  typingIndicator: boolean
-  typingStatusText?: string
   /** Answer a voice message with a synthesized voice message (Hermes
    *  `voice.auto_tts`, base.py:1924). Off by default: it is opt-in there too.
    *  The `/voice` command's mode outranks it; this is the config default that
@@ -123,8 +125,8 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     enabled: false,
     credentialRefs: {},
     replyToMode: 'first',
-    gatewayRestartNotification: false,
     typingIndicator: true,
+    gatewayRestartNotification: false,
     autoTts: false,
     sttEnabled: true,
     sttEchoTranscripts: true,

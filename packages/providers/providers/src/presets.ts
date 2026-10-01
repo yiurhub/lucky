@@ -1531,4 +1531,5 @@ export function getPreset(id: string): ProviderPreset | undefined {
  *  art + endpoint facts (the host's provider registry exposes none). */
 export const ROUTE_PRESET_ALIAS: Readonly<Record<string, string>> = {
   'deepseek-official': 'deepseek',
+  'deepseek-account': 'deepseek',
 }
