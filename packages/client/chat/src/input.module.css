@@ -162,6 +162,28 @@
 .wrap textarea::placeholder {
   color: var(--c-surface-text-muted);
 }
+/* Claim seat (dsh InputBar's claim affordances, projected onto a textarea):
+   the claimed token wears an accent band — the layer sits over the glyphs and
+   only paints their background, so the text stays the textarea's own — and
+   the command's hint ghosts after the token in dsh's caption ink. Metrics
+   mirror the textarea's (12.5px / line-height 1.3) so the seat tracks its
+   line box; input.tsx positions it from the textarea's content origin. */
+.claim {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12.5px;
+  line-height: 1.3;
+  white-space: pre;
+}
+.claimToken {
+  color: transparent;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--port-cyan)) 20%, transparent);
+  border-radius: 3px;
+}
+.claimGhost {
+  color: var(--dsw-alias-label-caption, var(--c-surface-text-muted));
+}
+
 /* dsh's menu seat (InputBar's .overlayAnchor): a zero-height box pinned to the
    composer card's top edge, so the trigger menu's own bottom/left/right — the
    dsh sheet's rules in menu-view.module.css — resolve against the card, edge to

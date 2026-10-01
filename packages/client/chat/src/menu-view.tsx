@@ -1,16 +1,18 @@
 /* ── dsh slash menu (MenuView), 1:1 ──────────────────────────────────────
  * MenuView below is dsh-client-ui-input-trigger's MenuView verbatim
- * (packages/client/ui-input-trigger/src/client/MenuView.tsx), rendered on the
- * REAL ReferenceIconRegular / useAnchoredMaxHeight / IconChevronRightOutlineRegular
- * imported from @deepseek-ai/dsh-client-ui-primitives — the same lib the dsh
- * composer renders it on. The component ships only inside that package's
- * cordis client bundle (lib/client.js: a window.__ModuleLoader__ factory, not
- * an importable module), so its body is mirrored here and its CSS into
- * menu-view.module.css — the same route bubble.tsx takes for dsh's
- * ReasoningRow. The contract types below are dsh's types.ts / core/contract.ts
- * / client/slots.ts declarations, and `zh` is dsh's own client/locales.ts
- * dictionary verbatim. Do not restyle locally — sync with the dsh source when
- * it changes. */
+ * (packages/client/ui-input-trigger/src/client/MenuView.tsx, synced
+ * 2026-10-01), rendered on the REAL MenuSurface /
+ * ReferenceIconRegular / useAnchoredMaxHeight / IconChevronRightOutlineRegular
+ * imported from @deepseek-ai/dsh-client-ui-primitives — the same lib and the
+ * same MenuSurface primitive the dsh composer renders it on (the menu
+ * material lives there, not in the sheet). The component ships only inside
+ * that package's cordis client bundle (lib/client.js: a
+ * window.__ModuleLoader__ factory, not an importable module), so its body is
+ * mirrored here and its CSS into menu-view.module.css — the same route
+ * bubble.tsx takes for dsh's ReasoningRow. The contract types below are dsh's
+ * types.ts / core/contract.ts / client/slots.ts declarations, and `zh` is
+ * dsh's own client/locales.ts dictionary verbatim. Do not restyle locally —
+ * sync with the dsh source when it changes. */
 import {
   Fragment,
   useCallback,
@@ -24,6 +26,7 @@ import {
 import clsx from 'clsx'
 import {
   IconChevronRightOutlineRegular,
+  MenuSurface,
   ReferenceIconRegular,
   useAnchoredMaxHeight,
   type IconProps,
@@ -249,7 +252,10 @@ export function MenuView({
   return (
     // The listbox role sits on the scrolling viewport, not this shell: a
     // breadcrumb header is not an option, and a listbox may not carry one.
-    <div
+    // The surface (menu material, radius, the macOS backing) is the shared
+    // MenuSurface primitive — dsh moved it out of this sheet; the sheet
+    // positions the shell only.
+    <MenuSurface
       ref={listRef}
       className={css.menu}
       style={{ maxHeight }}
@@ -350,9 +356,9 @@ export function MenuView({
                         {item.icon !== undefined && (
                           <span className={css.itemIcon} aria-hidden>
                             {typeof item.icon === 'string' ? (
-                              <ReferenceIconRegular kind={item.icon} size={16} />
+                              <ReferenceIconRegular kind={item.icon} size={14} />
                             ) : (
-                              <item.icon size={16} />
+                              <item.icon size={14} />
                             )}
                           </span>
                         )}
@@ -385,7 +391,7 @@ export function MenuView({
                                 onPick(group.source, index, 'drill')
                               }}
                             >
-                              <IconChevronRightOutlineRegular />
+                              <IconChevronRightOutlineRegular size={12} />
                             </span>
                           </span>
                         )}
@@ -398,6 +404,6 @@ export function MenuView({
           ),
         )}
       </div>
-    </div>
+    </MenuSurface>
   )
 }

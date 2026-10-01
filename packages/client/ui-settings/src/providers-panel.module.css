@@ -84,14 +84,15 @@
   gap: 6px;
   flex: 0 0 auto;
 }
-/* The chip's trailing margin spaces a horizontal row; in this column it would
-   hold the tile 6px off the stepper's centerline. */
-.provider-lead :global(.hit-card-icon) { margin-right: 0; }
 .provider-models-nav {
   display: inline-flex;
   flex-direction: column;
   gap: 2px;
   flex: none;
+  /* The brand chip carries a 12px trailing margin for the info column's gap,
+     which centers its tile 6px left of the column; the stepper mirrors that
+     margin so both boxes share one centerline. */
+  margin-right: 12px;
   opacity: 0;
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
 }

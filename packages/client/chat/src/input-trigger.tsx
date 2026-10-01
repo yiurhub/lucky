@@ -25,7 +25,6 @@ import {
   IconCompactOutlineRegular,
   IconDownloadOutlineRegular,
   IconGoalOutlineRegular,
-  IconMicrophoneOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlanOutlineRegular,
   PermissionIconFullAccessRegular,
@@ -422,19 +421,15 @@ const HOST_FACES: Record<BuiltinCommandName, { label: string; description: strin
   export: { label: '下载日志', description: '将当前会话内容导出为 ZIP', icon: IconDownloadOutlineRegular },
 }
 
-/** Lucky's own commands ride the same registry without a dsh definitionId, so
- *  their face is keyed by the registered name — the identity lucky owns. */
-const LUCKY_FACES: Readonly<Record<string, { label: string; description: string; icon: ComponentType<IconProps> } | undefined>> = {
-  voice: { label: '语音', description: '切换语音回复模式', icon: IconMicrophoneOutlineRegular },
-}
-
-/** The localized menu face of a catalog row — dsh `builtinRowFace` plus the
- *  product-owned rows above: a faced row replaces its English catalog
- *  description, an unknown row keeps it. */
+/** The localized menu face of a catalog row (dsh `builtinRowFace`): built-in
+ *  Host commands take label, description and glyph from the table above; every
+ *  other row — lucky's own commands included — keeps its catalog description
+ *  and renders bare, exactly as dsh's own menu renders it (its client faces
+ *  are a closed first-party table keyed by these definitionIds). */
 function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'description' | 'icon'> {
   const builtin = (Object.keys(BUILTINS) as BuiltinCommandName[]).find(name => c.definitionId === BUILTINS[name])
   if (builtin !== undefined) return HOST_FACES[builtin]
-  return LUCKY_FACES[c.name] ?? { description: c.description }
+  return { description: c.description }
 }
 
 /** dsh ui-commands rows: the catalog name is the row identity, its face rides
@@ -477,6 +472,8 @@ function skillItems(
 export interface InputTrigger {
   /** dsh's menu state: the live token, the groups it opened, the highlight. */
   state: MenuState
+  /** Last settled command catalog — the claim seat reads it without a fetch. */
+  catalog: { readonly current: readonly CommandDescriptor[] }
   /** dsh MenuView's store face over the same state. */
   menu: SnapshotStore<MenuState>
   /** Re-run detection after every draft/caret change. */
@@ -502,6 +499,7 @@ export function useInputTrigger(value: string): InputTrigger {
   const { store: menu, set } = useMemo(() => createStore<MenuState>(MENU_CLOSED), [])
   const state = useSyncExternalStore(cb => menu.subscribe(cb), () => menu.getSnapshot())
   const fetchRef = useRef<AbortController | null>(null)
+  const catalogRef = useRef<readonly CommandDescriptor[]>([])
 
   /** One reduction, skipping the store write on a no-op (controller.ts reduce). */
   const reduce = useCallback(
@@ -562,6 +560,7 @@ export function useInputTrigger(value: string): InputTrigger {
         void getCommandList(ctrl.signal)
           .then((commands) => {
             if (!ctrl.signal.aborted) {
+              catalogRef.current = commands
               reduce({
                 type: 'source-settled',
                 generation,
@@ -622,6 +621,7 @@ export function useInputTrigger(value: string): InputTrigger {
 
   return {
     state,
+    catalog: catalogRef,
     menu,
     detect,
     move: useCallback((dir: 1 | -1) => { reduce({ type: 'move', dir }) }, [reduce]),

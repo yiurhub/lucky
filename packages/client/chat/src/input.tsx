@@ -1,14 +1,41 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { useStores, useChatActions } from '@lucky/client-runtime/stores/index.js'
 import { Icon } from '@lucky/ui-primitives'
 import { CHAT_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
+import type { CommandDescriptor } from '@lucky/client-runtime/core/api-client.js'
 import { VOICE_PULSE_BARS, readVoiceLevels } from '@lucky/client-runtime/voice/audio-engine.js'
 import { cancelActive } from './sse-client'
 import { useInputTrigger, TriggerMenu } from './input-trigger'
 import type { PickAction } from './menu-view'
 import inputCss from './input.module.css'
 import { onShellEvent } from '@lucky/client-runtime/host.js'
+
+/** dsh ui-conversation's `hint.*` dictionary (zh): a claimed command's
+ *  translated hint outranks the claim's raw hint — the precedence InputBar
+ *  applies. The goal.active variant needs the session's goal projection,
+ *  which this composer has no host for. */
+const CLAIM_HINTS: Readonly<Record<string, string | undefined>> = {
+  goal: '输入目标，智能体将持续执行',
+  plan: '描述你的任务以生成计划',
+}
+
+/** The claimed command of a draft (dsh's claim): its leading token names a
+ *  catalog command. The ghost hint rides the seat after the token while the
+ *  rest of the line is blank — dsh's own gate for showing it. */
+function claimOf(
+  draft: string,
+  catalog: readonly CommandDescriptor[],
+): { token: string; ghost: string | null } | null {
+  if (!draft.startsWith('/')) return null
+  const space = draft.search(/\s/u)
+  const token = space === -1 ? draft : draft.slice(0, space)
+  const command = catalog.find(c => c.name === token.slice(1))
+  if (command === undefined) return null
+  const hint = CLAIM_HINTS[command.name] ?? command.input?.hint
+  const blankArgs = space === -1 || draft.slice(space).trim() === ''
+  return { token, ghost: hint !== undefined && blankArgs ? hint : null }
+}
 
 /**
  * Input box. Behaviour:
@@ -44,6 +71,33 @@ export function Input(): React.JSX.Element {
   // ── dsh input-trigger menu ('/' commands, '@' files/sessions) ───
   const trigger = useInputTrigger(value)
   const menuOpen = trigger.state.open
+
+  // Claim affordances (dsh's composer): a claimed /command tints its token
+  // and ghosts its hint. A textarea cannot style a text range, so the token
+  // accent is a band layer over the glyphs, and the whole seat hides while an
+  // IME composition owns the caret — dsh hides its ghost then too.
+  const [composing, setComposing] = useState(false)
+  const claim = chatState.inputOpen && !chatState.askPending && !listening
+    ? claimOf(value, trigger.catalog.current)
+    : null
+  const claimed = claim !== null
+  const [claimOrigin, setClaimOrigin] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el || !claimed) {
+      setClaimOrigin(null)
+      return
+    }
+    const measure = (): void => {
+      const style = getComputedStyle(el)
+      const left = el.offsetLeft + Number.parseFloat(style.paddingLeft || '0')
+      const top = el.offsetTop + Number.parseFloat(style.paddingTop || '0') - el.scrollTop
+      setClaimOrigin(prev => (prev !== null && prev.left === left && prev.top === top ? prev : { left, top }))
+    }
+    measure()
+    el.addEventListener('scroll', measure, { passive: true })
+    return () => { el.removeEventListener('scroll', measure) }
+  }, [claimed, value, chatState.inputOpen, listening])
 
   const applyPick = useCallback(
     (source: string, index: number, action?: PickAction): void => {
@@ -296,6 +350,8 @@ export function Input(): React.JSX.Element {
           trigger.detect(v, caret)
         }}
         onKeyDown={handleKeyDown}
+        onCompositionStart={() => { setComposing(true) }}
+        onCompositionEnd={() => { setComposing(false) }}
         placeholder={
           listening
             ? '正在聆听…'
@@ -322,6 +378,21 @@ export function Input(): React.JSX.Element {
       <div className={inputCss.menuSeat}>
         <TriggerMenu menu={trigger.menu} hover={trigger.hover} pick={applyPick} dismiss={trigger.dismiss} />
       </div>
+      {/* dsh's claim seat: the claimed token rides an accent band and the
+          command's hint ghosts after the token — InputBar's generated-content
+          seat, read through the same dictionary (`hint.*` wins over the
+          claim's own). The band carries the draft's own text untouched:
+          only its background paints. */}
+      {claim !== null && claimOrigin !== null && !composing ? (
+        <div
+          className={inputCss.claim}
+          aria-hidden="true"
+          style={{ left: `${claimOrigin.left}px`, top: `${claimOrigin.top}px` }}
+        >
+          <span className={inputCss.claimToken}>{claim.ghost === null ? claim.token : value}</span>
+          {claim.ghost !== null ? <span className={inputCss.claimGhost}>{claim.ghost}</span> : null}
+        </div>
+      ) : null}
       {/* Stop the in-flight reply. Only rendered while a turn is running
           (sending flips true at send, false on ai-end / abort); aborting is
           the backend's only interrupt — the partial text stays committed. */}
