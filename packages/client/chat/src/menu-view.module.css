@@ -282,6 +282,17 @@
   color: var(--dsw-alias-menu-icon);
 }
 
+/* Local adaptation over the dsh sheet: the pet window is transparent — no
+   app content sits behind the menu and Chromium renders no backdrop blur in
+   it — so dsh's translucent fill alone reads see-through over the model. The
+   surface keeps dsh's own machinery (MenuSurface's material, the elevation
+   shadow) and takes the fill dsh gives its transparent-window case: the
+   opaque base its macOS menu backing paints (`--dsw-alias-bg-base`, the
+   `.backing` rule in MenuSurface.module.css). Nothing else is restyled. */
+.menu {
+  --dsw-menu-surface-fill: var(--dsw-alias-bg-base);
+}
+
 /* Local a11y extension over the dsh sheet — upstream pulses the skeleton
    unconditionally, so the guard has to live next to the copy or a re-sync
    from dsh would drop it. The block keeps its geometry. */

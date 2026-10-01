@@ -81,18 +81,23 @@ export function Input(): React.JSX.Element {
     ? claimOf(value, trigger.catalog.current)
     : null
   const claimed = claim !== null
-  const [claimOrigin, setClaimOrigin] = useState<{ left: number; top: number } | null>(null)
+  const [claimSeat, setClaimSeat] = useState<{ left: number; top: number; width: number } | null>(null)
   useLayoutEffect(() => {
     const el = inputRef.current
     if (!el || !claimed) {
-      setClaimOrigin(null)
+      setClaimSeat(null)
       return
     }
     const measure = (): void => {
       const style = getComputedStyle(el)
       const left = el.offsetLeft + Number.parseFloat(style.paddingLeft || '0')
       const top = el.offsetTop + Number.parseFloat(style.paddingTop || '0') - el.scrollTop
-      setClaimOrigin(prev => (prev !== null && prev.left === left && prev.top === top ? prev : { left, top }))
+      // The visible text column — the ghost clips at it, like the field's own
+      // text does, instead of drawing past the pill.
+      const width = el.clientWidth - Number.parseFloat(style.paddingLeft || '0') - Number.parseFloat(style.paddingRight || '0')
+      setClaimSeat(prev => (prev !== null && prev.left === left && prev.top === top && prev.width === width
+        ? prev
+        : { left, top, width }))
     }
     measure()
     el.addEventListener('scroll', measure, { passive: true })
@@ -383,11 +388,11 @@ export function Input(): React.JSX.Element {
           seat, read through the same dictionary (`hint.*` wins over the
           claim's own). The band carries the draft's own text untouched:
           only its background paints. */}
-      {claim !== null && claimOrigin !== null && !composing ? (
+      {claim !== null && claimSeat !== null && !composing ? (
         <div
           className={inputCss.claim}
           aria-hidden="true"
-          style={{ left: `${claimOrigin.left}px`, top: `${claimOrigin.top}px` }}
+          style={{ left: `${claimSeat.left}px`, top: `${claimSeat.top}px`, width: `${claimSeat.width}px` }}
         >
           <span className={inputCss.claimToken}>{claim.ghost === null ? claim.token : value}</span>
           {claim.ghost !== null ? <span className={inputCss.claimGhost}>{claim.ghost}</span> : null}

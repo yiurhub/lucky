@@ -198,7 +198,7 @@ async function runVoiceCommand(ctx: Context, invocation: CommandInvocation): Pro
 export function register(ctx: Context): void {
   ctx.commands.register({
     name: 'voice',
-    description: 'Toggle voice reply mode',
+    description: '切换语音回复模式',
     input: { hint: '[on|off|tts|channel|leave|status]' },
     handler: invocation => runVoiceCommand(ctx, invocation),
   })

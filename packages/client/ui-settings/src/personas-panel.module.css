@@ -992,6 +992,10 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* One line, never squeezed: the card head is a flex row with a name block
+     that shrinks first, and without these the label wraps to two lines. */
+  flex: none;
+  white-space: nowrap;
   height: 28px;
   padding: 0 10px;
   border-radius: 14px;
