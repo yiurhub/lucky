@@ -1,13 +1,14 @@
 /**
- * Lucky commands plugin — the home of lucky's slash commands' code, and the
- * host half of the row dsh loads. Registration is dsh-native and lives where
- * dsh puts it: the command's browser half (`client.js`, declared via
- * `dsh.client`) registers it once on dsh's own command UI with its label,
- * description and icon. The gateway's inbound dispatch and the gateway HTTP
- * door run the same executor from `voice.ts` directly — one logic, two doors.
- *
- * A new command is a module beside `voice.ts`, exported for the browser half
- * and the gateway the same way.
+ * Lucky commands plugin — the one registration entry for lucky's slash
+ * commands. Registration is dsh-native: the package's browser half
+ * (`client.js`, declared via `dsh.client`) registers each command once on
+ * dsh's own command UI with its label, description and icon, and applying it
+ * posts to the gateway's HTTP door. Each command's code lives in its
+ * capability package — `/voice` in @lucky/dsh-gateway, tools-style: the
+ * declaration sits where the body runs — which also executes it on the
+ * adapters' inbound text. The host half carries no behavior of its own: it
+ * publishes the lucky API origin into the boot document (dsh's own
+ * index-injection table) so the browser half can reach the gateway.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -30,7 +31,3 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
   })
 }
 
-/** The command executors, for their other doors (the gateway's inbound
- *  dispatch and its HTTP route import these). */
-export { runVoiceLine } from './voice.js'
-export type { VoiceFace, VoiceTarget, VoiceChannelInfo, VoiceMode } from './voice.js'

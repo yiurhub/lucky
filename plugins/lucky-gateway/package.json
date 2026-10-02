@@ -32,8 +32,7 @@
     "@lucky/tts": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "opusscript": "^0.0.8",
-    "silk-wasm": "^3.7.1",
-    "@lucky/dsh-commands": "workspace:*"
+    "silk-wasm": "^3.7.1"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

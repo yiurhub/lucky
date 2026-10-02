@@ -41,7 +41,7 @@ import type {
 } from './types.js'
 import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js'
 import { buildWebhookRouter } from './platforms/webhook.js'
-import { runVoiceLine, type VoiceFace } from '@lucky/dsh-commands'
+import { runVoiceLine, type VoiceFace } from './voice.js'
 import { createStreamedReply, type StreamedReply } from './streaming.js'
 import { clearTurn, installParkRelay, noteTurn, takeVerdict, turnTargetOf } from './parks.js'
 import {

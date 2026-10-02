@@ -4,8 +4,9 @@
  * chat a `/voice …` message targets is the chat it arrived in — the same way
  * hermes' gateway owned its slash commands), and the browser surfaces apply it
  * over the gateway HTTP. The command registers natively on dsh's own command
- * UI from this package's browser half (`client.js`). Grammar, mode table and
- * reply copy are hermes' verbatim.
+ * UI from the browser half of @lucky/dsh-commands — lucky's one
+ * command-registration entry. Grammar, mode table and reply copy are hermes'
+ * verbatim.
  */
 
 /** The three voice modes (hermes `_VOICE_MODES`, run_voice.py:30). */
