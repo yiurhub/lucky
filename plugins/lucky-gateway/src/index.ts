@@ -41,6 +41,7 @@ import type {
 } from './types.js'
 import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js'
 import { buildWebhookRouter } from './platforms/webhook.js'
+import { runVoiceLine, type VoiceFace } from '@lucky/dsh-commands'
 import { createStreamedReply, type StreamedReply } from './streaming.js'
 import { clearTurn, installParkRelay, noteTurn, takeVerdict, turnTargetOf } from './parks.js'
 import {
@@ -105,6 +106,26 @@ type GatewayCallback = (msg: InboundMessage, onDelta?: (delta: string) => void) 
 let onInbound: GatewayCallback | null = null
 export function setGatewayCallback(fn: GatewayCallback): void {
   onInbound = fn
+}
+
+/** The service face the `/voice` executor drives — the plugin's own instance
+ *  registers itself, so module-scope inbound dispatch can run the command
+ *  before any turn opens. Null before the service applies. */
+let voiceFace: VoiceFace | null = null
+
+/** The chat one inbound message acts on — the same target `voiceTargetOf`
+ *  derives from a live turn, built directly from the message text arrives
+ *  with. */
+function voiceTargetFrom(source: SessionSource): VoiceTarget {
+  return {
+    instanceId: source.platform,
+    chatId: source.chatId,
+    ...(source.userId ? { userId: source.userId } : {}),
+    ...(source.guildId ? { guildId: source.guildId } : {}),
+    // The help block promises live voice channels only where the adapter has
+    // them (run_voice.py:705 asks the adapter the same way).
+    supportsVoiceChannel: adapters.get(source.platform)?.joinVoiceChannel !== undefined,
+  }
 }
 
 /** Session id one inbound message drives: the instance's bound session, or
@@ -223,6 +244,12 @@ export async function dispatchInbound(msg: InboundMessage, onDelta?: (delta: str
   // of letting it start a turn; the resumed turn's reply streams into the
   // message the question was asked in. Only the park's own chat can answer it.
   if (await takeVerdict(instanceId, msg.source.chatId, msg.text)) return ''
+  // The gateway's own command line: a `/voice …` message never opens a turn —
+  // the chat it targets is the chat it arrived in (hermes' slash_commands).
+  if (voiceFace !== null) {
+    const voice = await runVoiceLine(voiceFace, voiceTargetFrom(msg.source), msg.text)
+    if (voice !== undefined) return voice.text
+  }
   if (!onInbound) return '(gateway not wired — no callback)'
   return onInbound(msg, onDelta)
 }
@@ -844,6 +871,15 @@ export function stopSessionReset(): void {
 export class LuckyGatewayService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'luckyGateway')
+    // The module-scope inbound dispatch runs the /voice executor through this
+    // face; the class is the whole face (VoiceFace is a structural subset).
+    voiceFace = {
+      voiceModeOf: (i, c) => this.voiceModeOf(i, c),
+      setVoiceMode: (i, c, m) => this.setVoiceMode(i, c, m),
+      voiceChannelJoin: (i, c, u, g) => this.voiceChannelJoin(i, c, u, g),
+      voiceChannelLeave: (i, c, g) => this.voiceChannelLeave(i, c, g),
+      voiceChannelInfo: (i, g) => this.voiceChannelInfo(i, g),
+    }
   }
 
   status(): GatewayStatusSnapshot {
@@ -972,6 +1008,20 @@ export class LuckyGatewayService extends Service {
       // them (run_voice.py:705 asks the adapter the same way).
       supportsVoiceChannel: adapters.get(turn.instanceId)?.joinVoiceChannel !== undefined,
     }
+  }
+
+  /** One `/voice …` line applied to the session's in-flight gateway chat —
+   *  the browser surfaces' door to the same executor the platform adapters
+   *  run on inbound text. A session no chat is driving has nothing to switch. */
+  async runVoice(sessionId: string, input: string): Promise<{ ok: boolean; text: string }> {
+    const target = this.voiceTargetOf(sessionId)
+    if (target === undefined) {
+      return {
+        ok: false,
+        text: 'This session is not driven by a chat right now, so /voice has no chat to switch. Type it in the chat the bot is in.',
+      }
+    }
+    return (await runVoiceLine(this, target, `/voice ${input}`)) ?? { ok: false, text: 'unknown voice action' }
   }
 
   /** Join the voice channel the chat's caller is sitting in, answering with

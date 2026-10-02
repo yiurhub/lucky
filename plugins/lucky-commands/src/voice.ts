@@ -1,25 +1,18 @@
 /**
- * `/voice` — hermes' gateway voice-mode switch (gateway/slash_commands.py:57,656)
- * as one command on dsh's registry, so the line works typed in a chat and in
- * the console with no gateway-side parsing.
- *
- * Hermes keys the mode by chat, and so does this: the handler asks the gateway
- * which chat the session's in-flight turn belongs to (`voiceTargetOf`) and
- * stores the mode under that instance's `voice_modes` in
- * ~/.lucky/gateway.json. A surface with no chat — the console — has none.
+ * `/voice` — hermes' gateway voice-mode switch (gateway/slash_commands.py:57,656).
+ * One executor, two doors: the platform adapters run it on inbound text (the
+ * chat a `/voice …` message targets is the chat it arrived in — the same way
+ * hermes' gateway owned its slash commands), and the browser surfaces apply it
+ * over the gateway HTTP. The command registers natively on dsh's own command
+ * UI from this package's browser half (`client.js`). Grammar, mode table and
+ * reply copy are hermes' verbatim.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import { CommandDefinitionId } from '@deepseek-ai/dsh-commands'
-import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-
 /** The three voice modes (hermes `_VOICE_MODES`, run_voice.py:30). */
-type VoiceMode = 'off' | 'voice_only' | 'all'
+export type VoiceMode = 'off' | 'voice_only' | 'all'
 
-/** Structural face of the @lucky/dsh-gateway ctx service (kept local so this
- *  plugin has no package edge into the gateway). */
-interface GatewayFace {
-  voiceTargetOf(sessionId: string): VoiceTarget | undefined
+/** The service surface the executor drives — the gateway instance itself. */
+export interface VoiceFace {
   voiceModeOf(instanceId: string, chatId: string): Promise<VoiceMode | undefined>
   setVoiceMode(instanceId: string, chatId: string, mode: VoiceMode): Promise<{ ok: boolean; error?: string }>
   voiceChannelJoin(
@@ -33,16 +26,17 @@ interface GatewayFace {
 }
 
 /** Who is in the bot's voice channel (the gateway's own `VoiceChannelInfo`). */
-interface VoiceChannelInfo {
+export interface VoiceChannelInfo {
   channelName: string
   memberCount: number
   members: Array<{ userId: string; displayName: string }>
 }
 
-/** The instance and chat a command line came from — the pair a mode is stored
- *  under, matching hermes' `<platform>:<chat_id>` key — plus the sender whose
- *  voice channel `/voice channel` joins and the server they are in. */
-interface VoiceTarget {
+/** The instance, chat and sender one `/voice` line acts on — the pair a mode
+ *  is stored under, matching hermes' `<platform>:<chat_id>` key — plus the
+ *  sender whose voice channel `/voice channel` joins and the server they are
+ *  in. */
+export interface VoiceTarget {
   instanceId: string
   chatId: string
   userId?: string
@@ -127,83 +121,71 @@ function parseVoiceCommand(rawInput: string): VoiceCommand {
 /** Persist one mode and answer with the reply the branch that asked for it
  *  pairs with — hermes' `_set_mode` plus its confirmation key (line 667). */
 async function applyVoiceMode(
-  gateway: GatewayFace,
+  face: VoiceFace,
   target: VoiceTarget,
   mode: VoiceMode,
   reply: string,
-): Promise<CommandResult> {
-  const saved = await gateway.setVoiceMode(target.instanceId, target.chatId, mode)
-  if (!saved.ok) return { kind: 'error', text: saved.error ?? 'voice mode not saved' }
-  return { kind: 'success', text: reply }
+): Promise<{ ok: boolean; text: string }> {
+  const saved = await face.setVoiceMode(target.instanceId, target.chatId, mode)
+  if (!saved.ok) return { ok: false, text: saved.error ?? 'voice mode not saved' }
+  return { ok: true, text: reply }
 }
 
-/** Execute one parsed command against the chat the line arrived from. */
+/** Execute one parsed command against the chat the line came from. */
 async function executeVoiceCommand(
-  gateway: GatewayFace,
+  face: VoiceFace,
   target: VoiceTarget,
   command: VoiceCommand,
-): Promise<CommandResult> {
+): Promise<{ ok: boolean; text: string }> {
   if (command.kind === 'join' || command.kind === 'leave') {
     const result =
       command.kind === 'join'
-        ? await gateway.voiceChannelJoin(target.instanceId, target.chatId, target.userId, target.guildId)
-        : await gateway.voiceChannelLeave(target.instanceId, target.chatId, target.guildId)
+        ? await face.voiceChannelJoin(target.instanceId, target.chatId, target.userId, target.guildId)
+        : await face.voiceChannelLeave(target.instanceId, target.chatId, target.guildId)
     // Every answer a join or a leave produces is meant for the user to read;
     // only a handshake that failed is an error.
-    return { kind: result.ok ? 'success' : 'error', text: result.text }
+    return { ok: result.ok, text: result.text }
   }
-  const current = await gateway.voiceModeOf(target.instanceId, target.chatId)
+  const current = await face.voiceModeOf(target.instanceId, target.chatId)
   if (command.kind === 'status') {
     const mode = current ?? 'off'
     const lines = [`Voice mode: ${STATUS_LABEL[mode]}`]
     // Connected to a voice channel, the status carries who is in it too
     // (slash_commands.py:683).
-    const info = await gateway.voiceChannelInfo(target.instanceId, target.guildId)
+    const info = await face.voiceChannelInfo(target.instanceId, target.guildId)
     if (info) {
       lines.push(`Voice channel: #${info.channelName}`, `Participants: ${info.memberCount}`)
       for (const member of info.members) lines.push(`  - ${member.displayName}`)
     }
-    return { kind: 'success', text: lines.join('\n') }
+    return { ok: true, text: lines.join('\n') }
   }
   if (command.kind === 'toggle') {
     // Off — or unset, which reads as off — turns the voice on; on/all turns it
     // off (slash_commands.py:700).
     const mode: VoiceMode = (current ?? 'off') === 'off' ? 'voice_only' : 'off'
     return applyVoiceMode(
-      gateway,
+      face,
       target,
       mode,
       helpText(mode === 'off' ? DISABLED_SHORT : ENABLED_SHORT, target.supportsVoiceChannel),
     )
   }
-  return applyVoiceMode(gateway, target, command.mode, CONFIRM[command.mode])
+  return applyVoiceMode(face, target, command.mode, CONFIRM[command.mode])
 }
 
-/** Resolve the chat this line arrived from — the mode belongs to that chat, as
- *  it does in hermes — then run the parsed grammar against it. A line from a
- *  surface with no chat (the console) has nowhere to store one. */
-async function runVoiceCommand(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
-  const gateway = ctx.get('luckyGateway') as GatewayFace | undefined
-  if (!gateway) return { kind: 'error', text: 'The gateway is not composed, so /voice has no mode to switch.' }
-  const target = gateway.voiceTargetOf(String(invocation.agent.session.header.id))
-  if (!target) {
-    return {
-      kind: 'error',
-      text: 'This session is not driven by a chat right now, so /voice has no chat to switch. Type it in the chat the bot is in.',
-    }
-  }
-  return executeVoiceCommand(gateway, target, parseVoiceCommand(invocation.rawInput))
-}
-
-/** Register the `/voice` command for every composed command adapter. */
-export function register(ctx: Context): void {
-  ctx.commands.register({
-    // The identity the client's face table keys on (patched into
-    // @deepseek-ai/dsh-client-ui-commands): without it the row renders bare.
-    definitionId: CommandDefinitionId('@lucky/dsh-commands'),
-    name: 'voice',
-    description: '切换语音回复模式',
-    input: { hint: '[on|off|tts|channel|leave|status]' },
-    handler: invocation => runVoiceCommand(ctx, invocation),
-  })
+/** The one-line door: a `/voice …` line against one chat.
+ *  @returns the reply the chat gets, or undefined when the line is not
+ *   `/voice` and belongs to the ordinary turn path. */
+export async function runVoiceLine(
+  face: VoiceFace,
+  target: VoiceTarget,
+  line: string,
+): Promise<{ ok: boolean; text: string } | undefined> {
+  // dsh's own split (name and verbatim rawInput) applied to the one command
+  // this module owns.
+  const match = /^\s*\/voice(?:\s+([\s\S]*))?\s*$/.exec(line)
+  if (!match) return undefined
+  // The optional group is undefined at runtime when no argument was typed;
+  // the lib types it as string, so the falsy branch carries that.
+  return executeVoiceCommand(face, target, parseVoiceCommand(match[1] || ''))
 }

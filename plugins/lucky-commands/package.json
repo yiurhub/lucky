@@ -1,30 +1,37 @@
 {
   "name": "@lucky/dsh-commands",
   "version": "0.1.0",
-  "description": "Lucky's slash commands, registered on dsh's own command registry",
+  "description": "Lucky's slash commands — code, and the browser half that registers them on dsh's own command UI",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./lib/index.js"
-    }
+    },
+    "./client": "./client.js"
   },
   "files": [
+    "client.js",
     "lib/**",
     "src/**",
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-commands": "0.2.0-rc.2"
+    "@deepseek-ai/cordis": "^4.0.2"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "catalog:"
+    "@deepseek-ai/schemastery": "catalog:",
+    "@lucky/settings": "workspace:*"
   },
   "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web"
+    }
   }
 }
