@@ -25,6 +25,7 @@ import {
   IconCompactOutlineRegular,
   IconDownloadOutlineRegular,
   IconGoalOutlineRegular,
+  IconMicrophoneOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlanOutlineRegular,
   PermissionIconFullAccessRegular,
@@ -397,7 +398,9 @@ function sectionRows(rows: readonly InputTriggerCandidate[]): InputTriggerCandid
 
 /** dsh resolution.ts `BUILTINS`: the first-party Host definitions whose
  *  localized client face this composer owns, keyed by the descriptor's
- *  `definitionId`. */
+ *  `definitionId`. Mirrored 1:1 with the patched dsh table — the patch adds
+ *  lucky's `/voice` entry, so this copy carries it too (the pet menu and
+ *  dsh's own menu render one vocabulary). */
 const BUILTINS = {
   goal: '@deepseek-ai/dsh-command-goal',
   plan: '@deepseek-ai/dsh-plan-mode',
@@ -405,6 +408,7 @@ const BUILTINS = {
   compact: '@deepseek-ai/dsh-command-compact',
   permission: '@deepseek-ai/dsh-permission-presets',
   export: '@deepseek-ai/dsh-session-log-export',
+  voice: '@lucky/dsh-commands',
 } as const
 
 type BuiltinCommandName = keyof typeof BUILTINS
@@ -419,6 +423,7 @@ const HOST_FACES: Record<BuiltinCommandName, { label: string; description: strin
   compact: { label: '压缩', description: '压缩以上对话内容', icon: IconCompactOutlineRegular },
   permission: { label: '权限', description: '切换权限预设（沙箱模式与审批策略）', icon: PermissionIconFullAccessRegular },
   export: { label: '下载日志', description: '将当前会话内容导出为 ZIP', icon: IconDownloadOutlineRegular },
+  voice: { label: '语音', description: '切换语音回复模式', icon: IconMicrophoneOutlineRegular },
 }
 
 /** The localized menu face of a catalog row (dsh `builtinRowFace`): built-in
