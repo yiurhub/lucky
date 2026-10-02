@@ -25,7 +25,6 @@ import {
   IconCompactOutlineRegular,
   IconDownloadOutlineRegular,
   IconGoalOutlineRegular,
-  IconMicrophoneOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlanOutlineRegular,
   PermissionIconFullAccessRegular,
@@ -397,11 +396,11 @@ function sectionRows(rows: readonly InputTriggerCandidate[]): InputTriggerCandid
 }
 
 /** dsh resolution.ts `BUILTINS`: the definitions whose localized client face
- *  dsh's ui-commands owns, keyed by the descriptor's `definitionId` — the
- *  `/voice` entry landed there as a dsh source change, and this mirror keeps
- *  the pet menu on the same vocabulary. It stays a mirror because dsh's
- *  client packages ship as loader bundles (window.__ModuleLoader__ factories,
- *  no importable modules — see menu-view.tsx's header). */
+ *  dsh's ui-commands owns, keyed by the descriptor's `definitionId`. It stays
+ *  a mirror because dsh's client packages ship as loader bundles
+ *  (window.__ModuleLoader__ factories, no importable modules — see
+ *  menu-view.tsx's header). A command dsh's table does not carry renders bare
+ *  here too — the pet menu shows exactly what dsh's own menu shows. */
 const BUILTINS = {
   goal: '@deepseek-ai/dsh-command-goal',
   plan: '@deepseek-ai/dsh-plan-mode',
@@ -409,7 +408,6 @@ const BUILTINS = {
   compact: '@deepseek-ai/dsh-command-compact',
   permission: '@deepseek-ai/dsh-permission-presets',
   export: '@deepseek-ai/dsh-session-log-export',
-  voice: '@lucky/dsh-commands',
 } as const
 
 type BuiltinCommandName = keyof typeof BUILTINS
@@ -424,7 +422,6 @@ const HOST_FACES: Record<BuiltinCommandName, { label: string; description: strin
   compact: { label: '压缩', description: '压缩以上对话内容', icon: IconCompactOutlineRegular },
   permission: { label: '权限', description: '切换权限预设（沙箱模式与审批策略）', icon: PermissionIconFullAccessRegular },
   export: { label: '下载日志', description: '将当前会话内容导出为 ZIP', icon: IconDownloadOutlineRegular },
-  voice: { label: '语音', description: '切换语音回复模式', icon: IconMicrophoneOutlineRegular },
 }
 
 /** The localized menu face of a catalog row (dsh `builtinRowFace`): built-in
