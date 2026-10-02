@@ -27,7 +27,6 @@ interface GatewaySvc {
   setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>
   credentialRef(instanceId: string, slot: string): Promise<string | null>
   resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>
-  runVoice(sessionId: string, input: string): Promise<{ ok: boolean; text: string }>
   credentialValue(instanceId: string, slot: string): Promise<string | null>
   send(instanceId: string, content: string, chatId?: string): Promise<{ success: boolean; error?: string; messageId?: string }>
   handleWebhook(c: HonoContext): Promise<Response>
@@ -195,20 +194,6 @@ app.post('/gateway/sessions/reset', async (c) => {
   if (!body.platform) return c.json({ error: 'platform required' }, 400)
   const result = await svc.resetSession(body.platform)
   return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reset failed' }, 502)
-})
-
-/** Body: `{sessionId, input}` — applies one `/voice …` action to the
- *  session's in-flight gateway chat. The browser half of the command (dsh's
- *  own command UI) reaches the same executor the platform adapters run on
- *  inbound text; a session no chat is driving answers `ok: false` with the
- *  guidance text. */
-app.post('/gateway/voice', async (c) => {
-  const svc = await gatewayService()
-  if (!svc) return c.json({ available: false }, 503)
-  const body = (await c.req.json().catch(() => ({}))) as { sessionId?: unknown; input?: unknown }
-  const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
-  if (!sessionId) return c.json({ error: 'sessionId required' }, 400)
-  return c.json(await svc.runVoice(sessionId, typeof body.input === 'string' ? body.input : ''))
 })
 
 // ── Inbound endpoints (mounted at /api/v1/webhook/* + /api/v1/feishu/webhook) ──

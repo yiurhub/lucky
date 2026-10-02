@@ -82,11 +82,10 @@
     - id: lucky-gateway
       name: '@lucky/dsh-gateway'
 
-    # Lucky's slash commands — code here, registration dsh-native: the
-    # browser half (`dsh.client`) registers each command once on dsh's own
-    # command UI with its label, description and glyph, and the gateway's
-    # inbound dispatch plus its HTTP door run the same executor directly. The
-    # host half only injects the backend origin.
+    # Lucky's slash commands on dsh's own command registry (`ctx.commands`) —
+    # `/voice` today. Its own row, because a command is not a tool:
+    # @lucky/dsh-tools mounts tool plugins only, and a new command is a module
+    # inside this package rather than another row.
     - id: lucky-commands
       name: '@lucky/dsh-commands'
 
