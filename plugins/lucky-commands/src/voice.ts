@@ -10,6 +10,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { CommandDefinitionId } from '@deepseek-ai/dsh-commands'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 
 /** The three voice modes (hermes `_VOICE_MODES`, run_voice.py:30). */
@@ -197,6 +198,9 @@ async function runVoiceCommand(ctx: Context, invocation: CommandInvocation): Pro
 /** Register the `/voice` command for every composed command adapter. */
 export function register(ctx: Context): void {
   ctx.commands.register({
+    // The identity the client's face table keys on (patched into
+    // @deepseek-ai/dsh-client-ui-commands): without it the row renders bare.
+    definitionId: CommandDefinitionId('@lucky/dsh-commands'),
     name: 'voice',
     description: '切换语音回复模式',
     input: { hint: '[on|off|tts|channel|leave|status]' },
