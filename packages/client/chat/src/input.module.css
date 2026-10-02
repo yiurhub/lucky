@@ -181,6 +181,11 @@
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--port-cyan)) 25%, transparent);
   border-radius: 3px;
 }
+/* Typed whitespace between the token and the ghost: occupies its width so the
+   ghost tracks the caret's text position, and paints nothing. */
+.claimPad {
+  color: transparent;
+}
 .claimGhost {
   color: var(--dsw-alias-label-caption, var(--c-surface-text-muted));
 }

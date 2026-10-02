@@ -394,8 +394,15 @@ export function Input(): React.JSX.Element {
           aria-hidden="true"
           style={{ left: `${claimSeat.left}px`, top: `${claimSeat.top}px`, width: `${claimSeat.width}px` }}
         >
-          <span className={inputCss.claimToken}>{claim.ghost === null ? claim.token : value}</span>
-          {claim.ghost !== null ? <span className={inputCss.claimGhost}>{claim.ghost}</span> : null}
+          <span className={inputCss.claimToken}>{claim.token}</span>
+          {claim.ghost !== null ? (
+            <>
+              {/* The typed whitespace carries the ghost's position; it paints
+                  nothing, so the token alone wears the band. */}
+              <span className={inputCss.claimPad}>{value.slice(claim.token.length)}</span>
+              <span className={inputCss.claimGhost}>{claim.ghost}</span>
+            </>
+          ) : null}
         </div>
       ) : null}
       {/* Stop the in-flight reply. Only rendered while a turn is running
