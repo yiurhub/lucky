@@ -396,11 +396,12 @@ function sectionRows(rows: readonly InputTriggerCandidate[]): InputTriggerCandid
   return [...add, ...commands]
 }
 
-/** dsh resolution.ts `BUILTINS`: the first-party Host definitions whose
- *  localized client face this composer owns, keyed by the descriptor's
- *  `definitionId`. Mirrored 1:1 with the patched dsh table — the patch adds
- *  lucky's `/voice` entry, so this copy carries it too (the pet menu and
- *  dsh's own menu render one vocabulary). */
+/** dsh resolution.ts `BUILTINS`: the definitions whose localized client face
+ *  dsh's ui-commands owns, keyed by the descriptor's `definitionId` — the
+ *  `/voice` entry landed there as a dsh source change, and this mirror keeps
+ *  the pet menu on the same vocabulary. It stays a mirror because dsh's
+ *  client packages ship as loader bundles (window.__ModuleLoader__ factories,
+ *  no importable modules — see menu-view.tsx's header). */
 const BUILTINS = {
   goal: '@deepseek-ai/dsh-command-goal',
   plan: '@deepseek-ai/dsh-plan-mode',
