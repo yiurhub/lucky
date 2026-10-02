@@ -94,18 +94,28 @@ interface RegistrySkillFace {
 /** The registry view a dsh agent actually sees: the host registry plus the
  *  default preset's standing scope — the web bundle keeps native discovery
  *  (skill-filesystem rows) behind preset layers, so a scope-less list() reads
- *  the global layer alone and misses ~/.agents/skills & co. Undefined when
- *  the host is down. */
-async function dshRegistry(): Promise<{ reg: RegistrySkillFace; scope?: unknown } | undefined> {
+ *  the global layer alone and misses ~/.agents/skills & co. The scope rides
+ *  the preset registry's revision lease, disposed by the caller once the read
+ *  completes; undefined when the host is down. */
+async function dshRegistry(): Promise<
+  { reg: RegistrySkillFace; scope?: unknown; lease?: AsyncDisposable } | undefined
+> {
   if (!isDshHostReady()) return undefined
   try {
     const ctx = await getDshContext()
     const reg = (ctx as unknown as { skills?: RegistrySkillFace }).skills
     if (!reg) return undefined
     const presets = (ctx as unknown as { get?: (n: string) => unknown }).get?.('agentPresets') as
-      { standingKeyFor(id?: string): Promise<unknown> } | undefined
-    const scope = await presets?.standingKeyFor().catch(() => undefined)
-    return { reg, scope }
+      { acquireScope(id?: string): Promise<{ key: unknown } & AsyncDisposable> } | undefined
+    let lease: ({ key: unknown } & AsyncDisposable) | undefined
+    try {
+      lease = await presets?.acquireScope()
+    } catch {
+      // An unusable default preset falls back to the global registry, the
+      // same way dsh's own skill catalog treats an unknown recorded preset.
+      lease = undefined
+    }
+    return lease === undefined ? { reg } : { reg, scope: lease.key, lease }
   } catch {
     return undefined
   }
@@ -421,6 +431,8 @@ export async function registrySkills(): Promise<RegistrySkillRow[]> {
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'registry skill list failed — lucky store only')
     return []
+  } finally {
+    await view.lease?.[Symbol.asyncDispose]?.()
   }
 }
 
