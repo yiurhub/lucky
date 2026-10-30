@@ -399,6 +399,9 @@ export const LuckyConfigSchema = z.object({
   }),
   /** REST / WebSocket server config */
   api: z.object({ port: z.number().int().positive() }),
+  /** Agent engine selection: a built-in adapter id (`dsh`) or the name of an
+   *  installed package exporting `createProvider` for the agent contract. */
+  agent: z.object({ runtime: z.string().default('dsh') }),
   /** Default selections. Empty `primary` means "not chosen yet" — the
    *  agent layer treats this as "no default, prompt the user". */
   defaults: z.object({

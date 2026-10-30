@@ -12,7 +12,7 @@ import { mkdir, writeFile, readFile } from 'fs/promises'
 import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { snapshotExternalServers } from '@lucky/mcp/index.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { dispatch, EVENTS } from '@lucky/events'
@@ -48,9 +48,9 @@ const DECLARATION_SERVICES: Array<[service: string, source: 'builtin' | 'mcp' | 
 /** Every bridge's declared tools, for the console's grouping and for the rows
  *  of tools the store has turned off. Empty until the host is ready. */
 async function declaredTools(): Promise<Array<{ name: string; description: string; source: 'builtin' | 'mcp' | 'live2d' }>> {
-  if (!isDshHostReady()) return []
+  if (!isAgentRuntimeReady()) return []
   try {
-    const ctx = (await getDshContext()) as unknown as { get(name: string): ToolDeclarationsFace | undefined }
+    const ctx = (await getAgentContext()) as unknown as { get(name: string): ToolDeclarationsFace | undefined }
     const declared: Array<{ name: string; description: string; source: 'builtin' | 'mcp' | 'live2d' }> = []
     for (const [service, source] of DECLARATION_SERVICES) {
       for (const t of ctx.get(service)?.list() ?? []) declared.push({ ...t, source })
@@ -65,9 +65,9 @@ async function declaredTools(): Promise<Array<{ name: string; description: strin
 /** The model-facing tool set, read live off the dsh host. Empty until the host
  *  is ready — awaiting an unbooting context would stall the route. */
 async function liveTools(): Promise<Array<{ name: string; description?: string }>> {
-  if (!isDshHostReady()) return []
+  if (!isAgentRuntimeReady()) return []
   try {
-    const ctx = (await getDshContext()) as unknown as { tools?: DshToolsFace }
+    const ctx = (await getAgentContext()) as unknown as { tools?: DshToolsFace }
     return ctx.tools?.schemas() ?? []
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'dsh tool list unavailable')
@@ -157,9 +157,9 @@ const ToggleSchema = z.object({
  *  plugin's own service (routes and plugins can load different copies of
  *  lucky's modules, so no shared event emitter). */
 async function syncToolRegistrations(): Promise<void> {
-  if (!isDshHostReady()) return
+  if (!isAgentRuntimeReady()) return
   try {
-    const ctx = (await getDshContext()) as unknown as { get(name: string): { sync(): Promise<void> } | undefined }
+    const ctx = (await getAgentContext()) as unknown as { get(name: string): { sync(): Promise<void> } | undefined }
     for (const [service] of DECLARATION_SERVICES) await ctx.get(service)?.sync()
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'tool registration sync failed')

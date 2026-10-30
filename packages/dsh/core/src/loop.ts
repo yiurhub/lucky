@@ -6,8 +6,8 @@
  *  source moved from the removed QueryEngine pipe to the dsh session log. */
 import { randomUUID } from 'crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext } from '@lucky/agent-contract'
 import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
-import type { WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
 import { SessionId, type Session as SessionType, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
@@ -278,11 +278,10 @@ async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> 
  *  lucky establishes on its own id shows ungrouped. `create` is idempotent and
  *  adopts an unowned directory the way dsh's own picker does. Best-effort:
  *  grouping is a display concern, never a reason to fail an establishment. */
-export async function attachWorkspace(ctx: Context, sid: string, cwd: string | undefined): Promise<void> {
+export async function attachWorkspace(ctx: AgentContext, sid: string, cwd: string | undefined): Promise<void> {
   if (cwd === undefined) return
   try {
-    const registry: WorkspaceRegistry | undefined = ctx.get('workspaceRegistry')
-    if (registry === undefined) return
+    const registry = ctx.workspaceRegistry
     const workspace = await registry.create(cwd)
     await workspace.attachSession(SessionId(sid))
   } catch (e) {
@@ -382,7 +381,7 @@ export async function ensureDshAgent(
     establish(sid, handle.agent.session, opts)
     // A resumed log keeps the cwd it was created with — that, not this call's,
     // is the path membership is validated against.
-    if (workspaceCwd !== undefined) await attachWorkspace(ctx, sid, handle.agent.session.header.cwd)
+    if (workspaceCwd !== undefined) await attachWorkspace(ctx as unknown as AgentContext, sid, handle.agent.session.header.cwd)
     return handle.agent
   } catch (e) {
     log.warn({ err: errorMessage(e), sid }, 'ensure dsh agent failed')

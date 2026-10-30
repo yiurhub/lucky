@@ -6,13 +6,12 @@
  *  turn starts — a keystroke only establishes the agent. Mounted at /api/v1. */
 
 import { Hono } from 'hono'
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext } from '@lucky/agent-contract'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-file-reference'
 import type {} from '@deepseek-ai/dsh-session-reference'
 import { ensureDshAgent, DEFAULT_SESSION } from '@lucky/agent/index.js'
-import { getDshContext } from '@lucky/dsh-core/host.js'
+import { getAgentContext } from '@lucky/agent-runtime'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
@@ -28,9 +27,9 @@ const warnedAgentless = new Set<string>()
 /** The agent a completion request addresses: the live one, else the session's
  *  persisted log opened the way dsh opens it for the same keystroke. A session
  *  with no persisted log settles empty. */
-async function requestAgent(sid: string | undefined): Promise<{ ctx: Context; agent: Agent } | null> {
+async function requestAgent(sid: string | undefined): Promise<{ ctx: AgentContext; agent: unknown } | null> {
   const id = sid || DEFAULT_SESSION
-  const ctx = await getDshContext()
+  const ctx = await getAgentContext()
   const agent = await ensureDshAgent(id)
   if (agent) {
     warnedAgentless.delete(id)
@@ -48,7 +47,9 @@ app.get('/file-references', async (c) => {
   const hit = await requestAgent(c.req.query('sessionId'))
   if (!hit) return c.json([])
   try {
-    return c.json(await hit.ctx.fileReferences.list(hit.agent, c.req.query('query') ?? '', c.req.raw.signal))
+    const refs = hit.ctx.fileReferences
+    if (!refs) return c.json([])
+    return c.json(await refs.list(hit.agent, c.req.query('query') ?? '', c.req.raw.signal))
   } catch (e: unknown) {
     if ((e as Error | null)?.name !== 'AbortError') log.warn({ err: errorMessage(e) }, 'file-references failed')
     return c.json([])
@@ -60,8 +61,10 @@ app.get('/session-references', async (c) => {
   const hit = await requestAgent(c.req.query('sessionId'))
   if (!hit) return c.json([])
   try {
+    const resolver = hit.ctx.sessionReferenceResolver
+    if (!resolver) return c.json([])
     return c.json(
-      await hit.ctx.sessionReferenceResolver.remoteExportCandidates(
+      await resolver.remoteExportCandidates(
         hit.agent,
         c.req.query('query') ?? '',
         c.req.raw.signal,

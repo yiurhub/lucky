@@ -24,12 +24,12 @@ interface LlmFace {
  *  the route doesn't resolve, or the model exposes no reasoning metadata. */
 export async function sessionReasoning(modelId?: string): Promise<LlmModelReasoningInfo | null> {
   try {
-    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-    if (!isDshHostReady()) return null
+    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+    if (!isAgentRuntimeReady()) return null
     const { splitModelId } = await import('./config.js')
     const route = await splitModelId(modelId || getGlobalDefaultModel())
     if (!route.model) return null
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     const llm = (ctx as unknown as { llm?: LlmFace }).llm
     if (!llm) return null
     const info = await llm.resolveModelInfo(route.provider, route.model)

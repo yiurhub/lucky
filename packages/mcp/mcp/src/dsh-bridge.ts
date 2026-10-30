@@ -6,7 +6,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  every failure logs and returns undefined — the chat path simply runs
  *  without MCP tools. */
 
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('mcp-dsh-bridge')
@@ -30,8 +30,8 @@ export interface LuckyMcpFace {
  *  row hasn't applied. Cheap once the host is ready (cached promise). */
 export async function getLuckyMcp(): Promise<LuckyMcpFace | undefined> {
   try {
-    if (!isDshHostReady()) return undefined
-    const ctx = await getDshContext()
+    if (!isAgentRuntimeReady()) return undefined
+    const ctx = await getAgentContext()
     return ctx.get('luckyMcp') as LuckyMcpFace | undefined
   } catch (e) {
     log.debug({ err: errorMessage(e) }, 'luckyMcp service unavailable')

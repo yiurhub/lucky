@@ -103,8 +103,8 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     await cleanupMcpClients()
     // Stop dsh host and dispose cordis fiber
     try {
-      const { stopDshHost } = await import('@lucky/dsh-core/host.js')
-      await stopDshHost()
+      const { stopAgentRuntime } = await import('@lucky/agent-runtime')
+      await stopAgentRuntime()
     } catch (e) {
       logger('serve').warn({ err: errorMessage(e) }, 'stopDshHost failed')
     }

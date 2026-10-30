@@ -21,6 +21,8 @@
     "packages/*/*/src/**/*.selfcheck.mts",
     "packages/api/server/src/**/*",
     "packages/api/types/src/**/*",
+    "packages/agent/contract/src/**/*",
+    "packages/agent/runtime/src/**/*",
     "packages/assets/*.d.ts",
     "packages/assets/src/**/*",
     "packages/boot/bootstrap/src/**/*",

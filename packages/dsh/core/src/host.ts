@@ -49,6 +49,9 @@ interface DshHostState {
 }
 interface DshHostGlobal {
   cachedHost?: Promise<DshRuntime>
+  /** The live tree, available synchronously once the boot published it (the
+   *  provider's `context()` face; the boot hook runs just after this lands). */
+  runtime?: DshRuntime
   /** The tree is booted and its ctx is usable. True from the moment the tree
    *  is up, which is EARLIER than `state.ready`: the boot installs resolve the
    *  host through getDshContext() while they run. */
@@ -230,6 +233,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // very promise would deadlock the boot against itself.
       const runtime: DshRuntime = { port, version, ctx, authUrl }
       hostGlobal.cachedHost = Promise.resolve(runtime)
+      hostGlobal.runtime = runtime
       hostGlobal.up = true
 
       // Lucky's post-boot installs. Awaiting them inside the boot is what
@@ -278,6 +282,7 @@ export async function stopDshHost(): Promise<void> {
     log.warn({ err: errorMessage(e) }, 'dsh host stop failed')
   }
   hostGlobal.cachedHost = undefined
+  hostGlobal.runtime = undefined
   hostGlobal.up = false
   hostGlobal.state = { ...hostGlobal.state, ready: false, port: null, version: null, authUrl: null }
 }
@@ -303,4 +308,9 @@ export async function getDshContext(): Promise<Context> {
   }
   const { ctx } = await hostGlobal.cachedHost
   return ctx
+}
+
+/** The live tree without waiting — undefined until a boot published it. */
+export function getDshContextSync(): Context | undefined {
+  return hostGlobal.up ? hostGlobal.runtime?.ctx : undefined
 }

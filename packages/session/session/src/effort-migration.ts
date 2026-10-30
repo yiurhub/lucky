@@ -43,10 +43,10 @@ export async function migrateEffortDomain(): Promise<void> {
   } catch {
     return // nothing to migrate (fresh install or already migrated)
   }
-  const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-  if (!isDshHostReady()) return
+  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+  if (!isAgentRuntimeReady()) return
   try {
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     const facility = (ctx as unknown as { storageDomain?: DomainFacilityFace }).storageDomain
     if (!facility) return
     const domain = await facility.open(effortDomainSpec)

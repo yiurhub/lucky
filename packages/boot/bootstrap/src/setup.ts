@@ -4,12 +4,9 @@
  *  plugin rows — cron engine lifecycle + gateway engine live there now.
  *  Both the serve entry (`src/index.ts`) and the HTTP API (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
-import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext } from '@lucky/agent-contract'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
-// Type-only, load-bearing: the ambient `ctx.sessionController` typing rides
-// this module's cordis merge.
-import type { SessionController } from '@deepseek-ai/dsh-api-session-controller'
 import { initOnce } from './init.js'
 import { attachWorkspace } from '@lucky/dsh-core/loop.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
@@ -108,15 +105,15 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
  *  returns is what the instance binds. Nothing lucky-side derives or reuses an
  *  id, so a deleted conversation can never come back as a suffixed successor. */
 async function createGwSession(): Promise<string> {
-  const { getDshContext } = await import('@lucky/dsh-core/host.js')
-  const ctx = await getDshContext()
-  const controller: SessionController = ctx.sessionController
+  const { getAgentContext } = await import('@lucky/agent-runtime')
+  const ctx = await getAgentContext()
+  const controller = ctx.sessionController
   const cwd = getDefaultCwd()
   const { sessionId } = await controller.create({ cwd: cwd ?? process.cwd() })
   // The controller's cwd route records the header only; membership is what
   // dsh's own workspaceId route adds.
-  await attachWorkspace(ctx, String(sessionId), cwd)
-  return String(sessionId)
+  await attachWorkspace(ctx, sessionId, cwd)
+  return sessionId
 }
 
 /** dsh session-reference face — discovery rides the official resolver; the
@@ -146,8 +143,8 @@ function escapeRegExp(text: string): string {
 async function rewriteSessionMentions(sid: string, text: string): Promise<string> {
   if (!text.includes('@')) return text
   try {
-    const { getDshContext } = await import('@lucky/dsh-core/host.js')
-    const ctx = (await getDshContext()) as {
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    const ctx = (await getAgentContext()) as {
       sessionReferenceResolver?: SessionReferenceResolverFace
       agents?: { get(id: unknown): unknown }
     }
@@ -188,12 +185,12 @@ async function rewriteSessionMentions(sid: string, text: string): Promise<string
  *  the call `PUT /api/v1/permissions/mode` and dsh's `/permission` command
  *  make — applied to the sessions that exist now and to each one created
  *  after. */
-function applyLaunchPermissionMode(ctx: Context): void {
+function applyLaunchPermissionMode(ctx: AgentContext): void {
   // Only a launch that NAMED a mode carries the env at all, so a plain start
   // leaves every session's own preset alone.
   const preset = process.env.DSH_PERMISSION_MODE
   if (!preset) return
-  const pp = ctx.get('permissionPresets') as { set(session: unknown, name: string): void } | undefined
+  const pp = ctx.permissionPresets
   if (pp === undefined) return
   const apply = (session: unknown): void => {
     try {
@@ -207,8 +204,8 @@ function applyLaunchPermissionMode(ctx: Context): void {
 }
 
 async function bootDshRuntime(): Promise<void> {
-  const { getDshContext } = await import('@lucky/dsh-core/host.js')
-  const bridgeCtx = await getDshContext()
+  const { getAgentContext } = await import('@lucky/agent-runtime')
+  const bridgeCtx = await getAgentContext()
   // Ensure the default "main" session exists in the dsh store so the
   // session list has one immediately (idempotent — a legacy row or an
   // existing log is left alone). Anchored to the configured default
@@ -232,7 +229,7 @@ async function bootDshRuntime(): Promise<void> {
   // fact source; a first-boot providers.json is imported once and
   // deleted. Throws through — no host, no providers.
   const { initProvidersBridge } = await import('@lucky/providers')
-  await initProvidersBridge(getDshContext)
+  await initProvidersBridge(getAgentContext)
   // One-shot: fold the removed lucky-effort plugin's stored levels
   // into the sessions' request/header bindings, then drop its unit.
   const { migrateEffortDomain } = await import('@lucky/session/effort-migration.js')
@@ -319,9 +316,8 @@ export async function setup(): Promise<void> {
         // the host supervisor (host.ts) watches the port and reboots the tree,
         // re-running everything below.
         try {
-          const { startDshHost, setDshBootHook } = await import('@lucky/dsh-core/host.js')
-          setDshBootHook(bootDshRuntime)
-          await startDshHost()
+          const { startAgentRuntime } = await import('@lucky/agent-runtime')
+          await startAgentRuntime({ bootHook: bootDshRuntime })
         } catch (e) {
           markBootFailed(`dsh host boot failed: ${errorMessage(e)}`)
           log.error({ err: errorMessage(e) }, 'dsh host boot failed — exiting (no degraded mode)')

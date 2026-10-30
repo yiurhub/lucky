@@ -86,10 +86,10 @@ export async function splitModelId(modelId: string): Promise<{ provider: string;
  *  the log fold stands. */
 async function attachedRoute(sid: string): Promise<Route | undefined> {
   try {
-    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-    if (!isDshHostReady()) return undefined
-    const ctx = await getDshContext()
-    const session = ctx.sessions.get(sid as never)
+    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+    if (!isAgentRuntimeReady()) return undefined
+    const ctx = await getAgentContext()
+    const session = ctx.sessions.get(sid)
     if (!session) return undefined
     const state = ctx.sessionProjections.stateOf(session, 'modelSelection')
     const picked = state?.pending ?? state?.lastUsed
@@ -182,9 +182,9 @@ export async function isDeleted(id: string): Promise<boolean> {
  *  down. */
 async function isArchived(id: string): Promise<boolean> {
   try {
-    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-    if (!isDshHostReady()) return false
-    const ctx = await getDshContext()
+    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+    if (!isAgentRuntimeReady()) return false
+    const ctx = await getAgentContext()
     const archived = (ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)
       ?.archivedSessionIds
     return archived?.includes(id) ?? false
@@ -233,9 +233,9 @@ function appendEvent(session: unknown, type: string, data: unknown): void {
  *  responses see the write landed. */
 async function flushTwin(sid: string, session: unknown): Promise<void> {
   try {
-    const { getDshContext } = await import('@lucky/dsh-core/host.js')
-    const ctx = await getDshContext()
-    await ctx.sessions.flush(session as never)
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    const ctx = await getAgentContext()
+    await ctx.sessions.flush(session)
   } catch (e) {
     log.warn({ err: errorMessage(e), sid }, 'dsh twin flush failed')
   }
@@ -255,13 +255,13 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
  *  host boot's change feed turns that into `session:meta-changed`. */
 async function selectDshModel(sessionId: string, route: Route): Promise<boolean> {
   try {
-    const { getDshContext } = await import('@lucky/dsh-core/host.js')
+    const { getAgentContext } = await import('@lucky/agent-runtime')
     const { markLuckyPick } = await import('@lucky/dsh-core/selection-source.js')
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     // Marked as lucky's own write: the dsh→bound-session mirror must not
     // bounce a console/route pick back onto another conversation.
     await markLuckyPick(() => ctx.sessionController.selectModel({
-      sessionId: sessionId as never,
+      sessionId,
       provider: route.provider,
       model: route.model,
       ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
@@ -282,12 +282,12 @@ async function selectDshModel(sessionId: string, route: Route): Promise<boolean>
  *  (`ensureDshAgent`). */
 async function createDshSession(sid: string, cwd?: string): Promise<void> {
   try {
-    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-    if (!isDshHostReady()) {
+    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+    if (!isAgentRuntimeReady()) {
       log.warn({ sessionId: sid }, 'dsh session create skipped: host not ready')
       return
     }
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     // Already established: nothing to create. Asking anyway is not harmless —
     // a session whose header carries a DIFFERENT cwd is refused
     // (`session "<id>" belongs to "<dir>"`, dsh's own conflict guard), and
@@ -303,7 +303,7 @@ async function createDshSession(sid: string, cwd?: string): Promise<void> {
     // the twin applies (`ensureDshAgent`): the caller's pin, else the
     // configured default workspace, else this process's directory.
     const workspaceCwd = cwd ?? getDefaultCwd()
-    const created = await ctx.sessionController.create({ sessionId: sid as never, cwd: workspaceCwd ?? process.cwd() })
+    const created = await ctx.sessionController.create({ sessionId: sid, cwd: workspaceCwd ?? process.cwd() })
     // dsh reuses the named id only while it is an unarchived blank session;
     // any other match mints a different one. Continuing with `sid` would point
     // the workspace attach and the model select at a session dsh never made.
@@ -440,8 +440,8 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
   const twin = await ensureTwin(sessionId, s.config.cwd)
   if (!twin) return false
   try {
-    const { getDshContext } = await import('@lucky/dsh-core/host.js')
-    const ctx = await getDshContext()
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    const ctx = await getAgentContext()
     const titleService = ctx.get('sessionTitle') as
       { rename(session: unknown, title: string): unknown; refresh(session: unknown): Promise<unknown> } | undefined
     if (titleService) {
@@ -521,11 +521,11 @@ export async function patchSession(sessionId: string, patch: Partial<SessionConf
  *  children, which live under their parent's catalog rather than as top-level
  *  rows. Each config is folded from the session's log. */
 export async function listSessions(): Promise<SessionConfig[]> {
-  const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
+  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
   const rows = new Map<string, SessionConfig>()
-  if (isDshHostReady()) {
+  if (isAgentRuntimeReady()) {
     try {
-      const ctx = await getDshContext()
+      const ctx = await getAgentContext()
       const archived = new Set(
         ((ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ??
           []),
@@ -588,9 +588,9 @@ type SessionDeleteCaller = 'api:sessions' | 'api:agent' | 'gateway:reset'
  *  uses. Best-effort: the delete already happened. */
 async function clearGatewayBindings(sessionId: string): Promise<void> {
   try {
-    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-    if (!isDshHostReady()) return
-    const ctx = await getDshContext()
+    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+    if (!isAgentRuntimeReady()) return
+    const ctx = await getAgentContext()
     const gw = ctx.get('luckyGateway') as
       | {
         config(): Promise<{ platforms?: Record<string, { sessionId?: string }> }>
@@ -641,9 +641,9 @@ export function forgetSession(id: string): void {
  *  ones lucky hides ({@link isDeleted}). Headers only — the session row list
  *  folds every transcript, which is far too much work for a sweep. */
 export async function listSessionIds(): Promise<string[]> {
-  const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-  if (!isDshHostReady()) return []
-  const ctx = await getDshContext()
+  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+  if (!isAgentRuntimeReady()) return []
+  const ctx = await getAgentContext()
   const ids = (await ctx.sessionPersistence.list()).map(h => h.header.id)
   const hidden = await Promise.all(ids.map(id => isDeleted(id)))
   return ids.filter((_, i) => !hidden[i])
@@ -686,9 +686,9 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
     // registry's storage) before tearing the live twin down. Without this a
     // deleted lucky session resurrects in the dsh sidebar on the next boot.
     try {
-      const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
-      if (isDshHostReady()) {
-        const ctx = (await getDshContext()) as {
+      const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+      if (isAgentRuntimeReady()) {
+        const ctx = (await getAgentContext()) as {
           workspaceRegistry?: {
             archivedSessionIds?: readonly string[]
             archiveSession(sid: string): Promise<void>

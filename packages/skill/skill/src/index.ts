@@ -33,7 +33,7 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { appAsset } from '@lucky/util-core/app-paths.js'
 import { hasInjectionPattern as scanForInjection } from '@lucky/util-core/scan.js'
 import { sourceBaseUrl } from '@lucky/registry'
-import { isDshHostReady, getDshContext } from '@lucky/dsh-core/host.js'
+import { isAgentRuntimeReady, getAgentContext } from '@lucky/agent-runtime'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('skill')
@@ -100,9 +100,9 @@ interface RegistrySkillFace {
 async function dshRegistry(): Promise<
   { reg: RegistrySkillFace; scope?: unknown; lease?: AsyncDisposable } | undefined
 > {
-  if (!isDshHostReady()) return undefined
+  if (!isAgentRuntimeReady()) return undefined
   try {
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     const reg = (ctx as unknown as { skills?: RegistrySkillFace }).skills
     if (!reg) return undefined
     const presets = (ctx as unknown as { get?: (n: string) => unknown }).get?.('agentPresets') as

@@ -16,6 +16,7 @@ export function createDefaultConfig(): LuckyConfig {
     configVersion: CONFIG_VERSION,
     models: { providers: {} },
     api: { port: 14521 },
+    agent: { runtime: 'dsh' },
     /** Empty `primary` = "not chosen yet"; the agent layer treats this as
      *  "no default, prompt the user". Empty `cwd` = conversations without
      *  their own working directory keep the backend process cwd. */

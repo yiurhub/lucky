@@ -12,7 +12,7 @@
 
 import { Hono } from 'hono'
 import type { Context as HonoContext } from 'hono'
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { setStoredCredential, describeStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
@@ -37,9 +37,9 @@ const app = new Hono()
 
 /** Resolve the gateway plugin service, or null when the host isn't up. */
 async function gatewayService(): Promise<GatewaySvc | null> {
-  if (!isDshHostReady()) return null
+  if (!isAgentRuntimeReady()) return null
   try {
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     const svc = ctx.get('luckyGateway') as GatewaySvc | undefined
     return svc ?? null
   } catch {
@@ -52,7 +52,7 @@ async function gatewayService(): Promise<GatewaySvc | null> {
  *  only symptom is a connect that returns false. Presence only — the read view
  *  of the seam carries no value. */
 async function withCredentialPresence(cfg: unknown): Promise<unknown> {
-  const ctx = await getDshContext()
+  const ctx = await getAgentContext()
   const platforms = (cfg as { platforms?: Record<string, Record<string, unknown>> }).platforms ?? {}
   const decorated = await Promise.all(
     Object.entries(platforms).map(async ([id, entry]) => {
@@ -143,7 +143,7 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
     return c.json({ error: `instance "${instanceId}" has no "${slot}" credential slot` }, 400)
   }
   try {
-    await setStoredCredential(await getDshContext(), ref, body.value)
+    await setStoredCredential(await getAgentContext(), ref, body.value)
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }

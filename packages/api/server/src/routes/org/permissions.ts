@@ -5,13 +5,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 
 import { Hono } from 'hono'
 import { z } from 'zod'
-import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext, AgentPermissionPresetsService } from '@lucky/agent-contract'
 // Type-only, load-bearing: the ambient `ctx.permissionPresets` typing rides
 // this module's cordis merge (and names the `permission/preset` log event).
-import type { PermissionPresetService } from '@deepseek-ai/dsh-permission-presets'
+type PermissionPresetService = AgentPermissionPresetsService
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@lucky/permissions'
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
-import { getDshSession, ensureDshAgent } from '@lucky/dsh-core/loop.js'
+import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { loadDshRawLog } from '@lucky/dsh-core/read.js'
 import { getActiveSessionId } from '@lucky/session/index.js'
 import { dispatch, EVENTS } from '@lucky/events'
@@ -116,9 +115,9 @@ app.delete('/', async (c) => {
  *  merge rides the dsh package's own declarations, so the calls below are
  *  checked against the real service rather than a lucky-side shape. */
 async function presetRegistry(): Promise<PermissionPresetService | null> {
-  if (!isDshHostReady()) return null
+  if (!isAgentRuntimeReady()) return null
   try {
-    return (await getDshContext()).permissionPresets
+    return (await getAgentContext()).permissionPresets ?? null
   } catch {
     return null
   }
@@ -138,7 +137,7 @@ function live2dSession(): string {
  *  pins when it establishes the session. */
 async function sessionPreset(pp: PermissionPresetService): Promise<string> {
   const sid = live2dSession()
-  const live = getDshSession(sid)
+  const live = (await getAgentContext()).sessions.get(sid)
   if (live) return pp.current(live)
   const raw = await loadDshRawLog(sid)
   const list = raw ?? []
@@ -161,11 +160,11 @@ const PRESET_NS = 'permission' as SettingsNs
  *  instead of it polling. Attached on the first successful dsh read; retried
  *  on later reads while the host is still booting. Keyed by the tree it
  *  attached to, so a host reboot re-attaches to the new one. */
-let modeWatchCtx: Context | null = null
+let modeWatchCtx: AgentContext | null = null
 async function attachModeWatch(): Promise<void> {
-  if (!isDshHostReady()) return
+  if (!isAgentRuntimeReady()) return
   try {
-    const ctx = await getDshContext()
+    const ctx = await getAgentContext()
     if (modeWatchCtx === ctx) return
     modeWatchCtx = ctx
     ctx.on('settings/document-updated', (ns: SettingsNs) => {
@@ -242,7 +241,7 @@ const PresetBody = z.object({
 app.put('/mode', async (c) => {
   const parsed = PresetBody.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
-  if (!isDshHostReady()) return c.json({ error: 'dsh host not ready' }, 503)
+  if (!isAgentRuntimeReady()) return c.json({ error: 'dsh host not ready' }, 503)
   const preset = parsed.data.preset
   const pp = await presetRegistry()
   // 'custom' is dsh's derived not-a-preset state — never a switch target.
@@ -251,8 +250,13 @@ app.put('/mode', async (c) => {
   }
   try {
     const sid = live2dSession()
-    const session = getDshSession(sid) ?? (await ensureDshAgent(sid))?.session
-    if (!session) return c.json({ error: `session "${sid}" has no dsh twin to switch` }, 503)
+    const ctx = await getAgentContext()
+    let session = ctx.sessions.get(sid)
+    if (!session) {
+      await getAgentTurns().then(turns => turns.ensure(sid))
+      session = ctx.sessions.get(sid)
+    }
+    if (!session) return c.json({ error: `session "${sid}" has no live agent to switch` }, 503)
     pp.set(session, preset)
     log.info({ preset, sid }, 'permission preset switched on the live2d session')
     return c.json(await modeSnapshot())

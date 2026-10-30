@@ -1,0 +1,61 @@
+/** dsh's agent-runtime provider: the default engine, mapped onto the
+ *  engine-neutral contract. Everything dsh-specific stops here; the rest of
+ *  lucky reads `@lucky/agent-runtime`. */
+
+import type {
+  AgentContext,
+  AgentRuntimeProvider,
+  AgentRuntimeStartOptions,
+  AgentTurnsService,
+} from '@lucky/agent-contract'
+import * as loop from './loop.js'
+import {
+  getDshContextSync,
+  getDshHostState,
+  restartDshHost,
+  setDshBootHook,
+  startDshHost,
+  stopDshHost,
+} from './host.js'
+
+/** dsh's turn surface: the native agent driver, exposed through the contract. */
+const TURNS: AgentTurnsService = {
+  invoke: (prompt, options) => loop.invoke(prompt, options),
+  ensure: (sessionId, options) => loop.ensureDshAgent(sessionId, options),
+  resolvePark: (sessionId, verdict) => loop.resolvePark(sessionId, verdict),
+  isChatDriven: sessionId => loop.isChatDrivenSession(sessionId),
+  dispose: (sessionId) => { loop.disposeDshTwin(sessionId) },
+}
+
+/** Create the dsh provider. The boot hook is re-run by the host supervisor on
+ *  every boot, so a restarted tree is wired exactly like the first one. */
+export function createProvider(): AgentRuntimeProvider {
+  return {
+    id: 'dsh',
+    async start(options?: AgentRuntimeStartOptions): Promise<void> {
+      setDshBootHook(async () => {
+        await options?.bootHook?.(getDshContextSync() as unknown as AgentContext)
+      })
+      await startDshHost()
+    },
+    stop: () => stopDshHost(),
+    restart: () => restartDshHost(),
+    info() {
+      const state = getDshHostState()
+      return {
+        id: 'dsh',
+        version: state.version ?? 'unknown',
+        generation: state.generation,
+        ready: state.ready,
+        port: state.port,
+        authUrl: state.authUrl,
+      }
+    },
+    context() {
+      return getDshContextSync() as unknown as AgentContext | undefined
+    },
+    turns() {
+      return getDshContextSync() === undefined ? undefined : TURNS
+    },
+  }
+}

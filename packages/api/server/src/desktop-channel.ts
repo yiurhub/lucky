@@ -7,7 +7,7 @@
  *  Installed only when the process was spawned with an IPC channel
  *  (`process.send`) — a terminal `lucky serve` has nobody to talk to. */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext, AgentHandle, AgentJobsService } from '@lucky/agent-contract'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-schedule'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { DesktopHostEvent, DesktopHostRequest } from '@lucky/contracts/host.js'
 import { getBootState, onBootState } from '@lucky/bootstrap'
-import { getDshContext } from '@lucky/dsh-core/host.js'
+import { getAgentContext } from '@lucky/agent-runtime'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
 import { isAdmissionLocked, lockAdmission, unlockAdmission } from './concurrency.js'
@@ -65,32 +65,31 @@ function isDesktopHostRequest(message: unknown): message is DesktopHostRequest {
 /** Whether stopping the host now would interrupt work: a generating or
  *  tool-running agent (including subagents and turns waiting for approval),
  *  queued inbox messages, or a running or stopping background job. */
-function hasActiveTasks(live: ReturnType<Context['agents']['list']>, jobs: Context['jobs']): boolean {
+function hasActiveTasks(live: AgentHandle[], jobs: AgentJobsService): boolean {
   return live.some(agent => agent.status === 'running'
-    || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)
+    || (agent.inbox?.nextTurn.length ?? 0) > 0 || (agent.inbox?.nextStep.length ?? 0) > 0)
     || [undefined, ...live].some(agent => jobs.list(agent?.id)
       .some(job => job.status === 'running' || job.status === 'stopping'))
 }
 
 /** Task services, or a throw the shell reads as "host unavailable" — the
  *  contract dsh's desktop-host keeps with its own shell. */
-function taskServices(ctx: Context): { agents: Context['agents']; jobs: Context['jobs'] } {
-  const agents = ctx.get('agents')
-  const jobs = ctx.get('jobs')
-  if (agents === undefined || jobs === undefined) throw new Error('desktop update: task services are unavailable')
-  return { agents, jobs }
+function taskServices(ctx: AgentContext): { agents: AgentContext['agents']; jobs: AgentJobsService } {
+  const jobs = ctx.jobs
+  if (jobs === undefined) throw new Error('desktop update: task services are unavailable')
+  return { agents: ctx.agents, jobs }
 }
 
 /** The dsh host's own web server refuses requests while the admission lock is
  *  held — dsh's desktop-host installs the same `connection/request` listener,
  *  so a session started from the embedded dsh UI cannot slip in mid-handoff.
  *  Re-registered when the supervised host restarts (a new ctx). */
-let admittedCtx: Context | undefined
+let admittedCtx: AgentContext | undefined
 const dshPending = new Set<Promise<void>>()
-function ensureDshAdmission(ctx: Context): void {
+function ensureDshAdmission(ctx: AgentContext): void {
   if (admittedCtx === ctx) return
   admittedCtx = ctx
-  ctx.on('connection/request', async (_request, response, next) => {
+  ctx.on('connection/request', (_request, response, next) => {
     if (isAdmissionLocked()) {
       response.writeHead(503)
       response.end()
@@ -99,12 +98,10 @@ function ensureDshAdmission(ctx: Context): void {
     let release: () => void = () => {}
     const finished = new Promise<void>((resolve) => { release = resolve })
     dshPending.add(finished)
-    try {
-      await next()
-    } finally {
+    void next().finally(() => {
       dshPending.delete(finished)
       release()
-    }
+    })
   })
 }
 
@@ -112,7 +109,7 @@ function ensureDshAdmission(ctx: Context): void {
  *  requests, drain the admitted ones), or recover the lock. */
 async function updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
   if (action === 'unlock') unlockAdmission()
-  const ctx = await getDshContext()
+  const ctx = await getAgentContext()
   ensureDshAdmission(ctx)
   if (action === 'lock') await Promise.all([lockAdmission(), ...dshPending])
   const { agents, jobs } = taskServices(ctx)
@@ -122,13 +119,13 @@ async function updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boole
 /** What quitting now would affect: active work, and whether a loaded session
  *  holds a scheduled reminder whose timer is armed in this process. */
 async function inspectQuit(): Promise<{ activeTasks: boolean; scheduledTasks: boolean }> {
-  const ctx = await getDshContext()
+  const ctx = await getAgentContext()
   const { agents, jobs } = taskServices(ctx)
   const live = agents.list()
   const activeTasks = hasActiveTasks(live, jobs)
   let scheduledTasks = false
   for (const agent of live) {
-    const activity = await ctx.waterfall('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]))
+    const activity = await ctx.waterfall<Array<{ kind: string }>>('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]))
     if (activity.some(entry => entry.kind === 'schedule')) {
       scheduledTasks = true
       break

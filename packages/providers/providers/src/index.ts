@@ -18,7 +18,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
-import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext } from '@lucky/agent-contract'
 import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js'
 import {
   chatRows,
@@ -154,7 +154,7 @@ interface DshCredentials {
   resolve(ref: unknown): Promise<{ value?: string } | undefined>
 }
 
-let dshCtx: Context | null = null
+let dshCtx: AgentContext | null = null
 
 /** dsh's global default model, the one an unbound session's turn uses — the
  *  agent-default-model settings section, read live. Lucky keeps NO copy: this
@@ -183,17 +183,17 @@ export async function setGlobalDefaultModel(modelId: string): Promise<string> {
   return modelId
 }
 
-function settingsOf(ctx: Context): DshSettings {
-  return (ctx as { settings: DshSettings }).settings
+function settingsOf(ctx: AgentContext): DshSettings {
+  return (ctx as unknown as { settings: DshSettings }).settings
 }
-function credentialsOf(ctx: Context): DshCredentials {
-  return (ctx as { credentials: DshCredentials }).credentials
+function credentialsOf(ctx: AgentContext): DshCredentials {
+  return (ctx as unknown as { credentials: DshCredentials }).credentials
 }
 
 /** Store one provider key in the host credential store. A write that keeps
  *  failing leaves the provider keyless — the Models page reports the key state
  *  it can read, so nothing else here has to carry the failure. */
-async function mirrorCredential(ctx: Context, ref: string, value: string): Promise<void> {
+async function mirrorCredential(ctx: AgentContext, ref: string, value: string): Promise<void> {
   try {
     await setStoredCredential(ctx, ref, value)
   } catch (e) {
@@ -202,7 +202,7 @@ async function mirrorCredential(ctx: Context, ref: string, value: string): Promi
 }
 
 /** Project one provider's profile + key into the section/credential store. */
-async function persistProvider(ctx: Context, key: string, provider: Provider): Promise<void> {
+async function persistProvider(ctx: AgentContext, key: string, provider: Provider): Promise<void> {
   const desired = desiredProfile(key, provider)
   // Key first, section second: writing the section is what wakes the
   // settings/document-updated handler, and the adopt it runs resolves the
@@ -231,7 +231,7 @@ async function persistProvider(ctx: Context, key: string, provider: Provider): P
 }
 
 /** Adopt one section profile into memory (Models-page edit or boot load). */
-async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Promise<void> {
+async function adoptProfile(ctx: AgentContext, key: string, profile: PiAiProfile): Promise<void> {
   const ref = deriveKeyRef(key)
   let apiKey = ''
   if (profile.apiKeyEnv) {
@@ -289,7 +289,7 @@ async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Pr
 /** Boot the bridge: one-time providers.json import (file deleted after), or
  *  load the section into memory, then follow Models-page edits. Throws when
  *  the dsh host is unavailable — the host is the only runtime form. */
-export async function initProvidersBridge(getCtx: () => Promise<Context>): Promise<void> {
+export async function initProvidersBridge(getCtx: () => Promise<AgentContext>): Promise<void> {
   const ctx = await getCtx()
   dshCtx = ctx
   bridgeReady = true
@@ -404,7 +404,7 @@ let dshDefaults: Record<string, EffectiveProvider> = {}
  *  presentation (art, homepage, category) falls back to the curated preset,
  *  which no dsh seam carries. A changed snapshot bumps the store version so
  *  API caches re-render. */
-async function refreshDshDefaults(ctx: Context): Promise<void> {
+async function refreshDshDefaults(ctx: AgentContext): Promise<void> {
   try {
     const llm = (
       ctx as unknown as {

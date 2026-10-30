@@ -5,7 +5,7 @@
  *  picked up by the next resolve, so a writer never edits a config section. */
 import { credentialRef, isCredentialRefName } from '@deepseek-ai/dsh-credentials'
 import type { CredentialInfo } from '@deepseek-ai/dsh-credentials'
-import type { Context } from '@deepseek-ai/cordis'
+import type { AgentContext } from '@lucky/agent-contract'
 
 /** Store one secret under its reference name. A Windows rename race (AV scan
  *  on the freshly written temp) fails the atomic write with EPERM/EACCES/EBUSY
@@ -13,8 +13,8 @@ import type { Context } from '@deepseek-ai/cordis'
  *  decides whether it is fatal (a keyless provider vs a rejected form).
  *  A reference the launch environment supplies is read-only and refused by the
  *  seam, which surfaces here as the same throw. */
-export async function setStoredCredential(ctx: Context, ref: string, value: string): Promise<void> {
-  const seam = ctx.get('credentials')
+export async function setStoredCredential(ctx: AgentContext, ref: string, value: string): Promise<void> {
+  const seam = ctx.credentials
   if (!seam) throw new Error('credential store unavailable')
   for (let attempt = 1; ; attempt++) {
     try {
@@ -33,8 +33,8 @@ export async function setStoredCredential(ctx: Context, ref: string, value: stri
  *  answer, so a reference the launch environment supplies reads as set with
  *  nothing stored under it. A declared name outside the reference grammar is
  *  one nothing could ever resolve: it reads as unset rather than throwing. */
-export async function describeStoredCredential(ctx: Context, ref: string): Promise<CredentialInfo> {
-  const seam = ctx.get('credentials')
+export async function describeStoredCredential(ctx: AgentContext, ref: string): Promise<CredentialInfo> {
+  const seam = ctx.credentials
   if (!seam || !isCredentialRefName(ref)) return { configured: false, writable: false }
   return seam.describe(credentialRef(ref))
 }

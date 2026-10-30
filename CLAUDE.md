@@ -13,7 +13,7 @@ lucky/
                     core/{agent,tools}   session/session   settings/settings   permissions/permissions
                     memory/memory  persona/persona  skill/skill  mcp/mcp  providers/providers  tts/tts
                     usage/usage  live2d/live2d  registry/registry  util/{core,events,home-paths}
-                    boot/{bootstrap,cli}  api/{server,types}  client/{contracts,runtime,ui-theme,ui-primitives,ui-components,chat,live2d-stage,ui-settings}  dsh/core  assets
+                    boot/{bootstrap,cli}  api/{server,types}  client/{contracts,runtime,ui-theme,ui-primitives,ui-components,chat,live2d-stage,ui-settings}  dsh/core  agent/{contract,runtime}  assets
   plugins/        ← lucky-* dsh plugins (@lucky/dsh-* workspace packages; each builds src/ → lib/index.js, the entry its package.json main/exports declares)
   scripts/        ← lucky.mjs (global `lucky` bin), build-plugins.mjs
 ```
@@ -102,6 +102,10 @@ The same module supervises the host, because nothing inside the tree can watch t
 The patch manifest is the map of lucky's dsh surface — `plugins/lucky-bundle/cordis.patch.yml`, with a comment per row. The `web-runtime` row is restated because a row-addressing patch replaces the whole config object rather than merging keys; the `hmr` row enables dsh's own module hot reload over `plugins/` and `packages/` (the tree root comes from the profile's install anchor, since the default base is the profile dir), so a rewritten lib reaches a running host while the backend process still needs a restart.
 
 **Lucky plugins are not dsh plugins.** A Lucky plugin is a package under `~/.lucky/plugins/<pkg>/` declaring `lucky.client` = web with an `exports["./client"]` browser bundle; the backend publishes them at `/api/v1/client-plugins`, and `packages/client/runtime/src/plugins/host.ts` loads them into the console, the pet window and every plugin-declared window on a cordis Context (a frozen `require` table, effect-scoped registries for console pages, pet actions/surfaces/tools and OS windows). The workspace `plugins/` tree holds dsh plugin packages only — they compose the dsh tree, and `dsh.client` there is the browser half for dsh's own web UI.
+
+### Agent runtime contract
+
+`packages/agent/contract` (`@lucky/agent-contract`) is the engine-neutral boundary: the service tree lucky's backend consumes (sessions, selection, projections, agents, workspaces, llm, tools, commands, fs, permissions, settings, credentials, events) and the provider protocol. `packages/agent/runtime` (`@lucky/agent-runtime`) selects the adapter from `config.json`'s `agent.runtime` — `dsh` (default) maps to `@lucky/dsh-core/runtime-provider.js`, any other value is imported as a package exporting `createProvider()` — starts it with lucky's boot hook, asserts the required services at boot, and exposes `getAgentContext()` / `getAgentTurns()` / `isAgentRuntimeReady()` / `getAgentRuntimeInfo()`. No lucky module imports an engine directly; adapting a new agent project means installing an adapter package and setting that one config field.
 
 ### MCP — client only
 

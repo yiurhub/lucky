@@ -1,0 +1,422 @@
+/** The agent-runtime contract lucky's backend consumes.
+ *
+ *  Lucky talks to its agent engine (dsh today, any other engine through an
+ *  adapter) exclusively through the service tree described here. The types are
+ *  structural and engine-neutral: a provider maps its own engine onto them, so
+ *  an engine upgrade is absorbed by the adapter package and lucky's modules do
+ *  not change. Nothing in this file imports the engine.
+ */
+
+/** One raster image riding a turn. */
+export interface AgentTurnImage {
+  data: Uint8Array
+  mediaType: string
+  name?: string
+}
+
+/** One file riding a turn. */
+export interface AgentTurnFile {
+  data: Uint8Array
+  name?: string
+}
+
+/** Native turn options — the subset lucky's routes and gateway drive. */
+export interface AgentInvokeOptions {
+  sessionId: string
+  streaming?: boolean
+  unattended?: boolean
+  chat?: boolean
+  signal?: AbortSignal
+  system?: string
+  images?: AgentTurnImage[]
+  files?: AgentTurnFile[]
+  content?: unknown
+  [key: string]: unknown
+}
+
+/** The engine's turn surface: the one way lucky runs a conversation turn. */
+export interface AgentTurnsService {
+  invoke(prompt: string, options: AgentInvokeOptions): Promise<string | AsyncIterable<unknown>>
+  /** Establish the session's live agent (resume else create); null when the
+   *  engine is down or establishment failed. */
+  ensure(sessionId: string, options?: { cwd?: string; unattended?: boolean; chat?: boolean }): Promise<unknown>
+  resolvePark(sessionId: string, verdict: unknown): boolean
+  isChatDriven(sessionId: string): boolean
+  dispose(sessionId: string): void
+}
+
+/** Provider protocol: one engine adapter's lifecycle. */
+export interface AgentRuntimeProvider {
+  readonly id: string
+  start(options?: AgentRuntimeStartOptions): Promise<void>
+  stop(): Promise<void>
+  restart(): Promise<void>
+  /** Current tree state; `ready` is the latch every reader guards on. */
+  info(): AgentRuntimeInfo
+  /** The live service tree; undefined while the provider is booting/down. */
+  context(): AgentContext | undefined
+  /** The engine's turn surface; undefined until the tree is up. */
+  turns(): AgentTurnsService | undefined
+}
+
+/** Start options handed to a provider. The boot hook is lucky's own
+ *  post-boot wiring; the provider runs it after every (re)boot. */
+export interface AgentRuntimeStartOptions {
+  bootHook?(context: AgentContext): Promise<void>
+}
+
+export interface AgentRuntimeInfo {
+  id: string
+  version: string
+  generation: number
+  ready: boolean
+  /** The engine's own HTTP surface, when it has one. */
+  port: number | null
+  /** A tokened URL for an embedded UI, when the engine mints one. */
+  authUrl: string | null
+}
+
+/** One provider/model/effort pick. */
+export interface AgentRoute {
+  provider: string
+  model: string
+  reasoningEffort?: string
+}
+
+/** A session's immutable header (the durable log's identity). */
+export interface AgentSessionHeader {
+  id: string
+  createdAt: number
+  cwd?: string
+  origin?: string
+  parentSession?: string
+}
+
+/** One committed session-log record. */
+export interface AgentSessionEvent {
+  type: string
+  time: number
+  data?: unknown
+}
+
+/** One stored session log. */
+export interface AgentSessionLog {
+  header: AgentSessionHeader
+  events: AgentSessionEvent[]
+}
+
+/** One persisted header row, plus the store's change revision. */
+export interface AgentStoredHeader {
+  header: AgentSessionHeader
+  revision?: number
+}
+
+/** A live agent's session handle — the engine's own object, opaque here. */
+export interface AgentSessionHandle {
+  header: AgentSessionHeader
+  /** Log length after the last committed event. */
+  seq?: number
+  append?(type: string, data: unknown): unknown
+  snapshotEvents?(): readonly AgentSessionEvent[]
+  requestHeader?(): unknown
+}
+
+/** A live agent handle — opaque to lucky except for the fields it reads. */
+export interface AgentHandle {
+  id: string
+  session: AgentSessionHandle
+  status?: string
+  inbox?: { nextTurn: unknown[]; nextStep: unknown[] }
+}
+
+/** The projection-change listener's arguments. */
+export type AgentProjectionListener = (
+  session: AgentSessionHandle,
+  key: string,
+  value: unknown,
+  seq: number,
+) => void
+
+export interface AgentSessionsService {
+  get(id: string): AgentSessionHandle | undefined
+  list(): AgentSessionHandle[]
+  flush(session: unknown): Promise<void>
+}
+
+export interface AgentSessionPersistenceService {
+  list(): Promise<AgentStoredHeader[]>
+}
+
+export interface AgentSessionProjectionsService {
+  /** The `modelSelection` unit's host state, typed for the one reader that
+   *  folds it; every other key stays opaque. */
+  stateOf(session: unknown, key: 'modelSelection'): { lastUsed?: AgentRoute | null; pending?: AgentRoute | null } | undefined
+  stateOf(session: unknown, key: string): unknown
+  snapshot(session: unknown, keys?: readonly string[]): { asOfSeq: number; values: Record<string, unknown> }
+  cachedSnapshot?(session: unknown, keys?: readonly string[]): { asOfSeq: number; values: Record<string, unknown> } | undefined
+  onChanged(listener: AgentProjectionListener): () => void
+}
+
+export interface AgentSessionCreateRequest {
+  sessionId?: string
+  cwd?: string
+  workspaceId?: string
+  agentPreset?: string
+}
+
+export interface AgentSessionControllerService {
+  create(request: AgentSessionCreateRequest): Promise<{ sessionId: string; agentPreset?: string }>
+  selectModel(request: {
+    sessionId: string
+    provider: string
+    model: string
+    reasoningEffort?: string
+  }): Promise<{ selected: AgentRoute }>
+  modelCatalog(): Promise<unknown>
+}
+
+export interface AgentWorkspaceRegistryService {
+  list(): Array<{ id: string; path: string; title: string; sessionIds: string[] }>
+  get(id: string): { id: string; path: string; title: string } | undefined
+  create(path: string): Promise<{
+    id: string
+    path: string
+    title: string
+    attachSession(sessionId: unknown): Promise<void>
+  }>
+  attachSession(id: string): Promise<void>
+  archiveSession(id: string): Promise<void>
+  readonly archivedSessionIds: readonly string[]
+}
+
+export interface AgentAgentsService {
+  get(id: unknown): AgentHandle | undefined
+  list(): AgentHandle[]
+  create(request: {
+    sessionId?: unknown
+    cwd?: string
+    agentPreset?: string
+    setup?: (agentCtx: unknown, agent: AgentHandle) => unknown
+  }): Promise<AgentHandle>
+  resume(request: { resumeSessionId: unknown; agentOptions?: unknown; setup?: unknown }): Promise<AgentHandle>
+  createSession?(request: {
+    sessionId?: string
+    cwd: string
+    agentPreset?: string
+    reusable?: (sessionId: string) => boolean
+  }): Promise<{ agent: AgentHandle; agentPreset?: string }>
+}
+
+export interface AgentLlmReasoning {
+  efforts: Array<{ id: string; name: string; description?: string }>
+  defaultEffort?: string
+}
+
+export interface AgentLlmService {
+  resolveModelInfo(provider: string, model: string): Promise<unknown>
+  resolveCallConfig(route: AgentRoute): Promise<{
+    provider: string
+    model: string
+    reasoningEffort?: string
+    adapterDefaults?: { reasoningEffort?: boolean }
+  }>
+}
+
+export interface AgentCommandsService {
+  list(agent: unknown): Array<{ name: string; description: string; definitionId?: string; input?: { hint?: string } }>
+  resolve?(session: unknown, name: string): unknown
+  run?(session: unknown, line: string): unknown
+}
+
+export interface AgentToolsService {
+  get(name: string): unknown
+  register(definition: unknown): () => void
+  schemas(): Array<{ name: string; description?: string }>
+}
+
+export interface AgentSkillsService {
+  list(options: { cwd: string; scope?: unknown }): Promise<unknown>
+  get?(name: string): unknown
+  sync?(): Promise<void>
+}
+
+export interface AgentPermissionPresetOption {
+  readonly name?: string
+  readonly description?: string
+}
+
+export interface AgentPermissionPresetSpec {
+  readonly sandbox: string
+  readonly approval: string
+}
+
+export interface AgentPermissionPresetsService {
+  readonly names: readonly string[]
+  readonly defaultPreset: string
+  current(session: unknown): string
+  set(session: unknown, name: string): void
+  optionOf(name: string): AgentPermissionPresetOption
+  resolve(name: string): AgentPermissionPresetSpec
+}
+
+export interface AgentDefaultModelService {
+  currentSelection(): { provider: string; model: string; reasoningEffort?: string } | null
+  saveSelection(selection: { provider: string; model: string; reasoningEffort?: string }): Promise<void>
+}
+
+export interface AgentPresetsService {
+  acquireScope(id?: string): Promise<{ key: unknown } & AsyncDisposable>
+  resolve?(id?: string): unknown
+}
+
+export interface AgentSessionTitleService {
+  rename(session: unknown, title: string): unknown
+  refresh(session: unknown): Promise<unknown>
+}
+
+export interface AgentSessionQueryService {
+  readSurface?(session: unknown, options?: unknown): unknown
+  observeSession?(session: unknown, options?: unknown): unknown
+}
+
+export interface AgentSessionReferenceResolverService {
+  listCandidates(agent: unknown, query: string): Promise<Array<{ sessionId: string; label: string }>>
+  remoteExportCandidates(agent: unknown, query: string, signal?: AbortSignal): Promise<unknown>
+}
+
+export interface AgentFsService {
+  resolve(path: string, options?: { cwd?: string; signal?: AbortSignal }): Promise<unknown>
+  read?(...args: unknown[]): Promise<unknown>
+  write?(...args: unknown[]): Promise<unknown>
+  stat?(...args: unknown[]): Promise<unknown>
+  list?(...args: unknown[]): Promise<unknown>
+  observe?(...args: unknown[]): unknown
+}
+
+export interface AgentCredentialsService {
+  set(ref: unknown, value: string): Promise<void>
+  resolve(ref: unknown): Promise<{ value?: string } | undefined>
+  describe(ref: unknown): Promise<{ configured: boolean; writable: boolean }>
+}
+
+export interface AgentSettingsService {
+  mutate(namespace: string, operations: unknown[]): Promise<void>
+  read?(namespace: string): Promise<unknown>
+}
+
+export interface AgentStorageDomainFacility {
+  open(spec: unknown): Promise<{
+    table(name: string): Map<string, unknown>
+    close(): Promise<void>
+  }>
+}
+
+export interface AgentJobsService {
+  list(agentId?: string): Array<{ id?: string; status: string }>
+}
+
+export interface AgentConnectionService {
+  authenticatedUrl?(base: string): string
+  requestRejection?(request: unknown): number | undefined
+}
+
+export interface AgentWebServerService {
+  readonly port?: number
+  register?(route: { kind: 'exact'; path: string; handler: (req: unknown, res: unknown) => Promise<void> | void }): () => void
+}
+
+export interface AgentFileReferencesService {
+  list(agent: unknown, query: string, signal?: AbortSignal): Promise<unknown>
+}
+
+export interface AgentProfileContext {
+  readonly installAnchor?: string
+}
+
+/** Event names lucky subscribes to on the engine tree. */
+export type AgentTreeEvent =
+  | 'session/event'
+  | 'session/created'
+  | 'session/disposed'
+  | 'session/reference'
+  | 'settings/document-updated'
+  | 'connection/request'
+  | 'agent/assistant-stream'
+  | (string & {})
+
+/** Structural request/response faces for engine web-server events. */
+export interface AgentRequestLike {
+  readonly method?: string
+  readonly url?: string
+  readonly headers?: Record<string, string | string[] | undefined>
+}
+export interface AgentResponseLike {
+  writeHead(status: number, headers?: Record<string, string>): void
+  end(body?: string): void
+}
+
+/** The engine service tree. A provider returns its tree as this shape; the
+ *  properties are optional because not every engine has every capability, and
+ *  every reader guards the ones it needs. */
+export interface AgentContext {
+  get(name: string): unknown
+  on(event: 'session/event', listener: (session: AgentSessionHandle, event: AgentSessionEvent) => void): () => void
+  on(event: 'session/created' | 'session/disposed', listener: (session: AgentSessionHandle) => void): () => void
+  on(event: 'connection/request', listener: (request: AgentRequestLike, response: AgentResponseLike, next: () => Promise<void>) => void): () => void
+  on(event: 'settings/document-updated', listener: (namespace: string) => void): () => void
+  on(event: AgentTreeEvent, listener: (...args: never[]) => void): () => void
+  effect?(callback: () => (() => void) | void): unknown
+  provide(name: string, value: unknown): unknown
+  /** Cordis' middleware waterfall: later layers may answer before the next. */
+  waterfall<T>(event: string, ...args: unknown[]): Promise<T>
+
+  readonly agents: AgentAgentsService
+  readonly sessions: AgentSessionsService
+  readonly sessionController: AgentSessionControllerService
+  readonly sessionPersistence: AgentSessionPersistenceService
+  readonly sessionProjections: AgentSessionProjectionsService
+  readonly workspaceRegistry: AgentWorkspaceRegistryService
+  readonly llm: AgentLlmService
+  readonly commands: AgentCommandsService
+  readonly tools: AgentToolsService
+  readonly sessionQuery?: AgentSessionQueryService
+  readonly sessionReferenceResolver?: AgentSessionReferenceResolverService
+  readonly sessionTitle?: AgentSessionTitleService
+  readonly skills?: AgentSkillsService
+  readonly fileReferences?: AgentFileReferencesService
+  readonly permissionPresets?: AgentPermissionPresetsService
+  readonly agentDefaultModel?: AgentDefaultModelService
+  readonly agentPresets?: AgentPresetsService
+  readonly storageDomain?: AgentStorageDomainFacility
+  readonly credentials?: AgentCredentialsService
+  readonly settings?: AgentSettingsService
+  readonly jobs?: AgentJobsService
+  readonly connection?: AgentConnectionService
+  readonly webServer?: AgentWebServerService
+  readonly profileContext?: AgentProfileContext
+  readonly fs?: AgentFsService
+}
+
+/** Capabilities a provider must supply for lucky to boot at all. */
+export const REQUIRED_SERVICES = [
+  'agents',
+  'sessions',
+  'sessionController',
+  'sessionPersistence',
+  'sessionProjections',
+  'workspaceRegistry',
+  'llm',
+  'commands',
+  'tools',
+] as const
+
+/** Assert the minimum service tree at boot. Fails loud with the missing names:
+ *  a provider that forgot a capability should not surface as a mystery null
+ *  later in a route. */
+export function assertAgentContext(ctx: AgentContext): void {
+  const tree = ctx as unknown as Record<string, unknown>
+  const missing = REQUIRED_SERVICES.filter(name => tree[name] === undefined)
+  if (missing.length > 0) {
+    throw new Error(`agent runtime is missing required services: ${missing.join(', ')}`)
+  }
+}

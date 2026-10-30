@@ -11,7 +11,7 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig, getDefaultCwd } from '@lucky/settings/store.js'
 import { resolveSessionCwd } from '@lucky/session/config.js'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 
 const app = new Hono()
 const CONFIG_FILE = join(getLuckyDir(), 'config.json')
@@ -29,10 +29,10 @@ const DefaultCwd = z.object({ cwd: z.string() })
  *  while the host is down (or its workspace plugin is not mounted): an
  *  unavailable registry must not read as an empty one. */
 async function listWorkspaces(): Promise<{ id: string; path: string; title: string }[] | null> {
-  if (!isDshHostReady()) return null
+  if (!isAgentRuntimeReady()) return null
   try {
-    const registry = (await getDshContext()).get('workspaceRegistry')
-    return registry?.list().map(w => ({ id: w.id, path: w.path, title: w.title })) ?? null
+    const registry = (await getAgentContext()).workspaceRegistry
+    return registry.list().map(w => ({ id: w.id, path: w.path, title: w.title }))
   } catch {
     return null
   }
