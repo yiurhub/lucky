@@ -9,8 +9,10 @@
  * owns the agents window and calls the global from its main process when a
  * click in lucky's console asks for a session — the call runs inside the page,
  * on the uiWorkspace service dsh itself provides; nothing polls, nothing is
- * routed. The factory's module-table `require` goes unused: this bundle pulls
- * nothing from dsh's client modules.
+ * routed. Navigation is the page's own: selecting a conversation in dsh never
+ * moves the conversation lucky's windows are bound to. The factory's
+ * module-table `require` goes unused: this bundle pulls nothing from dsh's
+ * client modules.
  */
 window.__ModuleLoader__.load({
   id: '@lucky/dsh-bridge',

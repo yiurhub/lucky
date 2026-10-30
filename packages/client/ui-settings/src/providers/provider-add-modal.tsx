@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, TextInput, Dropdown, ChannelStrip } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
+import { ProviderIcon, isCustomIconSource } from '@lucky/ui-components/provider-icon.js'
 import { IconPicker } from '@lucky/ui-components/icon-picker.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
@@ -331,6 +331,28 @@ export function ProviderAddModal({
   // reveals the search + icon grid inline below.
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
   const iconPopRef = useRef<HTMLDivElement | null>(null)
+  const iconFileRef = useRef<HTMLInputElement | null>(null)
+
+  /** Turn a picked file into the provider's `icon` value. Inline (data URL) so
+   *  one string still carries the art through every store; the cap keeps the
+   *  provider list payload small. */
+  function pickIconFile(file: File | undefined): void {
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      bus.emit('ui:toast', { text: '图标需要是图片文件', durationMs: 4000 })
+      return
+    }
+    if (file.size > 256 * 1024) {
+      bus.emit('ui:toast', { text: '图标不能超过 256 KB', durationMs: 4000 })
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setIcon(reader.result)
+    }
+    reader.onerror = () => { bus.emit('ui:toast', { text: '读取图片失败', durationMs: 4000 }) }
+    reader.readAsDataURL(file)
+  }
 
   const { phase, error, submit, reset } = useSaveAction({
     // Default 700/800ms holds — matches persona's beat.
@@ -644,6 +666,35 @@ export function ProviderAddModal({
                 </button>
                 {iconPickerOpen ? (
                   <div className={sc('tce-icon-picker-panel')}>
+                    {/* Custom source: a local image (inline data URL) or a
+                        pasted image URL. Kept ahead of the registry grid so
+                        the first choice is the user's own art. */}
+                    <div className={sc('tce-icon-custom')}>
+                      <TextInput
+                        value={isCustomIconSource(icon) ? icon : ''}
+                        placeholder="图片 URL，或 data:image/…"
+                        onChange={setIcon}
+                        className="is-mono"
+                      />
+                      <div className={sc('tce-icon-custom-actions')}>
+                        <Button variant="secondary" onClick={() => { iconFileRef.current?.click() }}>
+                          上传图片
+                        </Button>
+                        <Button variant="ghost" onClick={() => { setIcon('') }}>
+                          清除
+                        </Button>
+                      </div>
+                      <input
+                        ref={iconFileRef}
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          pickIconFile(e.target.files?.[0])
+                          e.target.value = ''
+                        }}
+                      />
+                    </div>
                     <IconPicker
                       value={icon.trim() || undefined}
                       onValueChange={(i) => {

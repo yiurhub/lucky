@@ -29,4 +29,7 @@ export function resolveDesktopTargetBuildPaths(
   hostArch?: string,
 ): DesktopTargetBuildPaths
 
+/** The staging project dir electron-builder packs (outside the workspace). */
+export function electronAppDir(target: string): string
+
 export const BACKEND_RUNTIME_FILES: readonly string[]

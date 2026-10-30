@@ -4,6 +4,7 @@
  *  never clobbers a win build's staging. */
 
 import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_ROOT = join(APP_ROOT, '.build')
@@ -59,6 +60,14 @@ export function desktopTargetBuildPaths(target) {
  */
 export function resolveDesktopTargetBuildPaths(env = process.env, hostPlatform = process.platform, hostArch = process.arch) {
   return desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch))
+}
+
+/** The project directory electron-builder packs: the app build's `lib/` output
+ *  plus a dependency-free package.json. It sits OUTSIDE the pnpm workspace on
+ *  purpose — given a workspace project dir, electron-builder's pnpm collector
+ *  walks every package in the monorepo and exhausts any heap. */
+export function electronAppDir(target) {
+  return join(tmpdir(), `lucky-electron-app-${target}`)
 }
 
 /** What the packaged backend cannot boot without, relative to the runtime

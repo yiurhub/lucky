@@ -4,11 +4,17 @@
  *  tree and no packing step assembles anything (dsh desktop's split: a prepare
  *  script owns the runtime tree, this config only names it). */
 
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { faviconPath, iconPath } from '@lucky/assets'
-import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
+import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
 import { resolveDesktopAutoUpdateConfig } from './scripts/desktop-auto-update-environment.mjs'
+
+/** The Electron version the staged app runs on — read from this package's own
+ *  devDependency, since the packing project dir is the dependency-free staged
+ *  app and cannot answer that question itself. */
+const desktopManifest = JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8'))
+const electronVersion = String(desktopManifest.devDependencies.electron).replace(/^[^0-9]*/u, '')
 
 /** Build the electron-builder configuration for one release environment. */
 export function createElectronBuilderConfig(env = process.env, hostPlatform = process.platform, hostArch = process.arch) {
@@ -22,6 +28,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     throw new Error('desktop package: unsigned builds require Windows')
   }
   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch))
+  const targetName = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
   const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
@@ -29,6 +36,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     appId: 'com.lucky.desktop',
     productName: 'Lucky',
     artifactName: 'lucky-${version}-${os}-${arch}.${ext}',
+    electronVersion,
     asar: true,
     // App build output under files/; packaging artefacts + staging under the
     // target's build root. App art has one home — @lucky/assets — so no icon is
@@ -54,6 +62,10 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
       '**/spawn-helper',
     ],
     directories: {
+      // The staged app dir, not this workspace project: electron-builder's pnpm
+      // collector walks every workspace package from a project dir inside the
+      // monorepo. The app closure still arrives through `files` below.
+      app: electronAppDir(targetName),
       output: unsigned ? join(buildPaths.root, 'unsigned-artifacts') : buildPaths.artifacts,
     },
     extraResources: [

@@ -72,7 +72,9 @@ export async function splitModelId(modelId: string): Promise<{ provider: string;
   } catch {
     /* providers registry cold — prefix fallback below */
   }
-  const idx = modelId.lastIndexOf('/')
+  // FIRST slash: provider ids never carry one, while a catalog model id may
+  // (`openrouter/anthropic/claude-…`), and the pair must round-trip verbatim.
+  const idx = modelId.indexOf('/')
   const bare = idx !== -1 ? modelId.slice(idx + 1) : modelId
   return { provider: provider ?? (idx !== -1 ? modelId.slice(0, idx) : 'lucky'), model: bare }
 }
@@ -254,13 +256,16 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
 async function selectDshModel(sessionId: string, route: Route): Promise<boolean> {
   try {
     const { getDshContext } = await import('@lucky/dsh-core/host.js')
+    const { markLuckyPick } = await import('@lucky/dsh-core/selection-source.js')
     const ctx = await getDshContext()
-    await ctx.sessionController.selectModel({
+    // Marked as lucky's own write: the dsh→bound-session mirror must not
+    // bounce a console/route pick back onto another conversation.
+    await markLuckyPick(() => ctx.sessionController.selectModel({
       sessionId: sessionId as never,
       provider: route.provider,
       model: route.model,
       ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
-    })
+    }))
     return true
   } catch (e) {
     log.warn({ err: errorMessage(e), sessionId, route }, 'dsh selectModel failed')
@@ -269,11 +274,12 @@ async function selectDshModel(sessionId: string, route: Route): Promise<boolean>
 }
 
 /** Establish the session in dsh's own store — the call dsh's own client makes
- *  for a new conversation (`SessionController.create`), idempotent on the id it
- *  is handed. The cwd lands as the log header, and the workspace membership is
- *  the second write dsh's own workspaceId route performs. Best-effort: with the
- *  host still booting the row stays lucky-side, and the twin forms on the
- *  session's first turn (`ensureDshAgent`). */
+ *  for a new conversation (`SessionController.create`), which reuses the named
+ *  id only while it is an unarchived blank session. The cwd lands as the log
+ *  header, and the workspace membership is the second write dsh's own
+ *  workspaceId route performs. Best-effort: with the host still booting the
+ *  row stays lucky-side, and the twin forms on the session's first turn
+ *  (`ensureDshAgent`). */
 async function createDshSession(sid: string, cwd?: string): Promise<void> {
   try {
     const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
@@ -297,7 +303,18 @@ async function createDshSession(sid: string, cwd?: string): Promise<void> {
     // the twin applies (`ensureDshAgent`): the caller's pin, else the
     // configured default workspace, else this process's directory.
     const workspaceCwd = cwd ?? getDefaultCwd()
-    await ctx.sessionController.create({ sessionId: sid as never, cwd: workspaceCwd ?? process.cwd() })
+    const created = await ctx.sessionController.create({ sessionId: sid as never, cwd: workspaceCwd ?? process.cwd() })
+    // dsh reuses the named id only while it is an unarchived blank session;
+    // any other match mints a different one. Continuing with `sid` would point
+    // the workspace attach and the model select at a session dsh never made.
+    const createdId = (created as { sessionId?: string }).sessionId
+    if (createdId !== undefined && createdId !== sid) {
+      log.error(
+        { sessionId: sid, createdId },
+        'dsh session create returned a different id — abandoning the row',
+      )
+      return
+    }
     // The workspace membership is the create's second half (dsh's own
     // workspaceId route writes both), and the twin attaches for the same
     // `opts.cwd ?? getDefaultCwd()` it resolved. Without it a session whose
@@ -461,8 +478,16 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
  *  dsh refuses. */
 export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
   const s = await getSession(sessionId)
-  if (!s || !s.config.model) return false
-  const route = await splitModelId(s.config.model)
+  if (!s) return false
+  // A session with no selection of its own follows dsh's global default; the
+  // effort pick is a selection on that same route, not a refusal.
+  let modelId = s.config.model
+  if (!modelId) {
+    const { getGlobalDefaultModel } = await import('@lucky/providers')
+    modelId = getGlobalDefaultModel()
+  }
+  if (!modelId) return false
+  const route = await splitModelId(modelId)
   return selectDshModel(sessionId, { ...route, ...(effort === 'auto' ? {} : { reasoningEffort: effort }) })
 }
 

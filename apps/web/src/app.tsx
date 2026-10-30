@@ -26,6 +26,8 @@ import { useVoiceDictation } from '@lucky/client-runtime/voice/use-voice-dictati
 import { warmVoiceAudio } from '@lucky/client-runtime/voice/audio-engine.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { petSurfaces, petTools, type PetTool } from '@lucky/client-runtime/plugins/host.js'
+import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('pet')
@@ -59,6 +61,7 @@ export default function App(): React.JSX.Element {
   const [uiState, dispatchUI] = ui
   const [chatState, dispatchChat] = chat
   const [personasState] = personas
+  const pluginSurfaces = useRegistry(petSurfaces)
   const chatActions = useChatActions()
   // Live chat-state mirror for bus handlers that must read the current
   // thinking phase without re-subscribing on every store change.
@@ -723,6 +726,45 @@ export default function App(): React.JSX.Element {
     }
   }, [])
 
+  // Plugin tool bodies. The registry decides which names this window answers:
+  // a registration adds its listener, a disposal drops it, and a replacement
+  // rebinds. Built-ins keep the path above — their bodies close over state a
+  // registry entry cannot carry.
+  useEffect(() => {
+    const builtin = new Set(LIVE2D_TOOLS.map(t => t.name))
+    const bound = new Map<string, { tool: PetTool; off: () => void }>()
+    const sync = (): void => {
+      const rows = petTools.entries()
+      for (const [id, b] of bound) {
+        if (!rows.some(row => row.id === id && row.value === b.tool)) {
+          b.off()
+          bound.delete(id)
+        }
+      }
+      for (const row of rows) {
+        if (builtin.has(row.id) || bound.has(row.id)) continue
+        bound.set(row.id, {
+          tool: row.value,
+          off: bus.on(`client-tool:${row.id}`, (payload) => {
+            const p = payload as { input?: unknown } | undefined
+            const args = (p?.input ?? {}) as Record<string, unknown>
+            void Promise.resolve()
+              .then(() => row.value.run(args))
+              .catch((error: unknown) => {
+                log.warn({ err: error }, `${row.id} failed`)
+              })
+          }),
+        })
+      }
+    }
+    sync()
+    const offRegistry = petTools.subscribe(sync)
+    return () => {
+      offRegistry()
+      for (const b of bound.values()) b.off()
+    }
+  }, [])
+
   useEffect(() => {
     return bus.on('chat:ai-start', () => {
       dispatchChat({ type: 'ai-start' })
@@ -1032,6 +1074,10 @@ export default function App(): React.JSX.Element {
         </div>
       )}
 
+      {pluginSurfaces
+        .filter(s => s.value.slot !== 'overlay')
+        .map(s => React.createElement(s.value.render, { key: s.id }))}
+
       <Input />
       <ActionPanel anchor={characterAnchor} />
 
@@ -1047,6 +1093,10 @@ export default function App(): React.JSX.Element {
           />
         ))}
       </div>
+
+      {pluginSurfaces
+        .filter(s => s.value.slot === 'overlay')
+        .map(s => React.createElement(s.value.render, { key: s.id }))}
     </div>
   )
 }

@@ -11,6 +11,8 @@ kind: "package-reference"
 
 `@lucky/dsh-commands` 是 lucky 所有斜杠命令在 dsh 自己的 `ctx.commands` 注册表上的注册点。它刻意做成 `@lucky/dsh-tools` 的命令版：一个包、一行 patch，命令则是包里的模块。`/voice` 是它的第一条、也是今天唯一一条命令。再加一条命令，就是在 `voice.ts` 旁边加一个导出 `register(ctx)` 的模块并把它列进 `COMMANDS` —— 永远不是自己一个插件，也永远不是再加一行 patch。这里注册的命令都在模型之外解析：dsh 解析这一行、运行处理函数并自己追加 `command/run` / `command/done` 生命周期，因此没有任何调用方自己解析命令，也没有命令会开启模型回合。
 
+这个包还带一个浏览器半（`client.js`，因为 manifest 声明了 `dsh.client` 而被加载）。dsh 自己的命令 UI 只给内置命令 label 和图标；这个半包住菜单的候选项合成，给 `voice` 行补上「语音」和麦克风图标。主机描述符、参数认领和执行仍然是 dsh 的。
+
 ## Table of Contents
 
 - [使用本包](#use-this-package)

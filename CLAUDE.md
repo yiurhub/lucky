@@ -101,6 +101,8 @@ The same module supervises the host, because nothing inside the tree can watch t
 
 The patch manifest is the map of lucky's dsh surface — `plugins/lucky-bundle/cordis.patch.yml`, with a comment per row. The `web-runtime` row is restated because a row-addressing patch replaces the whole config object rather than merging keys; the `hmr` row enables dsh's own module hot reload over `plugins/` and `packages/` (the tree root comes from the profile's install anchor, since the default base is the profile dir), so a rewritten lib reaches a running host while the backend process still needs a restart.
 
+**Lucky plugins are not dsh plugins.** A Lucky plugin is a package under `~/.lucky/plugins/<pkg>/` declaring `lucky.client` = web with an `exports["./client"]` browser bundle; the backend publishes them at `/api/v1/client-plugins`, and `packages/client/runtime/src/plugins/host.ts` loads them into the console, the pet window and every plugin-declared window on a cordis Context (a frozen `require` table, effect-scoped registries for console pages, pet actions/surfaces/tools and OS windows). The workspace `plugins/` tree holds dsh plugin packages only — they compose the dsh tree, and `dsh.client` there is the browser half for dsh's own web UI.
+
 ### MCP — client only
 
 `packages/mcp/mcp/src/index.ts` owns the config surface (`~/.lucky/mcp.json` + `config.json`'s `mcpServers`) and pushes one mount spec per server to the `@lucky/dsh-mcp` plugin, which mounts an `@deepseek-ai/dsh-mcp-client` row per server (connection, reconnect, tool registration). Tools land on `ctx.tools` as `mcp__<server>__<tool>`, so both loops consume them with no mirror. Remote entries are probed with a timeout; a broken server fails its boot phase, never the agent. OAuth tokens stay in `~/.lucky/mcp-tokens/`. There is no lucky-side MCP **server**.
@@ -123,7 +125,7 @@ Chat streams over the SSE API (`POST /api/v1/chat`); the request carries no tool
 config.json  (config.json.corrupt.<ts>.bak only when a load fails)   .env
                                  characters/<id>/persona.json
 permissions.json (+ .bak)        knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
-mcp.json   mcp-tokens/           memory/{USER.md,<sid>/MEMORY.md}
+mcp.json   mcp-tokens/           memory/{USER.md,<sid>/MEMORY.md}   plugins/  (Lucky plugins: ~/.lucky/plugins/<pkg> with lucky.client)
 skills/<name>/SKILL.md  agents/<name>.json
 live2d/  voice-models/   (desktop-owned: model tree + STT models)
                                  live2d-config.json   (desktop host only: apiBaseUrl, alwaysOnTop)

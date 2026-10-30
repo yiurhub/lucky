@@ -38,7 +38,7 @@ Use it when you are the backend entry point, or when you need one of the wire co
 - **The routers**, one per resource dir, each of which declares its own mount paths:
   | Router | Mounts |
   |---|---|
-  | `coreRouter` | `/health`, `/api/v1/config`, `/api/v1/registries`, `/api/v1/models`, `/api/v1/providers`, `/api/v1/usage`, `/api/v1/dsh` |
+  | `coreRouter` | `/health`, `/api/v1/config`, `/api/v1/registries`, `/api/v1/models`, `/api/v1/providers`, `/api/v1/usage`, `/api/v1/dsh`, `/api/v1/client-plugins`, `/client-plugins/*` |
   | `chatRouter` | `/api/v1/chat`, `/api/v1/agents` |
   | `sessionRouter` | `/api/v1/sessions` |
   | `capabilityRouter` | `/api/v1/tools`, `/api/v1/skills`, `/api/v1/mcp`, `/api/v1/tts`, `/api/v1/live2d`, `/api/v1/references` |
@@ -93,6 +93,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | Provider CRUD over the dsh settings store, plus the models.dev catalog |
 | [`src/routes/core/usage.ts`](src/routes/core/usage.ts) | The usage aggregate over `~/.lucky/usage.db`, and the dashboard's wire shapes |
 | [`src/routes/core/dsh.ts`](src/routes/core/dsh.ts) | Host info (port, version, `generation`, the tokened URL) and `POST /restart` |
+| [`src/routes/core/client-plugins.ts`](src/routes/core/client-plugins.ts) | Lucky-plugin discovery under `~/.lucky/plugins/` (browser extensions of Lucky's own windows; not dsh plugin packages), plus each package's `exports["./client"]` bundle |
 | [`src/routes/core/web.ts`](src/routes/core/web.ts) | The built `@lucky/web` document, mounted last and only on the web head: SPA fallback, the extension→MIME table, and the default-browser handoff |
 | [`src/routes/chat/index.ts`](src/routes/chat/index.ts) | The chat and per-agent mounts |
 | [`src/routes/chat/chat.ts`](src/routes/chat/chat.ts) | `POST /api/v1/chat` — one route for a normal turn, a streaming turn and a resume |

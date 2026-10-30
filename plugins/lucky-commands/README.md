@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 
 `@lucky/dsh-commands` is where lucky's slash commands are registered on dsh's own `ctx.commands` registry. It is the commands counterpart of `@lucky/dsh-tools`: one package, one patch row, and each command a module inside it. `/voice` is its first and today only command. Adding another one is adding a module beside `voice.ts` that exports `register(ctx)`, and listing it in `COMMANDS` — never a plugin of its own, never another patch row. A command registered here resolves off-model: dsh parses the line, runs the handler, and appends the `command/run` / `command/done` lifecycle itself, so no caller parses a command and none opens a model turn.
 
+The package also carries a browser half (`client.js`, loaded because the manifest declares `dsh.client`). dsh's own command UI gives a label and glyph only to its built-in commands; the half wraps the menu's candidate synthesis and puts 「语音」 plus the microphone glyph on the `voice` row. The host descriptor, argument claim and execution stay dsh's.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

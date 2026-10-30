@@ -173,8 +173,8 @@ const ProviderSchema = z
     api: z.string(),
     /** Display name for the UI — defaults to the provider id when absent */
     displayName: z.string().optional(),
-    /** Icon name — resolved by the frontend icon registry (cc-switch port) */
-    icon: z.string().optional(),
+    /** Icon — a registry name, or a custom image source (data URL / http(s) URL) */
+    icon: z.string().max(350_000).optional(),
     /** Icon tint (hex) for monochrome inline-SVG icons */
     iconColor: z.string().optional(),
     /** Provider category (cc-switch union) */

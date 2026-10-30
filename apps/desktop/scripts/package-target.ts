@@ -7,7 +7,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import { desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const MONOREPO_ROOT = resolve(APP_ROOT, '..', '..')
@@ -129,7 +129,13 @@ export function electronBuilderArguments(target: PackageTarget, directory: boole
     'exec',
     'electron-builder',
     '--config',
-    'electron-builder.config.mjs',
+    // Absolute: the config is loaded relative to --projectDir, which is the
+    // staged app dir outside this tree.
+    resolve(APP_ROOT, 'electron-builder.config.mjs'),
+    // Pack from the staged, dependency-free app dir — never from this workspace
+    // project, whose pnpm collector walks the whole monorepo.
+    '--projectDir',
+    electronAppDir(target.name),
     target.builderPlatform,
     target.builderArch,
     '--publish',
@@ -166,7 +172,10 @@ function builderEnvironment(environment: NodeJS.ProcessEnv, unsigned: boolean): 
   return {
     ...desktopElectronBuilderEnvironment(environment, unsigned),
     ELECTRON_BUILDER_BINARIES_MIRROR: 'https://npmmirror.com/mirrors/electron-builder-binaries/',
-    NODE_OPTIONS: '--use-system-ca',
+    // rc.4's dependency closure is large enough that electron-builder's
+    // node-module scan exhausts V8's default ~4GB heap while resolving the
+    // app's workspace packages out of the hoisted install.
+    NODE_OPTIONS: '--use-system-ca --max-old-space-size=8192',
   }
 }
 
@@ -213,10 +222,15 @@ async function main(): Promise<void> {
   if (invocation.directory && expected !== '' && !existsSync(expected)) {
     throw new Error(`desktop package: ${expected} was not produced`)
   }
-  console.log(`desktop package: ${target.name} written to ${buildPaths.artifacts}`)
+  const outputDir = invocation.unsigned
+    ? join(buildPaths.root, 'unsigned-artifacts')
+    : buildPaths.artifacts
+  console.log(`desktop package: ${target.name} written to ${outputDir}`)
 }
 
 await main().catch((error: unknown) => {
-  rmSync(join(APP_ROOT, '.build'), { recursive: true, force: true })
+  // Staging only: the downloads dir is the shared, content-stable cache (the
+  // pinned Node archive), and wiping it turns a failed build into a re-download.
+  rmSync(join(APP_ROOT, '.build', 'targets'), { recursive: true, force: true })
   throw error
 })

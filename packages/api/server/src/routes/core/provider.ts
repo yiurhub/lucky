@@ -238,7 +238,7 @@ const ProviderBodySchema = z
     apiKey: z.string(),
     api: z.string().min(1),
     displayName: z.string().optional(),
-    icon: z.string().optional(),
+    icon: z.string().max(350_000).optional(),
     iconColor: z.string().optional(),
     category: z.enum(PROVIDER_CATEGORIES).optional(),
     apiKeyField: z.enum(PROVIDER_API_KEY_FIELDS).optional(),

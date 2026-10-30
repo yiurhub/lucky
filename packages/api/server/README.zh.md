@@ -38,7 +38,7 @@ kind: "package-reference"
 - **各路由**，每个资源目录一个，各自声明自己的挂载路径：
   | 路由 | 挂载点 |
   |---|---|
-  | `coreRouter` | `/health`、`/api/v1/config`、`/api/v1/registries`、`/api/v1/models`、`/api/v1/providers`、`/api/v1/usage`、`/api/v1/dsh` |
+  | `coreRouter` | `/health`、`/api/v1/config`、`/api/v1/registries`、`/api/v1/models`、`/api/v1/providers`、`/api/v1/usage`、`/api/v1/dsh`、`/api/v1/client-plugins`、`/client-plugins/*` |
   | `chatRouter` | `/api/v1/chat`、`/api/v1/agents` |
   | `sessionRouter` | `/api/v1/sessions` |
   | `capabilityRouter` | `/api/v1/tools`、`/api/v1/skills`、`/api/v1/mcp`、`/api/v1/tts`、`/api/v1/live2d`、`/api/v1/references` |
@@ -93,6 +93,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | dsh 设置存储上的 provider CRUD，以及 models.dev 目录 |
 | [`src/routes/core/usage.ts`](src/routes/core/usage.ts) | `~/.lucky/usage.db` 上的用量聚合，以及仪表盘的线上形态 |
 | [`src/routes/core/dsh.ts`](src/routes/core/dsh.ts) | host 信息（端口、版本、`generation`、带 token 的 URL）与 `POST /restart` |
+| [`src/routes/core/client-plugins.ts`](src/routes/core/client-plugins.ts) | `~/.lucky/plugins/` 下的 Lucky 插件发现（Lucky 自有窗口的浏览器扩展，不是 dsh 插件包），以及各包的 `exports["./client"]` bundle |
 | [`src/routes/core/web.ts`](src/routes/core/web.ts) | `@lucky/web` 的构建文档，最后挂载且只在 web head 上：SPA 回退、扩展名→MIME 表，以及交给默认浏览器的收尾 |
 | [`src/routes/chat/index.ts`](src/routes/chat/index.ts) | chat 与按 agent 的挂载 |
 | [`src/routes/chat/chat.ts`](src/routes/chat/chat.ts) | `POST /api/v1/chat`——一条路由同时处理普通回合、流式回合与 resume |

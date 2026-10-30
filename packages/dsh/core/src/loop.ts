@@ -26,6 +26,7 @@ import type { PermissionUpdateDestination } from '@lucky/permissions'
 import { getDshContext, isDshHostReady } from './host.js'
 import { textOfBlocks } from './read.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
+import { isLuckyPick, markLuckyPick } from './selection-source.js'
 
 const log = logger('dsh-loop')
 
@@ -273,8 +274,8 @@ async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> 
 
 /** Register the session in the workspace owning `cwd` — membership is a second
  *  write a dsh agent create does not perform (the workspace `attachSession`
- *  its session controller runs after `ensureSession`), so a session lucky
- *  establishes on its own id shows ungrouped. `create` is idempotent and
+ *  its session controller runs after `agents.createSession`), so a session
+ *  lucky establishes on its own id shows ungrouped. `create` is idempotent and
  *  adopts an unowned directory the way dsh's own picker does. Best-effort:
  *  grouping is a display concern, never a reason to fail an establishment. */
 export async function attachWorkspace(ctx: Context, sid: string, cwd: string | undefined): Promise<void> {
@@ -507,6 +508,45 @@ function platformOwnsTurn(ctx: Context, sid: string): boolean {
   return gateway?.turnTargetOf?.(sid) !== undefined
 }
 
+/** Apply a dsh-window model pick to the conversation lucky's windows are bound
+ *  to. The bound session is lucky's active-session flag; a pick on that same
+ *  session, or a pick lucky itself just wrote, is left alone. Fire-and-forget:
+ *  the mirror is a convenience, never a reason to fail the event dispatch. */
+function mirrorSelectionToBound(ctx: Context, sid: string, data: Record<string, unknown>): void {
+  if (isLuckyPick()) return
+  const provider = typeof data.provider === 'string' ? data.provider : ''
+  const model = typeof data.model === 'string' ? data.model : ''
+  if (provider === '' || model === '') return
+  const reasoningEffort = typeof data.reasoningEffort === 'string' ? data.reasoningEffort : undefined
+  void (async () => {
+    try {
+      const { getActiveSessionId } = await import('@lucky/session/active.js')
+      const bound = getActiveSessionId()
+      if (!bound || bound === sid) return
+      const controller = ctx.sessionController as {
+        selectModel(request: {
+          sessionId: string
+          provider: string
+          model: string
+          reasoningEffort?: string
+        }): Promise<unknown>
+      }
+      await markLuckyPick(() => controller.selectModel({
+        sessionId: bound,
+        provider,
+        model,
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      }))
+      log.info(
+        { from: sid, to: bound, provider, model, reasoningEffort },
+        'model selection mirrored to the bound session',
+      )
+    } catch (e) {
+      log.warn({ err: errorMessage(e), from: sid }, 'model selection mirror failed')
+    }
+  })()
+}
+
 /** Install the dsh session taps: the `session/event` → wire-frame transformer,
  *  plus the lifecycle relay below. A fiber effect of the tree it is handed, so
  *  a host reboot installs it again on the new one. */
@@ -544,6 +584,14 @@ export function installFirehose(ctx: Context): void {
         // same service. The console panel shows this session's preset, so it
         // re-reads on the bus event the settings relay already uses.
         dispatch(EVENTS.PERMISSION_MODE_CHANGED)
+        return
+      }
+      case 'model/selection': {
+        // dsh's picker is the product's model control: a pick made while the
+        // dsh window shows another conversation is applied to the session
+        // lucky's windows are bound to. A pick on that same session needs no
+        // mirror — its own event is what the console reads.
+        mirrorSelectionToBound(ctx, sid, d)
         return
       }
       case 'turn/start': {

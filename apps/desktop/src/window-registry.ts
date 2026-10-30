@@ -46,6 +46,18 @@ export function isAppQuitting(): boolean {
 
 const windows = new Map<string, BrowserWindow>()
 const factories = new Map<string, WindowFactory>()
+// Plugin-declared presets, registered at runtime from the backend manifest —
+// kept out of the static WINDOW_PRESETS table.
+const dynamicPresets = new Map<string, WindowPreset>()
+
+/** Register a preset that is not part of the static table (a plugin window). */
+export function registerDynamicPreset(name: string, preset: WindowPreset): void {
+  dynamicPresets.set(name, preset)
+}
+
+function presetFor(name: string): WindowPreset | undefined {
+  return Object.hasOwn(WINDOW_PRESETS, name) ? WINDOW_PRESETS[name] : dynamicPresets.get(name)
+}
 
 /** Per-open overrides. `alwaysOnTop` is the only one today but the
  *  shape is here so future "open this window with X tweak" needs
@@ -91,11 +103,12 @@ export function openWindow(name: string, opts: OpenOptions = {}): boolean {
     log.error(`openWindow: unknown name=${name}`)
     return false
   }
-  if (!Object.hasOwn(WINDOW_PRESETS, name)) {
+  const preset = presetFor(name)
+  if (!preset) {
     log.error(`openWindow: no preset for name=${name}`)
     return false
   }
-  const win = factory(WINDOW_PRESETS[name], opts)
+  const win = factory(preset, opts)
   windows.set(name, win)
   win.on('closed', () => {
     if (windows.get(name) === win) windows.delete(name)
@@ -112,11 +125,12 @@ export function warmupWindow(name: string): boolean {
   const existing = windows.get(name)
   if (existing && !existing.isDestroyed()) return false
   const factory = factories.get(name)
-  if (!factory || !Object.hasOwn(WINDOW_PRESETS, name)) {
+  const preset = presetFor(name)
+  if (!factory || !preset) {
     log.warn(`warmupWindow: unknown name=${name}`)
     return false
   }
-  const win = factory(WINDOW_PRESETS[name], { hidden: true })
+  const win = factory(preset, { hidden: true })
   windows.set(name, win)
   win.on('closed', () => {
     if (windows.get(name) === win) windows.delete(name)

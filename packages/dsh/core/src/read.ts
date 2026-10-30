@@ -411,6 +411,15 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
     // replaces materialized a whole transcript copy to read `.length` off it,
     // and this runs per session on every list and stats read.
     if (live) return live.seq
+    // A session the dsh window drives is attached in ctx.sessions, not in
+    // lucky's twin map. Its seq is the live fold dsh's projection feed just
+    // moved; without this the callers below key on the flushed revision and
+    // serve the pre-append fold until dsh's own flush lands.
+    if (isDshHostReady()) {
+      const ctx = await getDshContext()
+      const attached = ctx.sessions.get(sid as never) as { seq?: number } | undefined
+      if (typeof attached?.seq === 'number') return attached.seq
+    }
     const memo = versionMemo.get(sid)
     if (memo && memo.until > Date.now()) return memo.value
     if (!isDshHostReady()) return null

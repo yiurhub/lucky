@@ -1,6 +1,13 @@
-import { createRoot } from 'react-dom/client'
+import * as React from 'react'
+import * as ReactDOMClient from 'react-dom/client'
+import * as ReactJSXRuntime from 'react/jsx-runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import luckyIcon from './brand.js'
+import * as uiPrimitives from '@lucky/ui-primitives'
+import * as uiComponents from '@lucky/ui-components'
+import * as clientRuntime from '@lucky/client-runtime'
+import * as contractsTypes from '@lucky/contracts/types.js'
+import { bootClientPlugins, clientWindows } from '@lucky/client-runtime/plugins/host.js'
 import { StoresProvider } from '@lucky/client-runtime/stores/index.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import { shell } from '@lucky/client-runtime/host.js'
@@ -11,6 +18,7 @@ import '@lucky/chat/generative-ui/gu.css'
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5000, retry: 1 } },
 })
+const { createRoot } = ReactDOMClient
 
 // live2dcubismcore is imported (as a side-effect) inside renderer/live2d/stage.ts
 // so non-pet windows (console, ask, flyout, bubbles) don't pay for
@@ -41,6 +49,26 @@ window.addEventListener('storage', (e) => {
   }
 })
 
+// The frozen module table a plugin bundle's `require` resolves against.
+const pluginModules = {
+  'react': React,
+  'react/jsx-runtime': ReactJSXRuntime,
+  'react-dom/client': ReactDOMClient,
+  '@lucky/ui-primitives': uiPrimitives,
+  '@lucky/ui-components': uiComponents,
+  '@lucky/client-runtime': clientRuntime,
+  '@lucky/contracts/types.js': contractsTypes,
+}
+
+// Shell-owned helper windows render only what the shell feeds them; the pet
+// (''), the console and every plugin-declared window boot the bundles.
+const SHELL_WINDOWS = new Set(['agents', 'flyout', 'ask', 'approval', 'bubbles'])
+const pluginBoot: Promise<unknown> = SHELL_WINDOWS.has(winName)
+  ? Promise.resolve()
+  : bootClientPlugins(pluginModules, winName).catch((e: unknown) => {
+    console.error('[lucky] client plugin boot failed', e)
+  })
+
 const target = document.getElementById('app')
 if (!target) throw new Error('#app not found')
 
@@ -53,6 +81,7 @@ if (winName === 'console') {
     import('@lucky/ui-settings/general-panel.js'),
     import('./style-console.css'),
     import('./style-console-panels.css'),
+    pluginBoot,
   ]).then(([{ Settings }, { Titlebar }]) => {
     createRoot(target).render(
       <StoresProvider>
@@ -115,9 +144,36 @@ if (winName === 'console') {
   void import('@lucky/ui-components/bubble-overlay.js').then(({ BubbleOverlay }) => {
     createRoot(target).render(<BubbleOverlay />)
   })
+} else if (winName !== '') {
+  // A plugin-declared window: its bundle registers a body on `clientWindows`
+  // during boot, then this document renders it under the standard chrome.
+  void Promise.all([import('@lucky/ui-primitives'), import('./style-console.css'), pluginBoot]).then(([{ Titlebar }]) => {
+    const win = clientWindows.get(winName)
+    if (!win) {
+      console.error(`[lucky] window plugin not found: ${winName}`)
+      createRoot(target).render(<div className="settings-panel-error">window plugin not found: {winName}</div>)
+      return
+    }
+    createRoot(target).render(
+      <StoresProvider>
+        <QueryClientProvider client={queryClient}>
+          <div className="console-lucky">
+            {shell === null ? null : (
+              <Titlebar
+                variant="standard"
+                title="Lucky Live2D"
+                icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
+              />
+            )}
+            <div className="console-lucky-body">{win.render(params)}</div>
+          </div>
+        </QueryClientProvider>
+      </StoresProvider>,
+    )
+  })
 } else {
   // Pet window.
-  void import('@web/app').then(({ default: App }) => {
+  void Promise.all([import('@web/app'), pluginBoot]).then(([{ default: App }]) => {
     createRoot(target).render(
       <StoresProvider>
         <App />

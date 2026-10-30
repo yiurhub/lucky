@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-settings` 是控制台窗口：十二个面板共用一个导航外壳。`panels.tsx` 声明这张表 —— value、label、icon、render —— 窗口渲染被选中的那个，每个面板都是自己惰性导入的 chunk；面板是一个目录或文件（`general/`、`providers/`、`tools/`、`sessions/`、`usage/`、`memory/`、`gateway/`、`tts/`），各带自己的 CSS module。`scoped.ts` 是让这件事成立的那一块：面板逐字保留原样式表的 class 文本，`makeScoped()` 在渲染时只把 module 自己的 token 换成哈希名，因此这些样式表在没有被改写的情况下度过了目录搬迁。
+`@lucky/ui-settings` 是控制台窗口：十二个内置面板共用一个导航外壳。`panels.tsx` 把每个面板注册进控制台的 `pages` 扩展注册表（id、label、icon、render、order），窗口渲染被选中的那个，每个面板都是自己惰性导入的 chunk；面板是一个目录或文件（`general/`、`providers/`、`tools/`、`sessions/`、`usage/`、`memory/`、`gateway/`、`tts/`），各带自己的 CSS module。同一个注册表也是 Lucky 插件的扩展点：插件 bundle 注册一个页面（或用 `override` 覆盖内置页），导航无需重新构建就能跟上。`scoped.ts` 是让样式表成立的那一块：面板逐字保留原样式表的 class 文本，`makeScoped()` 在渲染时只把 module 自己的 token 换成哈希名，因此这些样式表在没有被改写的情况下度过了目录搬迁。
 
 ## Table of Contents
 
@@ -26,12 +26,13 @@ kind: "package-reference"
 ## Use this package
 
 ```tsx
-import { PANELS, HOME_PAGE, prefetchPanel, type Page } from '@lucky/ui-settings/panels.js';
+import { useCapsuleItems, HOME_PAGE, prefetchPanel, renderPanel, type Page } from '@lucky/ui-settings/panels.js';
 import { prefetchConsoleVendors } from '@lucky/ui-settings/prefetch-vendors.js';
 import { useAppearance } from '@lucky/ui-settings/appearance.js';
 
 const [page, setPage] = useState<Page>(HOME_PAGE);
-PANELS.map(p => <NavButton icon={p.icon} label={p.label} onClick={() => { prefetchPanel(p.value); setPage(p.value) }} />);
+useCapsuleItems().map(p => <NavButton icon={p.icon} label={p.label} onClick={() => { prefetchPanel(p.value); setPage(p.value) }} />);
+const body = renderPanel(page, setPage);
 await prefetchConsoleVendors();         // 打开前预热重型编辑器
 ```
 
@@ -43,7 +44,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 
 ### What `@lucky/ui-settings` gives you
 
-- **`panels.js`** —— `PANELS`（value、label、icon、render）、`Page` 联合、`HOME_PAGE`，以及在被选中前预热该面板 chunk 的 `prefetchPanel(page)`。
+- **`panels.js`** —— 内置面板向 `pages` 注册表的注册、`Page` 类型（页面 id）、`HOME_PAGE`、`useCapsuleItems()`、`renderPanel(page, navigate)`，以及在被选中前预热该面板 chunk 的 `prefetchPanel(page)`。
 - **`prefetch-vendors.js`** —— `prefetchConsoleVendors()`：在需要它们的面板打开前加载编辑器、图表与 diff 查看器的 chunk，使首次打开不会闪骨架。
 - **`appearance.js`** —— `useAppearance()` 与导航模式访问器：侧栏或顶部导航、折叠与否，按窗口持久化。
 - **`scoped.ts`** —— `makeScoped(styles)`，每个面板渲染时都经过的 class 名作用域器。
@@ -112,7 +113,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
 - **面板是大文件** —— `provider-add-modal.tsx` 与 `hub-search.tsx` 都接近一千行。它们是原样搬迁而非拆分，因此这个体量是继承来的，不是新引入的。
-- **注册表是静态的** —— `panels.tsx` 急加载地命名了每个面板，因此这个**集合**在构建期就固定，尽管每个面板自己的 chunk 是惰性加载的。
+- **注册表运行时可扩展** —— 内置面板在模块加载时注册，Lucky 插件 bundle（在控制台渲染前加载）可以增加页面或覆盖内置页；导航和页面座位跟随注册表，而不是构建期列表。
 - **面板直接读后端** —— 走 HTTP，这正是同一个面板既能在浏览器标签页、也能在桌面窗口里渲染的原因。
 - **没有测试** —— 面板靠实跑控制台覆盖；没有渲染测试套件。
 

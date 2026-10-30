@@ -9,10 +9,11 @@ import type {
   BackendEnvelope,
 } from '@lucky/contracts/types.js'
 import type { ProviderMeta } from '@lucky/settings'
-import { WINDOW_DEFAULTS } from './window-options.js'
+import type { ClientPluginManifest } from '@lucky/contracts/client-plugins.js'
+import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
 import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol } from './web-document.js'
-import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped } from './window-control.js'
+import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, recompose, keepTopmost } from './window-control.js'
 import {
   registerWindow,
   openWindow,
@@ -22,8 +23,10 @@ import {
   markAppQuitting,
   isAppQuitting,
   warmupWindow,
+  registerDynamicPreset,
 } from './window-registry.js'
-import { registerFlyoutIpc } from './flyout.js'
+import { registerFlyoutIpc, isFlyoutOpen } from './flyout.js'
+import { setupTray, disposeTray } from './tray.js'
 import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
 import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
@@ -152,6 +155,48 @@ function makeOverlayVisibility(getWin: () => BrowserWindow | null): {
 
 const bubbleVis = makeOverlayVisibility(() => bubbleOverlayWin)
 
+// The pet is a layered transparent window with no taskbar entry. Windows can
+// stop presenting it while it still reports visible (DWM idling, Win+D, a GPU
+// reset) and nothing else would ever bring it back. A slow tick re-asserts it,
+// skipping every surface that owns the topmost band for itself.
+const PET_REASSERT_MS = 10_000
+let petTimer: NodeJS.Timeout | null = null
+
+function reassertPet(): void {
+  const w = mainWindow
+  if (!w || w.isDestroyed() || isAppQuitting()) return
+  if (!w.isVisible()) {
+    w.showInactive()
+    recompose(w)
+    log.info('pet window was hidden — re-shown')
+    return
+  }
+  if (getWindow('ask')?.isVisible() || getWindow('approval')?.isVisible() || isFlyoutOpen()) {
+    w.webContents.invalidate()
+    return
+  }
+  if (settings.alwaysOnTop) {
+    keepTopmost(w)
+    // The bubble overlay shares the topmost bucket; re-raise it so open
+    // bubbles stay above the pet.
+    const overlay = bubbleOverlayWin
+    if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.moveTop()
+  } else {
+    w.webContents.invalidate()
+  }
+}
+
+function startPetWatchdog(): void {
+  if (petTimer) return
+  petTimer = setInterval(reassertPet, PET_REASSERT_MS)
+}
+
+function stopPetWatchdog(): void {
+  if (!petTimer) return
+  clearInterval(petTimer)
+  petTimer = null
+}
+
 function createWindow(): void {
   const preloadPath = findPreloadScript()
   log.info(`createWindow: begin, preload=${preloadPath}`)
@@ -199,6 +244,12 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => {
     log.info('ready-to-show → show()')
     mainWindow?.show()
+    // A transparent frameless HWND gains nothing from show() alone on
+    // Windows — force one composed frame so the first paint is real.
+    if (mainWindow) recompose(mainWindow)
+    // Only once the first paint exists: the watchdog re-shows a window it
+    // finds hidden, and a slow first load must not reveal a blank one.
+    startPetWatchdog()
     // visible=true + sane bounds while the user sees nothing = the window
     // IS on screen but paints nothing (transparent/empty) — the split
     // between "never shown" and "shown but physically invisible".
@@ -230,6 +281,7 @@ function createWindow(): void {
     e.preventDefault()
   })
   mainWindow.on('closed', () => {
+    stopPetWatchdog()
     if (bubbleOverlayWin && !bubbleOverlayWin.isDestroyed()) bubbleOverlayWin.destroy()
     bubbleOverlayWin = null
     mainWindow = null
@@ -1164,6 +1216,39 @@ if (process.env.ELECTRON_RENDERER_URL) {
   process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
 }
 
+/** Register the OS windows installed client plugins declare. Non-fatal: an
+ *  unanswered manifest just means no plugin windows this launch. Presets are
+ *  registered dynamically — the static preset table stays hand-authored. */
+async function registerPluginWindows(): Promise<void> {
+  try {
+    const res = await fetch(`${settings.apiBaseUrl}/api/v1/client-plugins`, { signal: AbortSignal.timeout(10_000) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const body = (await res.json()) as ClientPluginManifest
+    for (const row of Array.isArray(body.plugins) ? body.plugins : []) {
+      for (const w of row.windows ?? []) {
+        // A plugin must not shadow a core window registered below.
+        if (Object.hasOwn(WINDOW_PRESETS, w.id)) {
+          log.warn(`client plugin ${row.id}: window ${w.id} collides with a core preset — skipped`)
+          continue
+        }
+        registerDynamicPreset(w.id, {
+          title: w.title,
+          width: w.width,
+          height: w.height,
+          minWidth: w.minWidth,
+          minHeight: w.minHeight,
+          alwaysOnTop: w.alwaysOnTop,
+          hideOnClose: w.hideOnClose,
+          chrome: 'frameless',
+        })
+        registerWindow(w.id, (preset, opts) => buildStandardWindow(w.id, preset, opts))
+      }
+    }
+  } catch (e) {
+    log.warn(`client plugin windows unavailable: ${errorMessage(e)}`)
+  }
+}
+
 app
   .whenReady()
   .then(async () => {
@@ -1179,12 +1264,13 @@ app
     const csp = [
       "default-src 'self'",
       isDev
-        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" // Vite HMR needs eval
-        : "script-src 'self'",
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:" // Vite HMR needs eval; blob: for plugin bundles
+        : "script-src 'self' blob:", // plugin bundles load as Blob modules
       "style-src 'self' 'unsafe-inline'", // React inline styles + PIXI
       // The model's textures and the persona avatars come from the backend,
-      // which is a different origin from the app scheme's document.
-      `img-src 'self' data: blob: ${settings.apiBaseUrl}`,
+      // which is a different origin from the app scheme's document. Custom
+      // provider icons may be data URLs or a pasted https image.
+      `img-src 'self' data: blob: https: ${settings.apiBaseUrl}`,
       "font-src 'self' data:",
       `media-src 'self' data: blob: ${settings.apiBaseUrl}`,
       // Both loopback spellings: the backend now announces `127.0.0.1`, an
@@ -1216,6 +1302,7 @@ app
     // is adopted rather than duplicated. A spawned backend reports readiness
     // over its IPC channel; an adopted or external one is polled.
     await startBundledBackend(settings.apiBaseUrl)
+    await registerPluginWindows()
     // The desktop's remembered session is restored as the backend's active
     // one. That flag is the single authority every window follows, but it is
     // in-memory and starts empty — nothing replayed this file's copy, so a
@@ -1270,6 +1357,22 @@ app
     registerFlyoutIpc(() => mainWindow)
     registerAskIpc(() => mainWindow)
     registerApprovalIpc()
+    // The always-present way back: the pet has no taskbar button and the
+    // console/agents windows hide on close.
+    setupTray(ICON_PATH, {
+      showPet: () => {
+        const w = mainWindow
+        if (!w || w.isDestroyed()) return
+        if (w.isMinimized()) w.restore()
+        if (!w.isVisible()) w.show()
+        if (settings.alwaysOnTop) keepTopmost(w)
+        else recompose(w)
+        w.focus()
+      },
+      openConsole: () => { openWindow('console') },
+      openAgents: () => { openWindow('agents') },
+      quit: () => { app.quit() },
+    })
     log.info(`lucky-live2d started, sessionId=${settings.sessionId}, apiBaseUrl=${settings.apiBaseUrl}`)
     // Warm up the heavy settings + agents windows in the background: each is
     // its own renderer process, so a first open would otherwise pay the full
@@ -1355,6 +1458,8 @@ app.on('before-quit', (e) => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
+
+app.on('will-quit', () => { disposeTray() })
 
 // Links render as target="_blank", which Electron's default turns into a
 // popup BrowserWindow. Route every webContents' window.open (including the

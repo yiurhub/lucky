@@ -172,7 +172,8 @@ export function getGlobalDefaultModel(): string {
  *  (`agentDefaultModel.saveSelection`) — the same call dsh's model picker
  *  makes. Nothing is written lucky-side; there is nothing to keep in step. */
 export async function setGlobalDefaultModel(modelId: string): Promise<string> {
-  const idx = modelId.lastIndexOf('/')
+  // First slash: a catalog model id may contain slashes, a provider id never does.
+  const idx = modelId.indexOf('/')
   const provider = idx === -1 ? '' : modelId.slice(0, idx)
   const model = idx === -1 ? modelId : modelId.slice(idx + 1)
   const target = (dshCtx as { agentDefaultModel?: { saveSelection(s: unknown): Promise<void> } } | null)
@@ -221,7 +222,10 @@ async function persistProvider(ctx: Context, key: string, provider: Provider): P
   // (the credential stays in the credential store, never in this file).
   const side = loadSide()
   const rows = sideRows(provider)
-  if (rows.length === 0 && desired) Reflect.deleteProperty(side, key)
+  // A custom icon is a provider-level field the section profile never carries,
+  // so the sidecar keeps the row alive even when it holds no non-chat models.
+  const keepsOwnRow = rows.length > 0 || Boolean(provider.icon) || Boolean(provider.iconColor)
+  if (!keepsOwnRow && desired) Reflect.deleteProperty(side, key)
   else side[key] = { ...provider, apiKey: '', models: rows.length > 0 ? rows : provider.models }
   saveSide(side)
 }

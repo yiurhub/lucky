@@ -16,7 +16,7 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2"
+    "@deepseek-ai/cordis": "^4.0.5"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",

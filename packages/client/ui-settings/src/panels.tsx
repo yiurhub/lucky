@@ -1,12 +1,13 @@
-// Settings panel registry — single source of truth for the nav. Adding a
-// panel is one entry here (lazy import + value/label/icon/render); the
-// capsule switch and page routing pick it up automatically. Panels are
-// lazy so the settings window's first paint doesn't pay for the unused
-// tabs (CodeMirror + JsonView + ECharts + Shiki + animejs).
+// Settings panel registry — every console page is a `pages` entry, built-in or
+// plugin. The built-ins register here at module load with a staggered `order`
+// (10, 20, …) so nav order is the registry's, and a plugin row slots in
+// without an edit. Panels are lazy so the console's first paint doesn't pay
+// for the unused tabs (CodeMirror + JsonView + ECharts + Shiki + animejs).
 import { lazy, memo } from 'react'
 import type { ReactNode } from 'react'
-import type { IconName } from '@lucky/ui-primitives'
-import type { NavItem } from '@lucky/ui-primitives'
+import type { IconName, NavItem } from '@lucky/ui-primitives'
+import { pages } from '@lucky/client-runtime/plugins/host.js'
+import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 
 // Panels are lazy AND memoized: the shell re-renders for toasts / settings
 // echoes, and memo stops the active panel from rebuilding with it (the
@@ -25,23 +26,15 @@ const BackendPanel = memo(lazy(() => import('./backend-panel').then(m => ({ defa
 const PermissionsPanel = memo(lazy(() => import('./permissions-panel').then(m => ({ default: m.PermissionsPanel }))))
 const AboutPanel = memo(lazy(() => import('./about-panel').then(m => ({ default: m.AboutPanel }))))
 
-export type Page =
-  | 'general'
-  | 'personas'
-  | 'memory'
-  | 'sessions'
-  | 'usage'
-  | 'tools'
-  | 'providers'
-  | 'tts'
-  | 'gateway'
-  | 'backend'
-  | 'permissions'
-  | 'about'
+/** A page id — built-in or plugin-declared. */
+export type Page = string
 
-/** Raw chunk loaders per page (share the module cache with the lazy() imports
- *  above, so triggering one pre-fetches the chunk React.lazy will reuse). */
-const PANEL_PREFETCH: Record<Page, () => Promise<unknown>> = {
+/** The home page (status-button anchor). */
+export const HOME_PAGE = 'general'
+
+/** Raw chunk loaders per built-in page (share the module cache with the lazy()
+ *  imports above, so triggering one pre-fetches the chunk React.lazy reuses). */
+const PANEL_PREFETCH: Record<string, () => Promise<unknown>> = {
   general: () => import('./general-panel'),
   personas: () => import('./personas-panel'),
   memory: () => import('./memory-panel'),
@@ -66,49 +59,40 @@ export function prefetchPanel(page: Page): void {
   })
 }
 
-export interface PanelDef {
-  value: Page
-  label: string
-  icon: IconName
-  /** Home anchor — rendered via the status button, omitted from the capsule. */
-  home?: boolean
-  /** Build the panel element. `navigate` jumps to another page. */
-  render: (navigate: (page: Page) => void) => ReactNode
-}
+// The console shell hands its own setPage over here; the home panel's internal
+// links route through it (its render is registered with no arguments).
+let activeNavigate: (page: Page) => void = () => {}
+const goTo = (page: Page): void => { activeNavigate(page) }
 
-/** Ordered nav list. The home entry stays first; capsule order follows. */
-export const PANELS: readonly PanelDef[] = [
-  {
-    value: 'general',
-    label: '通用',
-    icon: 'nav-general',
-    home: true,
-    render: nav => <GeneralPanel navigate={nav} />,
-  },
-  { value: 'personas', label: '角色', icon: 'nav-personas', render: () => <PersonasPanel /> },
-  { value: 'memory', label: '记忆', icon: 'nav-memory', render: () => <MemoryPanel /> },
-  { value: 'sessions', label: '会话', icon: 'nav-sessions', render: () => <SessionsPanel /> },
-  { value: 'usage', label: '用量', icon: 'nav-usage', render: () => <UsagePanel /> },
-  { value: 'tools', label: '工具', icon: 'nav-tools', render: () => <ToolsPanel /> },
-  { value: 'providers', label: '模型', icon: 'nav-models', render: () => <ProvidersPanel /> },
-  { value: 'tts', label: '语音', icon: 'nav-tts', render: () => <TtsPanel /> },
-  { value: 'gateway', label: '网关', icon: 'nav-gateway', render: () => <GatewayPanel /> },
-  { value: 'backend', label: '配置', icon: 'nav-backend', render: () => <BackendPanel /> },
-  { value: 'permissions', label: '权限', icon: 'nav-permissions', render: () => <PermissionsPanel /> },
-  { value: 'about', label: '关于', icon: 'nav-about', render: () => <AboutPanel /> },
+const BUILT_IN_PANELS: ReadonlyArray<readonly [Page, string, IconName, () => ReactNode]> = [
+  ['general', '通用', 'nav-general', () => <GeneralPanel navigate={goTo} />],
+  ['personas', '角色', 'nav-personas', () => <PersonasPanel />],
+  ['memory', '记忆', 'nav-memory', () => <MemoryPanel />],
+  ['sessions', '会话', 'nav-sessions', () => <SessionsPanel />],
+  ['usage', '用量', 'nav-usage', () => <UsagePanel />],
+  ['tools', '工具', 'nav-tools', () => <ToolsPanel />],
+  ['providers', '模型', 'nav-models', () => <ProvidersPanel />],
+  ['tts', '语音', 'nav-tts', () => <TtsPanel />],
+  ['gateway', '网关', 'nav-gateway', () => <GatewayPanel />],
+  ['backend', '配置', 'nav-backend', () => <BackendPanel />],
+  ['permissions', '权限', 'nav-permissions', () => <PermissionsPanel />],
+  ['about', '关于', 'nav-about', () => <AboutPanel />],
 ]
 
-/** The home page (status-button anchor). */
-export const HOME_PAGE: Page = PANELS[0].value
+BUILT_IN_PANELS.forEach(([id, label, icon, render], i) => {
+  pages.register(id, { label, icon, render }, { order: (i + 1) * 10 })
+})
 
-/** Capsule nav items — every non-home panel, in registry order. */
-export const CAPSULE_ITEMS: readonly NavItem<Page>[] = PANELS.filter(p => !p.home).map(p => ({
-  value: p.value,
-  label: p.label,
-  icon: p.icon,
-}))
+/** Capsule nav items — every registered non-home page, in registry order. */
+export function useCapsuleItems(): readonly NavItem<Page>[] {
+  return useRegistry(pages)
+    .filter(row => row.id !== HOME_PAGE)
+    .map(row => ({ value: row.id, label: row.value.label, icon: row.value.icon as IconName }))
+}
 
-/** Render the panel for a page (finds the entry, calls its render). */
+/** Render the registered page for `page`; also points the home panel's links
+ *  at the shell's navigator. An unregistered id renders nothing. */
 export function renderPanel(page: Page, navigate: (page: Page) => void): ReactNode {
-  return PANELS.find(p => p.value === page)?.render(navigate)
+  activeNavigate = navigate
+  return pages.get(page)?.render() ?? null
 }

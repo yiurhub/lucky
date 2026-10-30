@@ -446,6 +446,8 @@
   background: var(--dsw-alias-bg-base);
   box-shadow: 0 10px 28px color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 14%, transparent);
 }
+.tce-icon-custom { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.tce-icon-custom-actions { display: flex; gap: 8px; }
 .tce-preview-brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .tce-preview-brand :global(.tce-preview-val) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

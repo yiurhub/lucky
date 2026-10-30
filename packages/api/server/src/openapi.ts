@@ -223,6 +223,7 @@ export const openapiSpec = {
     { name: 'Memory', description: 'The knowledge graph.' },
     { name: 'Gateway', description: 'Platform bots.' },
     { name: 'OpenAI', description: 'OpenAI-compatible surface.' },
+    { name: 'Client plugins', description: 'Installed browser plugins and their bundles.' },
   ],
   paths: {
     // ── Health ────────────────────────────────────────────────────────
@@ -1755,6 +1756,51 @@ export const openapiSpec = {
         summary: 'Restart the dsh host tree',
         operationId: 'restartDshHost',
         responses: { '200': jsonResponse('Restarting.', { type: 'object' }) },
+      },
+    },
+
+    // ── Client plugins ────────────────────────────────────────────────
+    '/api/v1/client-plugins': {
+      get: {
+        tags: ['Client plugins'],
+        summary: 'Installed client-plugin manifest',
+        description:
+          'One row per package declaring `lucky.client.platform = "web"` under the repo plugins tree or ' +
+          '`~/.lucky/plugins/`, with the same-origin bundle path and any OS windows it declares.',
+        operationId: 'listClientPlugins',
+        responses: {
+          '200': jsonResponse('The manifest.', {
+            type: 'object',
+            properties: {
+              plugins: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', description: 'The package name.' },
+                    url: { type: 'string' },
+                    windows: { type: 'array', items: { type: 'object' } },
+                  },
+                  required: ['id', 'url'],
+                },
+              },
+            },
+            required: ['plugins'],
+          }),
+        },
+      },
+    },
+    '/client-plugins/{id}/client.js': {
+      get: {
+        tags: ['Client plugins'],
+        summary: 'One client plugin bundle',
+        description: 'The package’s `exports["./client"]` file. Ids are discovered package names; anything else 404s.',
+        operationId: 'getClientPluginBundle',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': { description: 'The bundle as `text/javascript`.' },
+          '404': errorResponse,
+        },
       },
     },
 

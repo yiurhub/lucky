@@ -25,6 +25,11 @@ export interface ProviderIconProps {
 
 const join = (cls: Array<string | undefined>): string => cls.filter(Boolean).join(' ')
 
+/** A custom image source (picked file / pasted URL) rather than a registry key. */
+export function isCustomIconSource(icon: string): boolean {
+  return /^(?:data:image\/|blob:|https?:\/\/)/i.test(icon)
+}
+
 /** Two-character monogram for a brand we hold no art for. The initials of the
  *  first two words, or the first two characters of a single-token name — a
  *  one-letter tile reads as a broken image rather than a mark. Punctuation is
@@ -62,8 +67,9 @@ export function ProviderIcon({
     return ''
   }, [icon])
   const iconUrl = useMemo(() => {
-    if (icon && isUrlIcon(icon)) return getIconUrl(icon)
-    return ''
+    if (!icon) return ''
+    if (isUrlIcon(icon)) return getIconUrl(icon)
+    return isCustomIconSource(icon) ? icon : ''
   }, [icon])
 
   const sizeStyle = useMemo(() => {
@@ -98,7 +104,8 @@ export function ProviderIcon({
         alt={name}
         title={name}
         className={join(['provider-icon', className])}
-        style={{ width: sizeStyle.width, height: sizeStyle.height }}
+        style={{ width: sizeStyle.width, height: sizeStyle.height, objectFit: 'contain' }}
+        referrerPolicy="no-referrer"
         loading="lazy"
       />
     )

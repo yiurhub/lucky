@@ -6,6 +6,8 @@ import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { useChatSelector, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
+import { petActions } from '@lucky/client-runtime/plugins/host.js'
+import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 
 interface Props {
   anchor: { x: number; y: number } | null
@@ -36,6 +38,7 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
   const [uiState, dispatchUI] = useUI()
   const [personasState] = usePersonas()
   const ttsEnabled = useChatSelector(s => s.ttsEnabled)
+  const pluginActions = useRegistry(petActions)
   const panelRef = useRef<HTMLDivElement | null>(null)
 
   const alwaysOnTop = uiState.settings?.alwaysOnTop ?? true
@@ -179,6 +182,15 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
       void shell?.window.close()
     },
   })
+
+  for (const entry of pluginActions) {
+    items.push({
+      kind: `plugin:${entry.id}`,
+      icon: entry.value.icon as IconName,
+      title: entry.value.label,
+      onClick: () => { entry.value.run() },
+    })
+  }
 
   return (
     <div ref={panelRef} className="action-panel" role="menu" onClick={(e) => { e.stopPropagation() }}>

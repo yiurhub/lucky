@@ -21,7 +21,7 @@ function resolveIcon(): string {
   }
   return candidates[0]
 }
-const ICON_PATH = resolveIcon()
+export const ICON_PATH = resolveIcon()
 const ICON_IMAGE = nativeImage.createFromPath(ICON_PATH)
 
 // Pet window chrome — the small transparent floating window the live2d

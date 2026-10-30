@@ -1,6 +1,23 @@
 import { BrowserWindow, screen } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
 
+/** Force a fresh composition frame without moving or resizing. `moveTop()` is
+ *  SetWindowPos(HWND_TOP, SWP_SHOWWINDOW) on Windows — the SWP_SHOWWINDOW is
+ *  what recomposites a layered transparent HWND, and invalidate() schedules
+ *  the client repaint so an idle Live2D frame is actually produced. */
+export function recompose(win: BrowserWindow): void {
+  if (win.isDestroyed() || !win.isVisible()) return
+  win.moveTop()
+  win.webContents.invalidate()
+}
+
+/** Re-assert the topmost bit and make Windows present the window again. */
+export function keepTopmost(win: BrowserWindow): void {
+  if (win.isDestroyed() || !win.isVisible()) return
+  win.setAlwaysOnTop(true)
+  recompose(win)
+}
+
 export function setAlwaysOnTop(win: BrowserWindow, on: boolean): void {
   win.setAlwaysOnTop(on)
   // Keep the window recoverable. When the pet is NOT on-top it can sink
@@ -9,6 +26,11 @@ export function setAlwaysOnTop(win: BrowserWindow, on: boolean): void {
   // only hide it from the taskbar while it actually floats on top —
   // otherwise surface it so Alt+Tab / the taskbar can reach it.
   win.setSkipTaskbar(on)
+  // The skipTaskbar style flip schedules no paint: a transparent window
+  // comes back blank until something forces a frame (the pin-toggle
+  // disappearance). Re-assert + recompose on both transitions.
+  if (on) keepTopmost(win)
+  else recompose(win)
 }
 
 export function setIgnoreMouseEvents(win: BrowserWindow, ignore: boolean, forward?: boolean): void {

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-settings` is the console: twelve panels the console window seats. `panels.tsx` declares the list — value, label, icon, render — and the window renders whichever is selected, each as its own lazily imported chunk; a panel is a directory or a file (`general/`, `providers/`, `tools/`, `sessions/`, `usage/`, `memory/`, `gateway/`, `tts/`) with its own CSS module. `scoped.ts` is the piece that makes that possible: the panels keep the original stylesheets' class text verbatim and `makeScoped()` swaps only the module's own tokens for their hashed names at render time, so the stylesheets survived the directory move without being rewritten.
+`@lucky/ui-settings` is the console: twelve built-in panels the console window seats. `panels.tsx` registers each one into the console's `pages` extension registry (id, label, icon, render, order) and the window renders whichever is selected, each as its own lazily imported chunk; a panel is a directory or a file (`general/`, `providers/`, `tools/`, `sessions/`, `usage/`, `memory/`, `gateway/`, `tts/`) with its own CSS module. The same registry is a Lucky plugin's extension point: a plugin bundle registers a page (or shadows a built-in with `override`) and the nav picks it up with no build. `scoped.ts` is the piece that makes the stylesheets work: the panels keep the original stylesheets' class text verbatim and `makeScoped()` swaps only the module's own tokens for their hashed names at render time, so the stylesheets survived the directory move without being rewritten.
 
 ## Table of Contents
 
@@ -26,12 +26,13 @@ English | [中文](README.zh.md)
 ## Use this package
 
 ```tsx
-import { PANELS, HOME_PAGE, prefetchPanel, type Page } from '@lucky/ui-settings/panels.js';
+import { useCapsuleItems, HOME_PAGE, prefetchPanel, renderPanel, type Page } from '@lucky/ui-settings/panels.js';
 import { prefetchConsoleVendors } from '@lucky/ui-settings/prefetch-vendors.js';
 import { useAppearance } from '@lucky/ui-settings/appearance.js';
 
 const [page, setPage] = useState<Page>(HOME_PAGE);
-PANELS.map(p => <NavButton icon={p.icon} label={p.label} onClick={() => { prefetchPanel(p.value); setPage(p.value) }} />);
+useCapsuleItems().map(p => <NavButton icon={p.icon} label={p.label} onClick={() => { prefetchPanel(p.value); setPage(p.value) }} />);
+const body = renderPanel(page, setPage);
 await prefetchConsoleVendors();         // warm the heavy editors before opening
 ```
 
@@ -43,7 +44,7 @@ Reach for it from the console window. It is not a component library: a panel is 
 
 ### What `@lucky/ui-settings` gives you
 
-- **`panels.js`** — `PANELS` (value, label, icon, render), the `Page` union, `HOME_PAGE` and `prefetchPanel(page)` for warming one panel's chunk before it is selected.
+- **`panels.js`** — the built-in page registrations into the `pages` registry, the `Page` type (a page id), `HOME_PAGE`, `useCapsuleItems()`, `renderPanel(page, navigate)` and `prefetchPanel(page)` for warming one panel's chunk before it is selected.
 - **`prefetch-vendors.js`** — `prefetchConsoleVendors()`: load the editor, chart and diff-viewer chunks before a panel that needs them opens, so the first open does not flash a skeleton.
 - **`appearance.js`** — `useAppearance()` and the nav-mode accessors: side or top nav, collapsed or not, persisted per window.
 - **`scoped.ts`** — `makeScoped(styles)`, the class-name scoper every panel renders through.
@@ -112,7 +113,7 @@ Indirectly, but broadly: this is where the user configures what the model sees. 
 These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
 - **Panels are large files** — `provider-add-modal.tsx` and `hub-search.tsx` are each near a thousand lines. They were moved verbatim rather than split, so the size is inherited, not introduced.
-- **The registry is static** — `panels.tsx` names every panel eagerly, so the *set* is fixed at build time even though each panel's own chunk loads lazily.
+- **The registry is runtime-extensible** — the built-ins register at module load, and a Lucky plugin bundle (loaded before the console renders) can add a page or shadow a built-in; the nav and the page seat follow the registry, not a build-time list.
 - **Panels read the backend directly** — over HTTP, which is what lets the same panel render in a browser tab and in a desktop window.
 - **No tests** — the panels are covered by running the console; there is no render suite.
 

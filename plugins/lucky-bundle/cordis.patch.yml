@@ -14,30 +14,41 @@
 # seam — the token fences loopback against DNS-rebinding pages). A
 # row-addressing patch REPLACES the whole config object (no key merge), so
 # dsh-web-app's own web-runtime keys are restated here verbatim;
-# surfaceContext keeps its upstream value and the webStartup trust list
-# keeps flowing through the same !!js binding dsh's row uses.
+# surfaceContext keeps its upstream value. The trusted-host list is no longer
+# a web-runtime key — dsh's connection row reads ctx.webStartup directly.
 - id: web-runtime
   config:
     openBrowser: false
     printUrl: true
     surfaceContext: true
-    trustedHosts: !!js ctx.webStartup.trustedHosts
 
 # dsh's own module hot reload, over the trees lucky's dev loop rebuilds:
 # `plugins/*/lib/index.js` is what the host loads by package name, and
 # `packages/*/*/lib/**` is what those plugins import through the exports map.
 # Roots resolve against `base`, the tree root above the app package — the
-# default base is the profile dir, which holds no lucky code. A change to a
+# default base is the profile dir, which holds no lucky code. `base` must be a
+# file: URL: dsh resolves it with `new URL(base, ctx.baseUrl)`, and a bare
+# Windows path parses as a `c:` scheme. A change to a
 # module the backend process itself already imported classifies as an
 # `external` (dsh's framework-dependency policy, and cordis' `loader.exit()`
 # hook is the default no-op here), so the backend process still needs a restart.
 - id: hmr
   disabled: false
   config:
-    base: !!js "process.getBuiltinModule('node:path').resolve(ctx.get('profileContext').installAnchor, '../../..')"
+    base: !!js "process.getBuiltinModule('node:url').pathToFileURL(process.getBuiltinModule('node:path').resolve(ctx.get('profileContext').installAnchor, '../../..')).href"
     root:
       - plugins
       - packages
+    # The workspace packages carry node_modules links; following them walks
+    # the whole hoisted store (rc.4's default `**/node_modules` does not prune
+    # a symlinked entry). Watch only real source paths.
+    followSymlinks: false
+    ignored:
+      - '**/node_modules'
+      - '**/node_modules/**'
+      - '**/.*'
+      - cache
+      - data
 
 - insert:
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh

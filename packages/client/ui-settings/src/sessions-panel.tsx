@@ -141,6 +141,15 @@ export function SessionsPanel(): React.JSX.Element {
     // refresh() is re-created per render; the two verdicts are the trigger.
   }, [healthState.state, healthState.hostReady])
 
+  // The catalog route answers `catalog:null` while the dsh host boots. The
+  // panel is warmed at startup, so the mount-time read can lose that race and
+  // leave every model picker empty for the window's lifetime — re-read once
+  // the host reports ready.
+  useEffect(() => {
+    if (healthState.state === 'live' && healthState.hostReady) void loadCatalog()
+    // loadCatalog is re-created per render; the host verdict is the trigger.
+  }, [healthState.state, healthState.hostReady])
+
   // Model choices for the per-session pickers: dsh's own catalog, the list its
   // picker renders. Only routes dsh reports — a session's selection is a
   // concrete route (dsh's picker has no "clear" either), and lucky's global
@@ -247,7 +256,8 @@ export function SessionsPanel(): React.JSX.Element {
 
   async function bind(id: string): Promise<void> {
     // One write: the backend's active-session flag is the only place this
-    // lives, and every window resolves it from there.
+    // lives, and every window resolves it from there. The dsh window's own
+    // navigation is its own — this never moves it.
     await bindSession(id)
     await refresh(true)
   }

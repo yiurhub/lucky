@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { subscribeClientSettings, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import {
   invalidateSettingsCache,
+  getSessionId,
   setSessionEffort,
   getCwdConfig,
   setDefaultCwd,
@@ -107,17 +108,23 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // No active session means "nothing to read", not "still reading" — the
   // effort placeholder below keys off this rather than off `reasoning`.
   const [statsLoaded, setStatsLoaded] = useState(false)
-  const activeSid = s?.sessionId
+  // The session the effort bar belongs to is the BOUND conversation — the
+  // backend's active-session flag, not this window's settings copy. Resolving
+  // it through the same authority keeps the bar on the conversation live2d is
+  // bound to even when another window moved the bind.
+  const [activeSid, setActiveSid] = useState<string | null>(null)
   const refreshStats = useCallback(() => {
-    if (!activeSid) {
-      setStatsLoaded(true)
-      return
-    }
     setStatsLoaded(false)
     let cancelled = false
-    void getSession(activeSid)
-      .then((record) => {
-        if (cancelled) return
+    // Read through a call: TS narrows a captured `let` to its literal
+    // initial value across the await, and the linter rejects the check.
+    const isCancelled = (): boolean => cancelled
+    void getSessionId()
+      .then(async (sid) => {
+        if (isCancelled()) return
+        setActiveSid(sid)
+        const record = await getSession(sid)
+        if (isCancelled()) return
         setEffortState(record?.effort || '')
         setReasoning(record?.reasoning ?? null)
       })
@@ -125,12 +132,12 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         /* session cold / unreachable - keep the default */
       })
       .finally(() => {
-        if (!cancelled) setStatsLoaded(true)
+        if (!isCancelled()) setStatsLoaded(true)
       })
     return () => {
       cancelled = true
     }
-  }, [activeSid])
+  }, [])
   useEffect(() => refreshStats(), [refreshStats])
   // Model switches (providers page / session binding) re-resolve the effort
   // slider's stop list — dsh renders the control iff the model reports efforts.
@@ -163,7 +170,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         try {
           const msg = JSON.parse(e.data as string) as { payload?: { type?: string } }
           const type = msg.payload?.type
-          if (type === 'session.meta-changed' || type === 'config.changed') refreshStats()
+          if (type === 'session.meta-changed' || type === 'config.changed' || type === 'session.active-changed') refreshStats()
           if (type === 'session.added' || type === 'session.removed') refreshSessions()
         } catch {
           /* malformed frame — ignore */
@@ -229,7 +236,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   function onSessionChange(id: string): void {
     // One authority: the backend's active flag, moved by the bind route — which
     // also drops the client's cached id, and the bus event it raises is what
-    // re-reads every panel.
+    // re-reads every panel. The dsh window's own navigation is not moved.
     void bindSession(id)
   }
 

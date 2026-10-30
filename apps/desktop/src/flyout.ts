@@ -39,6 +39,11 @@ function closeFlyout(): void {
   flyoutPet = null
 }
 
+/** Whether a flyout is on screen — the pet's z-order watchdog must not bury it. */
+export function isFlyoutOpen(): boolean {
+  return flyoutWin !== null && !flyoutWin.isDestroyed()
+}
+
 interface OpenOpts {
   kind: string
   state?: unknown

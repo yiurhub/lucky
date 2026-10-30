@@ -14,10 +14,11 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const ROUTES = join(here, 'routes')
 
-/** `'/'` → `''`, `'/:id'` → `'/{id}'` — the spec's own path syntax. */
+/** `'/'` → `''`, `'/:id'` → `'/{id}'` — the spec's own path syntax. A router
+ *  mounted at the root (`'/'`) joins without doubling the slash. */
 function toSpecPath(prefix: string, route: string): string {
   const tail = route === '/' ? '' : route
-  return (prefix + tail).replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, '{$1}')
+  return `${prefix.replace(/\/$/, '')}${tail}`.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, '{$1}')
 }
 
 /** A router's own path stem is whatever it binds its sub-apps to; a route with

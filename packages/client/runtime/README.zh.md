@@ -51,6 +51,36 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 - **`hooks/`** —— `use-save-action`（模态保存阶段机）与上传状态钩子。
 - **`logging.js`** —— `log(scope)`，窗口唯一使用的日志器。它写的行由 `@lucky/contracts/log.js` 定义，因此同一个 scope 在浏览器控制台与后端 `~/.lucky/logs/process.log` 里读起来一致。
 
+### Lucky 插件
+
+**Lucky 插件**是放在 `~/.lucky/plugins/<name>/` 下、声明了
+`"lucky": { "client": { "platform": "web" } }` 和 `exports["./client"]`
+浏览器 bundle 的包。它不是 dsh 插件：dsh 插件包住在工作区 `plugins/` 目录，
+用来组合 dsh 树（`dsh.client` 是它们的 dsh 浏览器半）。`plugins/host.ts`
+会在渲染前把每个 Lucky 插件 bundle 加载进控制台、宠物窗口和每个插件声明的窗口：
+
+```js
+window.__LuckyModuleLoader__.load({
+  id: 'my-plugin',
+  factory: (require) => ({
+    apply(ctx) {
+      ctx.effect(() => ctx.pages.register('hello', {
+        label: 'Hello',
+        icon: 'nav-about',
+        render: () => React.createElement('div', null, 'Hello'),
+      }, { order: 90 }))
+    },
+    inject: ['pages'],
+  }),
+})
+```
+
+factory 的 `require` 只解析 `react`、`react/jsx-runtime`、`react-dom/client`、`@lucky/ui-primitives`、
+`@lucky/ui-components`、`@lucky/client-runtime` 和 `@lucky/contracts/types.js`；
+其它依赖请打进 bundle。注册服务是 `pages`、`petActions`、`petSurfaces`、
+`windows`、`petTools`，全部随 effect 释放。OS 窗口在 `lucky.windows` 里声明，
+任意 Lucky 文档用 `window.lucky?.window.open(id)` 打开。
+
 ### Observable success and failures
 
 后端失败会以路由自己的信封呈现：API 模块返回 `null` 或带 `ok: false` 的 `BackendEnvelope`，而不是抛错，`error-text.ts` 把两者都变成展示文案 —— 面板就是按这个契约写的，因此错误信息缺失意味着某个调用点读漏了信封。组件在 `StoresProvider` 之外使用钩子时，store context 会抛错，这是刻意的：那是接线 bug，不是运行时状态。

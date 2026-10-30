@@ -24,6 +24,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-api-session-controller": "catalog:",
     "@deepseek-ai/dsh-llm": "catalog:",
     "@deepseek-ai/dsh-util-crypto": "catalog:",

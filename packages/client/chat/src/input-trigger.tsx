@@ -25,6 +25,7 @@ import {
   IconCompactOutlineRegular,
   IconDownloadOutlineRegular,
   IconGoalOutlineRegular,
+  IconMicrophoneOutlineRegular,
   IconPaperPlaneOutlineRegular,
   IconPlanOutlineRegular,
   PermissionIconFullAccessRegular,
@@ -424,12 +425,20 @@ const HOST_FACES: Record<BuiltinCommandName, { label: string; description: strin
   export: { label: '下载日志', description: '将当前会话内容导出为 ZIP', icon: IconDownloadOutlineRegular },
 }
 
-/** The localized menu face of a catalog row (dsh `builtinRowFace`): built-in
- *  Host commands take label, description and glyph from the table above; every
- *  other row — lucky's own commands included — keeps its catalog description
- *  and renders bare, exactly as dsh's own menu renders it (its client faces
- *  are a closed first-party table keyed by these definitionIds). */
+/** dsh's face table is closed to its own built-ins, so a lucky command's row
+ *  copy lives here. Keep it in step with the dsh client half
+ *  (plugins/lucky-commands/client.js), which faces the same row in dsh's menu. */
+const LUCKY_FACES: Partial<Record<string, { label: string; description: string; icon: ComponentType<IconProps> }>> = {
+  voice: { label: '语音', description: '切换语音回复模式', icon: IconMicrophoneOutlineRegular },
+}
+
+/** The localized menu face of a catalog row (dsh `builtinRowFace`): lucky's
+ *  commands take their face from the table above, dsh's built-ins from its
+ *  own table, and every other row keeps its catalog description — exactly as
+ *  dsh's own menu renders it (its client faces are a closed first-party table). */
 function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'description' | 'icon'> {
+  const lucky = LUCKY_FACES[c.name]
+  if (lucky !== undefined) return lucky
   const builtin = (Object.keys(BUILTINS) as BuiltinCommandName[]).find(name => c.definitionId === BUILTINS[name])
   if (builtin !== undefined) return HOST_FACES[builtin]
   return { description: c.description }

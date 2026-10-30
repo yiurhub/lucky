@@ -51,6 +51,38 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 - **`hooks/`** — `use-save-action` (the modal save-phase machine) and the upload-state hook.
 - **`logging.js`** — `log(scope)`, the one logger a window uses. It writes the line `@lucky/contracts/log.js` defines, so a scope reads the same in the browser console as in the backend's `~/.lucky/logs/process.log`.
 
+### Lucky plugins
+
+A **Lucky plugin** is a package under `~/.lucky/plugins/<name>/` that declares
+`"lucky": { "client": { "platform": "web" } }` and an `exports["./client"]`
+browser bundle. It is not a dsh plugin: dsh plugin packages live in the
+workspace `plugins/` directory and compose the dsh tree (`dsh.client` is their
+dsh browser half). `plugins/host.ts` loads every Lucky plugin bundle into the
+console, the pet window and every plugin-declared window before render:
+
+```js
+window.__LuckyModuleLoader__.load({
+  id: 'my-plugin',
+  factory: (require) => ({
+    apply(ctx) {
+      ctx.effect(() => ctx.pages.register('hello', {
+        label: 'Hello',
+        icon: 'nav-about',
+        render: () => React.createElement('div', null, 'Hello'),
+      }, { order: 90 }))
+    },
+    inject: ['pages'],
+  }),
+})
+```
+
+The factory's `require` resolves only `react`, `react/jsx-runtime`,
+`react-dom/client`, `@lucky/ui-primitives`, `@lucky/ui-components`,
+`@lucky/client-runtime` and `@lucky/contracts/types.js`; bundle everything else. Registration services are
+`pages`, `petActions`, `petSurfaces`, `windows` and `petTools`, all
+effect-scoped. An OS window is declared in `lucky.windows` and opened from any
+Lucky document with `window.lucky?.window.open(id)`.
+
 ### Observable success and failures
 
 A backend failure surfaces as the route's own envelope: the API modules resolve `null` or a `BackendEnvelope` with `ok: false` rather than throwing, and `error-text.ts` turns either into display copy — the panels are written against that contract, so a missing error message means a call site read past the envelope. The store context throws if a component uses a hook outside `StoresProvider`, which is deliberate: it is a wiring bug, not a runtime state.

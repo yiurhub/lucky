@@ -6,9 +6,19 @@
  *  piece fails here instead of on the user's first launch. */
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { BACKEND_RUNTIME_FILES, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { BACKEND_RUNTIME_FILES, electronAppDir, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { desktopRuntimeFileExclusion } from './runtime-file-policy.js'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -122,6 +132,26 @@ async function stageApp(): Promise<void> {
   rmSync(DEPLOY, { recursive: true, force: true, maxRetries: 10, retryDelay: 120 })
 }
 
+/** The directory electron-builder packs: the built shell plus a package.json
+ *  without dependencies. It lives outside the workspace, so the builder's pnpm
+ *  collector never walks the monorepo; the closure still arrives through the
+ *  config's `files` row. */
+function stageElectronApp(): void {
+  const dir = electronAppDir(basename(BUILD_PATHS.root))
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(join(dir, 'lib'), { recursive: true })
+  copyFileSync(join(APP_ROOT, 'lib', 'main.js'), join(dir, 'lib', 'main.js'))
+  copyFileSync(join(APP_ROOT, 'lib', 'preload.cjs'), join(dir, 'lib', 'preload.cjs'))
+  const manifest = JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8')) as Record<string, unknown>
+  writeFileSync(join(dir, 'package.json'), `${JSON.stringify({
+    name: manifest.name,
+    version: manifest.version,
+    description: manifest.description,
+    type: manifest.type,
+    main: manifest.main,
+  }, null, 2)}\n`)
+}
+
 /** Fail loud on anything the packaged app would trip over: the bundled Node,
  *  every path the backend boot reads, every composition row the overlay mounts
  *  (a plugin the deploy dropped would otherwise surface as a dead dsh boot),
@@ -147,5 +177,6 @@ function verify(): void {
 
 await stageBackend()
 await stageApp()
+stageElectronApp()
 verify()
 console.log(`packaging runtime staged at ${BUILD_PATHS.root}`)

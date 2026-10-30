@@ -21,6 +21,10 @@
     "access": "public"
   },
   "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
     "./action-panel.js": {
       "types": "./src/action-panel.tsx",
       "default": "./src/action-panel.tsx"
