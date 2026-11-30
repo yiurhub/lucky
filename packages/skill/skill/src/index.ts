@@ -274,6 +274,27 @@ interface SkillRoot {
 }
 const skillRoots: SkillRoot[] = [{ origin: 'user', dir: USER_SKILLS_DIR }]
 
+const LOCAL_SKILLS_FILE = join(getLuckyDir(), 'cache', 'skills-local.json')
+let localSkillsDiskLoaded = false
+interface LocalSkillsSnapshot { mtimeMs: number; rows: InstalledSkill[] }
+
+async function readLocalSkillsDisk(): Promise<LocalSkillsSnapshot | null> {
+  try {
+    return JSON.parse(await readFile(LOCAL_SKILLS_FILE, 'utf-8')) as LocalSkillsSnapshot
+  } catch {
+    return null
+  }
+}
+
+async function writeLocalSkillsDisk(snapshot: LocalSkillsSnapshot): Promise<void> {
+  try {
+    await mkdir(dirname(LOCAL_SKILLS_FILE), { recursive: true })
+    await writeFile(LOCAL_SKILLS_FILE, JSON.stringify(snapshot), 'utf-8')
+  } catch (e) {
+    log.debug({ err: errorMessage(e) }, 'local skill cache write failed')
+  }
+}
+
 /** CC `getPromptForCommand` preprocessing (loadSkillsDir.ts:344-398): prepend
  *  the skill's base directory so bash-capable skills can reference bundled
  *  scripts, and expand the two skill-scoped placeholders CC/Hermes guarantee
@@ -335,6 +356,12 @@ async function parseOne(
  *  Name collisions resolve to the earliest root, so user skills always win. */
 export async function list(): Promise<InstalledSkill[]> {
   await ensureDir(SKILLS_DIR)
+  const mtimeMs = await stat(SKILLS_DIR).then(s => s.mtimeMs).catch(() => 0)
+  if (!localSkillsDiskLoaded) {
+    localSkillsDiskLoaded = true
+    const disk = await readLocalSkillsDisk()
+    if (disk !== null && mtimeMs > 0 && disk.mtimeMs === mtimeMs) return disk.rows
+  }
   const collected: InstalledSkill[] = []
   for (const root of skillRoots) {
     if (!(await pathExists(root.dir))) continue
@@ -356,7 +383,9 @@ export async function list(): Promise<InstalledSkill[]> {
   }
   const seen = new Map<string, InstalledSkill>()
   for (const s of collected) if (!seen.has(s.name)) seen.set(s.name, s)
-  return [...seen.values()]
+  const rows = [...seen.values()]
+  if (mtimeMs > 0) void writeLocalSkillsDisk({ mtimeMs, rows })
+  return rows
 }
 
 export async function search(keyword: string): Promise<InstalledSkill[]> {
