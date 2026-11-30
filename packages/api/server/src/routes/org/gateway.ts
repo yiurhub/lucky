@@ -16,6 +16,12 @@ import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { setStoredCredential, describeStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
+/** Resolved gateway secrets, briefly. The dsh credential store's first read is
+ *  seconds; the console asks for a slot whenever an instance editor opens, so
+ *  one resolve serves the panel until the value is rewritten. */
+const credentialCache = new Map<string, { at: number; value: string | null }>()
+const CREDENTIAL_CACHE_MS = 30_000
+
 /** Structural shape of the @lucky/dsh-gateway ctx service (kept local so the
  *  route layer has no package edge into the plugin). */
 interface GatewaySvc {
@@ -190,6 +196,7 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }
+  credentialCache.delete(`${instanceId} ${slot}`)
   return c.json({ ok: true })
 })
 
@@ -201,8 +208,17 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
 app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ available: false }, 503)
+  const instanceId = c.req.param('id')
+  const slot = c.req.param('slot')
+  const key = `${instanceId} ${slot}`
+  const hit = credentialCache.get(key)
+  if (hit !== undefined && Date.now() - hit.at < CREDENTIAL_CACHE_MS) {
+    return c.json({ value: hit.value })
+  }
   try {
-    return c.json({ value: await svc.credentialValue(c.req.param('id'), c.req.param('slot')) })
+    const value = await svc.credentialValue(instanceId, slot)
+    credentialCache.set(key, { at: Date.now(), value })
+    return c.json({ value })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }
