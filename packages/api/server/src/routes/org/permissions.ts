@@ -9,6 +9,15 @@ import type { AgentContext, AgentPermissionPresetsService } from '@lucky/agent-c
 // Type-only, load-bearing: the ambient `ctx.permissionPresets` typing rides
 // this module's cordis merge (and names the `permission/preset` log event).
 type PermissionPresetService = AgentPermissionPresetsService
+
+/** dsh's process catalog is on the live service; the engine-neutral
+ *  contract's preset face predates the method, so read its documented
+ *  shape structurally instead of copying the preset table. */
+interface PresetCatalogEntry { value: string; name: string; description?: string }
+interface PresetCatalogFace { options: readonly PresetCatalogEntry[] }
+function presetCatalog(pp: PermissionPresetService): PresetCatalogFace {
+  return (pp as unknown as { catalog(): PresetCatalogFace }).catalog()
+}
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@lucky/permissions'
 import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { loadDshRawLog } from '@lucky/dsh-core/read.js'
@@ -171,6 +180,12 @@ async function attachModeWatch(): Promise<void> {
       if (ns !== PRESET_NS) return
       dispatch(EVENTS.PERMISSION_MODE_CHANGED)
     })
+    // dsh's live catalog: Auto can be contributed or withdrawn by an
+    // integration at runtime, so the panel refreshes from the process
+    // catalog, not only from persisted settings.
+    ctx.on('permission-presets/catalog-changed', () => {
+      dispatch(EVENTS.PERMISSION_MODE_CHANGED)
+    })
   } catch (e) {
     modeWatchCtx = null
     log.debug({ err: errorMessage(e) }, 'permission mode watch not attached yet')
@@ -205,19 +220,20 @@ async function modeSnapshot(): Promise<PermissionModeState> {
   const session = live2dSession()
   const pp = await presetRegistry()
   if (!pp) return { dshAvailable: false, preset: null, session, presets: [] }
-  const presets = pp.names.map((id): DshPresetSpec => {
+  // The process catalog is dsh's current selection surface: configured
+  // presets in table order, plus Auto while its integration is live.
+  const presets = presetCatalog(pp).options.map((option): DshPresetSpec => {
     try {
-      const opt = pp.optionOf(id)
-      const spec = pp.resolve(id)
+      const spec = pp.resolve(option.value)
       return {
-        id,
-        name: opt.name,
-        description: opt.description,
+        id: option.value,
+        name: option.name,
+        description: option.description,
         sandbox: spec.sandbox,
         approval: spec.approval,
       }
     } catch {
-      return { id, name: undefined, description: undefined, sandbox: '', approval: '' }
+      return { id: option.value, name: option.name, description: option.description, sandbox: '', approval: '' }
     }
   })
   return { dshAvailable: true, preset: await sessionPreset(pp), session, presets }
@@ -245,8 +261,9 @@ app.put('/mode', async (c) => {
   const preset = parsed.data.preset
   const pp = await presetRegistry()
   // 'custom' is dsh's derived not-a-preset state — never a switch target.
-  if (!pp || !pp.names.includes(preset)) {
-    return c.json({ error: `unknown preset "${preset}"`, choices: pp?.names ?? [] }, 400)
+  const choices = pp ? presetCatalog(pp).options.map(option => option.value).filter(value => value !== 'custom') : []
+  if (!pp || !choices.includes(preset)) {
+    return c.json({ error: `unknown preset "${preset}"`, choices }, 400)
   }
   try {
     const sid = live2dSession()
