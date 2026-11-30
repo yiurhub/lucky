@@ -1632,7 +1632,7 @@ export const openapiSpec = {
     '/api/v1/gateway/search': {
       get: {
         tags: ['Gateway'],
-        summary: 'Search L1 logs / L2 instances / L3 service state',
+        summary: 'Search gateway logs, instances and service state',
         description: 'Same layered search the gateway agent surface reads.',
         operationId: 'searchGateway',
         parameters: [

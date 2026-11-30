@@ -88,9 +88,7 @@ app.get('/gateway/logs', async (c) => {
  *  each entry carrying `platform` (adapter type), `sessionId?`,
  *  `credentialRefs`, and `credentialConfigured` (reference → whether a value
  *  currently resolves, never the value). */
-/** Search the gateway surface as three layers: L1 log lines, L2 instances and
- *  L3 the service summary. The page and the gateway agent tool read this same
- *  shape, so a hit names where it came from. */
+/** Search gateway logs, instances and the service summary. */
 app.get('/gateway/search', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ available: false, query: '', total: 0, hits: [] }, 503)
@@ -113,23 +111,23 @@ app.get('/gateway/search', async (c) => {
     metrics?: Record<string, { inbound?: number; outbound?: number; failed?: number }>
   }
   const logs = svc.logs() as Array<{ ts?: number; scope?: string; level?: string; text?: string }>
-  const hits: Array<{ layer: 'L1' | 'L2' | 'L3'; kind: string; id: string; text: string; source: string; score: number }> = []
+  const hits: Array<{ kind: 'log' | 'instance' | 'service'; id: string; text: string; source: string; score: number }> = []
   for (const row of logs) {
     const text = row.text ?? ''
     const s = score(text)
-    if (s > 0) hits.push({ layer: 'L1', kind: 'log', id: `${row.ts ?? ''}:${text.slice(0, 24)}`, text, source: row.scope ?? 'log', score: s })
+    if (s > 0) hits.push({ kind: 'log', id: `${row.ts ?? ''}:${text.slice(0, 24)}`, text, source: row.scope ?? 'log', score: s })
   }
   for (const row of status.platforms ?? []) {
     const text = [row.id, row.platform, row.state, row.error].filter(Boolean).join(' · ')
     const s = score(text)
-    if (s > 0) hits.push({ layer: 'L2', kind: 'instance', id: row.id, text, source: row.platform, score: s })
+    if (s > 0) hits.push({ kind: 'instance', id: row.id, text, source: row.platform, score: s })
   }
   const summary = status.available
     ? `网关服务运行中 · ${status.connected?.length ?? 0} 个实例已连接`
     : '网关服务未就绪'
   const serviceScore = score(summary)
-  if (serviceScore > 0) hits.push({ layer: 'L3', kind: 'service', id: 'gateway', text: summary, source: 'gateway', score: serviceScore })
-  hits.sort((a, b) => b.score - a.score || a.layer.localeCompare(b.layer))
+  if (serviceScore > 0) hits.push({ kind: 'service', id: 'gateway', text: summary, source: 'gateway', score: serviceScore })
+  hits.sort((a, b) => b.score - a.score || a.kind.localeCompare(b.kind))
   return c.json({ query, total: hits.length, hits: hits.slice(0, limit) })
 })
 

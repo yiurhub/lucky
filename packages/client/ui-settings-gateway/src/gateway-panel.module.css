@@ -630,8 +630,8 @@
   color: var(--dsw-alias-label-tertiary);
   background: var(--dsw-alias-bg-layer-2);
 }
-.gw-search-layer.is-l2 { color: var(--dsw-alias-label-secondary); }
-.gw-search-layer.is-l3 { color: var(--dsw-alias-state-business-primary); }
+.gw-search-layer.is-instance { color: var(--dsw-alias-label-secondary); }
+.gw-search-layer.is-service { color: var(--dsw-alias-state-business-primary); }
 .gw-search-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); }
 .gw-search-source { margin-left: auto; flex: none; color: var(--dsw-alias-label-tertiary); font-family: var(--ds-font-family-code); font-size: 9px; }
 .gw-search-empty { padding: 8px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }

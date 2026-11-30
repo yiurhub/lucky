@@ -14,7 +14,6 @@ Var RemoteLocalRadio
 Var RemoteRemoteRadio
 Var RemotePreserve
 
-!insertmacro skipPageIfUpdated
 Page custom LuckyRemotePageCreate LuckyRemotePageLeave
 
 Function LuckyRemotePageCreate

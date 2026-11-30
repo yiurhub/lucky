@@ -235,7 +235,6 @@ export async function resetGatewaySession(instanceId: string): Promise<{ ok: boo
 
 
 export interface GatewaySearchHit {
-  layer: 'L1' | 'L2' | 'L3'
   kind: 'log' | 'instance' | 'service'
   id: string
   text: string
@@ -243,7 +242,7 @@ export interface GatewaySearchHit {
   score: number
 }
 
-/** Search L1 logs, L2 instances and L3 service state. */
+/** Search gateway logs, instances and service state. */
 export async function searchGateway(query: string, limit = 10): Promise<{ query: string; total: number; hits: GatewaySearchHit[] }> {
   const base = await getApiBaseUrl()
   const res = await fetch(`${base}/api/v1/gateway/search?q=${encodeURIComponent(query)}&limit=${limit}`)

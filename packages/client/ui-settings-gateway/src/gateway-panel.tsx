@@ -246,8 +246,8 @@ export function GatewayPanel(): React.JSX.Element {
       {deferredSearch.trim() !== '' ? (
         <div className={m('gw-search-results')} role="status">
           {searchResult?.hits.length ? searchResult.hits.map(hit => (
-            <div key={`${hit.layer}:${hit.id}:${hit.text}`} className={m('gw-search-hit')}>
-              <span className={m(`gw-search-layer is-${hit.layer.toLowerCase()}`)}>{hit.layer}</span>
+            <div key={`${hit.kind}:${hit.id}:${hit.text}`} className={m('gw-search-hit')}>
+              <span className={m(`gw-search-layer is-${hit.kind}`)}>{hit.kind === 'log' ? '日志' : hit.kind === 'instance' ? '实例' : '服务'}</span>
               <span className={m('gw-search-text')}>{hit.text}</span>
               <span className={m('gw-search-source')}>{hit.source}</span>
             </div>
