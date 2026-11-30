@@ -96,3 +96,5 @@
 .perm-sk-badge { width: 40px; height: 16px; border-radius: 999px; }
 .perm-sk-del   { width: 28px; height: 28px; border-radius: var(--r-sm); }
 @keyframes shell-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.perm-filter { width: 170px; }

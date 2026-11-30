@@ -12,7 +12,7 @@
 // preset dropdown — dsh-owned ids/copy, no lucky-side list — no loop
 // follower, no manual-override toggle.
 
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   IconCheckOutlineRegular,
   IconPlusOutlineRegular,
@@ -256,6 +256,12 @@ export function PermissionsPanel(): React.JSX.Element {
   }
 
   const flat = byLayer ? flatten(byLayer) : []
+  const [filter, setFilter] = useState('')
+  const deferredFilter = useDeferredValue(filter)
+  const visibleFlat = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase()
+    return q === '' ? flat : flat.filter(r => `${r.behavior} ${ruleLabel(r)}`.toLowerCase().includes(q))
+  }, [flat, deferredFilter])
 
   return (
     // No wrapping Card — flat page: header row + rules on canvas.
@@ -269,6 +275,14 @@ export function PermissionsPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="panel-page-actions">
+          <TextInput
+            className={sc('perm-filter')}
+            clearable
+            value={filter}
+            onChange={setFilter}
+            placeholder="筛选规则…"
+            aria-label="筛选权限规则"
+          />
           <Button
             variant="secondary"
             onClick={() => {
@@ -361,7 +375,7 @@ export function PermissionsPanel(): React.JSX.Element {
             <RuleGroup
               key={layer}
               title={layer[0].toUpperCase() + layer.slice(1)}
-              rules={flat.filter(r => r.behavior === layer)}
+              rules={visibleFlat.filter(r => r.behavior === layer)}
               removing={removing}
               onRemove={(r) => { void remove(r) }}
               variant={layer}
