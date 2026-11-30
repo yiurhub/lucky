@@ -34,6 +34,14 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   }
   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch))
   const targetName = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
+  // macOS/Linux have no NSIS page to ask for a remote server, so a
+  // shell-only artifact is built with the origin baked in. Windows keeps its
+  // interactive remote/local page and always carries the local payload.
+  const remoteBaseUrl = env.LUCKY_DESKTOP_REMOTE_BASE_URL?.trim() ?? ''
+  if (remoteBaseUrl !== '' && !/^https?:\/\//u.test(remoteBaseUrl)) {
+    throw new Error('desktop package: LUCKY_DESKTOP_REMOTE_BASE_URL must be an http(s) URL')
+  }
+  const remoteShell = resolvedPlatform !== 'win32' && remoteBaseUrl !== ''
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
@@ -45,7 +53,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   return {
     appId: 'com.lucky.desktop',
     productName: 'Lucky',
-    artifactName: 'lucky-${version}-${os}-${arch}.${ext}',
+    artifactName: `lucky-\${version}-\${os}-\${arch}${remoteShell ? '-remote' : ''}.\${ext}`,
     electronVersion,
     asar: true,
     extraMetadata: { luckyDesktopUpdateChannel: updateChannel },
@@ -60,6 +68,13 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
         '-OutputDirectory', installerUi,
       ], { windowsHide: true })
       await writeFile(join(installerUi, 'strings.nsh'), renderInstallerStrings(readInstallerLocales()), 'utf8')
+      return true
+    },
+    // A remote shell has no local backend or runtime to stage; only the
+    // origin the shell loads and the shell's own files travel.
+    beforePack: async () => {
+      if (!remoteShell) return true
+      await writeFile(join(buildPaths.root, 'remote.json'), JSON.stringify({ remoteBaseUrl }) + '\n', 'utf8')
       return true
     },
     // App build output under files/; packaging artefacts + staging under the
@@ -97,11 +112,14 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
       // builds: the app package + its production closure + the composition
       // overlay, staged as one tree. The closure needs its own row — the packer
       // excludes a source directory's root node_modules.
-      { from: buildPaths.backend, to: 'backend' },
-      { from: join(buildPaths.backend, 'node_modules'), to: 'backend/node_modules' },
-      // The Node the backend is spawned on — the installer ships its own so a
-      // machine without one still runs.
-      { from: buildPaths.runtime, to: 'runtime' },
+      ...(remoteShell ? [] : [
+        { from: buildPaths.backend, to: 'backend' },
+        { from: join(buildPaths.backend, 'node_modules'), to: 'backend/node_modules' },
+        // The Node the backend is spawned on — the installer ships its own so a
+        // machine without one still runs.
+        { from: buildPaths.runtime, to: 'runtime' },
+      ]),
+      ...(remoteShell ? [{ from: join(buildPaths.root, 'remote.json'), to: 'remote.json' }] : []),
       // Shared app icon (window chrome) — doubles as win.icon below, from the
       // assets package both apps depend on. A window icon must sit outside the
       // asar for nativeImage, so it is copied beside the app.
@@ -151,6 +169,10 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
       // landed in the app, so a mis-declared row cannot ship a backend that
       // cannot boot.
       const resources = context.packager.getResourcesDir(context.appOutDir)
+      if (remoteShell) {
+        if (!existsSync(join(resources, 'remote.json'))) throw new Error('remote shell is missing remote.json')
+        return
+      }
       const backend = join(resources, 'backend')
       for (const rel of BACKEND_RUNTIME_FILES) {
         if (!existsSync(join(backend, rel))) throw new Error(`packaged backend is missing ${rel}`)

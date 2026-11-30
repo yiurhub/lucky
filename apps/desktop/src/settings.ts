@@ -94,6 +94,18 @@ export function loadSettings(): Settings {
       } catch {
         /* installer file unreadable — keep the local configuration */
       }
+    } else if (process.resourcesPath) {
+      // A macOS/Linux shell-only artifact carries its origin beside the app;
+      // there is no NSIS page on those platforms to ask for it.
+      const bundled = join(process.resourcesPath, 'remote.json')
+      if (existsSync(bundled)) {
+        try {
+          const remote = JSON.parse(readFileSync(bundled, 'utf-8')) as { remoteBaseUrl?: unknown }
+          if (typeof remote.remoteBaseUrl === 'string') raw.remoteBaseUrl = remote.remoteBaseUrl
+        } catch {
+          /* malformed artifact — keep the local configuration */
+        }
+      }
     }
     return SettingsSchema.parse(raw)
   } catch (e: unknown) {
