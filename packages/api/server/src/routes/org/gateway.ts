@@ -57,6 +57,8 @@ async function gatewayService(): Promise<GatewaySvc | null> {
  *  stored value is otherwise indistinguishable from one that has one, and the
  *  only symptom is a connect that returns false. Presence only — the read view
  *  of the seam carries no value. */
+const credentialPresenceCache = new Map<string, { at: number; configured: boolean }>()
+
 async function withCredentialPresence(cfg: unknown): Promise<unknown> {
   const ctx = await getAgentContext()
   const platforms = (cfg as { platforms?: Record<string, Record<string, unknown>> }).platforms ?? {}
@@ -64,7 +66,13 @@ async function withCredentialPresence(cfg: unknown): Promise<unknown> {
     Object.entries(platforms).map(async ([id, entry]) => {
       const refs = Object.values((entry.credentialRefs ?? {}) as Record<string, string>)
       const presence = await Promise.all(
-        refs.map(async ref => [ref, (await describeStoredCredential(ctx, ref)).configured] as const),
+        refs.map(async (ref) => {
+          const hit = credentialPresenceCache.get(ref)
+          if (hit !== undefined && Date.now() - hit.at < CREDENTIAL_CACHE_MS) return [ref, hit.configured] as const
+          const configured = (await describeStoredCredential(ctx, ref)).configured
+          credentialPresenceCache.set(ref, { at: Date.now(), configured })
+          return [ref, configured] as const
+        }),
       )
       return [id, { ...entry, credentialConfigured: Object.fromEntries(presence) }] as const
     }),
@@ -197,6 +205,7 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
     return c.json({ error: errorMessage(e) }, 502)
   }
   credentialCache.delete(`${instanceId} ${slot}`)
+  credentialPresenceCache.delete(ref)
   return c.json({ ok: true })
 })
 
