@@ -2,6 +2,7 @@
 ; staged, then a remote install deletes the backend/runtime trees so only the
 ; desktop shell remains; the shell loads the configured Lucky web origin.
 !include "MUI2.nsh"
+!include "common.nsh"
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
@@ -13,10 +14,8 @@ Var RemoteLocalRadio
 Var RemoteRemoteRadio
 Var RemotePreserve
 
-!macro customWelcomePage
-  !insertmacro skipPageIfUpdated
-  Page custom LuckyRemotePageCreate LuckyRemotePageLeave
-!macroend
+!insertmacro skipPageIfUpdated
+Page custom LuckyRemotePageCreate LuckyRemotePageLeave
 
 Function LuckyRemotePageCreate
   !insertmacro MUI_HEADER_TEXT "安装方式" "选择完整本地安装，或只安装桌面壳并连接远程 Lucky 服务器"
