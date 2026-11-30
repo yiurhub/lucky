@@ -232,3 +232,22 @@ export async function resetGatewaySession(instanceId: string): Promise<{ ok: boo
   })
   return (await res.json()) as { ok: boolean; error?: string }
 }
+
+
+export interface GatewaySearchHit {
+  layer: 'L1' | 'L2' | 'L3'
+  kind: 'log' | 'instance' | 'service'
+  id: string
+  text: string
+  source: string
+  score: number
+}
+
+/** Search L1 logs, L2 instances and L3 service state. */
+export async function searchGateway(query: string, limit = 10): Promise<{ query: string; total: number; hits: GatewaySearchHit[] }> {
+  const base = await getApiBaseUrl()
+  const res = await fetch(`${base}/api/v1/gateway/search?q=${encodeURIComponent(query)}&limit=${limit}`)
+  if (res.status === 503) return { query, total: 0, hits: [] }
+  if (!res.ok) throw new Error(`gateway/search ${res.status}`)
+  return (await res.json()) as { query: string; total: number; hits: GatewaySearchHit[] }
+}

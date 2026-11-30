@@ -1629,6 +1629,19 @@ export const openapiSpec = {
     },
 
     // ── Gateway ───────────────────────────────────────────────────────
+    '/api/v1/gateway/search': {
+      get: {
+        tags: ['Gateway'],
+        summary: 'Search L1 logs / L2 instances / L3 service state',
+        description: 'Same layered search the gateway agent surface reads.',
+        operationId: 'searchGateway',
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string' }, required: true },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 30 } },
+        ],
+        responses: { '200': jsonResponse('Ranked hits.', { type: 'object' }), '503': jsonResponse('Host not up yet.', { type: 'object' }) },
+      },
+    },
     '/api/v1/gateway/status': {
       get: {
         tags: ['Gateway'],
