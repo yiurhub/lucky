@@ -13,7 +13,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [x] Skill toggle no scrollbar flash; persona Live2D preview fills below the window titlebar instead of covering it.
 - [x] Console side nav: square 40×40 tile for hover/active; the profile row no longer paints a full-width selected capsule.
 - [x] Tools page (Skills/MCP/Tools): plugin-manager-style install search, a separate installed-list search, tab/icon spacing, header action order.
-- [x] Effort slider: solid system-token fill replaces the per-pixel animated field.
+- [x] Effort control: dsh-style segmented stops with animejs selection pop + label transition; the per-pixel field is gone.
 - [ ] Remaining page-by-page “younger” polish is not being invented without a concrete page/issue.
 
 ## 3. Performance
@@ -44,7 +44,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 8. Desktop as a shell + remote mode
 - [x] `remoteBaseUrl` in desktop settings; shell sets `apiBaseUrl` to it, loads every window from the remote origin, and skips spawning the local backend.
 - [x] Installer remote page requires a server address and stores it in `~/.lucky/remote.json` / `remote.mode`.
-- [ ] Home/plugin URL behavior in remote mode needs end-to-end verification (remote web origin, plugin manifests, docs, agents iframe).
+- [~] Home shows the remote origin when set; a browser can store it in local storage and API requests follow it. Remote window reload still requires a desktop restart.
 - [ ] Remote authentication/health failure UX not implemented.
 
 ## 9. Memory system
@@ -57,7 +57,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 10. Gateway upgrade (same direction as memory)
 - [x] L1 logs / L2 instances / L3 service search API and page search box.
 - [x] Tools source/install management: the adapter list is the backend's live catalog (plugin-registered adapters included), a custom adapter ID field is available, and unknown adapters fail loud instead of falling back to skills.sh.
-- [ ] Gateway page still needs the same functional/visual audit (layout/spacing, search result drills, graph/flow, animation) if “same as memory” includes full page redesign.
+- [~] Gateway/config/permissions/about headers share the 16px head rhythm, actions stay on the title row, refresh buttons are icon-only ghost; gateway tabs keep their original switch.
 
 ## 11. Version / repository
 - [x] App packages bumped to `1.0.0`.
