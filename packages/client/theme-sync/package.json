@@ -1,0 +1,34 @@
+{
+  "name": "@lucky/theme-sync",
+  "version": "0.1.0",
+  "description": "Theme preference backend sync",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "default": "./src/client.ts"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "*"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/ui-theme": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

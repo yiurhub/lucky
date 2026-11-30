@@ -1,0 +1,396 @@
+/* Lucky's system theme globals: the root token scale and global typography.
+   dsh's own token sheets plus the --c-* / --ink-* / --letterpress-* alias map
+   live in dsh-theme.css; this file is the single home for the app-level
+   fallback tokens and the document-root theme rules. */
+
+:root {
+  /* ── LEGACY FALLBACK TOKENS ──────────────────────────────────────
+     All visual tokens (colour, typography, shadow) are OVERRIDDEN on
+     `body` by dsh-theme.css, which imports @deepseek-ai/dsh-client-ui-theme
+     and re-binds these --c-* / --ink-* / --letterpress-* variables to
+     --dsw-alias-* semantic aliases.
+
+     The definitions below are kept as fallback defaults for surfaces
+     that don't inherit from body (e.g. detached shadow DOM), but the
+     active visual theme always comes from the dsh design system.
+
+     LAYOUT tokens (sizing, spacing, radius values, pet-specific
+     geometry) stay here — dsh provides colour/typography/shadow only,
+     not component geometry.
+     ──────────────────────────────────────────────────────────────── */
+
+  /* ---- Color tokens (fallback defaults — overridden by dsh on body) ---- */
+  --c-bg: transparent;
+
+  /* Surface — near-opaque white with a faint cool tint. macOS cards
+     and shells read as solid paper, not candy glass. */
+  --c-surface: rgba(255, 255, 255, 0.92);
+  --c-surface-blur: blur(16px) saturate(150%);
+  --c-surface-text: #1d1d1f;
+  --c-surface-text-muted: #6e6e73;
+  --c-surface-hover: rgba(0, 0, 0, 0.04);
+
+  /* Chart sizing — single source of truth so kind-bars / usage-ring /
+     future cards stay consistent. Bump here when the metric needs to
+     grow, not per-component. */
+  --c-chart-bar-height: 72px;
+
+  /* Dropdown panel — solid (non-frosted) so the list reads as a real
+     surface over the settings shell. The trigger itself keeps the
+     frosted surface tokens above; only the floating panel is opaque. */
+  --c-dropdown-panel-bg: #ffffff;
+  --c-chart-ring-size: 56px;
+  --c-chart-ring-radius: 22;
+
+  /* The hairline edge of every surface — a faint dark rule, the macOS
+     separator language (replaces the old white-glass highlight). */
+  --c-edge: rgba(0, 0, 0, 0.10);
+  --c-edge-soft: rgba(0, 0, 0, 0.06);
+  --c-usage-warn: #c08030;
+
+  /* Skeleton placeholder — soft gray block + moving white sheen.
+     Tokenised so every loading state matches its surface. */
+  --c-skeleton: rgba(46, 52, 64, 0.07);
+  --c-skeleton-sheen: rgba(255, 255, 255, 0.55);
+
+  /* macOS-calmer shadow: a tight 1px contact + one soft lift. No inner
+     top-highlight — mac cards are flat paper, not glass. */
+  --c-surface-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 8px 24px rgba(0, 0, 0, 0.08);
+  --c-surface-inset: none;
+
+  /* Accent — macOS system blue. Reserved for active/selected indicators
+     and focus. Body chrome does NOT use this. */
+  --c-accent: #0071e3;
+  --c-accent-soft: rgba(0, 113, 227, 0.14);
+  --c-accent-glow: 0 0 0 3px rgba(0, 113, 227, 0.22);
+
+  /* AI bubble fill — gradient cool grey → very pale blue. No border;
+     depth via shadow + inset top-highlight. */
+  --c-bubble-fill: linear-gradient(135deg, #ffffff 0%, #eef3f9 100%);
+  --c-bubble-text: var(--c-text);
+  --c-bubble-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.18),
+    0 1px 0 rgba(255, 255, 255, 0.7) inset;
+
+  /* Glyph color for action-panel icons — white with a soft dark drop
+     shadow so they read on any desktop background. */
+  --c-icon: #ffffff;
+
+  --c-text: #1d1d1f;
+  --c-text-muted: #6e6e73;
+  --c-text-dim: #86868b;
+
+  /* Danger / destructive — macOS system red. */
+  --c-danger: #d70015;
+  --c-danger-soft: rgba(215, 0, 21, 0.12);
+  /* Success / positive — macOS system green. */
+  --c-ok: #34c759;
+  --c-ok-soft: rgba(52, 199, 89, 0.14);
+  /* Warning / partial — macOS system amber. */
+  --c-warning: #ff9f0a;
+  --c-warning-soft: rgba(255, 159, 10, 0.16);
+
+  /* ---- Role accent (§10.1.2) ----
+     Each role gets a muted hue from the same cool palette, picked
+     so they read distinctly in a stack without any single one
+     shouting. Used for the session-message left border + avatar
+     + tool-tag chip. Single source of truth — no hex literals
+     in the SessionDetail styles. */
+  --c-role-user:      #6a8fc7;
+  --c-role-assistant: #9a7fc7;
+  --c-role-tool:      #6a9f7a;
+  --c-role-system:    #9aa3b3;
+  --c-role-soft:      rgba(0, 0, 0, 0.04);
+
+
+
+  /* ---- Bubble sizing ----
+     Single source of truth for the chat bubble's max height. The
+     overlay (a separate OS window) can override this from its own
+     root to re-tune without touching the .bubble rule. */
+  --bubble-max-h: 60vh;
+  --bubble-bloom-duration: 480ms;
+  --bubble-bloom-delay: 360ms;
+
+  /* ---- Toast sizing ----
+     Single source of truth for the error/notice toast. The pet window is
+     280×360 (WINDOW_DEFAULTS), so max-w leaves ~12px each side; the 4-line
+     clamp caps height so a long error never overflows the window. */
+  --toast-max-w: 256px;
+  --toast-radius: var(--r-md);
+
+  /* ---- Motion ---- */
+  --t-instant: 0.08s;
+  --t-fast: 0.18s;
+  --t-base: 0.28s;
+  --t-slow: 0.42s;
+
+  /* ---- Skeleton ----
+     Shimmer loop duration. Faster than the previous hardcoded 1.5s
+     so a list of N rows doesn't read as "still loading" after the
+     data has already resolved. Single source of truth. */
+  --dur-skeleton: 1.2s;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-bounce: cubic-bezier(0.68, -0.55, 0.27, 1.55);
+
+  /* ---- Radius ---- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 9999px;
+
+  --font-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue',
+    'Hiragino Sans', 'Microsoft YaHei', sans-serif;
+
+  /* ---- Display fonts (§0.2) ----
+     macOS unification: every decorative face aliases to the system
+     sans/mono so the whole renderer reads as one family. The original
+     Fraunces/IM Fell/JetBrains stacks are gone — no serif or stylistic
+     mono survives app-wide. */
+  --font-display: var(--font-base);
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+
+  /* ---- Cargo-manifest display fonts (used by MCP add modal) ----
+     IM Fell DW Pica SC: small-caps oldstyle for titles / labels —
+     reads as a 1920s airway bill. IM Fell DW Pica italic for the
+     manuscript hints. JetBrains Mono for the LIVE telemetry pane
+     and the inspector seal. Falls back to local fonts when the
+     network is unavailable so the modal still renders coherently. */
+  --font-manuscript: var(--font-base);
+  --font-telegraph: var(--font-mono);
+
+  /* ---- Letterpress / editorial display (Ask window + future) ----
+     Fraunces: a variable modern serif with an optical-size axis that
+     lets a single family serve both small body text and large
+     ornaments without losing contrast. Used for question body, option
+     text, Roman-numeral indices, type ornaments (§ ¶ ❦ ※), and the
+     italic dividing rule. Italic axis is also variable. */
+  --font-letterpress: 'Fraunces', Georgia, 'Times New Roman', 'Songti SC', 'Source Han Serif SC', serif;
+
+  /* ---- Letterpress palette (Ask window only) ----
+     Warm cream paper + deep ink + aged gilt + crimson stamp. Replaces
+     the candy-cyan accent for the Ask window specifically; the rest
+     of the renderer keeps --c-accent untouched. Scoped names so a
+     future swap is single-file. WCAG checks (against #faf5ed paper):
+       #1c1d22 ink          → 14.5:1  ✓ AAA body
+       #6e6e78 ink-mute     →  4.5:1  ✓ AA  body
+       #a07d3a gold         →  3.4:1  ✓ AA  large/UI only (ornaments, hover)
+       #1c1d22 on #a07d3a   →  4.6:1  ✓ AA  normal text (send button) */
+  --letterpress-paper:    #faf5ed;     /* warm cream — base of letter card */
+  --letterpress-paper-2:  #f3ecdb;     /* darker cream for inset / hover */
+  --letterpress-ink:      #1c1d22;     /* deep ink — primary text */
+  --letterpress-ink-mid:  #3a3d48;     /* secondary ink */
+  --letterpress-ink-mute: #6e6e78;     /* muted ink — meta, separators */
+  --letterpress-rule:     rgba(28, 29, 34, 0.18);
+  --letterpress-gold:     #a07d3a;     /* aged gilt — hover/active accent */
+  --letterpress-gold-hi:  #b08a44;     /* gilt highlight (hover) */
+  --letterpress-gold-soft:rgba(160, 125, 58, 0.22);
+  --letterpress-gold-glow:0 0 0 3px rgba(160, 125, 58, 0.18);
+  --letterpress-crimson:  #8b3a30;     /* deep crimson — FROM stamp, ornaments */
+  --letterpress-crimson-soft: rgba(139, 58, 48, 0.08);
+
+  /* ---- Ink palette (cargo manifest, scanner, wax seal) ----
+     Used by the MCP add modal and (later) any "shipping" surfaces.
+     --ink-* are grayscale inks; --port-* are the four stamp inks.
+     Paper is warm off-white to match a real airway bill. */
+  --ink-deep:    var(--c-text);          /* deep ink — aliases to macOS primary text */
+  --ink-mid:     var(--c-text-muted);
+  --ink-paper:   #f5f5f5;          /* warm-neutral paper backing */
+  --ink-paper-2: #ebebeb;          /* paper edge / fold */
+  --ink-paper-3: #d8d8d8;
+  --ink-rule:    var(--c-edge);
+  --ink-faded:   var(--c-text-dim);
+  --ink-mute:    var(--c-text-dim);
+  --port-red:    #a83a2b;          /* invalid / declined */
+  --port-green:  #3a8c5f;          /* ready / cleared */
+  --port-cyan:   #2a8db3;          /* live telemetry dot */
+  --seal-red:    #8b1e1e;          /* wax seal stamp */
+  --seal-edge:   rgba(139, 30, 30, 0.55);
+  --seal-bg:     rgba(139, 30, 30, 0.08);
+
+  /* ---- Inspector shell — shared across session detail / MCP add
+       / cron editor / settings. Every "inspector" surface in the
+       app wears the same five pieces of chrome so the user learns
+       the layout once:
+         1. `.shell-header` — mono eyebrow + id + persona/model +
+            live stats, slotted into the Modal title
+         2. `.shell-chips`  — role filter chips, left-aligned
+         3. `.shell-aside`  — dark right-side panel (telemetry,
+            departures, session insights)
+         4. `.shell-paper`  — left-side content panel (shape only —
+            the BACKGROUND is supplied by the caller via a
+            surface-modifier class: .surface-canvas / .surface-paper
+            / .surface-system. Each window picks its own
+            personality; the chrome stays uniform)
+         5. `.shell-footer` — muted meta strip (token totals,
+            timestamps, last activity)
+
+       Tokens here are the single source of truth — don't hex-pick
+       shades inside per-component CSS. ---- */
+  --shell-paper-edge:  var(--ink-rule);
+  --shell-aside-bg:    var(--ink-deep);
+  --shell-aside-tint:  #232938;
+  --shell-row-gap:     14px;
+  --shell-bubble-r:    16px;          /* assistant / user bubble */
+  --shell-card-r:      10px;          /* tool / system card */
+  --shell-bubble-me:   var(--port-cyan);
+  --shell-bubble-you:  #2a8db3;
+
+  /* ---- Surface tokens — the BACKGROUND of `.shell-paper`. Each
+       inspector window picks one of these three surfaces to give
+       itself a personality; the rest of the shell (chrome, fonts,
+       chips, aside) stays uniform.
+         surface-canvas   white / very-pale glass — session detail
+                          (chat transcript, iMessage feel)
+         surface-paper    warm off-white — MCP add (airway bill
+                          shipping form)
+         surface-system   cool blue-grey — cron editor (technical
+                          scheduling / GitHub Actions feel) ---- */
+  --surface-canvas-bg:    #ffffff;
+  --surface-canvas-edge:  #e1e4e8;
+  --surface-canvas-line:  rgba(15, 23, 42, 0.04);   /* faint ledger for context rules */
+
+  --surface-paper-bg:     var(--ink-paper);
+  --surface-paper-edge:   var(--ink-paper-3);
+  --surface-paper-line:   rgba(26, 31, 41, 0.04);
+
+  --surface-system-bg:    #eef2f6;                /* cool blue-grey */
+  --surface-system-edge:  #d4dbe2;
+  --surface-system-line:  rgba(15, 23, 42, 0.05);
+
+  /* ---- Diff viewer palette — GitHub-inspired (NOT the ink/port
+       tokens; those are status stamps for the MCP / cron editors).
+       White surface + soft green / soft red is the standard for
+       inline diffs; tokens here drive both the .diff-card chrome
+       and the inline styles passed to @codemirror/merge (via
+       CSS variables resolved inside CodeMirror's own DOM).
+       The single source of truth is :root — no hex literals in
+       diff-viewer.tsx or its CSS. ---- */
+  --diff-bg:           #ffffff;
+  --diff-fg:           #1a1f29;
+  --diff-border:       #d0d7de;
+  --diff-gutter-bg:    #f6f8fa;
+  --diff-gutter-fg:    #8c959f;
+  --diff-add-bg:       #e6ffec;
+  --diff-add-fg:       #0f5132;
+  --diff-add-strong:   #abf2bc;
+  --diff-del-bg:       #ffebe9;
+  --diff-del-fg:       #82071e;
+  --diff-del-strong:   #ffaba8;
+  --diff-highlight:    #fff8c5;
+  --diff-syntax-comment:    #6e7781;
+  --diff-syntax-string:     #0a3069;
+  --diff-syntax-number:     #0550ae;
+  --diff-syntax-keyword:    #cf222e;
+  --diff-syntax-function:   #8250df;
+  --diff-syntax-class:      #953800;
+  --diff-syntax-tag:        #116329;
+  --diff-syntax-punctuation: #1a1f29;
+
+  /* ---- Spacing scale (§0.3.2 — 7 values only) ---- */
+  --sp-1:  4px;
+  --sp-2:  8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+
+  /* ---- Size tokens (§0.3.4) ---- */
+  --s-control:        32px;
+  --s-toggle-w:       28px;
+  --s-toggle-h:       16px;
+  --s-toggle-knob:    12px;
+  --s-slider-track:    4px;
+  --s-slider-thumb:   14px;
+  --s-checkbox:       16px;
+  --s-avatar-lg:      96px;
+  --s-avatar-sm:      24px;       /* timeline-row seal plate — holds a single mono glyph */
+  --s-spinner-sm:     14px;
+  --s-spinner:        22px;
+  --s-empty-icon:     56px;
+  --s-icon:           16px;
+  --s-icon-row:       28px;
+  --s-flyout-w:      168px;
+  --s-flyout-w-max:  220px;
+  --s-card-modal-max-h: 400px;
+  --s-titlebar:       44px;
+  --s-navtabs:        40px;
+  --w-settings:      760px;
+  --h-settings:      580px;
+
+  /* ---- Border widths (§0.3.5) ---- */
+  --bw-focus-ring: 2px;
+  --bw-control: 1px;
+  --bw-card: 1px;
+  --bw-row-active: 2px;
+
+  /* ---- Disabled / press / link ---- */
+  --press-scale: 0.97;
+  --disabled-opacity: 0.45;
+  --opacity-link-hover: 0.7;
+
+  /* ---- Avatar swatches (used by persona hero / cards / new-persona
+       modal). Eight muted hues — warm + cool mix — so any stack of
+       personas reads distinctly without any one shouting. The new-
+       persona modal exposes the same eight to the picker so what the
+       user picks on create is what they see on the card. ---- */
+  --avatar-0: linear-gradient(135deg, #e8b3b3, #d99393);
+  --avatar-1: linear-gradient(135deg, #e9c994, #d2a86c);
+  --avatar-2: linear-gradient(135deg, #a8c8a4, #87ab83);
+  --avatar-3: linear-gradient(135deg, #93c9c5, #6da6a2);
+  --avatar-4: linear-gradient(135deg, #a8c5e8, #82a8d2);
+  --avatar-5: linear-gradient(135deg, #c5b3e0, #a48dc5);
+  --avatar-6: linear-gradient(135deg, #b8bcc4, #959aa3);
+  --avatar-7: linear-gradient(135deg, #ddc9a8, #c2ab85);
+
+  /* ---- Console rail (settings) ---- */
+  --rail-w:           72px;
+  --rail-pad-y:       16px;
+  --rail-item-h:      52px;
+  --rail-item-w:      52px;
+  --rail-radius:      12px;
+  --rail-accent-w:    3px;
+  --rail-bg:          rgba(255, 255, 255, 0.42);
+  --rail-bg-active:   rgba(0, 113, 227, 0.18);
+  --rail-bg-hover:    rgba(0, 113, 227, 0.10);
+  --rail-tip-bg:      rgba(28, 36, 50, 0.92);
+
+  /* ---- Settings stage (the right pane of the settings shell) ---- */
+  --stage-pad-x:      28px;
+  --stage-pad-y:      22px;
+  --stage-head-h:     56px;
+  --stage-head-eyebrow: rgba(46, 52, 64, 0.45);
+  --opacity-disabled-row: 0.5;
+
+  /* ---- macOS System Settings design tokens ----
+     Reproduces the macOS Sonoma/Sequoia System Settings look:
+     - Light grey canvas (#f5f5f7) with white card surfaces
+     - SF-style system blue accent (#007AFF)
+     - Quiet separators, generous whitespace
+     - 10px card radius, subtle shadows */
+  --macos-canvas:       #f5f5f7;
+  --macos-card-bg:      #ffffff;
+  --macos-card-border:  rgba(0, 0, 0, 0.10);
+  --macos-card-radius:  10px;
+  --macos-card-shadow:  0 0 0 1px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.04);
+  --macos-card-shadow-hover: 0 0 0 1px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.08);
+  --macos-separator:    rgba(0, 0, 0, 0.09);
+  --macos-row-hover:    rgba(0, 0, 0, 0.03);
+  --macos-section-text: #86868b;
+  --macos-section-size: 11px;
+  --macos-accent:       #007AFF;
+  --macos-accent-soft:  rgba(0, 122, 255, 0.10);
+  --macos-toggle-on:    #34c759;
+  --macos-toggle-off:   #e9e9ea;
+  --macos-row-py:       12px;
+  --macos-card-px:      20px;
+  --macos-card-py:      8px;
+
+  font-family: var(--font-base);
+  overflow: hidden;
+}

@@ -16,7 +16,7 @@ import { createRequire } from 'node:module'
 import { appPackageJson } from '@lucky/util-core/app-paths.js'
 import { loadLayeredEnv, loadProfile } from '@deepseek-ai/dsh-app-boot'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
-import { parseLuckyArgs } from './args.js'
+import { parseCliArgs } from './args.js'
 
 /** One hash-named dsh lib chunk, discovered by its export name. */
 async function loadChunk<T>(exportName: string, pattern: RegExp): Promise<T> {
@@ -34,7 +34,7 @@ async function loadChunk<T>(exportName: string, pattern: RegExp): Promise<T> {
  *  plugins, or print a composed profile tree. Help, version, and parse errors
  *  exit inside the parser; profile boots own the process lifetime. */
 export async function runHead(argv: readonly string[]): Promise<void> {
-  const invocation = parseLuckyArgs(argv)
+  const invocation = parseCliArgs(argv)
   switch (invocation.mode) {
     case 'profile': {
       // The profile loads against lucky's own package as the install anchor,

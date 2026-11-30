@@ -4,7 +4,6 @@
 // the `.app-window-controls` rules in style.css — dsh token driven.
 
 import React, { useEffect, useState } from 'react'
-import { Minus, CloseSmall } from '@icon-park/react'
 import { shell } from '@lucky/client-runtime/host.js'
 
 interface WinControls {
@@ -22,9 +21,22 @@ const getWindowControls = (): WinControls | null =>
   (shell?.window as { windowControls?: WinControls } | undefined)?.windowControls ??
   null
 
+const WindowMinimizeIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4">
+    <path d="M4.5 9h9" strokeLinecap="round" />
+  </svg>
+)
+
 const WindowMaximizeIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4">
     <rect x="3.5" y="3.5" width="11" height="11" rx="1.2" />
+  </svg>
+)
+
+const WindowCloseIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4">
+    <path d="M5 5l8 8" strokeLinecap="round" />
+    <path d="M13 5l-8 8" strokeLinecap="round" />
   </svg>
 )
 
@@ -77,7 +89,7 @@ export const WindowControls: React.FC = () => {
         onClick={() => void controls.minimize()}
         aria-label="Minimize"
       >
-        <Minus theme="outline" size="14" fill="currentColor" strokeWidth={4} />
+        <WindowMinimizeIcon size={14} />
       </button>
       <button
         type="button"
@@ -93,7 +105,7 @@ export const WindowControls: React.FC = () => {
         onClick={() => void controls.close()}
         aria-label="Close"
       >
-        <CloseSmall theme="outline" size="16" fill="currentColor" strokeWidth={3} />
+        <WindowCloseIcon size={14} />
       </button>
     </div>
   )

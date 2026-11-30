@@ -116,7 +116,7 @@ export default function logger(name: string) {
 
 /** The logger function's return type — exported so callers (e.g. the plugin
  *  contract) can name it without value-importing this module. */
-export type LuckyLogger = ReturnType<typeof logger>
+export type ScopedLogger = ReturnType<typeof logger>
 
 // The process accumulates listeners from our own code (mcp, server signals)
 // and from dependencies (pino-roll's worker thread, mcp-adapters cleanup,

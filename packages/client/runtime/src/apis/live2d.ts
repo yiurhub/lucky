@@ -47,13 +47,62 @@ export async function setLive2dPrompt(prompt: string): Promise<string> {
 /** A model resolved to a loadable manifest URL plus its motion / expression /
  *  part vocabulary. `id` is a directory name or path under the model root —
  *  the persona's `live2d_model`, or an unsaved value from the editor. */
+type ResolvedModel = { url: string; resources: Live2DModelResources } | null
+const modelMemo = new Map<string, { at: number; value: Promise<ResolvedModel> }>()
+const MODEL_MEMO_MS = 30_000
+
 export async function live2dModel(
   id: string,
-): Promise<{ url: string; resources: Live2DModelResources } | null> {
-  const r = await restGet<{ url: string; resources: Live2DModelResources }>(
-    `/api/v1/live2d/model?id=${encodeURIComponent(id)}`,
-  )
-  // The route answers with a path so the client decides its own origin — the
-  // same document that serves it is the one the backend runs on.
-  return r === null ? null : { url: `${await getApiBaseUrl()}${r.url}`, resources: r.resources }
+  options: { resources?: boolean } = {},
+): Promise<ResolvedModel> {
+  const withResources = options.resources !== false
+  const key = `${id}|${withResources ? '1' : '0'}`
+  const now = Date.now()
+  const hit = modelMemo.get(key)
+  if (hit !== undefined && now - hit.at < MODEL_MEMO_MS) return await hit.value
+  const value = (async (): Promise<ResolvedModel> => {
+    const r = await restGet<{ url: string; resources?: Live2DModelResources }>(
+      `/api/v1/live2d/model?id=${encodeURIComponent(id)}${withResources ? '' : '&resources=0'}`,
+    )
+    // The route answers with a path so the client decides its own origin — the
+    // same document that serves it is the one the backend runs on.
+    return r === null
+      ? null
+      : { url: `${await getApiBaseUrl()}${r.url}`, resources: r.resources ?? { motions: [], expressions: [], parts: [] } }
+  })()
+  modelMemo.set(key, { at: now, value })
+  value.catch(() => { modelMemo.delete(key) })
+  return await value
+}
+
+
+/** The stage only needs the manifest URL; asking for the vocabulary costs an
+ *  extra manifest read on the first-paint path. */
+export async function live2dModelUrl(id: string): Promise<string | null> {
+  const resolved = await live2dModel(id, { resources: false })
+  if (resolved !== null) void fetch(resolved.url).catch(() => undefined)
+  return resolved?.url ?? null
+}
+
+
+/** Publish a motion/expression intent to the backend bus; the pet window is
+ *  the one executor, so no window-to-window IPC is involved. */
+export async function dispatchLive2D(payload: {
+  kind: 'motion' | 'expression'
+  name: string
+  index?: number
+  file?: string
+  mode?: 'replace' | 'stack'
+}): Promise<boolean> {
+  const base = await getApiBaseUrl()
+  try {
+    const res = await fetch(`${base}/api/v1/live2d/dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
 }

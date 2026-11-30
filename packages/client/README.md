@@ -22,7 +22,7 @@ English | [中文](README.zh.md)
 <a id="packages"></a>
 ## Packages
 
-Every package here is a library: none registers a `ctx` service, ships a composition row, or owns state. The domain has no `ctx` key of its own — the packages are consumed by the web application's vite build and by `apps/desktop`'s `tsdown` pass for the main process and the preload, not by the dsh tree.
+Most packages here are libraries — controls, stores, the conversation surface and the Live2D runtime. The client plugin packages (`ui-theme`, `theme-sync`, `client-plugins-hmr`, `ui-settings-*`, `ui-window-*`) declare `lucky.client` and register their contribution on the browser context the web app boots; the app's vite build reads those manifests into its composition. The domain is consumed by that vite build and by `apps/desktop`'s `tsdown` pass for the main process and the preload, not by the dsh tree.
 
 | Package | Role | ctx key |
 |---|---|---|
@@ -33,7 +33,12 @@ Every package here is a library: none registers a `ctx` service, ships a composi
 | [`ui-components/`](ui-components/README.md) | The composed widgets above the kit — the modal shell, the toast stack, the pet's action panel — and the curated icon index | — |
 | [`chat/`](chat/README.md) | The pet's conversation surface — the streamed bubble, the composer and its triggers, and the SSE turn client | — |
 | [`live2d-stage/`](live2d-stage/README.md) | The pet's Live2D runtime — the stage controller and the React binding that mounts it | — |
-| [`ui-settings/`](ui-settings/README.md) | The console — every settings panel behind one registry | — |
+| [`ui-settings/`](ui-settings/README.md) | The console's shared panel implementations and page registry | — |
+| [`ui-settings-*/`](ui-settings-general/README.md) | One console page per package, each declaring `lucky.client` and registering into `ctx.pages` | — |
+| [`ui-window/`](ui-window/README.md) | The window documents, shared frame, providers and console stylesheet | — |
+| [`ui-window-*/`](ui-window-pet/README.md) | One window per package, each declaring `lucky.client` and registering into `ctx.windows` | — |
+| [`theme-sync/`](theme-sync/README.md) | The theme preference's backend sync plugin | — |
+| [`client-plugins-hmr/`](client-plugins-hmr/README.md) | Installed-plugin hot reload | — |
 
 -----
 

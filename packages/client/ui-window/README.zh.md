@@ -1,0 +1,23 @@
+---
+description: "共享窗口框、对话框外壳、provider 和控制台样式；每个窗口插件持有自己的文档。"
+kind: "package-reference"
+---
+
+# @lucky/ui-window
+
+[English](README.md) | 中文
+
+## 概要
+
+`@lucky/ui-window` 持有共享窗口框、对话框外壳、provider 和控制台样式表。它是库，不是插件——每个窗口包（`@lucky/ui-window-pet`、`@lucky/ui-window-console`……）声明 `lucky.client`，持有自己的 React 文档，并依据 `ctx.windowName` 注册自己的窗口。窗口的重文档由插件惰性加载，因此一个文档只下载它实际挂载的窗口。
+
+## 使用
+
+窗口插件导入文档并注册：
+
+```tsx
+const Settings = lazy(() => import('@lucky/ui-window/console.js').then(m => ({ default: m.Settings })))
+ctx.windows.register('console', { render: () => <Suspense fallback={null}><Settings /></Suspense> })
+```
+
+`frame.js` 是已安装插件窗口得到的默认窗口框；`style-console.css` 和 `style-console-panels.css` 是控制台窗口随文档加载的全局样式。

@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings",
   "version": "0.1.0",
-  "description": "@lucky/ui-settings — the console: every settings panel (general, models, tools, memory, gateway, usage, personas, sessions) and its shared panel chrome",
+  "description": "@lucky/ui-settings \u2014 shared console registry, appearance, scoped-style and page helpers; each page plugin owns its panel",
   "type": "module",
   "files": [
     "src/**",
@@ -9,27 +9,12 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
-    "@deepseek-ai/dsh-token-meter": "catalog:",
-    "@deepseek-ai/dsh-util-crypto": "catalog:",
-    "@lucky/api-server": "workspace:*",
-    "@lucky/api-types": "workspace:*",
     "@lucky/client-runtime": "workspace:*",
-    "@lucky/contracts": "workspace:*",
-    "@lucky/live2d-stage": "workspace:*",
-    "@lucky/providers": "workspace:*",
-    "@lucky/session": "workspace:*",
-    "@lucky/settings": "workspace:*",
-    "@lucky/ui-components": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
-    "@lucky/ui-theme": "workspace:*",
-    "@tanstack/react-query": "^5.101.4",
-    "classnames": "^2.5.1",
     "diff2html": "^3.4.56",
     "echarts": "^6.1.0",
     "highlight.js": "^11.11.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
     "recharts": "^3.10.1"
   },
   "publishConfig": {
@@ -40,10 +25,6 @@
       "types": "./src/appearance.ts",
       "default": "./src/appearance.ts"
     },
-    "./general-panel.js": {
-      "types": "./src/general-panel.tsx",
-      "default": "./src/general-panel.tsx"
-    },
     "./panels.js": {
       "types": "./src/panels.tsx",
       "default": "./src/panels.tsx"
@@ -52,12 +33,20 @@
       "types": "./src/prefetch-vendors.ts",
       "default": "./src/prefetch-vendors.ts"
     },
-    "./sessions/diff-viewer.js": {
-      "types": "./src/sessions/diff-viewer.tsx",
-      "default": "./src/sessions/diff-viewer.tsx"
-    },
     "./dsh-theme.css": "./src/dsh-theme.css",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./scoped.js": {
+      "types": "./src/scoped.ts",
+      "default": "./src/scoped.ts"
+    },
+    "./color.js": {
+      "types": "./src/color.ts",
+      "default": "./src/color.ts"
+    },
+    "./tools/shared.js": {
+      "types": "./src/tools/shared.ts",
+      "default": "./src/tools/shared.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

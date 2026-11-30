@@ -4,7 +4,7 @@ import { useStores } from './context'
 import type { ChatAction } from './chat-store'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
-import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
+import { live2dModelUrl } from '@lucky/client-runtime/apis/live2d.js'
 import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
@@ -54,14 +54,19 @@ export function useInit() {
       try {
         const [list, current, models] = await Promise.all([listPersonas(), currentPersona(), listLive2dModels()])
         if (isCancelled()) return null
-        // personas:current returns null while the backend hasn't created the
-        // session dir yet (startup race) or the persona file is missing - guard
-        // both the hasModel lookup and set-current (whose action type is non-null).
-        const hasModel = current ? (await live2dModel(current.id)) !== null : false
-        if (isCancelled()) return null
+        // Paint the persona + stage first; the model probe below only feeds a
+        // status dot. Waiting for it here serialized the whole first frame on
+        // a second /model round-trip.
         dispatchPersonas({ type: 'set-list', list })
         dispatchPersonas({ type: 'set-models', models })
-        if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel })
+        if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel: false })
+        if (current) {
+          void live2dModelUrl(current.id).then((url) => {
+            if (!isCancelled()) dispatchPersonas({ type: 'set-has-model', hasModel: url !== null })
+          }).catch(() => {
+            if (!isCancelled()) dispatchPersonas({ type: 'set-has-model', hasModel: false })
+          })
+        }
         return current
       } finally {
         if (!silent && !isCancelled()) dispatchPersonas({ type: 'set-loading', loading: false })

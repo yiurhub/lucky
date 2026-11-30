@@ -32,12 +32,17 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
   const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  const updateChannel = env.LUCKY_DESKTOP_UPDATE_CHANNEL ?? 'nightly'
+  if (updateChannel !== 'nightly' && updateChannel !== 'stable') {
+    throw new Error('desktop package: LUCKY_DESKTOP_UPDATE_CHANNEL must be "nightly" or "stable"')
+  }
   return {
     appId: 'com.lucky.desktop',
     productName: 'Lucky',
     artifactName: 'lucky-${version}-${os}-${arch}.${ext}',
     electronVersion,
     asar: true,
+    extraMetadata: { luckyDesktopUpdateChannel: updateChannel },
     // App build output under files/; packaging artefacts + staging under the
     // target's build root. App art has one home — @lucky/assets — so no icon is
     // copied into this tree; every target names the file it wants.
@@ -89,6 +94,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
       forceCodeSigning: false,
     },
     nsis: {
+      include: join(import.meta.dirname, 'scripts', 'installer.nsh'),
       oneClick: false,
       allowToChangeInstallationDirectory: true,
       // electron-updater needs a differential target to ship a patch rather
@@ -112,7 +118,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     // release publishes to `nightly`, and `detectUpdateChannel` would rename it
     // to `latest` for a version electron-updater considers stable.
     detectUpdateChannel: false,
-    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: 'nightly' }],
+    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: updateChannel }],
     afterPack: async context => {
       // The staged trees were verified before packing; this checks what actually
       // landed in the app, so a mis-declared row cannot ship a backend that

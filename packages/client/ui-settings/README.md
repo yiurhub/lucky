@@ -1,5 +1,5 @@
 ---
-description: "The console: every settings panel — general, personas, memory, sessions, usage, tools, models, voice, gateway, backend, permissions, about — behind one nav shell."
+description: "The console's shared registry, appearance hook, scoped styles and page-facing helpers; each page plugin owns its panel."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-settings` is the console: twelve built-in panels the console window seats. `panels.tsx` registers each one into the console's `pages` extension registry (id, label, icon, render, order) and the window renders whichever is selected, each as its own lazily imported chunk; a panel is a directory or a file (`general/`, `providers/`, `tools/`, `sessions/`, `usage/`, `memory/`, `gateway/`, `tts/`) with its own CSS module. The same registry is a Lucky plugin's extension point: a plugin bundle registers a page (or shadows a built-in with `override`) and the nav picks it up with no build. `scoped.ts` is the piece that makes the stylesheets work: the panels keep the original stylesheets' class text verbatim and `makeScoped()` swaps only the module's own tokens for their hashed names at render time, so the stylesheets survived the directory move without being rewritten.
+`@lucky/ui-settings` holds the console's shared registry facade, appearance hook, scoped-style helper and page-facing utilities. Each page is its own client plugin package (`@lucky/ui-settings-general`, `-providers`, … `-plugins`, including the lucky-agent plugin manager) declaring `lucky.client`; the package owns its panel implementation and registers into `ctx.pages` (id, label, icon, render, prefetch, order). The shell renders whichever is selected, each as its own lazily imported chunk. `panels.tsx` keeps `HOME_PAGE`, the nav hooks, `renderPanel`/`navigateTo` and the hover prefetch (each page plugin supplies its own `prefetch`); the console's *shell* lives in `@lucky/ui-window-console`. The same registry is a third-party plugin's extension point: a bundle registers a page (or shadows a built-in with `override`) and the nav picks it up with no build. `scoped.ts` is the piece that makes the stylesheets work: the panels keep the original stylesheets' class text verbatim and `makeScoped()` swaps only the module's own tokens for their hashed names at render time.
 
 ## Table of Contents
 
@@ -36,7 +36,7 @@ const body = renderPanel(page, setPage);
 await prefetchConsoleVendors();         // warm the heavy editors before opening
 ```
 
-The named surface is small on purpose — the window imports the registry, the appearance hook and the vendor prefetcher, and every panel stays internal so one can be reorganised without touching a caller. The console's *shell* (the titlebar, the nav strip, the panel seat) is the window's, in `apps/web/src/pages/window/settings.tsx`; this package supplies what it seats.
+The named surface is small on purpose — the console shell imports the registry, the appearance hook and the vendor prefetcher, and every panel implementation stays internal so one can be reorganised without touching a caller. The console's *shell* (the titlebar, the nav strip, the panel seat) is `@lucky/ui-window/console.js`; this package supplies the panels the page plugins render and the registry they register into.
 
 ### When to choose it
 
@@ -44,10 +44,11 @@ Reach for it from the console window. It is not a component library: a panel is 
 
 ### What `@lucky/ui-settings` gives you
 
-- **`panels.js`** — the built-in page registrations into the `pages` registry, the `Page` type (a page id), `HOME_PAGE`, `useCapsuleItems()`, `renderPanel(page, navigate)` and `prefetchPanel(page)` for warming one panel's chunk before it is selected.
+- **`panels.js`** — the `Page` type (a page id), `HOME_PAGE`, the `pages` registry, `useCapsuleItems()`, `renderPanel(page, navigate)`, `navigateTo(page)` and `prefetchPanel(page)` for warming one panel's chunk before it is selected.
 - **`prefetch-vendors.js`** — `prefetchConsoleVendors()`: load the editor, chart and diff-viewer chunks before a panel that needs them opens, so the first open does not flash a skeleton.
 - **`appearance.js`** — `useAppearance()` and the nav-mode accessors: side or top nav, collapsed or not, persisted per window.
 - **`scoped.ts`** — `makeScoped(styles)`, the class-name scoper every panel renders through.
+- **`color.ts`** / **`tools/shared.js`** — the small cross-page helpers (theme-alpha tints, catalog-hit types, row timing) shared by more than one page.
 - **The panels** — `general/` (session, effort, workdir, hotkeys, voice model), `personas/`, `memory/` (with its force graph), `sessions/` (charts, diff viewer, occupancy), `usage/` (KPIs, heatmap, trend, tables), `tools/` (MCP, skills, the hub), `providers/` (catalogue, add/edit modals, usage scripts), `tts/` (the engines and the per-provider voice library behind them), `gateway/` (platforms, logs, metrics), `backend/`, `permissions/`, `about/`.
 
 ### Observable success and failures

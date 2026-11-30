@@ -52,7 +52,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 ### @lucky/util-core 提供什么
 
-- **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例，其记录携带 `scope: "<name>"`）、具名类型 `LuckyLogger`、绑定 scope 的唯一方式 `scoped(instance, name)`（pino 会拼接子绑定而不是替换，因此必须唯一）、供自持目标的进程复用的 pino 选项 `logOptions(level)`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`，以及只注册一次进程监听器的 `onceProcessOn(category, event, handler)`。
+- **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例，其记录携带 `scope: "<name>"`）、具名类型 `ScopedLogger`、绑定 scope 的唯一方式 `scoped(instance, name)`（pino 会拼接子绑定而不是替换，因此必须唯一）、供自持目标的进程复用的 pino 选项 `logOptions(level)`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`，以及只注册一次进程监听器的 `onceProcessOn(category, event, handler)`。
 - **注入扫描**（`scan.ts`）—— `hasInjectionPattern(content)`：固定模式清单；命中的字符串在写入时被拒，在读取时渲染为被拦截的占位内容。
 - **缓冲解码**（`bash/decode.ts`）—— `decodeBuffer(buf)`：UTF-8，当 UTF-8 解码产生替换字符时回退到 GBK。
 - **中止截止时间**（`abort.ts`）—— `withTimeout(signal, ms)`：把父信号与截止时间合成一个信号，外加一个 `cancel()`，以及 `TimeoutError`。
@@ -82,7 +82,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 汇总出口——日志器默认导出，随后是 logger、scan、abort、decode 与 token 模块 |
-| [`src/logger.ts`](src/logger.ts) | 日志器工厂、它的文件目标与轮转、`fileLogger`、`installProcessLog`、`onceProcessOn`、`LuckyLogger` |
+| [`src/logger.ts`](src/logger.ts) | 日志器工厂、它的文件目标与轮转、`fileLogger`、`installProcessLog`、`onceProcessOn`、`ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | 提示词注入模式清单与 `hasInjectionPattern` |
 | [`src/bash/decode.ts`](src/bash/decode.ts) | 带回退到 GBK 的 UTF-8 解码 |
 | [`src/abort.ts`](src/abort.ts) | `withTimeout` 与 `TimeoutError` |

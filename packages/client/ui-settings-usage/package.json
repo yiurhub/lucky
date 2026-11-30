@@ -1,0 +1,39 @@
+{
+  "name": "@lucky/ui-settings-usage",
+  "version": "0.1.0",
+  "description": "Console page plugin: 用量",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.tsx",
+      "default": "./src/client.tsx"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "console"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/api-types": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "@lucky/ui-settings": "workspace:*",
+    "@tanstack/react-query": "^5.101.4",
+    "react": "^18.3.1",
+    "recharts": "^3.10.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

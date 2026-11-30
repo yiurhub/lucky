@@ -1,4 +1,4 @@
-import { defineTool, ToolMeta, type LuckyTool } from '@lucky/tools'
+import { defineTool, ToolMeta, type ToolDecl } from '@lucky/tools'
 import type { StageController } from './stage-types.js'
 
 // The Live2D tools — one const per tool, each carrying its own declaration
@@ -159,7 +159,7 @@ export const play_motion = ToolMeta({ displayKeys: ['group'] })(
 
 /** Every Live2D tool, in declaration order. The host registers each one; this
  *  window's `client-tool:<name>` dispatcher looks the forwarded call up here. */
-export const LIVE2D_TOOLS: LuckyTool[] = [
+export const LIVE2D_TOOLS: ToolDecl[] = [
   live2d_expression,
   live2d_expression_stack_control,
   live2d_set_param,

@@ -1,0 +1,32 @@
+/** Pet menu: shared Live2D functions — motion/expression picker and the
+ *  expression-stack controls. Third-party Live2D features register into the
+ *  same ctx.petActions entry. */
+import type { Context } from '@deepseek-ai/cordis'
+import '@lucky/client-runtime/plugins/host.js'
+import { activeStage } from '@lucky/live2d-stage/stage.js'
+import { shell } from '@lucky/client-runtime/host.js'
+
+export const name = 'pet-menu:live2d'
+
+export function apply(ctx: Context): void {
+  ctx.effect(() => ctx.petActions.register('live2d:models', {
+    order: 30,
+    label: '动作 / 表情',
+    icon: 'sparkles',
+    run: (context) => { void shell?.flyout.open({ kind: 'models', state: { personaId: context.personaId } }) },
+  }))
+  ctx.effect(() => ctx.petActions.register('live2d:expr-restore', {
+    order: 31,
+    label: '撤销上一个叠加',
+    icon: 'undo',
+    visible: () => (activeStage?.getExpressionHistoryDepth() ?? 0) > 0,
+    run: () => { activeStage?.restoreLastExpressionStack() },
+  }))
+  ctx.effect(() => ctx.petActions.register('live2d:expr-reset', {
+    order: 32,
+    label: '重置叠加回默认',
+    icon: 'reset',
+    visible: () => (activeStage?.getStackedExpressionCount() ?? 0) > 0,
+    run: () => { activeStage?.resetExpressionStack() },
+  }))
+}

@@ -8,6 +8,9 @@
 /** Why installation preparation could not proceed. */
 export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-changed' | 'tasks-unavailable'
 
+/** The operator channels an installation can follow. */
+export type DesktopUpdateChannel = 'nightly' | 'stable'
+
 /** Desktop release update state rendered by desktop-owned UI. */
 export interface DesktopUpdateState {
   readonly phase:
@@ -20,6 +23,10 @@ export interface DesktopUpdateState {
     | 'ready'
     | 'error'
   readonly version?: string
+  /** Feed the coordinator follows. */
+  readonly channel?: DesktopUpdateChannel
+  /** Whether this installation carries a packaged update feed. */
+  readonly available?: boolean
   readonly message?: string
   /** Main-owned diagnostics without subprocess output or credentials. */
   readonly technicalDetails?: string

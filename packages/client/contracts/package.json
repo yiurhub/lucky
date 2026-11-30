@@ -15,7 +15,11 @@
       "types": "./src/**/*.ts",
       "default": "./lib/**/*.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./tray.js": {
+      "types": "./src/tray.ts",
+      "default": "./src/tray.ts"
+    }
   },
   "files": [
     "lib/**",

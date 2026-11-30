@@ -12,6 +12,10 @@ The application is `apps/web` — the pet window, the settings console, the ask/
 - Node `^22.19.0 || >=24.0.0`
 - pnpm
 
+## Plugin development docs
+
+The plugin development guide is a VitePress site embedded in the settings window under **插件开发** (directly above **插件**). Source lives in `docs/`; `pnpm build:docs` builds it into the web app, or `pnpm docs:dev` previews it at http://127.0.0.1:5174/.
+
 ## Quick start
 
 ```bash

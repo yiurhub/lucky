@@ -16,7 +16,11 @@
       "types": "./src/**/*.ts",
       "default": "./src/**/*.ts"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./plugins/slots.js": {
+      "types": "./src/plugins/slots.tsx",
+      "default": "./src/plugins/slots.tsx"
+    }
   },
   "files": [
     "src/**",

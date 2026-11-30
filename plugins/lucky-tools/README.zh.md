@@ -81,7 +81,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 ### 子插件注册了什么
 
-每个子插件只调用 `@lucky/tools/dsh.js` 的 `mountToolSet(ctx, { service, tools, label })`，别的什么都不做。那次调用会 `ctx.effect` 出一个 `ToolSet`，由它把每个 `LuckyTool` 适配成 dsh 的 `ToolDefinition`：`name` 与 `description` 原样通过，zod `schema` 转成 JSON Schema 作为 `parameters`，`output.schema` 保持开放并配一个把返回值渲染成单个文本块的 renderer，`execute` 带 `exec.signal` 调用 lucky 实现、并把调用方会话（`exec.agent.session.header.id`）作为 `configurable.sessionId` 转发，`presentCall` 读取该工具的 `toolMeta` 条目（先 `customLabel`，否则把 `displayKeys` 取到的值拼起来）给一张通用卡片起标题，卡片 kind 为：`bash` 是 `execute`、meta 声明 `mutates` 是 `edit`、只读是 `read`、其余是 `other`。会话转发在所有实体自己解析会话的地方都有意义 —— 它编辑的人设、它说话的音色；没有会话的调用则读到 lucky 的默认会话。
+每个子插件只调用 `@lucky/tools/dsh.js` 的 `mountToolSet(ctx, { service, tools, label })`，别的什么都不做。那次调用会 `ctx.effect` 出一个 `ToolSet`，由它把每个 `ToolDecl` 适配成 dsh 的 `ToolDefinition`：`name` 与 `description` 原样通过，zod `schema` 转成 JSON Schema 作为 `parameters`，`output.schema` 保持开放并配一个把返回值渲染成单个文本块的 renderer，`execute` 带 `exec.signal` 调用 lucky 实现、并把调用方会话（`exec.agent.session.header.id`）作为 `configurable.sessionId` 转发，`presentCall` 读取该工具的 `toolMeta` 条目（先 `customLabel`，否则把 `displayKeys` 取到的值拼起来）给一张通用卡片起标题，卡片 kind 为：`bash` 是 `execute`、meta 声明 `mutates` 是 `edit`、只读是 `read`、其余是 `other`。会话转发在所有实体自己解析会话的地方都有意义 —— 它编辑的人设、它说话的音色；没有会话的调用则读到 lucky 的默认会话。
 
 服务名是控制台够到的桥：`DECLARATION_SERVICES`（`api/routes/capability/tools.ts`）列出 `luckyLive2dTools`、`luckyToolMcp` 与 `luckyToolPersona`，一次设置开关会向它们各自推送 `sync()`。
 

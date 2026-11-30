@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/client-runtime` is everything a Lucky window needs that is not a component. The API clients wrap the backend's HTTP surface — plain `fetch` against the page's own origin, so the same call runs in a browser tab and in a desktop window; the stores hold the chat transcript, personas, UI preferences and health; the event bus carries the backend's pushed frames to whichever window cares; and the TTS queue, voice engine, hotkey parsing and error-text helpers sit alongside them. A window imports the subpath it needs — `@lucky/client-runtime/stores/index.js` for state, `@lucky/client-runtime/apis/index.js` for the common routes — and never reaches into another window's files.
+`@lucky/client-runtime` is everything a Lucky window needs that is not a component. The API clients wrap the backend's HTTP surface — plain `fetch` against the page's own origin, so the same call runs in a browser tab and in a desktop window; the stores hold the chat transcript, personas, UI preferences and health; the event bus carries the backend's pushed frames to whichever window cares; and the TTS queue, voice engine, hotkey parsing and error-text helpers sit alongside them. `plugins/host.ts` is the browser kernel every document boots: built-in window plugins and installed `lucky-agent` bundles activate on one cordis Context, and `plugins:changed` retracts and re-applies the installed fibers. A window imports the subpath it needs — `@lucky/client-runtime/stores/index.js` for state, `@lucky/client-runtime/apis/index.js` for the common routes — and never reaches into another window's files.
 
 ## Table of Contents
 
@@ -61,7 +61,7 @@ dsh browser half). `plugins/host.ts` loads every Lucky plugin bundle into the
 console, the pet window and every plugin-declared window before render:
 
 ```js
-window.__LuckyModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: 'my-plugin',
   factory: (require) => ({
     apply(ctx) {

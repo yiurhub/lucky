@@ -19,7 +19,7 @@ export interface ToolRunConfig {
 
 /** The implementation object a dsh tool plugin projects into `ctx.tools`:
  *  identity, the parameters in dsh's DSL, and the body. */
-export interface LuckyTool<P extends ParameterSchemaSpec = ParameterSchemaSpec> {
+export interface ToolDecl<P extends ParameterSchemaSpec = ParameterSchemaSpec> {
   name: string
   description: string
   /** The tool's parameters — dsh's `ParameterSchemaSpec`, written by the
@@ -33,7 +33,7 @@ export interface LuckyTool<P extends ParameterSchemaSpec = ParameterSchemaSpec> 
 export function defineTool<P extends ParameterSchemaSpec>(
   fn: (args: InferArgs<P>, config?: ToolRunConfig) => Promise<unknown>,
   opts: { name: string; description: string; parameters: P },
-): LuckyTool<P> {
+): ToolDecl<P> {
   return { ...opts, invoke: fn }
 }
 

@@ -1,5 +1,5 @@
 ---
-description: "The windows' theme: the dsh design-token stylesheet every window loads, and the runtime that flips body[data-ds-dark-theme] and mirrors the dsh page's token overrides."
+description: "The windows' theme: the dsh design-token stylesheet every window loads, the light/dark/system runtime behind ctx.theme, and the bridge that mirrors the dsh page's token overrides."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-theme` is two things that always ship together. `dsh-theme.css` is the stylesheet every window imports first: the dsh design tokens (prepended at build time by the web app's `lucky:dsh-token-sheets` plugin, because dsh ships them as strings inside its theme package rather than as CSS) followed by the map that projects the dsh semantic palette onto Lucky's legacy `--c-*` / `--ink-*` / `--mac-*` names. `theme.ts` is the runtime on top: it reads the window's mode preference, sets `body[data-ds-dark-theme]` the way dsh's own web UI does, and re-applies token overrides arriving from the dsh page so a community theme reaches every Lucky window.
+`@lucky/ui-theme` is three things that always ship together. `dsh-theme.css` is the stylesheet every window imports first: the dsh design tokens (prepended at build time by the web app's `lucky:dsh-token-sheets` plugin, because dsh ships them as strings inside its theme package rather than as CSS) followed by the map that projects the dsh semantic palette onto Lucky's legacy `--c-*` / `--ink-*` / `--mac-*` names. `theme.ts` is the document-wide runtime: one light/dark/system preference, resolved through `prefers-color-scheme`, projected onto `body[data-ds-dark-theme]` and `html[data-ds-theme-source]`, and kept in step across windows. `plugin.ts` is the Cordis face: a built-in client plugin that provides `ctx.theme` and owns those listeners for its fiber's lifetime. `/api/v1/theme` persists the preference and mirrors it into dsh's own `ui-theme` settings, so a change in either UI follows in the other.
 
 ## Table of Contents
 
@@ -26,13 +26,13 @@ English | [中文](README.zh.md)
 ## Use this package
 
 ```ts
-import { applyDshTheme, connectDshThemeBridge, useOptionalLuckyTheme } from '@lucky/ui-theme/theme.js';
+import { applyDshTheme, connectDshThemeBridge, useOptionalTheme } from '@lucky/ui-theme/theme.js';
 import '@lucky/ui-theme/dsh-theme.css';
 
 applyDshTheme();            // once per window, before first paint
 connectDshThemeBridge();    // subscribe to the token overrides the agents window samples
 
-const { mode, tokens } = useOptionalLuckyTheme();   // inside React, if the window needs them
+const { mode, tokens } = useOptionalTheme();   // inside React, if the window needs them
 ```
 
 The stylesheet import is not optional and not lazy: every component in `@lucky/ui-primitives` resolves `--dsw-*` variables, so a window that skips it renders unstyled rather than merely plain.
@@ -44,11 +44,12 @@ Every Lucky window loads it — pet, console, ask, approval, flyout, bubbles. Th
 ### What `@lucky/ui-theme` gives you
 
 - **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--c-*`, `--ink-*`, `--mac-*` and the typography/motion aliases.
-- **`applyDshTheme()`** — read the stored mode (`system` follows `prefers-color-scheme`), set or clear `body[data-ds-dark-theme]`, and set `color-scheme` so form controls follow.
+- **`applyDshTheme()`** — read the stored mode (`system` follows `prefers-color-scheme`), set or clear `body[data-ds-dark-theme]`, set `color-scheme` so form controls follow, and publish `html[data-ds-theme-source]` for Electron's native theme mirror.
 - **`applyTheme(mode)`** — the same, for an explicit mode rather than the stored one.
+- **`plugin.ts`** — the built-in client plugin behind `ctx.theme`: `get()`, `set(mode)`, `subscribe(fn)`. It starts the OS-preference and cross-window listeners as fiber effects; `@lucky/theme-sync` installs the backend read/write face.
 - **`connectDshThemeBridge()`** — subscribe to the overrides the main process relays from the dsh page and re-apply them inline on this window's `body`.
 - **`applyDshTokenOverrides(tokens)` / `clearDshTokenOverrides()`** — the apply/clear halves of that bridge, for a caller that already has the values.
-- **`useOptionalLuckyTheme()`** — the React face: the current mode and token record, without requiring a provider.
+- **`useOptionalTheme()`** — the React face: the current mode and token record, without requiring a provider.
 
 ### Observable success and failures
 

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用 `@lucky/tools` 把工具声明一次，让每棵树都读到同一份声明。它提供 `defineTool` —— 基于 zod schema 的工具体加身份信息，参数类型从 schema 推导 —— 以及客户端工具卡片读取的 `ToolMeta` 渲染提示旁表。它不含任何工具体、不做注册、不做执行、也不依赖 dsh：dsh 工具插件把 `LuckyTool` 投影成 dsh 的 `ToolDefinition` 并注册进 `ctx.tools`，后端把工具体留在 `*.tool.ts` 模块里，而 Live2D 舞台工具声明在 `@lucky/live2d`，因为它们的执行体跑在宠物窗口里。
+用 `@lucky/tools` 把工具声明一次，让每棵树都读到同一份声明。它提供 `defineTool` —— 基于 zod schema 的工具体加身份信息，参数类型从 schema 推导 —— 以及客户端工具卡片读取的 `ToolMeta` 渲染提示旁表。它不含任何工具体、不做注册、不做执行、也不依赖 dsh：dsh 工具插件把 `ToolDecl` 投影成 dsh 的 `ToolDefinition` 并注册进 `ctx.tools`，后端把工具体留在 `*.tool.ts` 模块里，而 Live2D 舞台工具声明在 `@lucky/live2d`，因为它们的执行体跑在宠物窗口里。
 
 ## 目录
 
@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### tools 给你什么
 
-- **一个工厂。** `defineTool(fn, opts)` 接收工具体与身份信息（`name`、`description`、一个 zod `schema`），返回 `LuckyTool<S>`，其 `invoke(args, config?)` 就是那个工具体；`args` 的类型是 `z.infer<S>`，所以工具体读字段时不需要再标注类型。
+- **一个工厂。** `defineTool(fn, opts)` 接收工具体与身份信息（`name`、`description`、一个 zod `schema`），返回 `ToolDecl<S>`，其 `invoke(args, config?)` 就是那个工具体；`args` 的类型是 `z.infer<S>`，所以工具体读字段时不需要再标注类型。
 - **一份调用配置。** `ToolRunConfig` 是工具体拿到的取消与绑定信息：`signal`（dsh 侧的注册总会传入 `exec.signal`）与 `configurable.sessionId`（仅当调用方绑定了会话时存在）。
 - **一张渲染提示表。** `ToolMeta` 既是接口也是装饰器：`defineTool(fn, opts, ToolMeta({ … }))` 或 `ToolMeta({ … })(defineTool(…))` 会把条目以工具自身的名字写进 `toolMeta`，并原样返回同一个工具对象。
 
@@ -68,7 +68,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 全部契约：`defineTool`、`LuckyTool`、`ToolRunConfig`、`ToolMeta` 接口与装饰器，以及 `toolMeta` 旁表 |
+| [`src/index.ts`](src/index.ts) | 全部契约：`defineTool`、`ToolDecl`、`ToolRunConfig`、`ToolMeta` 接口与装饰器，以及 `toolMeta` 旁表 |
 
 </details>
 

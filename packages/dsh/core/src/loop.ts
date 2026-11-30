@@ -26,7 +26,7 @@ import type { PermissionUpdateDestination } from '@lucky/permissions'
 import { getDshContext, isDshHostReady } from './host.js'
 import { textOfBlocks } from './read.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { isLuckyPick, markLuckyPick } from './selection-source.js'
+import { isSelfPick, markSelfPick } from './selection-source.js'
 
 const log = logger('dsh-loop')
 
@@ -512,7 +512,7 @@ function platformOwnsTurn(ctx: Context, sid: string): boolean {
  *  session, or a pick lucky itself just wrote, is left alone. Fire-and-forget:
  *  the mirror is a convenience, never a reason to fail the event dispatch. */
 function mirrorSelectionToBound(ctx: Context, sid: string, data: Record<string, unknown>): void {
-  if (isLuckyPick()) return
+  if (isSelfPick()) return
   const provider = typeof data.provider === 'string' ? data.provider : ''
   const model = typeof data.model === 'string' ? data.model : ''
   if (provider === '' || model === '') return
@@ -530,7 +530,7 @@ function mirrorSelectionToBound(ctx: Context, sid: string, data: Record<string, 
           reasoningEffort?: string
         }): Promise<unknown>
       }
-      await markLuckyPick(() => controller.selectModel({
+      await markSelfPick(() => controller.selectModel({
         sessionId: bound,
         provider,
         model,

@@ -22,7 +22,7 @@ kind: "package-group"
 <a id="packages"></a>
 ## Packages
 
-本域每个包都是库：没有一个注册 `ctx` 服务、提供组合行或持有状态，本域自身也没有 `ctx` 键 —— 这些包由 Web 应用的 vite 构建、以及 `apps/desktop` 面向主进程与 preload 的 `tsdown` 产物消费，而不是由 dsh 树消费。
+本域大多数包是库——控件、store、对话面与 Live2D 运行时。client 插件包（`ui-theme`、`theme-sync`、`client-plugins-hmr`、`ui-settings-*`、`ui-window-*`）声明 `lucky.client`，并在 Web 应用启动的浏览器 Context 上注册自己的贡献；应用的 vite 构建读取这些清单形成组合。本域由该 vite 构建、以及 `apps/desktop` 面向主进程与 preload 的 `tsdown` 产物消费，而不是由 dsh 树消费。
 
 | 包 | 作用 | ctx 键 |
 |---|---|---|
@@ -33,7 +33,12 @@ kind: "package-group"
 | [`ui-components/`](ui-components/README.md) | 套件之上的组合组件 —— 模态外壳、toast 栈、宠物的动作面板 —— 以及精选图标索引 | — |
 | [`chat/`](chat/README.md) | 宠物的对话面 —— 流式气泡、输入框及其触发，以及 SSE 回合客户端 | — |
 | [`live2d-stage/`](live2d-stage/README.md) | 宠物的 Live2D 运行时 —— stage 控制器与挂载它的 React 绑定 | — |
-| [`ui-settings/`](ui-settings/README.md) | 控制台 —— 全部设置面板共用一个注册表 | — |
+| [`ui-settings/`](ui-settings/README.md) | 控制台共享的面板实现与页面注册表 | — |
+| [`ui-settings-*/`](ui-settings-general/README.md) | 一页一个包，各自声明 `lucky.client` 并注册进 `ctx.pages` | — |
+| [`ui-window/`](ui-window/README.md) | 窗口文档、共享窗口框、provider 与控制台样式表 | — |
+| [`ui-window-*/`](ui-window-pet/README.md) | 一个窗口一个包，各自声明 `lucky.client` 并注册进 `ctx.windows` | — |
+| [`theme-sync/`](theme-sync/README.md) | 主题偏好后端同步插件 | — |
+| [`client-plugins-hmr/`](client-plugins-hmr/README.md) | 已安装插件热重载 | — |
 
 -----
 

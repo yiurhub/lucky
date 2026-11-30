@@ -841,7 +841,7 @@ export function stopSessionReset(): void {
 }
 
 /** Gateway ctx service — the backend API routes' access point. */
-export class LuckyGatewayService extends Service {
+export class GatewayService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'luckyGateway')
   }
@@ -1211,7 +1211,7 @@ async function resolveFeishuInstance(instanceId?: string): Promise<string | unde
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    new LuckyGatewayService(ctx)
+    new GatewayService(ctx)
     hostCtx = ctx
     // Park relay: dsh's approval and user-question waterfalls reach the chat
     // the bound session talks to (parks.ts) — a chat platform has no card.

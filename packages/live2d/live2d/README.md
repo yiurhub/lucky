@@ -35,7 +35,7 @@ Choose it when a host must expose the stage tools to a model, when the web app m
 
 ### What @lucky/live2d gives you
 
-- **`LIVE2D_TOOLS`.** Every stage tool in declaration order — `live2d_expression`, `live2d_expression_stack_control`, `live2d_set_param`, `play_motion` — as `LuckyTool` rows built by `defineTool` and wrapped in `ToolMeta` for the card hint (`displayKeys`).
+- **`LIVE2D_TOOLS`.** Every stage tool in declaration order — `live2d_expression`, `live2d_expression_stack_control`, `live2d_set_param`, `play_motion` — as `ToolDecl` rows built by `defineTool` and wrapped in `ToolMeta` for the card hint (`displayKeys`).
 - **The tool consts.** Each tool is also exported on its own, so a consumer can register or resolve one without walking the list. The declaration (name, description, argument schema) and the body live together in the const: there is no second place a tool is described.
 - **`attachStage(stage | null)`.** The module-local handle the bodies drive. `@lucky/live2d-stage` calls it with its controller when one mounts and with `null` when it unmounts; while it is null every body skips its stage call and returns the stub text.
 - **The stage type surface.** `StageController` — model load/unload, the lip-sync parameter, expressions and the expression stack, motion playback, parameter read/write/blip, part hit-testing, and the listings (motions, expressions, parts) the pickers render — and `RuntimeModel` (`Live2DModel<Cubism4InternalModel>`), the types the tools and the stage implementation are both written against.

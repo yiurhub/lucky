@@ -6,6 +6,7 @@ export * from './token.js'
 export {
   createSession,
   getSession,
+  listSessionsLight,
   isDeleted,
   getSessionCwd,
   setSessionCwd,
@@ -35,5 +36,5 @@ export {
   deriveFirstPrompt,
   getFirstUserPrompt,
 } from './messages.js'
-export { computeSessionStats, sessionReasoning } from './stats.js'
+export { computeSessionStats, sessionReasoning, sessionViews } from './stats.js'
 export { setActiveSession, getActiveSession, getActiveSessionId } from './active.js'

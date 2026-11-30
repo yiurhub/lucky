@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
+import { dispatch } from '@lucky/events'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { listModels, modelResources, readModelFile, resolveModel } from '@lucky/live2d/models.js'
@@ -49,6 +50,10 @@ app.get('/model', async (c) => {
   const manifest = await resolveModel(id)
   if (manifest === null) return c.json({ error: 'model not found' }, 404)
   const file = `/api/v1/live2d/files/${id}/${manifest}`
+  // The stage only needs the URL; the persona/action panels ask for the
+  // vocabulary. Skipping the manifest/DisplayInfo parse on the stage path
+  // removes one read + resolve from the first paint.
+  if (c.req.query('resources') === '0') return c.json({ url: file })
   return c.json({ url: file, resources: await modelResources(id) })
 })
 
@@ -70,6 +75,10 @@ app.get('/files/*', async (c) => {
     if (body === null) return c.notFound()
     return c.body(new Uint8Array(body), 200, {
       'Content-Type': MIME[extname(path).toLowerCase()] ?? 'application/octet-stream',
+      // Model files are content-addressed by their directory path and do not
+      // change while a stage is loading; let the renderer cache them across
+      // reopens instead of refetching textures and motions every mount.
+      'Cache-Control': 'public, max-age=31536000, immutable',
     })
   }
   return c.notFound()
@@ -102,6 +111,24 @@ app.put('/prompt', async (c) => {
     return c.json({ error: `提示词未保存：${errorMessage(e)}` }, 500)
   }
   return c.json({ ok: true, prompt: parsed.data.prompt })
+})
+
+/** Renderer → backend → every connected window. The pet executes the motion
+ *  or expression; the flyout only publishes intent, so this is a bus event
+ *  rather than a shell-to-shell relay. */
+const DispatchSchema = z.object({
+  kind: z.enum(['motion', 'expression']),
+  name: z.string().max(128),
+  index: z.number().int().nonnegative().optional(),
+  file: z.string().max(256).optional(),
+  mode: z.enum(['replace', 'stack']).optional(),
+})
+
+app.post('/dispatch', async (c) => {
+  const parsed = DispatchSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
+  dispatch('live2d:dispatch', parsed.data)
+  return c.json({ ok: true })
 })
 
 export default app

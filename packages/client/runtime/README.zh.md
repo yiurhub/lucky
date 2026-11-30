@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 HTTP 面 —— 对页面自身 origin 直接 `fetch`，因此同一个调用在浏览器标签页与桌面窗口里都成立；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores/index.js`，常用路由用 `@lucky/client-runtime/apis/index.js` —— 绝不伸手去够别的窗口的文件。
+`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 HTTP 面 —— 对页面自身 origin 直接 `fetch`，因此同一个调用在浏览器标签页与桌面窗口里都成立；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。`plugins/host.ts` 是每份文档都启动的浏览器内核：内置窗口插件与已安装的 `lucky-agent` bundle 在同一个 cordis Context 上激活，`plugins:changed` 会撤销并重新应用已安装插件的 fiber。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores/index.js`，常用路由用 `@lucky/client-runtime/apis/index.js` —— 绝不伸手去够别的窗口的文件。
 
 ## Table of Contents
 
@@ -60,7 +60,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 会在渲染前把每个 Lucky 插件 bundle 加载进控制台、宠物窗口和每个插件声明的窗口：
 
 ```js
-window.__LuckyModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: 'my-plugin',
   factory: (require) => ({
     apply(ctx) {

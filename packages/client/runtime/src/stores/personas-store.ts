@@ -15,6 +15,7 @@ export type PersonasAction =
   | { type: 'set-list'; list: Persona[] }
   | { type: 'set-models'; models: ModelInfo[] }
   | { type: 'set-current'; persona: Persona; hasModel: boolean }
+  | { type: 'set-has-model'; hasModel: boolean }
 
 export function personasReducer(state: PersonasState, action: PersonasAction): PersonasState {
   switch (action.type) {
@@ -26,6 +27,8 @@ export function personasReducer(state: PersonasState, action: PersonasAction): P
       return { ...state, models: action.models }
     case 'set-current':
       return { ...state, current: action.persona, hasModel: action.hasModel }
+    case 'set-has-model':
+      return { ...state, hasModel: action.hasModel }
     default:
       return state
   }

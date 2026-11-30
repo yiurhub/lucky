@@ -1,5 +1,5 @@
 ---
-description: "各窗口的主题：每个窗口都加载的 dsh 设计 token 样式表，以及翻转 body[data-ds-dark-theme]、镜像 dsh 页面 token 覆写的运行时。"
+description: "各窗口的主题：每个窗口都加载的 dsh 设计 token 样式表、ctx.theme 背后的亮/暗/跟随系统运行时，以及镜像 dsh 页面 token 覆写的桥。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-theme` 是两件始终一起交付的东西。`dsh-theme.css` 是每个窗口最先导入的样式表：dsh 设计 token（由 Web 应用的 `lucky:dsh-token-sheets` 插件在构建期前置，因为 dsh 把它们以字符串形式装在主题包里而非 CSS）后面跟着把 dsh 语义调色板投影到 Lucky 遗留 `--c-*` / `--ink-*` / `--mac-*` 名称上的映射。`theme.ts` 是其上的运行时：读取窗口的模式偏好，像 dsh 自己的 web UI 那样设置 `body[data-ds-dark-theme]`，并把从 dsh 页面到达的 token 覆写重新应用，使社区主题能触达每个 Lucky 窗口。
+`@lucky/ui-theme` 是三件始终一起交付的东西。`dsh-theme.css` 是每个窗口最先导入的样式表：dsh 设计 token（由 Web 应用的 `lucky:dsh-token-sheets` 插件在构建期前置，因为 dsh 把它们以字符串形式装在主题包里而非 CSS）后面跟着把 dsh 语义调色板投影到 Lucky 遗留 `--c-*` / `--ink-*` / `--mac-*` 名称上的映射。`theme.ts` 是文档级运行时：一个亮/暗/跟随系统偏好，经 `prefers-color-scheme` 解析，投影到 `body[data-ds-dark-theme]` 和 `html[data-ds-theme-source]`，并在各窗口间保持一致。`plugin.ts` 是 Cordis 面：内置 client 插件，提供 `ctx.theme` 并以自身 fiber 的生命周期持有监听器。`/api/v1/theme` 持久化偏好并镜像进 dsh 自己的 `ui-theme` 设置，任一侧切换另一侧都会跟随。
 
 ## Table of Contents
 
@@ -26,13 +26,13 @@ kind: "package-reference"
 ## Use this package
 
 ```ts
-import { applyDshTheme, connectDshThemeBridge, useOptionalLuckyTheme } from '@lucky/ui-theme/theme.js';
+import { applyDshTheme, connectDshThemeBridge, useOptionalTheme } from '@lucky/ui-theme/theme.js';
 import '@lucky/ui-theme/dsh-theme.css';
 
 applyDshTheme();            // 每个窗口一次，首屏之前
 connectDshThemeBridge();    // 订阅 agents 窗口采样到的 token 覆写
 
-const { mode, tokens } = useOptionalLuckyTheme();   // 窗口需要时，在 React 内使用
+const { mode, tokens } = useOptionalTheme();   // 窗口需要时，在 React 内使用
 ```
 
 样式表导入既不可选也不可懒加载：`@lucky/ui-primitives` 里每个组件都解析 `--dsw-*` 变量，跳过的窗口会渲染成无样式，而不只是朴素。
@@ -48,7 +48,7 @@ const { mode, tokens } = useOptionalLuckyTheme();   // 窗口需要时，在 Rea
 - **`applyTheme(mode)`** —— 同上，但用显式模式而非存储值。
 - **`connectDshThemeBridge()`** —— 订阅主进程从 dsh 页面转发来的覆写，并内联重新应用到本窗口的 `body`。
 - **`applyDshTokenOverrides(tokens)` / `clearDshTokenOverrides()`** —— 该桥的应用/清除两半，供已经拿到值的调用方使用。
-- **`useOptionalLuckyTheme()`** —— React 面：当前模式与 token 记录，无需 provider。
+- **`useOptionalTheme()`** —— React 面：当前模式与 token 记录，无需 provider。
 
 ### Observable success and failures
 

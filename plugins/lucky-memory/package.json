@@ -23,6 +23,7 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
     "@lucky/memory": "workspace:*",
+    "@lucky/persona": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "isLuckyPlugin": true,

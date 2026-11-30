@@ -1,0 +1,41 @@
+{
+  "name": "@lucky/ui-window-pet",
+  "version": "0.1.0",
+  "description": "Pet window plugin",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.tsx",
+      "default": "./src/client.tsx"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        ""
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-util-crypto": "catalog:",
+    "@lucky/chat": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/live2d": "workspace:*",
+    "@lucky/live2d-stage": "workspace:*",
+    "@lucky/ui-components": "workspace:*",
+    "@lucky/ui-window": "workspace:*",
+    "react": "^18.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

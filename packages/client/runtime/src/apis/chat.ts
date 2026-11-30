@@ -1,9 +1,7 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 import type { AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes'
 import { friendlyErrorMessage, getApiBaseUrl, getSessionId } from './base'
-import { shell } from '../host.js'
 
 /**
  * One chat turn over SSE. `resume` continues a paused turn after the
@@ -70,18 +68,6 @@ export async function askSideQuestion(question: string, scratchSessionId: string
   return body.response ?? ''
 }
 
-/** Forward one mirror event to the agents window via main (pet → agents,
- *  display-only, one-way). No-op when the preload bridge is absent, and main
- *  drops it when no agents window is open — so in pet-only mode this is a
- *  cheap no-op on every chunk. */
-function forwardMirror(sessionId: string, event: unknown): void {
-  try {
-    shell?.chat.forwardChunk(sessionId, event)
-  } catch {
-    /* bridge absent — pet-only mode, mirror is a no-op */
-  }
-}
-
 export async function streamChat(
   req: ChatRequest,
   onToken: (t: string) => void,
@@ -90,12 +76,6 @@ export async function streamChat(
 ): Promise<void> {
   const base = await getApiBaseUrl()
   const sid = req.sessionId ?? (await getSessionId())
-  // Mirror this turn into the agents window. The user bubble is forwarded
-  // first (so the mirror shows the prompt above the reply), then each raw SSE
-  // chunk in arrival order, then a terminal end/error event. The raw chunk is
-  // the same object the backend emits on /api/v1/chat, so the agents side
-  // re-runs its own dispatch (dispatchAgentChunk) — zero shape translation.
-  if (req.message && !req.resume) forwardMirror(sid, { userMessage: req.message })
   const body: Record<string, unknown> = {
     sessionId: sid,
     message: req.message ?? '',
@@ -121,7 +101,6 @@ export async function streamChat(
             data?: unknown
             error?: unknown
           }
-          forwardMirror(sid, { chunk: obj })
           if (obj.type === 'error') {
             const d = obj.data as { content?: string } | undefined
             const friendly = friendlyErrorMessage({ message: d?.content ?? 'error' })
@@ -145,9 +124,7 @@ export async function streamChat(
         throw e
       },
     })
-    forwardMirror(sid, { end: true })
   } catch (e) {
-    forwardMirror(sid, { error: e instanceof Error ? errorMessage(e) : String(e) })
     throw e
   }
 }

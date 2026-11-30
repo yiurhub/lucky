@@ -1,18 +1,16 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, Menu, globalShortcut, session, shell } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import type {
   Settings,
-  MessageCursorPage,
-  BackendEnvelope,
 } from '@lucky/contracts/types.js'
-import type { ProviderMeta } from '@lucky/settings'
 import type { ClientPluginManifest } from '@lucky/contracts/client-plugins.js'
+import type { TrayMenuItem } from '@lucky/contracts/tray.js'
 import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
-import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol } from './web-document.js'
+import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol, setRemoteBaseUrl } from './web-document.js'
 import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, recompose, keepTopmost } from './window-control.js'
 import {
   registerWindow,
@@ -31,7 +29,18 @@ import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
 import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
 import { startBundledBackend, stopBundledBackend, backendHost } from './backend.js'
-import { autoUpdateAvailable, installPreparedUpdate, preparedUpdateVersion, startAutoUpdate } from './update.js'
+import { DesktopQuitConfirmation } from './quit-confirmation.js'
+import { isInstallerOwnsQuit, isSessionEnding, markSessionEnding } from './quit-state.js'
+import {
+  autoUpdateAvailable,
+  checkForUpdates,
+  downloadUpdate,
+  getUpdateChannel,
+  getUpdateState,
+  installUpdate,
+  setUpdateChannel,
+  startAutoUpdate,
+} from './update.js'
 import {
   startVoice,
   feedVoice,
@@ -90,6 +99,12 @@ let mainWindow: BrowserWindow | null = null
 /** Auto-update loop, armed only in a packaged run. */
 let stopAutoUpdate: (() => void) | null = null
 let settings: Settings = loadSettings()
+// A remote install loads the web application from its configured origin and
+// never spawns the local backend; the shell itself is the only local part.
+if (settings.remoteBaseUrl) {
+  settings = { ...settings, apiBaseUrl: settings.remoteBaseUrl }
+  setRemoteBaseUrl(settings.remoteBaseUrl)
+}
 // Per-window drag target keyed by BrowserWindow.id — frozen at drag start
 // (position + size) so we never read getSize() back during moves. Reading
 // it back on every mousemove is what feeds the Windows DPI rounding drift
@@ -468,8 +483,16 @@ function registerIpc(): void {
   // untyped, so the wrapper takes them erased (`never[]` accepts any
   // signature) and re-asserts only at the call.
   const h = (ch: string, fn: (...args: never[]) => unknown) => {
-    ipcMain.handle(ch, async (_e, ...args: unknown[]) => {
+    ipcMain.handle(ch, async (event, ...args: unknown[]) => {
       try {
+        // The shell exposes these to its own documents only; a foreign page
+        // (the dsh agents view or a navigated window) must not drive native
+        // capability just because it shares the default session.
+        const url = event.senderFrame.url || event.sender.getURL()
+        if (!ownsDocument(url)) {
+          log.warn(`IPC ${ch} rejected sender: ${url}`)
+          return
+        }
         return await fn(...(args as never[]))
       } catch (err) {
         log.error(`IPC ${ch} -> throw: ${errorMessage(err)}`)
@@ -479,6 +502,15 @@ function registerIpc(): void {
   }
 
   h('settings:get', () => settings)
+
+  // Desktop updates — the console's settings row drives dsh's explicit
+  // check → download → install lifecycle. Automatic checks never download.
+  h('updates:status', () => getUpdateState())
+  h('updates:check', () => checkForUpdates())
+  h('updates:download', (version: string) => downloadUpdate(version))
+  h('updates:install', (version: string) => installUpdate(version))
+  h('updates:channel:get', () => getUpdateChannel())
+  h('updates:channel:set', (next: string) => setUpdateChannel(next === 'stable' ? 'stable' : 'nightly'))
 
   // Build info — version + platform + electron + node. Read from
   // package.json once at startup; the renderer uses this for the About
@@ -567,327 +599,6 @@ function registerIpc(): void {
 
   // Persist the persona's avatar image — the renderer's Live2D head
   // close-up, captured from the persona editor preview canvas.
-
-  // Backend HTTP calls — main forwards IPCs from the settings window's
-  // Sessions/Backend/Tools panels to the lucky HTTP API at apiBaseUrl.
-  // Read paths fall through to null on failure (renderer's EmptyState
-  // catches it). Write paths return a discriminated BackendResult so the
-  // caller can surface the backend's actual error field (a generic
-  // "后端不可达" used to fire for valid 400s too).
-  type BackendResult<T> = BackendEnvelope<T>
-
-  /** Backstop for every backend call — the backend's own bounds (MCP probe
-   *  15s, connect settle 30s) are the real limits; this guarantees a request
-   *  that never answers can't hold a renderer-side lock (or a panel spinner)
-   *  forever. */
-  const BACKEND_TIMEOUT_MS = 60_000
-
-  /** Timeout-aware error text for the fetch-layer catch below. */
-  function fetchFailMsg(e: unknown): string {
-    const err = e as Error
-    return err.name === 'TimeoutError' ? `后端超过 ${BACKEND_TIMEOUT_MS / 1000}s 未响应` : errorMessage(err)
-  }
-
-  async function backendGet<T>(path: string): Promise<T | null> {
-    try {
-      const res = await fetch(`${settings.apiBaseUrl}${path}`, { signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) })
-      if (!res.ok) return null
-      return (await res.json()) as T
-    } catch (e) {
-      log.error(`backend GET ${path} failed: ${fetchFailMsg(e)}`)
-      return null
-    }
-  }
-
-  async function backendPost<T>(path: string, body: unknown): Promise<BackendResult<T>> {
-    let res: Response
-    try {
-      res = await fetch(`${settings.apiBaseUrl}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-      })
-    } catch (e) {
-      const msg = fetchFailMsg(e)
-      log.error(`backend POST ${path} failed: ${msg}`)
-      return { ok: false, status: 0, error: msg }
-    }
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; needsAuth?: unknown }
-      return {
-        ok: false,
-        status: res.status,
-        error: typeof errBody.error === 'string' ? errBody.error : `HTTP ${res.status}`,
-        // Probe verdicts ride the error body (401/403 = alive but unauthenticated)
-        // — surfaced so callers can distinguish them from real failures.
-        needsAuth: typeof errBody.needsAuth === 'boolean' ? errBody.needsAuth : undefined,
-      }
-    }
-    return { ok: true, data: (await res.json()) as T }
-  }
-  async function backendPut<T>(path: string, body: unknown): Promise<BackendResult<T>> {
-    let res: Response
-    try {
-      res = await fetch(`${settings.apiBaseUrl}${path}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-      })
-    } catch (e) {
-      const msg = fetchFailMsg(e)
-      log.error(`backend PUT ${path} failed: ${msg}`)
-      return { ok: false, status: 0, error: msg }
-    }
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; needsAuth?: unknown }
-      return {
-        ok: false,
-        status: res.status,
-        error: typeof errBody.error === 'string' ? errBody.error : `HTTP ${res.status}`,
-        // Probe verdicts ride the error body (401/403 = alive but unauthenticated)
-        // — surfaced so callers can distinguish them from real failures.
-        needsAuth: typeof errBody.needsAuth === 'boolean' ? errBody.needsAuth : undefined,
-      }
-    }
-    return { ok: true, data: (await res.json()) as T }
-  }
-
-  // Persona-only rebind — updates the session's persona without changing
-  // the active session. The flyout calls this so picking a character
-  // doesn't kick the user into a different conversation thread.
-  // Cursor-paged transcript window (MessageCursorPage parity) — the
-  // SessionDetail modal + conversation page page backward through a
-  // 1000+ message history instead of mounting it all at once.
-  h(
-    'sessions:messages',
-    (params: {
-      id: string
-      limit?: number
-      before?: string
-      anchorMessageId?: string
-      contentMode?: 'compact' | 'full'
-    }) => {
-      const qs = new URLSearchParams()
-      if (params.limit !== undefined) qs.set('limit', String(params.limit))
-      if (params.before) qs.set('before', params.before)
-      if (params.anchorMessageId) qs.set('anchor_message_id', params.anchorMessageId)
-      if (params.contentMode) qs.set('content_mode', params.contentMode)
-      const q = qs.toString()
-      return backendGet<MessageCursorPage>(`/api/v1/sessions/${params.id}/messages${q ? `?${q}` : ''}`)
-    },
-  )
-
-
-  // TTS engine registry — the renderer reads the wired-up engines + active
-  // defaults.tts.primary. Backend derives from loadConfig(); we proxy.
-  // Create a TTS engine — appends a TTS model to a provider and optionally
-  // makes it active. Surfaces the Zod / 4xx message as-is so the modal can
-  // show it without a translation layer.
-  h(
-    'tts:create-engine',
-    (body: { providerId: string; modelId: string; displayName: string; url: string; setActive?: boolean }) =>
-      backendPost<
-        | {
-          ok: boolean
-          engineId: string
-          active: string
-          engines: { id: string; displayName: string; providerId: string; modelId: string }[]
-        }
-        | { error: string }
-      >('/api/v1/tts/engines', body),
-  )
-  // Patch an engine's displayName + url. `setActive` also moves
-  // defaults.tts.primary. Backend returns the refreshed row + full list +
-  // new active id so the renderer can replace list state in one IPC call.
-  h(
-    'tts:update-engine',
-    (providerId: string, modelId: string, body: { displayName: string; url: string; setActive?: boolean }) =>
-      backendPut<
-        | {
-          ok: true
-          engine: { id: string; displayName: string; providerId: string; modelId: string; url?: string }
-          engines: { id: string; displayName: string; providerId: string; modelId: string; url?: string }[]
-          active: string
-        }
-        | { error: string }
-      >(`/api/v1/tts/engines/${encodeURIComponent(providerId)}/${encodeURIComponent(modelId)}`, body),
-  )
-  // Delete an engine — backend may roll defaults.tts.primary to the next
-  // remaining engine; returned `engines` reflects post-delete state.
-
-  // Providers — effective list + catalog browse + CRUD over ~/.lucky/providers.json.
-  // List returns the merged view (config.json seed + local).
-  // Deep preview of one catalog provider (+ optional pinned model) — the
-  // hub detail view's data. `source` picks the catalog source (defaults to
-  // models.dev on the backend).
-  h(
-    'providers:add',
-    (
-      name: string,
-      body: {
-        baseUrl: string
-        apiKey: string
-        api: string
-        displayName?: string
-        icon?: string
-        meta?: ProviderMeta
-        models: {
-          id: string
-          name: string
-          input: ('text' | 'tts')[]
-          cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
-          contextWindow?: number
-          maxTokens?: number
-          url?: string
-        }[]
-      },
-    ) =>
-      backendPost<{ ok: true; provider: unknown } | { error: string }>(
-        `/api/v1/providers?name=${encodeURIComponent(name)}`,
-        body,
-      ),
-  )
-  h(
-    'providers:update',
-    (
-      name: string,
-      body: {
-        baseUrl: string
-        apiKey: string
-        api: string
-        displayName?: string
-        icon?: string
-        meta?: ProviderMeta
-        models: {
-          id: string
-          name: string
-          input: ('text' | 'tts')[]
-          cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
-          contextWindow?: number
-          maxTokens?: number
-          url?: string
-        }[]
-      },
-    ) =>
-      backendPut<{ ok: true; provider: unknown } | { error: string }>(
-        `/api/v1/providers/${encodeURIComponent(name)}`,
-        body,
-      ),
-  )
-  // Per-provider usage query + configuration. The envelope is returned whole so
-  // the row shows the backend's own message: a query the provider answered is a
-  // 200 even when `success` is false, and only transport failures are non-2xx.
-
-
-  // Toggle a skill's enabled state. Persisted in the skill's own SKILL.md
-  // frontmatter (dsh's `disable-model-invocation`) by the backend; the route
-  // emits skill:enabled-changed so other open settings windows refresh.
-  // Idempotent.
-  // SkillDetailModal reads the full InstalledSkill (body, parsed
-  // frontmatter, install path, timestamp) here. Returns 404 on unknown names.
-  // Effective skill install sources (enabled built-ins + custom). Powers the
-  // search-results badge row + the manage-sources modal's skill section.
-  // Pre-install preview — the hub skill's files + parsed SKILL.md, no disk
-  // writes. Passes the hit's registryId so the right source adapter resolves.
-
-  // Toggle a MCP server's enabled state. Disabled = the backend disconnects
-  // the stdio process and drops its tools from the live pool. The route
-  // emits mcp:enabled-changed so other open settings windows refresh.
-  // Config-sourced servers (config.json mcpServers) are 403.
-  // Force the backend to re-probe every MCP server and refresh the
-  // in-memory status cache. Slow path; only call when the user explicitly
-  // asks (the panel auto-triggers this once on first mount and after add/remove).
-
-  // Usage — aggregate time-series + heatmap for the 用量 panel. Optional
-  // `session` scopes the aggregation to one session's checkpoint data;
-  // per-day / 7×24 buckets are computed on the backend so the renderer only draws.
-  h(
-    'usage:requestLogs',
-    (body?: {
-      page?: number
-      pageSize?: number
-      startDate?: number
-      endDate?: number
-      statusCode?: number
-      session?: string
-    }) => {
-      const params = new URLSearchParams()
-      if (body?.page != null) params.set('page', String(body.page))
-      if (body?.pageSize != null) params.set('pageSize', String(body.pageSize))
-      if (body?.startDate != null) params.set('startDate', String(body.startDate))
-      if (body?.endDate != null) params.set('endDate', String(body.endDate))
-      if (body?.statusCode != null) params.set('statusCode', String(body.statusCode))
-      if (body?.session != null) params.set('session', body.session)
-      const qs = params.toString()
-      return backendGet<unknown>(`/api/v1/usage/request-logs${qs ? `?${qs}` : ''}`)
-    },
-  )
-  h(
-    'mcp:add',
-    (
-      body:
-        | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' },
-    ) =>
-      backendPost<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>('/api/v1/mcp', body),
-  )
-  h(
-    'mcp:update',
-    (
-      id: string,
-      body:
-        | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' },
-    ) =>
-      backendPut<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>(
-        `/api/v1/mcp/${id}`,
-        body,
-      ),
-  )
-  // Start the backend's OAuth flow for a parked server. The flow waits on a
-  // browser callback for minutes, so the backend answers 202 right away — the
-  // panel re-reads the list until the server stops reporting needsAuth.
-  // Reachability probe for an unsaved remote endpoint (standalone
-  // pre-flight; the add modal verifies inside the save handshake).
-  // Reachability probe for an unsaved remote endpoint. Own fetch instead of
-  // backendPost: the probe verdict (ok/error/needsAuth) IS the payload — the
-  // BackendResult envelope would flatten it and drop the needsAuth class,
-  // and the route answers 502 exactly when the verdict is interesting.
-  // Registry search for MCP — aggregates the official MCP registry (plus any
-  // custom mcp sources). Each hit carries a resolved `spec` so the frontend
-  // installs it with one tap by calling mcp:add. The first search warms a
-  // process-lifetime index on the backend; subsequent searches are instant.
-  // Effective MCP install sources, for the badge row + manage modal.
-  // Pre-install preview — registry entry detail (or built-in catalog row)
-  // with the resolved spec, no writes. Install still goes through mcp:add.
-
-  // Unified source management — reads/writes user overrides in
-  // ~/.lucky/registries.json. One surface lists + toggles built-ins and
-  // adds/removes custom sources across both skill and mcp kinds; the per-kind
-  // /sources endpoints above derive from the same file.
-  // Adapter-catalog-aware read — returns the raw envelope (sources + adapters)
-  // so the caller can tell "backend down" from "no sources".
-
-  // ── Agents IPC ── proxies to backend /api/v1/agents. The renderer
-  //    talks to main (single boundary), main talks to the backend.
-  //    Lets the settings window CRUD agents and route @mentions without
-  //    the renderer needing direct network access (CSP friendly).
-  h(
-    'agents:create',
-    async (body: { name: string; description?: string; persona?: string; model?: string; parentName?: string }) =>
-      backendPost<{ ok: true; name: string }>('/api/v1/agents', body),
-  )
-  h(
-    'agents:sendMessage',
-    async (name: string, body: { prompt: string; mode?: 'default' | 'plan' | 'accept-edits' | 'bypass-permissions' }) =>
-      backendPost<{ ok: boolean; agent: string; text: string }>(
-        `/api/v1/agents/${encodeURIComponent(name)}/messages`,
-        body,
-      ),
-  )
-
 
   // ── Pet window lifecycle ── each agent can have its own pet window
   //    on the desktop. The "main" agent always has one (created on app
@@ -1001,31 +712,17 @@ function registerIpc(): void {
     }
   })
 
-  // ── Cross-window chat mirror (pet → agents) ────────────────────
-  // The pet window is the sole legitimate subscriber for its turn (it owns
-  // the POST /api/v1/chat stream). It forwards each streamed event here so
-  // the agents window can display the same turn live in whichever row matches
-  // the pet's active session — without a second backend run (the SSE route is
-  // strictly per-request, so two subscribers would double-charge the turn).
-  // Fire-and-forget `send` (no ack); unicast to the agents
-  // window only and drop silently when it isn't open — the agents window
-  // reloads the full turn from history next time it opens the session.
-  ipcMain.on('chat:forward-chunk', (e, payload?: { sessionId: string; event: unknown }) => {
-    if (!payload || typeof payload.sessionId !== 'string') return
-    // Bidirectional display mirror: whichever window owns a turn forwards its
-    // frames; main relays to every OTHER window (agents window + pet windows)
-    // so the same turn paints everywhere without a second backend run. The
-    // sender is excluded so a window never receives its own frames back.
-    const sender = e.sender
-    const agents = getWindow('agents')
-    if (agents && !agents.isDestroyed() && agents.webContents !== sender) {
-      agents.webContents.send('chat:mirror-chunk', payload)
-    }
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents !== sender) {
-      mainWindow.webContents.send('chat:mirror-chunk', payload)
+  // ── Native theme mirror ─────────────────────────────────────────
+  // The renderer's theme presenter publishes its preference on
+  // html[data-ds-theme-source]; native chrome (title bars, dialogs) follows
+  // it instead of the OS while the user pinned light or dark.
+  ipcMain.on('theme:set', (_e, value: unknown) => {
+    if (value === 'light' || value === 'dark' || value === 'system') {
+      nativeTheme.themeSource = value
     }
   })
 
+  // ── Cross-window chat mirror (pet → agents) ────────────────────
   // ── Bubble overlay bridge ───────────────────────────────────────
   // The pet window is the source of truth for chat — it pushes the
   // render-ready bubble list + head anchor, main forwards to the overlay.
@@ -1112,15 +809,11 @@ function registerIpc(): void {
     return true
   })
 
-  // Flyouts / ask / approval windows don't own the StageController
-  // (it lives in the pet window). Let them ask main to broadcast a
-  // playMotion / setExpression to every renderer; the pet window's
-  // activeStage consumer picks it up and fires the action.
-  // Global hotkey registration (VTube Studio parity) — the renderer
-  // pushes the active global-scope bindings on every settings change;
-  // main unregisters the previous set then registers the new one via
-  // Electron's `globalShortcut`. Each fire routes through the pet
-  // window so the model reacts identically to window-scoped binds.
+  // Global hotkey registration (VTube Studio parity) — the renderer pushes
+  // the active global-scope bindings on every settings change; main
+  // unregisters the previous set then registers the new one via Electron's
+  // `globalShortcut`. Each fire posts the action to the backend bus; the pet
+  // window owns the StageController and executes it.
   let registeredHotkeys = new Map<string, boolean>()
   ipcMain.handle('live2d:hotkeys:register', (_e, raw: unknown) => {
     for (const k of registeredHotkeys.keys()) {
@@ -1132,20 +825,18 @@ function registerIpc(): void {
     }
     registeredHotkeys = new Map()
     if (!Array.isArray(raw)) return
-    const petWin = (): BrowserWindow | null => {
-      for (const w of BrowserWindow.getAllWindows()) {
-        if (!w.isDestroyed() && (w.title === 'Lucky Live2D' || w.title.startsWith('Lucky · @'))) return w
-      }
-      return null
-    }
     for (const b of raw) {
       const key = (b as { key?: unknown }).key
       if (typeof key !== 'string' || !key) continue
       try {
         const ok = globalShortcut.register(key, () => {
-          const win = petWin()
-          if (!win || win.isDestroyed()) return
-          win.webContents.send('live2d:dispatch', b)
+          const action = (b as { action?: Record<string, unknown> }).action
+          if (!action) return
+          void fetch(`${settings.apiBaseUrl}/api/v1/live2d/dispatch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(action),
+          }).catch((err: unknown) => { log.warn(`live2d hotkey dispatch failed: ${errorMessage(err)}`) })
         })
         if (ok) registeredHotkeys.set(key, true)
       } catch {
@@ -1153,63 +844,7 @@ function registerIpc(): void {
       }
     }
   })
-  ipcMain.handle('live2d:dispatch', (_e, payload: unknown) => {
-    const p = payload as {
-      kind?: string
-      name?: string
-      index?: number
-      file?: string
-      mode?: 'replace' | 'stack'
-    } | null
-    if (!p || typeof p.kind !== 'string') return false
-    const safe = (typeof p.name === 'string' ? p.name : '').slice(0, 128)
-    const safePayload: { kind: string; name: string; index?: number; file?: string; mode?: 'replace' | 'stack' } = {
-      kind: p.kind,
-      name: safe,
-    }
-    if (p.kind !== 'motion' && !safe) return false
-    if (Number.isInteger(p.index) && (p.index as number) >= 0) safePayload.index = p.index
-    if (typeof p.file === 'string' && p.file.length > 0) safePayload.file = p.file.slice(0, 256)
-    if (p.mode === 'stack' || p.mode === 'replace') safePayload.mode = p.mode
-    for (const w of BrowserWindow.getAllWindows()) {
-      if (!w.isDestroyed()) w.webContents.send('live2d:dispatch', safePayload)
-    }
-    return true
-  })
-  // Push live model vocabulary to every window. The pet renderer calls
-  // this whenever the loaded model changes; any open flyout listens on
-  // `live2d:model-info` and re-renders. This avoids the race where the
-  // action panel snapshots an empty list because the model hadn't
-  // finished loading when the flyout was opened.
-  ipcMain.on('live2d:publish-model', (e, payload: unknown) => {
-    const p = payload as { motions?: unknown; expressions?: unknown; parts?: unknown } | null
-    if (!p) return
-    const motions = Array.isArray(p.motions)
-      ? (p.motions as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 256)
-      : []
-    const expressions = Array.isArray(p.expressions)
-      ? (p.expressions as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 512)
-      : []
-    const parts = Array.isArray(p.parts) ? p.parts : []
-    for (const w of BrowserWindow.getAllWindows()) {
-      if (!w.isDestroyed() && w.webContents.id !== e.sender.id) {
-        w.webContents.send('live2d:model-info', { motions, expressions, parts })
-      }
-    }
-  })
-  // Flyout requests fresh data — every window that publishes model
-  // info must answer. Pet window is the only owner; ask it via a
-  // targeted request so a freshly-opened flyout doesn't have to wait
-  // for the next persona switch to get its first paint.
-  ipcMain.on('live2d:request-model-info', (e) => {
-    const sender = e.sender
-    for (const w of BrowserWindow.getAllWindows()) {
-      if (!w.isDestroyed() && w.webContents.id !== sender.id) {
-        // Pet renderer hears the request and re-publishes.
-        w.webContents.send('live2d:request-model-info')
-      }
-    }
-  })
+
 }
 
 if (process.env.ELECTRON_RENDERER_URL) {
@@ -1253,6 +888,8 @@ app
   .whenReady()
   .then(async () => {
     log.info('whenReady entered')
+    // An OS session end cannot wait for a dialog; dsh answers it as a force quit.
+    if (process.platform !== 'win32') powerMonitor.on('shutdown', markSessionEnding)
 
     // ── Content-Security-Policy ─────────────────────────────────────
     // Lucky's own documents only: every window shares the default session, and
@@ -1283,15 +920,27 @@ app
       "frame-src 'self'",
     ].join('; ')
 
+    // The VitePress guide is a static, first-party document but ships inline
+    // theme/site-data scripts; relax only its inline-script rule.
+    const docsCsp = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: https:",
+      "font-src 'self' data:",
+      "media-src 'self' data: blob:",
+      "frame-src 'self'",
+    ].join('; ')
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       if (!ownsDocument(details.url)) {
         callback({ responseHeaders: details.responseHeaders })
         return
       }
+      const docs = new URL(details.url).pathname.startsWith('/plugin-docs/')
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': [csp],
+          'Content-Security-Policy': [docs ? docsCsp : csp],
         },
       })
     })
@@ -1301,7 +950,7 @@ app
     // serving this address (a user-run `lucky serve`, or `pnpm dev`'s server)
     // is adopted rather than duplicated. A spawned backend reports readiness
     // over its IPC channel; an adopted or external one is polled.
-    await startBundledBackend(settings.apiBaseUrl)
+    if (!settings.remoteBaseUrl) await startBundledBackend(settings.apiBaseUrl)
     await registerPluginWindows()
     // The desktop's remembered session is restored as the backend's active
     // one. That flag is the single authority every window follows, but it is
@@ -1372,6 +1021,22 @@ app
       openConsole: () => { openWindow('console') },
       openAgents: () => { openWindow('agents') },
       quit: () => { app.quit() },
+      pluginMenu: async () => {
+        const res = await fetch(`${settings.apiBaseUrl}/api/v1/tray/menu`, { signal: AbortSignal.timeout(1500) })
+        if (!res.ok) return []
+        const body = await res.json() as { items?: TrayMenuItem[] }
+        return Array.isArray(body.items) ? body.items : []
+      },
+      clickPluginItem: (id) => {
+        void fetch(`${settings.apiBaseUrl}/api/v1/tray/click`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+          signal: AbortSignal.timeout(5000),
+        }).catch((error: unknown) => {
+          log.warn(`tray plugin click failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+      },
     })
     log.info(`lucky-live2d started, sessionId=${settings.sessionId}, apiBaseUrl=${settings.apiBaseUrl}`)
     // Warm up the heavy settings + agents windows in the background: each is
@@ -1399,54 +1064,83 @@ app
   })
 
 /** Guards the quit handoff: `quitHandoff` holds a second quit request off
- *  while the teardown runs, `quitAllowed` opens the gate once the backend is
- *  down or the installer has taken the quit. */
+ *  while the confirmation/teardown runs, `quitAllowed` opens the gate once the
+ *  backend is down or the installer has taken the quit. dsh asks only when the
+ *  Host reports work to interrupt; the installer and an OS session end are
+ *  force paths that never ask. */
+let quitting = false
 let quitHandoff = false
 let quitAllowed = false
+let skipQuitConfirmation = false
+
+/** A force request (Ctrl+C/SIGTERM, installer, OS shutdown) never asks. */
+function quitWithoutConfirmation(): void {
+  skipQuitConfirmation = true
+  quitConfirmation.dispose()
+  app.quit()
+}
+
+// Ctrl+C in the terminal that launched the app is dsh's force-quit path: no
+// task confirmation, straight through the backend handoff.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => { quitWithoutConfirmation() })
+}
+const quitConfirmation = new DesktopQuitConfirmation({
+  inspect: () => backendHost()?.inspectQuit(),
+  show: options => dialog.showMessageBox(options),
+  focus: () => { if (process.platform === 'darwin') app.focus({ steal: true }) },
+})
 app.on('before-quit', (e) => {
-  // Let hideOnClose windows die instead of re-hiding — without this a hidden
-  // console/agents window would keep the process alive and the app would hang.
-  markAppQuitting()
+  // The installer's quit is its own handoff: preparation already stopped the
+  // backend, so this handler must not prevent or repeat the teardown.
+  if (isInstallerOwnsQuit()) {
+    markAppQuitting()
+    quitConfirmation.dispose()
+    stopAutoUpdate?.()
+    return
+  }
   if (quitAllowed) return
   e.preventDefault()
-  if (quitHandoff) return
+  if (quitting) return
+  // A second quit while the box is open joins it (and raises it on macOS)
+  // instead of stacking another decision.
+  if (quitHandoff) {
+    void quitConfirmation.confirm().catch((error: unknown) => {
+      log.warn(`quit confirmation failed: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    return
+  }
   quitHandoff = true
   void (async () => {
-    // What quitting now interrupts, as a log fact: dsh answers the same
-    // question for its quit-confirmation dialog, which this shell does not have.
-    const host = backendHost()
-    if (host !== undefined) {
+    // dsh's confirmation: only work that would be interrupted is worth an ask.
+    if (!skipQuitConfirmation && !isSessionEnding()) {
+      let approved = true
       try {
-        const inspection = await host.inspectQuit()
-        log.info(`quit inspection: activeTasks=${String(inspection.activeTasks)} scheduledTasks=${String(inspection.scheduledTasks)}`)
+        approved = await quitConfirmation.confirm()
       } catch (error) {
-        log.warn(`quit inspection unavailable: ${error instanceof Error ? error.message : String(error)}`)
+        log.warn(`quit confirmation failed: ${error instanceof Error ? error.message : String(error)}`)
       }
-    }
-    // A staged update rides this quit through the coordinator's own handoff: it
-    // locks request admission and stops the backend gracefully first, and
-    // refuses installation when that stop was not clean — the update then waits
-    // for the next quit rather than racing a host that may still be writing.
-    const version = preparedUpdateVersion()
-    if (version !== undefined) {
-      const state = await installPreparedUpdate(version).catch((error: unknown) => {
-        log.warn(`update install failed: ${error instanceof Error ? error.message : String(error)}`)
-        return undefined
-      })
-      if (state?.phase === 'installing') {
-        // quitAndInstall owns the quit from here: silent install, and the app
-        // stays closed — the user asked to quit, so it is not relaunched.
-        stopAutoUpdate?.()
-        quitAllowed = true
-        app.quit()
+      // A force request during the open box flips this after the await.
+      // eslint-disable-next-line typescript/no-unnecessary-condition
+      if (!approved && !skipQuitConfirmation) {
+        quitHandoff = false
         return
       }
-      log.warn('update not installed this quit — quitting without it')
     }
+    quitting = true
+    // Let hideOnClose windows die instead of re-hiding — without this a hidden
+    // console/agents window would keep the process alive and the app would hang.
+    markAppQuitting()
+    quitConfirmation.dispose()
     // The backend gets a chance to put itself away FIRST: its embedded dsh host
     // binds a port of its own, and a killed process leaves it held for the next
-    // launch. Deferred once — the quit is re-issued after it settles.
-    await stopBundledBackend()
+    // launch. A failed stop is a log fact, never a reason to trap the quit —
+    // dsh catches every cleanup failure and still re-issues app.quit().
+    try {
+      await stopBundledBackend()
+    } catch (error) {
+      log.warn(`backend stop failed, quitting anyway: ${error instanceof Error ? error.message : String(error)}`)
+    }
     // The disposer only detaches listeners, so it must not run before the
     // installer has been handed off (it has not been, on this path).
     stopAutoUpdate?.()
@@ -1459,7 +1153,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('will-quit', () => { disposeTray() })
+app.on('will-quit', () => {
+  quitConfirmation.dispose()
+  disposeTray()
+})
 
 // Links render as target="_blank", which Electron's default turns into a
 // popup BrowserWindow. Route every webContents' window.open (including the

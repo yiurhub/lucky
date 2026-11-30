@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
+import { live2dModelUrl } from '@lucky/client-runtime/apis/live2d.js'
 import { createStage, setActiveStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
 export type { StageController } from '@lucky/live2d-stage/stage.js'
@@ -109,6 +109,9 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     /** Opaque read — the cleanup closure flips the flag outside this flow. */
     const isAlive = (): boolean => alive
     let ctrl: StageController | null = null
+    // The model route is a backend round-trip; start it alongside the Cubism
+    // core/PIXI boot instead of only after the stage exists.
+    const earlyModel = personaId === null ? null : live2dModelUrl(personaId).catch(() => null)
 
     void (async () => {
       try {
@@ -134,7 +137,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         ctrl.setLive2DConfig(stageConfigFrom(personaConfigRef.current))
         onReady?.(ctrl)
         if (personaId) {
-          await tryLoad(personaId, ctrl)
+          await tryLoad(personaId, ctrl, earlyModel)
         }
       } catch (e) {
         log.error({ err: e }, 'error')
@@ -271,13 +274,17 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     }
   }, [personaId])
 
-  async function tryLoad(id: string, ctrl: StageController | null): Promise<void> {
+  async function tryLoad(
+    id: string,
+    ctrl: StageController | null,
+    preloaded: Promise<string | null> | null = null,
+  ): Promise<void> {
     if (!ctrl) return
     setLoading(true)
     setError(null)
     setStatus(`loading model for ${id}…`)
     try {
-      const modelUrl = (await live2dModel(id))?.url ?? null
+      const modelUrl = await (preloaded ?? live2dModelUrl(id))
       // The component may have unmounted (or a new load started) while we
       // were awaiting the modelUrl; bail before touching stage state so we
       // don't paint on a destroyed PIXI app.

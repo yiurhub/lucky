@@ -18,6 +18,13 @@ const log = scope('web-document')
 const APP_SCHEME = 'lucky-app'
 const APP_HOST = 'app'
 
+/** Remote web origin, set once the shell settings load. When present every
+ *  window is a document on that origin and the local build is unused. */
+let remoteBaseUrl: string | null = null
+export function setRemoteBaseUrl(value: string | undefined): void {
+  remoteBaseUrl = value?.replace(/\/+$/u, '') ?? null
+}
+
 /** The built web tree by install shape: the staged backend closure when
  *  packaged (the same copy the backend serves), the sibling app in dev. */
 export function webDistRoot(): string {
@@ -34,6 +41,7 @@ export function webDistRoot(): string {
 export function appUrl(query: Record<string, string>, entry?: string): string {
   const search = new URLSearchParams(query).toString()
   const suffix = `${entry ?? ''}${search === '' ? '' : `?${search}`}`
+  if (remoteBaseUrl !== null) return `${remoteBaseUrl}/${suffix}`
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (devUrl) return `${devUrl}/${suffix}`
   return `${APP_SCHEME}://${APP_HOST}/${suffix}`
@@ -52,7 +60,10 @@ async function serveAppDocument(request: Request): Promise<Response> {
   const url = new URL(request.url)
   if (url.hostname !== APP_HOST) return new Response(null, { status: 404 })
   const root = resolve(webDistRoot())
-  const target = resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname))
+  const pathname = url.pathname === '/' || url.pathname.endsWith('/')
+    ? `${url.pathname}index.html`
+    : url.pathname
+  const target = resolve(root, '.' + pathname)
   // `resolve` normalizes `..` away, so containment is a prefix test on the
   // resolved root — a traversal never reaches this read.
   if (!target.startsWith(root + sep)) return new Response(null, { status: 403 })
@@ -68,6 +79,7 @@ async function serveAppDocument(request: Request): Promise<Response> {
  *  dsh host's page the agents view shows — is a foreign document that brings
  *  its own policy, so this app's CSP must not be laid over it. */
 export function ownsDocument(url: string): boolean {
+  if (remoteBaseUrl !== null && url.startsWith(`${remoteBaseUrl}/`)) return true
   const devUrl = process.env.ELECTRON_RENDERER_URL ?? ''
   return url.startsWith(`${APP_SCHEME}://`) || (devUrl !== '' && url.startsWith(devUrl))
 }

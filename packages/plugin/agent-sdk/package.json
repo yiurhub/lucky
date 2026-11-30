@@ -1,0 +1,38 @@
+{
+  "name": "@lucky/agent-sdk",
+  "version": "0.1.0",
+  "description": "@lucky/agent-sdk \u2014 the lucky-agent plugin authoring contract: the host service tree and the browser client plugin surfaces",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./src/client.ts",
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/events": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/util-core": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

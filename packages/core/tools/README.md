@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `@lucky/tools` to declare a tool once and have every tree read the same declaration. It gives you `defineTool` — a body plus identity over a zod schema, with the argument type inferred from that schema — and the `ToolMeta` render-hint side-table the clients' tool cards read. It contains no tool bodies, no registration, no execution and no dsh dependency: a dsh tool plugin projects a `LuckyTool` onto a dsh `ToolDefinition` and registers it into `ctx.tools`, the backend keeps its tool bodies in `*.tool.ts` modules, and the Live2D stage tools are declared in `@lucky/live2d` because their bodies run in the pet window.
+Use `@lucky/tools` to declare a tool once and have every tree read the same declaration. It gives you `defineTool` — a body plus identity over a zod schema, with the argument type inferred from that schema — and the `ToolMeta` render-hint side-table the clients' tool cards read. It contains no tool bodies, no registration, no execution and no dsh dependency: a dsh tool plugin projects a `ToolDecl` onto a dsh `ToolDefinition` and registers it into `ctx.tools`, the backend keeps its tool bodies in `*.tool.ts` modules, and the Live2D stage tools are declared in `@lucky/live2d` because their bodies run in the pet window.
 
 ## Table of Contents
 
@@ -33,7 +33,7 @@ Use it for anything a model calls as a tool, because the identity, the schema an
 
 ### What tools gives you
 
-- **One factory.** `defineTool(fn, opts)` takes the body and the identity (`name`, `description`, a zod `schema`) and returns a `LuckyTool<S>` whose `invoke(args, config?)` is that body; `args` is `z.infer<S>`, so the body reads typed fields without annotating them.
+- **One factory.** `defineTool(fn, opts)` takes the body and the identity (`name`, `description`, a zod `schema`) and returns a `ToolDecl<S>` whose `invoke(args, config?)` is that body; `args` is `z.infer<S>`, so the body reads typed fields without annotating them.
 - **One call config.** `ToolRunConfig` is what a body receives for cancellation and binding: `signal` (dsh-side registration always passes `exec.signal`) and `configurable.sessionId` (present only when the caller has a session bound).
 - **One render-hint table.** `ToolMeta` is both the interface and the decorator: `defineTool(fn, opts, ToolMeta({ … }))` or `ToolMeta({ … })(defineTool(…))` writes the entry into `toolMeta` under the tool's own name and returns the same tool object.
 
@@ -68,7 +68,7 @@ The split is by owner. The contract owns identity, the zod schema and the render
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The whole contract: `defineTool`, `LuckyTool`, `ToolRunConfig`, the `ToolMeta` interface and decorator, and the `toolMeta` side-table |
+| [`src/index.ts`](src/index.ts) | The whole contract: `defineTool`, `ToolDecl`, `ToolRunConfig`, the `ToolMeta` interface and decorator, and the `toolMeta` side-table |
 
 </details>
 

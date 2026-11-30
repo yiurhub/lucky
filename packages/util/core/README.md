@@ -52,7 +52,7 @@ The logger reads its level and destination from the environment; nothing is writ
 
 ### What @lucky/util-core gives you
 
-- **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance whose records carry `scope: "<name>"`), the named `LuckyLogger` type, `scoped(instance, name)` — the only way to bind a scope, because pino concatenates a child's bindings rather than replacing them — `logOptions(level)` for a process that keeps its own destination, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file, and `onceProcessOn(category, event, handler)` to register a process listener exactly once.
+- **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance whose records carry `scope: "<name>"`), the named `ScopedLogger` type, `scoped(instance, name)` — the only way to bind a scope, because pino concatenates a child's bindings rather than replacing them — `logOptions(level)` for a process that keeps its own destination, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file, and `onceProcessOn(category, event, handler)` to register a process listener exactly once.
 - **The injection scan** (`scan.ts`) — `hasInjectionPattern(content)`: a fixed pattern list; a tripping string is refused on write and rendered as a blocked placeholder on read.
 - **Buffer decoding** (`bash/decode.ts`) — `decodeBuffer(buf)`: UTF-8, with a GBK fallback when the UTF-8 decode produced replacement characters.
 - **Abort deadlines** (`abort.ts`) — `withTimeout(signal, ms)`: combines a parent signal with a deadline into one signal plus a `cancel()`, and `TimeoutError`.
@@ -82,7 +82,7 @@ Every module here is a pure function or a lazily-created singleton, with no cros
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Barrel — the logger default export, then the logger, scan, abort, decode and token modules |
-| [`src/logger.ts`](src/logger.ts) | The logger factory, its file destination and rotation, `fileLogger`, `installProcessLog`, `onceProcessOn`, `LuckyLogger` |
+| [`src/logger.ts`](src/logger.ts) | The logger factory, its file destination and rotation, `fileLogger`, `installProcessLog`, `onceProcessOn`, `ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | The prompt-injection pattern list and `hasInjectionPattern` |
 | [`src/bash/decode.ts`](src/bash/decode.ts) | UTF-8 decode with a GBK fallback |
 | [`src/abort.ts`](src/abort.ts) | `withTimeout` and `TimeoutError` |

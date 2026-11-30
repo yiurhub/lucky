@@ -6,7 +6,7 @@
 import { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor.js'
 import type { ClientRequest, IncomingMessage } from 'electron'
 
-export class LuckyUpdateHttpExecutor extends ElectronHttpExecutor {
+export class UpdateHttpExecutor extends ElectronHttpExecutor {
   /**
    * @param idleTimeoutMs - Maximum silence before headers or between response chunks, not a total download deadline.
    * @param proxyLogin - Existing updater login event forwarding.

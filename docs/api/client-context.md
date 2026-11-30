@@ -1,0 +1,135 @@
+# 客户端 Context
+
+客户端插件 `apply(ctx)` 拿到的是每个窗口独立的 Cordis Context。内置插件和安装 bundle 共用同一套注册表。
+
+## 服务
+
+```ts
+interface Context {
+  pages: ExtensionRegistry<ConsolePage>
+  windows: ExtensionRegistry<PluginWindow>
+  petSurfaces: ExtensionRegistry<PetSurface>
+  petActions: ExtensionRegistry<PetAction>
+  petTools: ExtensionRegistry<PetTool>
+  slots: ExtensionRegistry<SlotContribution>
+  windowName: string
+  theme: ThemeService // 由 @lucky/ui-theme 提供
+  effect(fn: () => void | (() => void)): void
+  plugin(plugin: object): Promise<Fiber>
+}
+```
+
+`ctx.windowName`：宠物窗口是空字符串 `''`；console 是 `console`；其他窗口是 URL 的 `?window=` 值。
+
+## ExtensionRegistry
+
+```ts
+register(id: string, value: T, options?: { order?: number; priority?: number }): () => void
+override(id: string, value: T, options?): () => void
+get(id: string): T | undefined
+entries(): ReadonlyArray<RegisteredEntry<T>>
+subscribe(fn: () => void): () => void
+```
+
+- 同一 id 可以注册多次；`priority` 低的覆盖高的，同优先级后注册者胜。
+- `order` 决定列表顺序（再按注册顺序）。
+- 返回 disposer；放进 `ctx.effect`。
+
+React hook：`useRegistry(registry)`（从 `@lucky/client-runtime/plugins/registry.js`）返回当前 winners。
+
+## ConsolePage
+
+```ts
+interface ConsolePage {
+  label: string
+  icon: string              // 现有图标名，如 nav-plugins
+  placement?: 'bottom'      // 固定在导航底部
+  render: () => ReactNode
+  prefetch?: () => Promise<unknown>
+}
+```
+
+注册：
+
+```ts
+ctx.effect(() => ctx.pages.register('hello', {
+  label: 'Hello',
+  icon: 'nav-plugins',
+  placement: 'bottom',
+  render: () => <Hello />,
+  prefetch: () => import('./hello.js'),
+}, { order: 90 }))
+```
+
+页面只在 `ctx.windowName === 'console'` 时可见；其他窗口注册无效（但不会报错，建议提前 return）。
+
+## PluginWindow
+
+```ts
+interface PluginWindow {
+  render: (query: URLSearchParams) => ReactNode
+  chrome?: 'standard' | 'none'
+}
+```
+
+- OS 窗口本身由清单 `lucky.windows` 声明，桌面 shell 创建窗口。
+- `render` 收到该窗口的 `URLSearchParams`。
+- `chrome: 'standard'` 使用共享标题栏/提供商；`none` 由插件自己画整个文档（内置窗口使用）。
+- 安装插件建议使用 `standard`。
+
+## PetAction / PetSurface / PetTool
+
+```ts
+interface PetActionContext {
+  alwaysOnTop: boolean
+  personaId: string | null
+  personaName: string | null
+  ttsEnabled: boolean
+}
+
+interface PetAction {
+  label: string | ((context: PetActionContext) => string)
+  icon: string | ((context: PetActionContext) => string)
+  order?: number
+  visible?: (context: PetActionContext) => boolean
+  active?: (context: PetActionContext) => boolean
+  keepOpen?: boolean
+  run: (context: PetActionContext) => void | Promise<void>
+}
+
+interface PetSurface { slot?: 'root' | 'overlay'; render: () => ReactNode }
+interface PetTool { run: (args: Record<string, unknown>) => unknown }
+```
+
+- `petSurfaces` 渲染在宠物窗口；`overlay` 在 stage 之上。
+- `petActions` 是宠物右键菜单的唯一注册入口；动作面板只读取注册表，不再硬编码任何按钮。内置菜单的每个功能都是独立 Cordis fiber，Live2D 相关功能集中在 `pet-menu:live2d`。
+- `petTools` 供 `client-tool:<name>` 流事件调用；返回 JSON 可序列化值。
+
+```ts
+ctx.effect(() => ctx.petSurfaces.register('my-card', {
+  slot: 'root',
+  render: () => <MyCard />,
+}))
+```
+
+只在 `ctx.windowName === ''` 时注册。
+
+## Slots
+
+```ts
+import { registerSlot, Slot } from '@lucky/client-runtime/plugins/slots.js'
+
+ctx.effect(() => registerSlot('my.region', 'my-card', MyCard, 10))
+// 窗口根：<Slot name="my.region" />
+```
+
+`registerSlot(slot, id, component, order?)` 是 `ctx.slots.register(`${slot}:${id}`, ...)` 的便捷封装。slot 名是全局的，请加命名空间。
+
+当前内置 slot：`pet.stage`、`pet.input`、`pet.actions`、`pet.toasts`、`pet.surfaces`、`pet.overlay`。它们**不是稳定契约**，详见 [Slots](/api/slots)。
+
+## 生命周期
+
+- `apply` 可以 async；kernel 会 await 它。
+- 所有监听、定时器、DOM 注入都放进 `ctx.effect`。
+- 插件热重载会 dispose fiber；不要在模块顶层保留资源。
+- `inject` 列出的服务未就绪时，Cordis 会延迟 apply。

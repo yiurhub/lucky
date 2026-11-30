@@ -9,10 +9,22 @@ export type NavMode = 'side' | 'top'
 
 const KEY_MODE = 'lucky:ui:nav-mode'
 const KEY_COLLAPSED = 'lucky:ui:side-collapsed'
+const KEY_MODE_SIDE_DEFAULT = 'lucky:ui:nav-mode-side-default'
 
 const listeners = new Set<() => void>()
 function emit(): void {
   listeners.forEach((l) => { l() })
+}
+
+try {
+  // One-time move of the old top default to the new side default; an explicit
+  // top choice made after this marker is kept.
+  if (window.localStorage.getItem(KEY_MODE_SIDE_DEFAULT) !== '1') {
+    window.localStorage.setItem(KEY_MODE_SIDE_DEFAULT, '1')
+    if (window.localStorage.getItem(KEY_MODE) === 'top') window.localStorage.removeItem(KEY_MODE)
+  }
+} catch {
+  /* private mode */
 }
 
 function read(key: string): string | null {
@@ -31,7 +43,7 @@ function write(key: string, value: string): void {
 }
 
 export function getNavMode(): NavMode {
-  return read(KEY_MODE) === 'side' ? 'side' : 'top'
+  return read(KEY_MODE) === 'top' ? 'top' : 'side'
 }
 export function setNavMode(mode: NavMode): void {
   write(KEY_MODE, mode)

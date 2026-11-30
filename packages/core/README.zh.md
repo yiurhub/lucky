@@ -27,7 +27,7 @@ core 域持有其余 lucky 代码按包名引入、而不到别的树里伸手�
 | [`agent/`](agent/README.md) | 面向 agent 的表面：回合入口、在跑 agent 注册表、模式偏好、聊天 wire 帧与子 agent 派发原语 —— 全部围绕拥有循环的 dsh 原生 agent 驱动 | — |
 | [`tools/`](tools/README.md) | 工具契约：`defineTool`（基于 zod schema 的工具体加身份信息）与后端、桌面及 dsh 工具插件共用的 `ToolMeta` 渲染提示旁表 | — |
 
-两个包都不注册服务。dsh 工具插件把 `LuckyTool` 投影成 `ToolDefinition` 并注册进 `ctx.tools`；agent 表面读写进程状态并调用驱动。
+两个包都不注册服务。dsh 工具插件把 `ToolDecl` 投影成 `ToolDefinition` 并注册进 `ctx.tools`；agent 表面读写进程状态并调用驱动。
 
 -----
 

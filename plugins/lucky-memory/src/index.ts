@@ -20,6 +20,8 @@ import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import { hasInjectionPattern } from '@lucky/util-core'
+import { buildMemoryLayers, searchMemoryLayers } from '@lucky/memory'
+import { getSessionPersona } from '@lucky/persona'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-memory'
@@ -516,12 +518,55 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         return JSON.stringify(r)
       },
     }
+    const searchDefinition: ToolDefinition = {
+      name: 'memory_search',
+      description:
+        'Search lucky memory before asking the user to repeat themselves. The store is layered: L1 atoms are individual notes/facts, ' +
+        'L2 scenes are the source blocks that own them (USER profile, this session, character facts, knowledge docs), and L3 is the ' +
+        'stable USER persona. Hits carry layer, scene and source so you can trace a result back to the file that owns it.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Text to search across L1/L2/L3.' },
+          scope: {
+            type: 'string',
+            enum: ['all', 'memory', 'user', 'knowledge'],
+            description: 'Limit the source family; default all.',
+          },
+          limit: { type: 'number', description: 'Maximum hits, 1-20 (default 8).' },
+        },
+        required: ['query'],
+      },
+      output: {
+        schema: {},
+        render: (_args, value) => [
+          { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
+        ],
+      },
+      async execute(args) {
+        const a = (typeof args === 'object' && args !== null ? args : {}) as {
+          query?: string
+          scope?: 'all' | 'memory' | 'user' | 'knowledge'
+          limit?: number
+        }
+        const sid = currentSid(ctx)
+        if (sid === undefined) return JSON.stringify({ query: a.query ?? '', total: 0, hits: [], note: 'no initiating session' })
+        const query = (a.query ?? '').trim()
+        if (!query) return JSON.stringify({ query: '', total: 0, hits: [] })
+        const limit = Math.min(20, Math.max(1, Math.trunc(a.limit ?? 8)))
+        const persona = await getSessionPersona(sid)
+        const layers = await buildMemoryLayers(sid, persona.id)
+        return JSON.stringify(searchMemoryLayers(layers, query, limit, a.scope ?? 'all'))
+      },
+    }
+    const disposeSearch = ctx.tools.register(searchDefinition)
     const disposeTool = ctx.tools.register(definition)
     return () => {
       disposed = true
       clearInterval(timer)
       disposeContext()
       disposeTool()
+      disposeSearch()
     }
   }, 'lucky-memory.apply()')
 }

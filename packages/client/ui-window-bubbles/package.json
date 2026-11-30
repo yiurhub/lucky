@@ -1,0 +1,36 @@
+{
+  "name": "@lucky/ui-window-bubbles",
+  "version": "0.1.0",
+  "description": "Bubbles window plugin",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.tsx",
+      "default": "./src/client.tsx"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "bubbles"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/ui-components": "workspace:*",
+    "@lucky/ui-window": "workspace:*",
+    "react": "^18.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

@@ -9,7 +9,17 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-theme": "catalog:"
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-client-ui-theme": "catalog:",
+    "react": "^18.3.1"
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "*"
+      ]
+    }
   },
   "publishConfig": {
     "access": "public"
@@ -19,7 +29,12 @@
       "types": "./src/theme.ts",
       "default": "./src/theme.ts"
     },
+    "./client": {
+      "types": "./src/plugin.ts",
+      "default": "./src/plugin.ts"
+    },
     "./dsh-theme.css": "./src/dsh-theme.css",
+    "./system.css": "./src/system.css",
     "./dsh-tokens.js": {
       "types": "./src/dsh-tokens.ts",
       "default": "./src/dsh-tokens.ts"

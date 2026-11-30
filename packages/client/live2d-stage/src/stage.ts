@@ -1,20 +1,19 @@
 // PIXI Application + Live2D model hosting. Exports StageController used by
 // the React component.
 
-// Side-effect import: the npm `live2dcubismcore` package carries the
-// Cubism 2 SDK at this path. Loading it as a module sets `window.Live2D`,
-// which pixi-live2d-display's bundled cubism2 module checks at import
-// time. The Cubism 4 Core is injected on demand by ensureCubismCore()
-// below — NOT a global <script> in index.html — so non-pet windows never
-// reach this module and pay nothing for the 200 KB core on boot.
+// The Cubism 4 Core is injected on demand by ensureCubismCore() below —
+// NOT a global <script> in index.html — so non-pet windows never reach this
+// module and pay nothing for the 200 KB core on boot. Models are Cubism 4
+// only, so the Cubism 2 runtime is not imported at all.
+
 import 'live2dcubismcore/live2d.min.js'
 
+import { onShellEvent } from '@lucky/client-runtime/host.js'
 import { MODEL_FIT_SCALE } from '@lucky/client-runtime/core/config.js'
 import { attachStage } from '@lucky/live2d/tools.js'
 import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display'
 import type { Point } from 'pixi.js'
 import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js'
-import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
 export type { StageController } from '@lucky/live2d/stage-types.js'
 
@@ -35,6 +34,18 @@ let cubismReady: Promise<void> | null = null
  *  200 KB core is paid only by the pet window (the only one that imports
  *  this module), instead of every window via a global index.html script.
  *  Idempotent — concurrent callers share the one injection promise. */
+
+/** Start the core + PIXI/SDK downloads before the React stage mounts. The SDK
+ *  entry waits for the core (it checks `window.Live2DCubismCore` at module
+ *  evaluation), but PIXI and the unsafe-eval shim overlap the persona fetch. */
+export function preloadStageRuntime(): void {
+  void Promise.all([import('@pixi/unsafe-eval'), import('pixi.js')])
+    .catch((e: unknown) => { log.warn(`stage runtime preload failed: ${String(e)}`) })
+  void ensureCubismCore()
+    .then(() => import('pixi-live2d-display'))
+    .catch((e: unknown) => { log.warn(`cubism4 preload failed: ${String(e)}`) })
+}
+
 async function ensureCubismCore(): Promise<void> {
   if (cubismReady) return cubismReady
   cubismReady = (async () => {
@@ -72,16 +83,12 @@ export function setActiveStage(s: StageController | null): void {
 
 export async function createStage(container: HTMLElement): Promise<StageController> {
   await ensureCubismCore()
-
-  // Installs a `new Function`-free shader path on pixi's ShaderSystem prototype
-  // (the package self-installs on import since 7.1.0) — without it the renderer
-  // below throws under a `script-src 'self'` CSP. Deliberately a dynamic import
-  // rather than a top-of-file one: a static import would make vendor-pixi load
-  // ahead of this chunk's body, where pixi-live2d-display evaluates before the
-  // live2d.min.js import above has set `window.Live2D`.
+  // Installs a `new Function`-free shader path on pixi's ShaderSystem prototype;
+  // it must land before PIXI/SDK. The Cubism 4 entry is the only SDK imported.
   await import('@pixi/unsafe-eval')
   const PIXI = await import('pixi.js')
-  const { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager } = await import('pixi-live2d-display');
+  const { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager } =
+    await import('pixi-live2d-display')
 
   // pixi-live2d-display v0.5 looks up a GLOBAL `window.PIXI` in several
   // internal places (Automator's ticker fallback, loaders). We import PIXI
@@ -89,7 +96,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
   // lookups resolve. Without this AND the `ticker` option below, the
   // Automator gets no ticker, model.update() never runs, and the model
   // renders completely static ("dead" — no blink/breath/physics).
-  (globalThis as unknown as { PIXI?: typeof PIXI }).PIXI = PIXI
+  ;(globalThis as unknown as { PIXI?: typeof import('pixi.js') }).PIXI = PIXI
 
   const w = Math.max(container.clientWidth, 1)
   const h = Math.max(container.clientHeight, 1)
@@ -167,30 +174,6 @@ export async function createStage(container: HTMLElement): Promise<StageControll
   // these, model.expression(name) is a no-op. Registered at load (and
   // re-registered when the config changes) by registerExpressions().
   let expressionNames: string[] = []
-  // Re-publish on demand: a flyout may mount AFTER a publish already
-  // fired (model loaded before flyout was opened) and miss the data.
-  // Listening on live2d:request-model-info lets the pet renderer answer
-  // when asked. Returns the currently loaded model's vocab, or empty
-  // arrays if no model is mounted.
-  function publishCurrentModel(): void {
-    const motions = readMotionGroups()
-    const expressions = readExpressions()
-    const payload = { motions, expressions }
-    try {
-      shell?.live2d.publishModel(payload)
-    } catch {
-      /* renderer without publishModel */
-    }
-    try {
-      shell?.events.emit('live2d:model-info', payload)
-    } catch {
-      /* no-op */
-    }
-  }
-  onShellEvent('live2d:request-model-info', () => { publishCurrentModel() })
-  // Also listen for local CustomEvent (same-window request from flyout/persona modal).
-  window.addEventListener('lucky:live2d:request-model-info', () => { publishCurrentModel() })
-
   // Mirror of the SDK expression queue (just the names, in enqueue order) —
   // drives the undo stack and lets restoreLastExpressionStack know what to
   // re-enqueue. Reset on model swap and on resetExpressionStack.
@@ -521,7 +504,6 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       // flyout (motion/exp picker) re-renders with the new model's vocab.
       // Done after registerExpressions so the expression manager's
       // definitions are populated when listExpressions reads them.
-      publishCurrentModel()
       // Re-fit next frame — by then PIXI has computed mesh bounds so
       // getLocalBounds() returns the real model size.
       requestAnimationFrame(() => {

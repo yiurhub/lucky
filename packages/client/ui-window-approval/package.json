@@ -1,0 +1,44 @@
+{
+  "name": "@lucky/ui-window-approval",
+  "version": "0.1.0",
+  "description": "Approval window plugin",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.tsx",
+      "default": "./src/client.tsx"
+    },
+    "./approval.js": {
+      "types": "./src/approval.tsx",
+      "default": "./src/approval.tsx"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "approval"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/assets": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/ui-components": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "@lucky/ui-settings-sessions": "workspace:*",
+    "@lucky/ui-window": "workspace:*",
+    "react": "^18.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

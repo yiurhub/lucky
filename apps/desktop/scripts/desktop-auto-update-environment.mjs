@@ -73,14 +73,17 @@ export function desktopBuildRecordFilename(target) {
  * @param {NodeJS.Platform} platform - Target platform.
  * @returns {string} Channel metadata filename emitted for the target.
  */
-export function desktopUpdateMetadataFilename(version, platform) {
+export function desktopUpdateMetadataFilename(version, platform, channel = 'nightly') {
   if (valid(version) === null) {
     throw new Error(`desktop auto-update: invalid Desktop version ${JSON.stringify(version)}`)
   }
   if (platform !== 'darwin' && platform !== 'win32') {
     throw new Error(`desktop auto-update: unsupported metadata platform ${platform}`)
   }
-  return `nightly${platform === 'darwin' ? '-mac' : ''}.yml`
+  if (channel !== 'nightly' && channel !== 'stable') {
+    throw new Error(`desktop auto-update: invalid channel ${JSON.stringify(channel)}`)
+  }
+  return `${channel}${platform === 'darwin' ? '-mac' : ''}.yml`
 }
 
 /**

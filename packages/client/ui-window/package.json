@@ -1,0 +1,48 @@
+{
+  "name": "@lucky/ui-window",
+  "version": "0.1.0",
+  "description": "@lucky/ui-window — shared window frame, dialog shell, providers and console styles; each window plugin owns its document",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./window-shell.js": {
+      "types": "./src/window-shell.tsx",
+      "default": "./src/window-shell.tsx"
+    },
+    "./approval-diff.js": {
+      "types": "./src/approval-diff.tsx",
+      "default": "./src/approval-diff.tsx"
+    },
+    "./providers.js": {
+      "types": "./src/providers.tsx",
+      "default": "./src/providers.tsx"
+    },
+    "./frame.js": {
+      "types": "./src/frame.tsx",
+      "default": "./src/frame.tsx"
+    },
+    "./style-console.css": "./src/style-console.css",
+    "./style-console-panels.css": "./src/style-console-panels.css",
+    "./package.json": "./package.json",
+    "./mount.js": {
+      "types": "./src/mount.tsx",
+      "default": "./src/mount.tsx"
+    }
+  },
+  "dependencies": {
+    "@lucky/assets": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "@tanstack/react-query": "^5.101.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

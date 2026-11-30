@@ -7,7 +7,7 @@
  *  own loop), and the backend announces each rebuild so the windows reload
  *  themselves onto it. */
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -48,9 +48,34 @@ async function launchElectron(): Promise<number> {
     env: process.env,
     stdio: 'inherit',
   })
+  // Ctrl+C on the dev command is a force quit (dsh's skip-confirmation path):
+  // signal the shell, and on Windows take the whole tree down because a GUI
+  // child does not get a console SIGINT.
+  const stop = (): void => {
+    if (child.pid === undefined) return
+    if (process.platform === 'win32') {
+      try {
+        execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      } catch {
+        child.kill()
+      }
+    } else {
+      child.kill('SIGTERM')
+    }
+  }
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
   return new Promise((resolvePromise, reject) => {
-    child.once('error', reject)
-    child.once('exit', (code) =>{  resolvePromise(code ?? 0) })
+    child.once('error', (error) => {
+      process.off('SIGINT', stop)
+      process.off('SIGTERM', stop)
+      reject(error)
+    })
+    child.once('exit', (code) => {
+      process.off('SIGINT', stop)
+      process.off('SIGTERM', stop)
+      resolvePromise(code ?? 0)
+    })
   })
 }
 

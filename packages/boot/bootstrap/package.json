@@ -36,6 +36,7 @@
     "@lucky/mcp": "workspace:*",
     "@lucky/memory": "workspace:*",
     "@lucky/permissions": "workspace:*",
+    "@lucky/plugin-host": "workspace:*",
     "@lucky/providers": "workspace:*",
     "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",

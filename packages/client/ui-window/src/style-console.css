@@ -1,0 +1,2203 @@
+/* ============================================================================
+   Nav tabs — cards (segmented)
+   ----------------------------------------------------------------------------
+   'cards' (in-panel sub-tabs, e.g. Tools panel Skills / MCP / Tools)
+     Three wider cards laid out as a row. Each is a white card with
+     a 1px hairline border. The active card picks up a cyan border
+     + a 3px cyan underline accent that sits flush below the card
+     (so it reads as "this card is the active one" without using a
+     fill that would compete with the surrounding cards).
+
+   (The old 'switch' capsule variant was the settings window's top nav;
+   it went away when the settings window moved to a macOS sidebar.)
+   ============================================================================ */
+
+/* -------------------------------------------------------------------------
+   Common (both variants share list + tab reset)
+   ------------------------------------------------------------------------- */
+
+.ui-nav-tabs {
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+  user-select: none;
+}
+
+.ui-nav-tabs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  scrollbar-width: none;
+}
+.ui-nav-tabs-list::-webkit-scrollbar { display: none; }
+
+.ui-nav-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  font: inherit;
+  -webkit-app-region: no-drag;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+              color var(--ds-transition-duration) var(--ds-ease-in-out),
+              transform var(--ds-transition-duration) var(--ease-spring),
+              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  outline: 0;
+  overflow: visible;
+}
+
+.ui-nav-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  flex-shrink: 0;
+  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.ui-nav-tab-label {
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.ui-nav-tab-trailing {
+  display: inline-flex;
+  align-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-nav-tab:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+.ui-nav-tab:active { transform: scale(0.96); }
+
+.ui-nav-tabs-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   Cards variant — Settings → Tools panel (Skills / MCP / Tools)
+   "Compact Pill Row" — three thin pill tabs sitting in a single row.
+   No grid, no glow, no shadow stack. Active = thin cyan border +
+   cyan icon container + 2px cyan underline. Reads as a quiet
+   segmented control, not a feature hero.
+   ============================================================================ */
+.ui-nav-tabs.is-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  margin-bottom: 24px;
+}
+.ui-nav-tabs.is-cards .ui-nav-tabs-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+/* Each tab — a quiet chip. White surface, hairline edge; active
+   fills with the soft accent and drops the border. */
+.ui-nav-tabs.is-cards .ui-nav-tab {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--dsw-alias-button-elevated-fill);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  text-align: left;
+  position: relative;
+  min-height: 36px;
+  color: var(--dsw-alias-label-secondary);
+  transition:
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background var(--ds-transition-duration) var(--ds-ease-in-out),
+    color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.ui-nav-tabs.is-cards .ui-nav-tab:hover {
+  border-color: var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 2%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.ui-nav-tabs.is-cards .ui-nav-tab-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+}
+.ui-nav-tabs.is-cards .ui-nav-tab-label {
+  font-family: var(--dsw-font-family);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: inherit;
+  flex: 1;
+}
+.ui-nav-tabs.is-cards .ui-nav-tab.active {
+  background: var(--dsw-alias-state-business-tertiary);
+  border-color: transparent;
+  color: var(--dsw-alias-state-business-primary);
+}
+.ui-nav-tabs.is-cards .ui-nav-tab.active .ui-nav-tab-icon {
+  color: var(--dsw-alias-state-business-primary);
+}
+.ui-nav-tabs.is-cards .ui-nav-tab.active::after { content: none; }
+.ui-nav-tabs.is-cards .ui-nav-tab-trailing {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+.ui-nav-tabs.is-cards .ui-nav-tab.active .ui-nav-tab-trailing {
+  background: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-static-neutral-00);
+}
+
+/* ============================================================================
+   Settings shell + body — the dashboard canvas
+   ----------------------------------------------------------------------------
+   The OS draws the title bar (`chrome: 'native'`). The shell here is NOT
+   pure white any more — that was the original "card-edge melts into the
+   window-edge" bug. The shell is now a cool off-white / grey-tinged
+   canvas, with cards (`.ui-card`, `.command-card`, etc.) sitting on top
+   as brighter, crisper surfaces. The contrast between shell and cards is
+   what gives the dashboard its depth.
+   ============================================================================ */
+
+.settings-shell {
+  /* dsh canvas — the base layer, nav + panels sit on top as layers. */
+  background: var(--dsw-alias-bg-base);
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/* ---- Frame — clips the window so only the content pane scrolls and the
+   nav's hairline edge runs the full height. Direction is per nav mode. ---- */
+.settings-frame {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+}
+/* The settings frame uses dsh base background - clean and minimal. */
+.settings-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--dsw-alias-bg-base, var(--dsw-static-neutral-00));
+}
+.settings-frame.is-side { flex-direction: row; align-items: stretch; }
+.settings-frame.is-top  { flex-direction: column; align-items: stretch; }
+
+/* ============================================================================
+   SIDEBAR nav (mode: 'side') — dsh SettingsRoot nav-rail rhythm: plain
+   icon+label cells (40px tall, r12, pad 9/12, gap 8, label 14/400 lh22),
+   hover/active ride the --dsw-specific-sidebar-nav-item-* tokens. The rail
+   collapses to an icon-only strip with an animated width.
+   ============================================================================ */
+.settings-side {
+  --side-w: 214px;
+  --side-w-min: 70px;
+  position: relative;
+  flex: 0 0 var(--side-w);
+  width: var(--side-w);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 12px 12px;
+  /* dsh sidebar fill — the official nav surface token. */
+  background: var(--dsw-specific-sidebar-fill);
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  overflow: hidden;
+  scrollbar-width: none;
+  -webkit-app-region: drag;
+  transition: flex-basis var(--ds-transition-duration) var(--ds-ease-in-out),
+              width var(--ds-transition-duration) var(--ds-ease-in-out),
+              padding var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+/* Real blur only where the backdrop is static (the fixed rail) and the user
+   allows motion - the scrolled main column never blurs (per-frame cost). */
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .settings-side { backdrop-filter: blur(14px) saturate(1.15); }
+  }
+}
+.settings-side::-webkit-scrollbar { display: none; }
+.settings-side > * { -webkit-app-region: no-drag; }
+.settings-side.is-collapsed {
+  flex-basis: var(--side-w-min);
+  width: var(--side-w-min);
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* ---- Rail head — one capsule: the Home banner and the circular collapse
+   toggle share a single button-like block (dsh logoRow look). Collapsed,
+   only the circle remains. ---- */
+.settings-side-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.settings-side-head:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.settings-side-head.is-active {
+  background: var(--dsw-alias-button-elevated-fill);
+  box-shadow: var(--dsw-shadow-lv1), 0 0 0 1px var(--dsw-alias-border-l1);
+}
+.settings-side-head .settings-id {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+.settings-side-head .settings-id:hover { background: transparent; }
+.settings-side-head .settings-id.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+.settings-side-toggle {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-secondary);
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.settings-side-toggle:hover {
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-primary);
+}
+/* Rail expand affordance — floats over the avatar at avatar size while
+   collapsed (the capsule click expands); the heartbeat dot stays. */
+.settings-side.is-collapsed .settings-side-head {
+  justify-content: center;
+  padding: 4px;
+}
+/* Rail expand affordance — hovering the collapsed head swaps the avatar for
+   the expand icon (same size, no overlay chrome); clicking then expands the
+   sidebar persistently. */
+.settings-id-expand { display: none; }
+.settings-side.is-collapsed .settings-side-head.show-expand .settings-id-avatar { display: none; }
+.settings-side.is-collapsed .settings-side-head.show-expand .settings-id-expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ---- Profile banner — Apple-ID-style Home anchor. Avatar disc with a
+   live heartbeat badge + persona name + session id. Click → 通用. ---- */
+.settings-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out),
+              transform var(--ds-transition-duration) var(--ease-spring);
+}
+.settings-id:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.settings-id:active { transform: scale(0.98); }
+.settings-id.is-active {
+  background: var(--dsw-alias-button-elevated-fill);
+  box-shadow: var(--dsw-shadow-lv1), 0 0 0 1px var(--dsw-alias-border-l1);
+}
+
+.settings-id-avatar {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-secondary);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-button-elevated-fill);
+  /* No overflow:hidden here — it clips the presence dot that overhangs the
+     corner. The img (.persona-avatar-img) clips itself via border-radius. */
+  font-family: var(--dsw-font-family);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+/* Live badge — sits on the avatar's lower-right like a presence dot.
+   Overhangs the corner (right/bottom -1px); the avatar must NOT clip it. */
+.settings-id .settings-id-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--dsw-static-neutral-bluish-75);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 12%, transparent);
+}
+.settings-id-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.settings-id-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-id-sub {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-id-warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-static-neutral-00);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* ---- Page list — dsh navCell rhythm: 40px rows, r12, pad (9,16,9,12),
+   gap 8; label 14/400 lh22. Hover/active use the sidebar-nav-item tokens;
+   the active row also takes the business label tint. ---- */
+.settings-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.settings-menu::-webkit-scrollbar { display: none; }
+.settings-menu-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+.settings-tab-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--dsw-alias-border-l1);
+}
+.settings-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 9px 16px 9px 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  text-align: left;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.settings-item:hover {
+  background: var(--dsw-specific-sidebar-nav-item-hover);
+}
+.settings-item.is-active {
+  background: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-state-business-primary);
+}
+.settings-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  color: inherit;
+}
+.settings-item-label {
+  font-size: 14px;
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+  opacity: 1;
+  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out),
+              max-width var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.settings-item.is-active .settings-item-label { font-weight: 500; }
+
+/* ---- Collapsed (icon-only) state — labels fade + shrink away, rows
+   centre their icons. Width animates via .settings-side above. ---- */
+.settings-side.is-collapsed .settings-id { justify-content: center; padding: 0; }
+.settings-side.is-collapsed .settings-id-meta { display: none; }
+.settings-side.is-collapsed .settings-item { justify-content: center; gap: 0; padding: 8px 0; }
+.settings-side.is-collapsed .settings-item.is-active::before { left: 2px; }
+.settings-side.is-collapsed .settings-item-label {
+  max-width: 0;
+  opacity: 0;
+}
+
+/* ============================================================================
+   TOP capsule nav (mode: 'top') — a home chip on the left + a frosted
+   capsule of icon tabs on the right. The active tab is a white disc with
+   an accent icon + a soft glow.
+   ============================================================================ */
+.settings-top {
+  position: relative; /* above the frame's wallpaper layer */
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  /* The nav is the page, not a separate band: same canvas fill, no seam. */
+  background: var(--dsw-alias-bg-base);
+  -webkit-app-region: drag;
+}
+.settings-top > * { -webkit-app-region: no-drag; }
+
+/* Home chip — compact persona anchor. */
+.settings-id--chip {
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--dsw-alias-button-elevated-fill);
+  border: 1px solid var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-shadow-lv1);
+}
+.settings-id--chip:hover { border-color: var(--dsw-alias-border-l2); }
+.settings-id--chip .settings-id-avatar { width: 24px; height: 24px; font-size: 10px; }
+.settings-id--chip .settings-id-dot { width: 9px; height: 9px; border-width: 1.5px; }
+.settings-id--chip .settings-id-name { font-size: 12px; }
+.settings-id--chip.is-active {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px var(--dsw-alias-state-business-primary);
+}
+
+/* Capsule of icon tabs — dark translucent track (recessed against the
+   light top bar), NOT a white fill. The active tab carries the accent. */
+.settings-tabs {
+  margin-left: auto;
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+}
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tab {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-secondary);
+  flex: 0 0 auto;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              color var(--ds-transition-duration) var(--ds-ease-in-out),
+              transform var(--ds-transition-duration) var(--ease-spring),
+              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.settings-tab:hover {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+  transform: translateY(-1px);
+}
+.settings-tab:active { transform: scale(0.92); }
+.settings-tab.is-active {
+  /* dsh segmented-control look: raised pill via the elevated token. The
+     accent shows ONLY in the icon glyph (color), never as a border/glow
+     ring — a ring reads as a border, not a selection. */
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--dsw-static-neutral-1000) 12%, transparent);
+}
+
+/* Heart-beat pulse on the live dot — runs in BOTH idle and
+   active states, because the dot represents the "alive" binding
+   regardless of which page is selected. Two-pulse cadence
+   (14% / 42%) so it reads as "咚-哒", not a flat sine. */
+@keyframes settings-heartbeat {
+  0%   { transform: scale(1);   box-shadow: 0 0 0 0    color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent); }
+  14%  { transform: scale(1.35); box-shadow: 0 0 0 4px  transparent; }
+  28%  { transform: scale(1);   box-shadow: 0 0 0 0    transparent; }
+  42%  { transform: scale(1.35); box-shadow: 0 0 0 4px  transparent; }
+  70%  { transform: scale(1);   box-shadow: 0 0 0 0    transparent; }
+  100% { transform: scale(1);   box-shadow: 0 0 0 0    transparent; }
+}
+/* Slow amber pulse for `degraded` (backend up but agent not ready).
+   Single breath, 2.4s — slower than live so the two states read as
+   clearly different cadences, not the same beat at different speeds. */
+@keyframes health-pulse-slow {
+  0%, 100% { opacity: 0.55; transform: scale(0.92); }
+  50%      { opacity: 1;    transform: scale(1.06); }
+}
+/* `offline` uses a very gentle breath, NOT a flash. The failure
+   mode should be calm — a red blink reads as "alert! alert!"
+   and trains the user to ignore it. */
+@keyframes health-offline-breath {
+  0%, 100% { opacity: 0.85; }
+  50%      { opacity: 1;    }
+}
+/* `probing` is a short, fast crossfade so the user sees the dot
+   move when the request is in flight — confirms the system is
+   reacting without a violent flash. */
+@keyframes health-probing-blink {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 0.95; }
+}
+
+/* ---- Heartbeat dot — shared base for every consumer ----
+   Color/animation are driven by [data-health], not by parent
+   class. The parent's role is layout (size, position); the dot
+   owns its visual state. */
+.heartbeat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary);
+  flex-shrink: 0;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out),
+              opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.heartbeat-dot[data-health="probing"] {
+  background: var(--dsw-alias-label-tertiary);
+  animation: health-probing-blink 0.9s ease-in-out infinite;
+}
+.heartbeat-dot[data-health="live"] {
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent);
+  animation: settings-heartbeat 1s var(--ds-ease-in-out) infinite;
+}
+.heartbeat-dot[data-health="degraded"] {
+  background: var(--dsw-alias-state-warn-primary);
+  box-shadow: 0 0 0 2.5px var(--dsw-alias-state-warn-tertiary);
+  animation: health-pulse-slow 2.4s ease-in-out infinite;
+}
+.heartbeat-dot[data-health="offline"] {
+  background: var(--dsw-alias-state-error-primary);
+  box-shadow: 0 0 0 2.5px var(--dsw-alias-state-error-secondary);
+  animation: health-offline-breath 1.6s ease-in-out infinite;
+}
+
+/* Reduced-motion: drop every keyframe, keep the colour. The
+   state is still readable; the rhythm just disappears. */
+@media (prefers-reduced-motion: reduce) {
+  .heartbeat-dot[data-health="probing"],
+  .heartbeat-dot[data-health="live"],
+  .heartbeat-dot[data-health="degraded"],
+  .heartbeat-dot[data-health="offline"] {
+    animation: none;
+  }
+  .heartbeat-dot[data-health="live"]      { transform: scale(1); }
+  .heartbeat-dot[data-health="degraded"]  { transform: scale(1); }
+}
+
+/* Profile-banner-only: when health is live AND the banner is the active
+   anchor (Home selected), strengthen the avatar badge's glow so the
+   "you are here · alive" state reads at a glance. */
+.settings-id.is-active .settings-id-dot[data-health="live"] {
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent),
+    0 0 8px color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent);
+}
+
+/* Home page / card contexts — keep the colour, drop the rhythm.
+   The top-nav status dot still pulses (it's a single anchor and
+   the beat reads as "the window is alive"); every per-card dot
+   below would pulse in sync, which on a 7-dot dashboard reads as
+   visual noise rather than a heartbeat. */
+.overview-tile-rail-dot[data-health]{
+  animation: none;
+}
+
+/* ---- Content pane — the OS draws the title bar (min/max/close live
+   there), so the content column is just the scrolling panel area.
+   Padding + scrolling live on .settings-panel-scroll: each cached panel
+   scrolls in its own container, so switching panels preserves both the
+   panel state and its scroll position. ---- */
+.settings-main {
+  position: relative; /* above the frame's wallpaper layer */
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+/* One scroll container per cached panel; display:none toggling keeps the
+   panel mounted and its scrollTop intact across switches. Side padding is
+   the dsh SettingsRoot `.options` rhythm (24px); the top stays 20 so the
+   first section clears the native title bar. */
+.settings-panel-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 20px 24px 24px;
+}
+/* A cached panel redisplaying (returning from display:none) must NOT replay
+   CSS entrance animations - reg-card-in / ui-section-in / shell-rise all
+   restart when an element re-enters the render tree from display:none.
+   .is-cached is applied after the first show; killing the animations here
+   makes the switch back instant. The hit rows carry the same entrance
+   (reg-card-in) as the card grid they replaced, so they are silenced the
+   same way — except while one is collapsing out, whose animation is its
+   own state, not an entrance. */
+.settings-panel-scroll.is-cached .reg-card,
+.settings-panel-scroll.is-cached .hit-card:not(.is-removing) {
+  animation: none;
+}
+
+/* ============================================================================
+   Appearance panel — 导航布局 picker + collapse toggle
+   ============================================================================ */
+
+/* Preview thumbnail — a tiny mock of the chosen layout, drawn with real
+   flexbox pieces (no overlapping absolutes). Each layout builds its own
+   structure so the silhouette reads correctly. The whole mock sits in a
+   mini "window frame" so the layout reads in context. */
+
+/* ---- side-layout mock ----
+   Mirrors the real settings sidebar: accent glow bleeding over a light
+   gradient, Apple-ID-style profile banner (avatar disc + name/sub lines),
+   icon+label menu rows with the active row accent-tinted, and the collapse
+   toggle pinned to the foot. Accent vars make the thumbnail retune with the
+   current 色卡, exactly like the live sidebar. */
+
+/* ---- top-layout mock ----
+   Mirrors the real top capsule: a home chip (avatar + name) on the left and
+   a frosted capsule of icon tabs on the right, active tab a white disc with
+   an accent glow. */
+/* Active tab = the icon turns accent: the selected dot IS the accent colour
+   (no white+ring — that read as a border instead of the icon changing). */
+
+
+
+
+/* Accent swatches — a row of colour chips, each a soft gradient dot + a
+   label. Active chip gets an accent ring. Clicking retunes the window. */
+
+/* ============================================================================
+   Command cards + rows — General tab. Flat dsh section column: no card
+   chrome (fill / border / shadow all stripped by the later retune block);
+   the Setting-Cell row rhythm carries the structure.
+   ============================================================================ */
+
+
+
+
+
+/* Hide the accent rail — dsh uses subtle separators, not colored bars */
+.command-card-rail { display: none; }
+
+
+/* Hide the numbered marker — the section title carries identity */
+.command-card-marker { display: none; }
+
+
+
+
+
+/* The row column owns the hairline; the last row drops it
+   (Setting-Cell "section > :last-child" rule). */
+
+
+
+
+
+
+
+
+
+
+
+
+@keyframes command-row-blink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.4; }
+}
+.command-row-action { flex-shrink: 0; }
+
+.command-row-help {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0;
+}
+.command-toggle {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--dsw-static-neutral-bluish-300);
+  border: 1px solid var(--dsw-alias-border-l1);
+  cursor: pointer;
+  padding: 0;
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+              border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+.command-toggle.on {
+  background: var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-state-business-primary);
+}
+.command-toggle-knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-elevated-fill);
+  box-shadow: var(--dsw-shadow-lv1);
+  transition: transform var(--ds-transition-duration) var(--ease-spring);
+}
+.command-toggle.on .command-toggle-knob { transform: translateX(16px); }
+
+/* Hotkey-capture — looks like a text input but listens for a
+   keypress instead of freeform typing. Esc cancels, Tab is
+   allowed to leave, single character keys commit. Reuses the
+   `.ui-input` focus ring; the "listening" state gets a soft
+   accent wash so the user sees the field is armed. */
+
+
+
+.cfg-template-hint {
+  margin: 8px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cfg-template-hint-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--ds-font-family-code);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cfg-template-hint-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* System prompt — stacked "runtime" row below the textarea. Replaces
+   the cramped inline label that fought the chips on a single line.
+   The chip row gets its own breathing room so the eye reads
+   "label" → "tags" as two rhythms, not a smashed list. */
+
+
+
+/* Foot row under the editor — bytes + saved indicator on a single
+   quiet line. Smaller and calmer than the CommandRow-style meta so
+   it doesn't compete with the textarea for attention. */
+
+
+
+
+/* ============================================================================
+   Personas panel — refined editorial
+   ============================================================================ */
+
+
+
+
+
+
+
+/* Round, colorless hero avatar — same language as the library cards:
+   no swatch block; the Live2D head shot fills the circle when saved,
+   otherwise a neutral initial on a hairline ring. */
+
+/* Saved avatar image — the Live2D head close-up fills the circle. */
+.persona-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 50%;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Top row — avatar | name+id | action, one baseline. */
+
+
+
+
+/* Traits — pinned to the foot behind a hairline, so the row reads as a
+   footer band rather than floating chips. */
+
+
+
+
+/* Avatar — round, colorless; hover shifts the ring to accent, the
+   active card carries an accent dot at the lower-right. */
+
+
+
+
+
+
+
+
+
+.persona-card-body { min-width: 0; }
+
+
+
+
+
+
+
+
+/* Loading skeleton — subtle grey shimmer, no blue tint */
+
+
+
+
+/* ============================================================================
+   Persona create / edit modal
+   紧凑可填布局：
+     - 顶部 hero 条：56×56 头像 + 名字 + ID/TRAITS 元数据（一行）
+     - 字段按 I/II/III 分组，组间一条 hairline 隔开
+     - 没有任何会随滚动消失的装饰层（之前的 stamp、atmos、tick
+       都已删除，因为它们会与 hero 重叠并导致首屏可见性问题）
+   配色：白底 + 三级灰文本 + 蓝 accent（ok / danger 仅用于校验态）。
+   ============================================================================ */
+.persona-create {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 2px 2px;
+}
+
+/* ---- Hero strip ----
+   Compact horizontal row: 56×56 avatar circle on the left, name
+   + meta on the right. The whole strip is fixed-height ~76px so
+   the form fields that follow fit on the same screen. */
+.persona-create-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, var(--dsw-static-neutral-00) 0%, var(--dsw-static-neutral-bluish-50) 100%);
+  border: 1px solid color-mix(in srgb, var(--dsw-static-neutral-900) 8%, transparent);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent),
+    0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
+}
+.persona-create-avatar {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.persona-create-avatar-ring {
+  position: absolute;
+  border-radius: 50%;
+}
+.persona-create-avatar-ring.outer {
+  inset: 0;
+  border: 1.5px solid color-mix(in srgb, var(--dsw-static-neutral-900) 30%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+}
+.persona-create-avatar-ring.inner {
+  inset: 5px;
+  border: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-900) 20%, transparent);
+}
+.persona-create-avatar-glyph {
+  position: relative;
+  font-family: var(--dsw-font-family);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--dsw-alias-label-primary);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.persona-create-hero-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.persona-create-name {
+  font-family: var(--dsw-font-family);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  margin: 0;
+  letter-spacing: -0.4px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.persona-create-name-placeholder {
+  color: color-mix(in srgb, var(--dsw-static-neutral-900) 22%, transparent);
+  font-style: italic;
+  font-weight: 500;
+}
+.persona-create-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--ds-font-family-code);
+  font-size: 10.5px;
+  letter-spacing: 0.10em;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.persona-create-meta-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  text-transform: uppercase;
+}
+.persona-create-meta-key {
+  color: color-mix(in srgb, var(--dsw-static-neutral-900) 42%, transparent);
+  font-weight: 500;
+}
+.persona-create-meta-val {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.persona-create-meta-sep {
+  color: color-mix(in srgb, var(--dsw-static-neutral-900) 30%, transparent);
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* ---- Section groups ----
+   Each group has a small-caps Roman numeral + title + cyan
+   hairline rule, then the field stack. Tighter gap than before
+   so all three groups + hero + error fit on a single 720×~520
+   modal viewport. */
+.persona-create-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.persona-create-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.persona-create-section-numeral {
+  font-family: var(--dsw-font-family);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dsw-alias-state-business-primary);
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.persona-create-section-title {
+  font-family: var(--ds-font-family-code);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: color-mix(in srgb, var(--dsw-static-neutral-900) 60%, transparent);
+  text-transform: uppercase;
+  line-height: 1;
+}
+.persona-create-section-rule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent) 0%,
+    transparent 100%);
+}
+.persona-create-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---- Specimen field ---- */
+.specimen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.specimen-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.specimen-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--ds-font-family-code);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.20em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--dsw-static-neutral-900) 70%, transparent);
+}
+.specimen-field-label-rule {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  border-radius: 1px;
+}
+.specimen-field-required {
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dsw-alias-state-business-primary);
+  line-height: 1;
+  margin-left: 2px;
+}
+.specimen-field-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.specimen-field-counter {
+  font-family: var(--ds-font-family-code);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.specimen-field-counter.is-over { color: var(--dsw-alias-state-error-primary); }
+.specimen-field-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+}
+.specimen-field.invalid .specimen-field-label { color: var(--dsw-alias-state-error-primary); }
+.specimen-field.invalid .specimen-field-label-rule { background: var(--dsw-alias-state-error-primary); }
+.specimen-field.invalid .specimen-field-required { color: var(--dsw-alias-state-error-primary); }
+.specimen-field.invalid {
+  border-left: 2px solid var(--dsw-alias-state-error-primary);
+  padding-left: 10px;
+  margin-left: -12px;
+  border-radius: 0 4px 4px 0;
+}
+.specimen-field.disabled .specimen-field-control { opacity: 0.55; }
+.specimen-field-control { position: relative; }
+.specimen-field-hint {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+.specimen-field.invalid .specimen-field-hint { color: var(--dsw-alias-state-error-primary); }
+
+/* Progress bar under the character textarea — thin track that
+   fills cyan as the user types, turning danger at 100%. */
+.specimen-field-progress {
+  position: relative;
+  margin-top: 4px;
+  height: 2px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.specimen-field-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--dsw-alias-state-business-primary), color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, var(--dsw-static-neutral-00)));
+  border-radius: 2px;
+  transition: width var(--ds-transition-duration) var(--ds-ease-in-out), background var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.specimen-field-progress-fill.is-full {
+  background: linear-gradient(90deg, var(--dsw-alias-state-error-primary), color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-static-neutral-00)));
+}
+
+/* Error banner — left 3px danger bar + alert icon + message. */
+.persona-create-error {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 10px 18px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11.5px;
+}
+.persona-create-error-bar {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--dsw-alias-state-error-primary);
+  border-radius: 3px 0 0 3px;
+}
+
+/* ============================================================================
+   Ask window — dsh question-composer surface
+   ----------------------------------------------------------------------------
+   A 460×540 floating OS window above the pet's head, restyled on the dsh
+   multi-question composer card (mirrors the QuestionComposer CSS in
+   @deepseek-ai/dsh-client-ui-user-questions lib/client.js): the window
+   shell is the card (`--dsw-specific-input-major`, r20, border-l2 — set
+   in style.css), options are 40px hairline-bordered rows with a number
+   chip + 14px/500 label, the free-text row is the composer's custom
+   answer row, and the footer is a dsh primary capsule. Every colour
+   reads the generated dsh token sheet — light/dark both come from the
+   sheet's `body[data-ds-dark-theme]` overrides.
+
+   Motion: the config-driven `--ask-*` timings stay (option stagger,
+   press-in settle, waiting breath); curves are literal eases so the
+   animation shorthand never depends on an undefined token.
+   ============================================================================ */
+
+/* ask-stack — flex column that fills the window body. The window shell
+   is the dsh card; the stack owns the card's inner rhythm (content
+   padding, footer strip). */
+.ask-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0;
+  padding: 0 0 10px;
+  animation: ask-press-in var(--ask-press-in, 550ms) ease-out both;
+}
+@keyframes ask-press-in {
+  from { opacity: 0; transform: scale(1.02); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* Question-tab strip — the shared Tabs primitive is unstyled in this
+   window (style-console-panels.css isn't loaded here), so give it the
+   dsh underline-tab treatment, scoped to this window only. */
+html[data-window='ask'] .ui-tabs {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  margin: 10px 16px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+html[data-window='ask'] .ui-tab {
+  position: relative;
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 8px 8px 0 0;
+  -webkit-app-region: no-drag;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+html[data-window='ask'] .ui-tab:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+html[data-window='ask'] .ui-tab.active { color: var(--dsw-alias-state-business-primary); }
+html[data-window='ask'] .ui-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Question pane — title + detail + option list, dsh composer rhythm:
+   header block inside 16px gutters, option column with 12px gutters.
+   ───────────────────────────────────────────────────────────────────────── */
+.ask-mq {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ask-mq-question {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px 4px;
+}
+/* Question — dsh composer title: 16px/22px, weight 500, plain ink. */
+.ask-msg {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  margin: 0 2px;
+  padding: 0;
+}
+/* dsh question `detail` — supporting copy under the title, quieter
+   than the question itself, unclamped (it is the context the decision
+   is read against). */
+.ask-detail {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0 2px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Review pane — dsh sub-header: title over a hairline, no ornaments. */
+.ask-mq-submit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px 4px;
+}
+.ask-letter {
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  margin-bottom: 4px;
+}
+
+/* Option list — dsh composer options column: 1px row gap inside 12px
+   gutters, rows carry their own border on selection. */
+.ask-options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 8px -4px 0;
+  padding: 0;
+  list-style: none;
+}
+.ask-option-row {
+  /* Per-row entrance cascade; the stagger is set inline by the
+     renderer as `--row-delay` (i * optionStaggerMs). */
+  animation: ask-option-in var(--ask-option-in, 380ms) ease-out both;
+  animation-delay: var(--row-delay, 0ms);
+}
+@keyframes ask-option-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Option button — dsh composer option row: 40px min height, transparent
+   1px border that turns l2 + tinted fill when selected, 12px radius. */
+.ask-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  outline: 0;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.ask-option:hover,
+.ask-option:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.ask-option:active { transform: translateY(0.5px); }
+.ask-option:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+/* Selected — dsh optionSelected: tinted fill + l2 border. */
+.ask-option.is-checked {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* Number chip — dsh composer number: 20px r6 tile on the overlay fill,
+   secondary ink, 12px/500. Auto width so multi-glyph numerals fit. */
+.ask-option-numeral {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  font-style: normal;
+  user-select: none;
+}
+.ask-option.is-checked .ask-option-numeral {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+/* Label row — dsh optionCopy/optionLine: baseline wrap so the label,
+   badge, description and check share one flowing line set. */
+.ask-option-text {
+  flex: 1;
+  min-width: 0;
+  margin-top: 1px;
+}
+.ask-option-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+.ask-option-label {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+/* dsh "(推荐)" recommendation badge — split off the option label at
+   render so the answer value stays the raw label; badge = dsh's own
+   accent-tile pairing. */
+.ask-option-badge {
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+  color: var(--dsw-alias-button-info-fill);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
+}
+/* Option description — dsh description: quiet tertiary copy. */
+.ask-option-desc {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+/* Multi-select check — inline confirmation next to the label. */
+.ask-option-check {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-business-primary);
+}
+/* dsh options carry no trailing glyph — the tinted row + chip carry
+   the state. Keep the node (harmless) out of the paint. */
+.ask-option-arrow { display: none; }
+
+/* Free-text row — dsh composer custom row: the same row chrome as an
+   option (permanent transparent border, so focus-within only recolours
+   it — no layout shift); focus-within tints it like a selection. */
+.ask-other-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.ask-other-row .ask-option-numeral { padding: 0; margin-top: 2px; }
+.ask-other-input {
+  flex: 1;
+  min-width: 0;
+}
+.ask-other-field {
+  width: 100%;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+  outline: 0;
+  -webkit-app-region: no-drag;
+}
+.ask-other-field::placeholder { color: var(--dsw-alias-label-tertiary); }
+.ask-other-field.is-checked { font-weight: 500; }
+.ask-other-field:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Beat the global `.window-body input:focus` halo so focus reads as
+   the row tint, not a glowing rectangle. */
+.window-body .ask-other-field:focus,
+.window-body .ask-other-field:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.ask-other-row:focus-within {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* Multi-select hint — dsh feedback/progress slot under the options. */
+.ask-mq-multi-hint {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: right;
+  padding: 4px 2px 8px;
+}
+
+/* Review rows — quiet summary lines under the sub-header. */
+.ask-mq-submit .ask-options { margin: 4px -4px 0; }
+.ask-mq-submit .ask-option-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ask-mq-submit .ask-option-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ask-mq-submit .ask-option-row .ask-option-numeral {
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+}
+.ask-mq-submit .ask-option-row strong {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+.ask-mq-submit .ask-option-row em { font-style: normal; color: var(--dsw-alias-label-tertiary); }
+
+/* Sticky footer — dsh composer footer: right-aligned action row pinned
+   under the scrolling panes. Single-question non-multi auto-submits on
+   pick, so MultiQuestionView hides the footer there. */
+.ask-mq-footer {
+  flex-shrink: 0;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 8px 16px 0;
+}
+/* dsh primary capsule (Button sm): 28px, r14, brand fill + foreground
+   ink — flips black↔white with the theme sheet. */
+.ask-mq-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+.ask-mq-submit-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.ask-mq-submit-label { line-height: 1; }
+.ask-mq-submit-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+.ask-mq-submit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ask-mq-submit-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.ask-mq-submit-btn:disabled {
+  background: var(--dsw-alias-button-primary-dimmed);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Waiting state — no pending ask yet. A dimmed glyph breathing on the
+   config-driven period, with a quiet tertiary caption.
+   ───────────────────────────────────────────────────────────────────────── */
+.ask-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 60px 16px;
+  height: 100%;
+}
+.ask-waiting-glyph {
+  font-size: 28px;
+  line-height: 1;
+  color: var(--dsw-alias-label-dimmed);
+  opacity: 0.5;
+  animation: ask-waiting-breath var(--ask-waiting-breath, 2600ms) ease-in-out infinite;
+  user-select: none;
+}
+@keyframes ask-waiting-breath {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50%      { opacity: 0.7; transform: scale(1.04); }
+}
+.ask-waiting-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-stack,
+  .ask-option-row,
+  .ask-waiting-glyph { animation: none; }
+}
+
+/* ============================================================================
+   主题 panel - 色卡 (accent cards) + 卡片风格 + 窗口背景 + Macbook Scroll
+   ============================================================================ */
+
+/* ---- 色卡: accent colour cards with SVG thumbnails ---- */
+/* A springy accent ring pops in when a card is selected - the 二次元 bounce. */
+
+/* The "+ 自定义" card - a dashed add tile. */
+
+/* ---- 自定义色卡编辑器 ---- */
+
+/* ---- 颜色取色器 (shared swatch + native color input) ---- */
+
+/* ---- 卡片风格: 4 visual styles ---- */
+/* The mock card body literally previews the style it selects - same
+   data-style hook the global cards use, scoped here to the thumbnail. */
+
+/* ---- Global card-style retune. [data-card-style] on :root (set by
+   applyAppearance) restyles every .reg-card / .command-card so the whole
+   settings window adopts the chosen card look. Defaults to 'solid' which
+   reproduces the prior clean look. ---- */
+:root[data-card-style="glass"] .reg-card{
+  background: color-mix(in srgb, var(--dsw-static-neutral-00) 72%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-static-neutral-00) 55%, transparent), 0 2px 12px color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 6%, transparent);
+}
+:root[data-card-style="bordered"] .reg-card{
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1.5px solid var(--dsw-alias-state-business-tertiary);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
+}
+:root[data-card-style="minimal"] .reg-card{
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0;
+  box-shadow: none;
+}
+/* 'solid' is the default - keep the existing per-element backgrounds. */
+
+/* ---- 窗口背景 ---- */
+/* Check mark on the active swatch - mix-blend difference keeps it visible
+   on both light and dark background colours. */
+/* Transparent swatch - checkerboard so it reads as "no colour". */
+
+/* Fill-format picker - three thumbnails showing how the wallpaper fits. */
+/* inner window-frame ring so the crop/fit boundary reads against the image */
+/* Background opacity slider. */
+
+/* ============================================================================
+   主题面板 - 卡片间距
+   Appearance panel stacks its cards in a flex column with a 14px gap
+   (mirrors .general-panel). The per-card scroll-reveal entrance was
+   removed — it burst transforms on every card on first paint. */
+
+
+
+/* ============================================================================
+   Settings-shell: macOS window chrome
+   ============================================================================
+   `.settings-shell` is solid var(--dsw-static-neutral-00) — the macOS window canvas. Panels,
+   cards, list-items keep their own colors; they read as distinct from
+   the shell via hairline borders + a soft shadow (their natural macOS
+   affordance). No grey re-tints here — the lucky theme tokens stay
+   authoritative. */
+/* ============================================================================
+   Home page — macOS character-card hero + pastel anime details
+   ----------------------------------------------------------------------------
+   The 通用 home page (GeneralPanel): a character-card hero and grouped
+   setting cards. Cards keep the `.command-card` class so the global
+   [data-card-style] retune (glass/solid/bordered/minimal) still applies —
+   this block only overrides the surface look and adds the anime touches.
+============================================================================ */
+
+/* ---- Character-card hero ----
+   `.command-card.home-hero` (higher specificity) so the uniform padding here
+   beats the later `.command-card` base padding (4px 22px 18px) — otherwise
+   the hero's top/bottom gap is asymmetric. */
+
+/* Pastel accent wash — sits above the card background, below the content. */
+
+
+
+/* Corner decorations — faint sparkles / bubble, aria-hidden. */
+
+
+
+
+
+/* Avatar badge — large disc, no shadow / glow ring. The saved
+   Live2D head close-up fills it; otherwise a neutral initial. */
+
+
+
+/* Identity column. */
+
+
+
+/* Character description — up to two lines under the name, soft text. */
+
+
+/* Foot row — backend pill + trait chips share one baseline. */
+
+
+
+
+
+
+/* ---- Status chips (ACTIVITY row) ---- */
+
+
+
+
+
+
+
+
+
+
+/* ---- Grouped cards — dsh settings-section rhythm: a flat section
+   column (no loud card chrome) whose rows carry the Setting-Cell
+   cadence — 16px vertical padding + border-l2 hairline separators.
+   Group gap 24px; the hairline does the intra-group work. ---- */
+
+
+
+
+
+
+
+/* Honour reduced-motion: drop the hover lift on cards. */
+
+
+/* ---- Rows — dsh two-column Setting-Cell: label left, control right,
+   16px vertical padding, border-l2 hairline separators. ---- */
+
+
+
+
+
+
+
+
+
+/* Full-width variant — 离线模型 download rows */
+
+
+
+
+/* ---- Group header icons — flat glyph, no chip. The gradient chip was
+   too loud for the macOS cards; the accent glyph carries the identity. ---- */
+
+
+/* ---- Voice input card — offline model list as a framed sub-list ---- */
+
+
+
+
+
+/* General panel is a flex column — sibling margins don't collapse there,
+   so card spacing comes from `gap` (24px, the dsh section rhythm) and
+   the cards' own margin-bottom is zeroed. */
+.general-panel { gap: 24px; }
+
+
+/* Full-width rows: the control container stretches so 100%-wide children
+   (effort bar, model list) actually fill the row instead of shrinking to
+   their content width. */
+
+
+/* Download progress bar — the only model-list-specific visual; the list
+   itself is the shared .ui-group + DataRow (no per-row overrides here). */
+
+
+
+
+
+/* ---- Panel error boundary + loading skeleton ---- */
+.settings-panel-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 160px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+}
+.settings-panel-error button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.settings-panel-error button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+
+
+/* ============================================================================
+   Console window shell
+   ============================================================================ */
+
+/* Standard Titlebar height (html level so any overlay scope resolves it;
+   the portaled modal mask offsets its top edge below the window chrome). */
+html[data-window='console'] {
+  --shell-titlebar-h: 36px;
+}
+
+/* ---- Console chrome: the titlebar is the shared `Titlebar` (standard
+   variant, .ui-titlebar--standard in style.css). The shell fills the
+   remainder (its .window-shell is an absolute inset:0 card). */
+.console-lucky {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+.console-lucky-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---- Agents shell (titlebar + the waiting state) ----
+   The dsh app is not in this document: main attaches it as a child
+   WebContentsView below the titlebar, so the body here only ever shows the
+   placeholder and is covered by the view once the host is ready. */
+.agents-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--dsw-alias-bg-base);
+}
+.agents-shell-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.agents-shell-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+}
+.agents-shell-placeholder h1 {
+  font-size: 18px;
+  margin: 0 0 8px;
+  color: var(--dsw-alias-label-primary);
+}
+.agents-shell-placeholder p {
+  font-size: 14px;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+
+
+/* ---- Theme editor: card-style preview + section subtitle ---- */
+/* The preview uses the real .ui-card class so the user's cardCss (targeting
+   .ui-card / .reg-card) renders accurately; constrain its width. */
+
+/* ---- Theme editor (inside the Modal body) ---- */
+
+/* sections inside the editor */
+
+/* palette grid (full coverage) */
+
+/* synced CSS preview (read-only) */
+
+/* ---- Approval thumbnails ---- */
+.approval-preview { display: flex; align-items: center; justify-content: center; }
+
+
+/* ============================================================================
+   Controls — dsh field vocabulary + state hooks
+   ----------------------------------------------------------------------------
+   TextInput/TextArea render the published dsh field shape (32px field,
+   border-l2 hairline, r8 — the upstream ui-settings .input). The local
+   Button delegates to the dsh primitive; `ui-btn` survives purely as a
+   state hook for phase-morph rules, plus the two modifiers the dsh
+   capsule has no native form for (icon-only square, compact 28px).
+   Toggle / Slider stay local — restyled through --dsw-* tokens only.
+   ============================================================================ */
+.dsh-field {
+  box-sizing: border-box;
+  /* `flex` is axis-relative. Grow absorbs the inline remainder of a row parent
+     (dsh's own Input idiom); in a column parent the same grow would absorb
+     block space and inflate the field to whatever height a stretched grid row
+     offers, so max-height pins the block axis to the declared field height. */
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  max-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-field:focus {
+  outline: none;
+  border-color: var(--dsw-alias-brand-primary);
+}
+.dsh-field::placeholder { color: var(--dsw-alias-label-dimmed); }
+.dsh-field:disabled { opacity: 0.6; cursor: default; }
+/* Mono value fields (ids, keys, urls) — same family as the multi-line form. */
+.dsh-field.is-mono { font-family: var(--ds-font-family-code); }
+/* Password reveal — the eye floats inside the field well; the input keeps
+   the .dsh-field chrome and only reserves the glyph's padding. */
+.dsh-field-wrap {
+  position: relative;
+  display: inline-flex;
+  /* Axis-relative like .dsh-field, and capped to the field it wraps so a
+     column parent cannot inflate the wrap and unseat the absolutely
+     positioned eye. */
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 32px;
+}
+.dsh-field--reveal { padding-right: 32px; }
+.dsh-field-eye {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.dsh-field-eye:hover { color: var(--dsw-alias-label-primary); }
+.dsh-field--area {
+  height: auto;
+  /* The multi-line variant sizes to its rows, so it opts out of the
+     single-line block-axis clamp. */
+  max-height: none;
+  min-height: 96px;
+  padding: 8px 10px;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+/* Fallback paint (before the lazy dsh module resolves) — same capsule
+   geometry as the published Button so the swap is invisible. Base block
+   is the sm size (the settings default); .lg restores the md capsule. */
+.ui-btn.primary,
+.ui-btn.outline,
+.ui-btn.ghost {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.ui-btn.primary.lg,
+.ui-btn.outline.lg,
+.ui-btn.ghost.lg {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.ui-btn.primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
+.ui-btn.primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+.ui-btn.outline { border: 0.5px solid var(--dsw-alias-border-l3); background: transparent; color: var(--dsw-alias-label-primary); }
+.ui-btn.outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ui-btn.ghost { background: transparent; color: var(--dsw-alias-label-primary); }
+.ui-btn.ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ui-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+
+/* State hooks on the delegated dsh Button — geometry comes from its own
+   module CSS; only the shapes it doesn't ship are defined here.
+   icon-only keeps the 28x28 r8 square at either capsule size. */
+button.ui-btn.icon-only {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border-radius: 8px;
+}
+
+/* Danger variant — no dsh family; error-token capsule matching the dsh
+   Button sm geometry by default, .lg restores the md capsule. Outlined in
+   the error token the way dsh's own delete dialogs render their confirm
+   (Button outline + error border/color), so a destructive confirm reads as
+   a control rather than as body text. */
+.ui-btn.danger {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-state-error-primary);
+  border-radius: 14px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--dsw-alias-state-error-primary);
+}
+.ui-btn.danger.lg {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.ui-btn.danger:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+.ui-btn.danger.icon-only {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border-radius: 8px;
+}
+
+/* Toggle — pill checkbox; track/knob ride the alias tokens. */
+.ui-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+.ui-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.ui-toggle-track {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--dsw-static-neutral-bluish-300);
+  transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+/* Own the box: style.css's absolute knob (15px @ 1.5px, macOS track) leaks
+   into this window and sits the knob high — re-pin it to this 20px track. */
+.ui-toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dsw-static-neutral-00);
+  box-shadow: var(--dsw-shadow-lv1);
+  transition: transform var(--ds-transition-duration) var(--ease-spring);
+}
+.ui-toggle.on .ui-toggle-track { background: var(--dsw-alias-state-business-primary); }
+.ui-toggle.on .ui-toggle-knob { transform: translateX(14px); }
+.ui-toggle.disabled { opacity: 0.45; cursor: default; }
+
+/* Slider — range input with tabular value readout. */
+.ui-slider { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ui-slider input[type="range"] {
+  flex: 1;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+.ui-slider-val {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Link affordance. */
+.ui-link {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dsw-alias-state-business-primary);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+.ui-link:hover { opacity: 0.7; }

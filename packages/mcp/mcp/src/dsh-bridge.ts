@@ -13,7 +13,7 @@ const log = logger('mcp-dsh-bridge')
 
 /** Structural face of the plugin's service (separate module instance —
  *  never import the plugin class across the tsx/dist boundary). */
-export interface LuckyMcpFace {
+export interface McpMountFace {
   mount(specs: unknown[], force?: boolean): void
   waitIdle(): Promise<void>
   snapshot(): Array<{
@@ -28,11 +28,11 @@ export interface LuckyMcpFace {
 
 /** Resolve the plugin service, or undefined when the host is down / the
  *  row hasn't applied. Cheap once the host is ready (cached promise). */
-export async function getLuckyMcp(): Promise<LuckyMcpFace | undefined> {
+export async function getLuckyMcp(): Promise<McpMountFace | undefined> {
   try {
     if (!isAgentRuntimeReady()) return undefined
     const ctx = await getAgentContext()
-    return ctx.get('luckyMcp') as LuckyMcpFace | undefined
+    return ctx.get('luckyMcp') as McpMountFace | undefined
   } catch (e) {
     log.debug({ err: errorMessage(e) }, 'luckyMcp service unavailable')
     return undefined
@@ -41,7 +41,7 @@ export async function getLuckyMcp(): Promise<LuckyMcpFace | undefined> {
 
 /** Push a full server-set to the plugin (reconcile) and return the service
  *  so the caller can await settle. No-op when the host isn't up. */
-export async function pushMcpMount(specs: unknown[], force = false): Promise<LuckyMcpFace | undefined> {
+export async function pushMcpMount(specs: unknown[], force = false): Promise<McpMountFace | undefined> {
   const svc = await getLuckyMcp()
   if (!svc) return undefined
   svc.mount(specs, force)

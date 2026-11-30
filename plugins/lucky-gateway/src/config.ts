@@ -8,11 +8,11 @@
  *  the adapter resolves through the dsh credential store at connect. */
 import { readFile, writeFile, mkdir, access } from 'fs/promises'
 import { join } from 'path'
-import { homedir } from 'node:os'
+import { getLuckyDir } from '@lucky/home-paths'
 import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig, type VoiceMode } from './types.js'
 
 // Lucky home — same fixed constant the backend uses (~/.lucky).
-const LUCKY_DIR = join(homedir(), '.lucky')
+const LUCKY_DIR = getLuckyDir()
 
 const GATEWAY_CONFIG_FILE = join(LUCKY_DIR, 'gateway.json')
 

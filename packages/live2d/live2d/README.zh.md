@@ -35,7 +35,7 @@ kind: "package-reference"
 
 ### 本包提供什么
 
-- **`LIVE2D_TOOLS`。** 按声明顺序排列的全部舞台工具——`live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param`、`play_motion`——均为 `defineTool` 构建、并用 `ToolMeta` 包上卡片提示（`displayKeys`）的 `LuckyTool` 行。
+- **`LIVE2D_TOOLS`。** 按声明顺序排列的全部舞台工具——`live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param`、`play_motion`——均为 `defineTool` 构建、并用 `ToolMeta` 包上卡片提示（`displayKeys`）的 `ToolDecl` 行。
 - **各个工具常量。** 每个工具也单独导出，消费方无需遍历列表即可注册或解析其中一个。声明（名称、描述、参数 schema）与实体同处一个常量：不存在第二处描述工具的地方。
 - **`attachStage(stage | null)`。** 实体所驱动的模块本地句柄。`@lucky/live2d-stage` 在控制器挂载时用它挂上控制器、卸载时传 `null`；它为 null 时每个实体都跳过舞台调用并返回存根文本。
 - **舞台类型面。** `StageController`——模型加载/卸载、口型同步参数、表情与表情栈、动作播放、参数读/写/blip、部位命中测试，以及供选择器渲染的各类清单（动作、表情、部位）——以及 `RuntimeModel`（`Live2DModel<Cubism4InternalModel>`），即工具与舞台实现共同书写所依据的类型。

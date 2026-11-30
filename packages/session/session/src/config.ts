@@ -256,11 +256,11 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
 async function selectDshModel(sessionId: string, route: Route): Promise<boolean> {
   try {
     const { getAgentContext } = await import('@lucky/agent-runtime')
-    const { markLuckyPick } = await import('@lucky/dsh-core/selection-source.js')
+    const { markSelfPick } = await import('@lucky/dsh-core/selection-source.js')
     const ctx = await getAgentContext()
     // Marked as lucky's own write: the dsh→bound-session mirror must not
     // bounce a console/route pick back onto another conversation.
-    await markLuckyPick(() => ctx.sessionController.selectModel({
+    await markSelfPick(() => ctx.sessionController.selectModel({
       sessionId,
       provider: route.provider,
       model: route.model,
@@ -530,19 +530,25 @@ export async function listSessions(): Promise<SessionConfig[]> {
         ((ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ??
           []),
       )
-      const listed = new Set<string>()
-      for (const { header } of await ctx.sessionPersistence.list()) {
-        listed.add(header.id)
+      // One persistence read for the whole list: the old per-session
+      // dshLogVersion call re-listed every header for every row (O(N²)).
+      const persistence = await ctx.sessionPersistence.list()
+      const versions = new Map<string, string | number | null>()
+      const headers = []
+      for (const { header, revision } of persistence) {
         if (header.origin === 'subagent') continue
-        // See isDeleted: dsh's archive hides the id, lucky's own marks
-        // decide whether it still should. Only archived ids pay the read.
         if (archived.has(header.id) && (await isDeleted(header.id))) continue
+        const live = (ctx.sessions.get(header.id) as { seq?: number } | undefined)?.seq
+        versions.set(header.id, live ?? String(revision))
+        headers.push(header)
+      }
+      const listed = new Set(persistence.map(row => row.header.id))
+      // Config folds are independent; run them together so disk latency
+      // overlaps instead of adding one session at a time.
+      const entries = await Promise.all(headers.map(async (header) => {
+        const version = versions.get(header.id) ?? null
         const cached = metaMemo.get(header.id)
-        const version = await dshLogVersion(header.id)
-        if (cached && version !== null && cached.ver === version) {
-          rows.set(header.id, cached.config)
-          continue
-        }
+        if (cached && version !== null && cached.ver === version) return [header.id, cached.config] as const
         const log = await dshSessionLog(header.id)
         const config = log
           ? await configFromLog(header.id, log)
@@ -553,23 +559,58 @@ export async function listSessions(): Promise<SessionConfig[]> {
             createdAt: header.createdAt,
             updatedAt: header.createdAt,
           })
-        rows.set(header.id, config)
         if (version !== null) metaMemo.set(header.id, { ver: version, config })
-      }
+        return [header.id, config] as const
+      }))
+      for (const [id, config] of entries) rows.set(id, config)
       for (const sid of [...metaMemo.keys()]) {
         if (!listed.has(sid)) metaMemo.delete(sid)
       }
       // A session the tree still has attached outranks the persisted log: its
       // selection lives in dsh's in-memory fold until the next flush.
-      for (const [sid, config] of rows) {
+      await Promise.all([...rows].map(async ([sid, config]) => {
         const live = await attachedRoute(sid)
         if (live) rows.set(sid, withRoute(config, live))
-      }
+      }))
     } catch (e) {
       log.debug({ err: errorMessage(e) }, 'dsh session listing failed')
     }
   }
   return [...rows.values()]
+}
+
+
+/** Header-only list: no transcript/config fold. Titles and model overrides
+ *  appear as soon as metaMemo has them (the boot prewarm fills it), otherwise
+ *  the row is the id; the console hydrates one record at a time. */
+export async function listSessionsLight(): Promise<SessionConfig[]> {
+  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
+  if (!isAgentRuntimeReady()) return []
+  try {
+    const ctx = await getAgentContext()
+    const archived = new Set(
+      ((ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ?? []),
+    )
+    const persistence = await ctx.sessionPersistence.list()
+    const rows: SessionConfig[] = []
+    for (const { header } of persistence) {
+      if (header.origin === 'subagent') continue
+      if (archived.has(header.id) && (await isDeleted(header.id))) continue
+      const cached = metaMemo.get(header.id)
+      if (cached) { rows.push(cached.config); continue }
+      rows.push(SessionConfigSchema.parse({
+        id: header.id,
+        model: '',
+        ...(header.cwd !== undefined ? { cwd: header.cwd } : {}),
+        createdAt: header.createdAt,
+        updatedAt: header.createdAt,
+      }))
+    }
+    return rows
+  } catch (e) {
+    log.debug({ err: errorMessage(e) }, 'dsh light session listing failed')
+    return []
+  }
 }
 
 export async function getOrCreateSession(id: string): Promise<SessionConfig> {

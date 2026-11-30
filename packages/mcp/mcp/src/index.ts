@@ -22,7 +22,7 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
 import { invalidate as invalidateCache } from '@lucky/bootstrap/cache.js'
 import type { McpServerSpec } from '@lucky/settings'
-import { pushMcpMount, getLuckyMcp, type LuckyMcpFace } from './dsh-bridge.js'
+import { pushMcpMount, getLuckyMcp, type McpMountFace } from './dsh-bridge.js'
 import { probeRemoteMcp } from './probe.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -195,7 +195,8 @@ function loadManagedServers(): Map<string, ManagedServer> {
     }
     return typeof url === 'string' && url ? { url } : null
   }
-
+
+
   const byName = new Map<string, ManagedServer>()
   for (const [name, raw] of Object.entries(loadConfig().mcpServers)) {
     // Legacy normalisation, the mcp.json path below does the same: a `command`
@@ -300,7 +301,7 @@ async function resolveMountSpecs(excludeId?: string): Promise<Record<string, unk
 
 /** Push the full live server set to the dsh plugin and wait for the mounts
  *  to settle (bounded — rows reconnect in the background past the cap). */
-async function syncAndSettle(timeoutMs: number): Promise<LuckyMcpFace | undefined> {
+async function syncAndSettle(timeoutMs: number): Promise<McpMountFace | undefined> {
   const specs = await resolveMountSpecs()
   const svc = await pushMcpMount(specs)
   if (!svc) return undefined
@@ -312,7 +313,7 @@ async function syncAndSettle(timeoutMs: number): Promise<LuckyMcpFace | undefine
   return svc
 }
 
-function toolCount(svc: LuckyMcpFace | undefined): number {
+function toolCount(svc: McpMountFace | undefined): number {
   return (svc?.snapshot() ?? []).reduce((n, s) => n + s.toolNames.length, 0)
 }
 

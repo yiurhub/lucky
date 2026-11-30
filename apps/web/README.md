@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 The web application: one vite build over `packages/client/*`, served by the backend at `http://127.0.0.1:5173` — the port this app's dev server has always used, now the web head's too, with `/api` on the same origin. `lucky web` boots that backend, prints the URL, and hands it to the default browser — no Electron involved. The desktop shell serves this same `dist/` over its own `lucky-app://` scheme, so the two hosts run one document.
 
-The app is one shared `index.html` entry dispatching on `?window=` (blank means the pet, plus `console`, `agents`, `flyout`, `ask`, `approval`, `bubbles`), with `ask.html` and `approval.html` as dedicated lightweight entries so those popups skip the shared chunk. Heavy vendors (pixi, CodeMirror, charts, shiki) are split into per-window chunks, so a window downloads only what it imports.
+The app is one shared `index.html` entry that boots a cordis Context and resolves the window from the plugin registry: the pet, `console`, `agents`, `flyout`, `ask`, `approval` and `bubbles` windows are built-in plugin packages under `packages/client/ui-window-*`, the console pages are `packages/client/ui-settings-*` plugins, and the vite build composes every package that declares `lucky.client` into a virtual roster. An unknown `?window=` is an installed lucky-agent plugin's window, and installed plugins load from the `~/.lucky/profiles/default` profile. `ask.html` and `approval.html` are dedicated lightweight entries so those popups skip the shared chunk. Heavy vendors (pixi, CodeMirror, charts, shiki) are split into per-window chunks, so a window downloads only what it imports.
 
 ## Develop
 
@@ -18,7 +18,7 @@ pnpm --filter @lucky/web build        # one build, no launch
 
 ## Layout
 
-`src/` is the application's own tree, and it holds only what exactly one window owns: `main.tsx` (the entry and the `?window=` dispatch), `app.tsx` (the pet), `pages/` (the window shells), `entries/` (the two MPA entries), the global stylesheets and `env.d.ts`. Everything two windows need, or that a package needs, lives in `packages/client/*`. The `@web/*` alias points at `src/`; nothing else reaches into this tree.
+`src/` is the application's own tree, and it holds only what exactly the app owns: `main.tsx` (the kernel boot and window resolution), `entries/` (the two MPA entries), the global `style.css`, and the ambient declarations (`env.d.ts`, `virtual.d.ts`). Everything a window needs lives in `packages/client/*` — including every window and console page, which ship as client plugin packages. The `@web/*` alias points at `src/`; nothing else reaches into this tree.
 
 ## Talking to the backend
 

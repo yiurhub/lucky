@@ -6,3 +6,4 @@
 export * from './notes.js'
 export * from './knowledge.js'
 export * from './default-knowledge.js'
+export * from './layers.js'

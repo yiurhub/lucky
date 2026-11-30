@@ -10,7 +10,10 @@ import modelRoute from './model.js'
 import providerRoute from './provider.js'
 import usageRoute from './usage.js'
 import dshRoute from './dsh.js'
+import themeRoute from './theme.js'
+import pluginsRoute from './plugins.js'
 import clientPluginsRoute from './client-plugins.js'
+import trayRoute from './tray.js'
 
 export const coreRouter = new Hono()
 coreRouter.route('/health', healthRoute)
@@ -20,6 +23,9 @@ coreRouter.route('/api/v1/models', modelRoute)
 coreRouter.route('/api/v1/providers', providerRoute)
 coreRouter.route('/api/v1/usage', usageRoute)
 coreRouter.route('/api/v1/dsh', dshRoute)
+coreRouter.route('/', themeRoute)
+coreRouter.route('/', pluginsRoute)
+coreRouter.route('/', trayRoute)
 // Declares both prefixes itself: the manifest endpoint and the bundle path the
 // web document's wildcard must not swallow.
 coreRouter.route('/', clientPluginsRoute)

@@ -1,0 +1,42 @@
+{
+  "name": "@lucky/plugin-host",
+  "version": "0.1.0",
+  "description": "@lucky/plugin-host \u2014 boots the lucky-agent host plugin tree from the default profile and reloads it after install/remove/update",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-group": "^1.0.5",
+    "@deepseek-ai/cordis-plugin-include": "^1.0.10",
+    "@deepseek-ai/cordis-plugin-loader": "^1.0.6",
+    "@deepseek-ai/dsh-app-boot": "catalog:",
+    "@lucky/agent-runtime": "workspace:*",
+    "@lucky/agent-sdk": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/events": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
+    "@lucky/persona": "workspace:*",
+    "@lucky/plugin-manager": "workspace:*",
+    "@lucky/session": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/util-core": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

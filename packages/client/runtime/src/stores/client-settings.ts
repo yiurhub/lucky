@@ -11,7 +11,7 @@ import type { Settings } from '@lucky/contracts/types.js'
 import { shell } from '../host.js'
 
 /** The half of `Settings` this store owns. */
-export type ClientSettings = Omit<Settings, 'sessionId' | 'apiBaseUrl' | 'alwaysOnTop'>
+export type ClientSettings = Omit<Settings, 'sessionId' | 'apiBaseUrl' | 'remoteBaseUrl' | 'alwaysOnTop'>
 
 const KEY = 'lucky:settings'
 const subscribers = new Set<() => void>()
@@ -93,9 +93,10 @@ async function hostSettings(): Promise<Partial<Settings>> {
   // `live2d-config.json`. Read them once into this origin's storage, so an
   // existing install keeps its presets; afterwards the store is the owner.
   if (localStorage.getItem(KEY) === null) {
-    const { sessionId, apiBaseUrl, alwaysOnTop, ...prefs } = hostCached
+    const { sessionId, apiBaseUrl, remoteBaseUrl, alwaysOnTop, ...prefs } = hostCached
     void sessionId
     void apiBaseUrl
+    void remoteBaseUrl
     void alwaysOnTop
     if (Object.keys(prefs).length > 0) write({ ...defaultClientSettings(), ...prefs })
   }
@@ -124,10 +125,13 @@ let generation = 0
 
 async function readActiveSession(base: string): Promise<string> {
   try {
-    const res = await fetch(`${base}/api/v1/sessions`)
-    const body = (await res.json()) as { sessions?: Array<{ id: string; active?: boolean }> }
-    const list = body.sessions ?? []
-    return list.find(s => s.active)?.id ?? list.at(0)?.id ?? 'main'
+    const res = await fetch(`${base}/api/v1/sessions/active`)
+    if (!res.ok) return 'main'
+    const body = (await res.json()) as { id?: unknown }
+    if (typeof body.id === 'string' && body.id !== '') return body.id
+    // No explicit bind: the desktop already records the window's session in
+    // its own settings; a browser starts on the default seat.
+    return (await hostSettings()).sessionId || 'main'
   } catch {
     return 'main'
   }

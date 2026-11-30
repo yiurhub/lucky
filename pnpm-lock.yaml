@@ -432,6 +432,82 @@ importers:
         version: 5.9.3
 
   apps/web:
+    dependencies:
+      '@lucky/client-plugins-hmr':
+        specifier: workspace:*
+        version: link:../../packages/client/client-plugins-hmr
+      '@lucky/theme-sync':
+        specifier: workspace:*
+        version: link:../../packages/client/theme-sync
+      '@lucky/ui-settings-about':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-about
+      '@lucky/ui-settings-backend':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-backend
+      '@lucky/ui-settings-docs':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-docs
+      '@lucky/ui-settings-gateway':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-gateway
+      '@lucky/ui-settings-general':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-general
+      '@lucky/ui-settings-memory':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-memory
+      '@lucky/ui-settings-permissions':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-permissions
+      '@lucky/ui-settings-personas':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-personas
+      '@lucky/ui-settings-plugins':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-plugins
+      '@lucky/ui-settings-providers':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-providers
+      '@lucky/ui-settings-sessions':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-sessions
+      '@lucky/ui-settings-tools':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-tools
+      '@lucky/ui-settings-tts':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-tts
+      '@lucky/ui-settings-usage':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings-usage
+      '@lucky/ui-theme':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-theme
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window
+      '@lucky/ui-window-agents':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-agents
+      '@lucky/ui-window-approval':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-approval
+      '@lucky/ui-window-ask':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-ask
+      '@lucky/ui-window-bubbles':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-bubbles
+      '@lucky/ui-window-console':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-console
+      '@lucky/ui-window-flyout':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-flyout
+      '@lucky/ui-window-pet':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-window-pet
     devDependencies:
       '@codemirror/lang-css':
         specifier: ^6.3.1
@@ -493,9 +569,6 @@ importers:
       '@lucky/ui-settings':
         specifier: workspace:*
         version: link:../../packages/client/ui-settings
-      '@lucky/ui-theme':
-        specifier: workspace:*
-        version: link:../../packages/client/ui-theme
       '@microsoft/fetch-event-source':
         specifier: ^2.0.1
         version: 2.0.1
@@ -717,6 +790,12 @@ importers:
       '@lucky/persona':
         specifier: workspace:*
         version: link:../../persona/persona
+      '@lucky/plugin-host':
+        specifier: workspace:*
+        version: link:../../plugin/host
+      '@lucky/plugin-manager':
+        specifier: workspace:*
+        version: link:../../plugin/manager
       '@lucky/providers':
         specifier: workspace:*
         version: link:../../providers/providers
@@ -796,6 +875,9 @@ importers:
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../permissions/permissions
+      '@lucky/plugin-host':
+        specifier: workspace:*
+        version: link:../../plugin/host
       '@lucky/providers':
         specifier: workspace:*
         version: link:../../providers/providers
@@ -859,6 +941,15 @@ importers:
       react:
         specifier: ^18.3.1
         version: 18.3.1
+
+  packages/client/client-plugins-hmr:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
 
   packages/client/contracts:
     dependencies:
@@ -947,6 +1038,18 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1
 
+  packages/client/theme-sync:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
+
   packages/client/ui-components:
     dependencies:
       '@lucky/chat':
@@ -1012,54 +1115,12 @@ importers:
 
   packages/client/ui-settings:
     dependencies:
-      '@deepseek-ai/dsh-client-ui-primitives':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
-      '@deepseek-ai/dsh-token-meter':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(06bcf903ce9c0c2a68824083dd6b4192)
-      '@deepseek-ai/dsh-util-crypto':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
-      '@lucky/api-server':
-        specifier: workspace:*
-        version: link:../../api/server
-      '@lucky/api-types':
-        specifier: workspace:*
-        version: link:../../api/types
       '@lucky/client-runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@lucky/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@lucky/live2d-stage':
-        specifier: workspace:*
-        version: link:../live2d-stage
-      '@lucky/providers':
-        specifier: workspace:*
-        version: link:../../providers/providers
-      '@lucky/session':
-        specifier: workspace:*
-        version: link:../../session/session
-      '@lucky/settings':
-        specifier: workspace:*
-        version: link:../../settings/settings
-      '@lucky/ui-components':
-        specifier: workspace:*
-        version: link:../ui-components
       '@lucky/ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
-      '@lucky/ui-theme':
-        specifier: workspace:*
-        version: link:../ui-theme
-      '@tanstack/react-query':
-        specifier: ^5.101.4
-        version: 5.103.1(react@18.3.1)
-      classnames:
-        specifier: ^2.5.1
-        version: 2.5.1
       diff2html:
         specifier: ^3.4.56
         version: 3.4.56
@@ -1072,18 +1133,574 @@ importers:
       react:
         specifier: ^18.3.1
         version: 18.3.1
-      react-dom:
+      recharts:
+        specifier: ^3.10.1
+        version: 3.10.1(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react-is@19.3.0)(react@18.3.1)(redux@5.0.1)
+
+  packages/client/ui-settings-about:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
         specifier: ^18.3.1
-        version: 18.3.1(react@18.3.1)
+        version: 18.3.1
+
+  packages/client/ui-settings-backend:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-docs:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      highlight.js:
+        specifier: ^11.12.0
+        version: 11.12.0
+      markdown-it:
+        specifier: ^14.3.2
+        version: 14.3.2
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+    devDependencies:
+      '@types/markdown-it':
+        specifier: ^14.2.0
+        version: 14.2.0
+
+  packages/client/ui-settings-gateway:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@tanstack/react-query':
+        specifier: ^5.101.4
+        version: 5.103.1(react@18.3.1)
+      echarts:
+        specifier: ^6.1.0
+        version: 6.1.0
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-general:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@lucky/ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-memory:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/api-server':
+        specifier: workspace:*
+        version: link:../../api/server
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@tanstack/react-query':
+        specifier: ^5.101.4
+        version: 5.103.1(react@18.3.1)
+      animejs:
+        specifier: ^4.5.0
+        version: 4.5.0
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-permissions:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-personas:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/live2d-stage':
+        specifier: workspace:*
+        version: link:../live2d-stage
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-plugins:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      animejs:
+        specifier: ^4.5.0
+        version: 4.5.0
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-providers:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/api-types':
+        specifier: workspace:*
+        version: link:../../api/types
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/providers':
+        specifier: workspace:*
+        version: link:../../providers/providers
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@lucky/ui-settings-tools':
+        specifier: workspace:*
+        version: link:../ui-settings-tools
+      '@tanstack/react-query':
+        specifier: ^5.101.4
+        version: 5.103.1(react@18.3.1)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-sessions:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/dsh-token-meter':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(06bcf903ce9c0c2a68824083dd6b4192)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/session':
+        specifier: workspace:*
+        version: link:../../session/session
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-tools:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-tts:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-settings-usage:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/api-types':
+        specifier: workspace:*
+        version: link:../../api/types
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@tanstack/react-query':
+        specifier: ^5.101.4
+        version: 5.103.1(react@18.3.1)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
       recharts:
         specifier: ^3.10.1
         version: 3.10.1(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react-is@19.3.0)(react@18.3.1)(redux@5.0.1)
 
   packages/client/ui-theme:
     dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
       '@deepseek-ai/dsh-client-ui-theme':
         specifier: 'catalog:'
         version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-window:
+    dependencies:
+      '@lucky/assets':
+        specifier: workspace:*
+        version: link:../../assets
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@tanstack/react-query':
+        specifier: ^5.101.4
+        version: 5.103.1(react@18.3.1)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+
+  packages/client/ui-window-agents:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/assets':
+        specifier: workspace:*
+        version: link:../../assets
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-window-approval:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/assets':
+        specifier: workspace:*
+        version: link:../../assets
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings-sessions':
+        specifier: workspace:*
+        version: link:../ui-settings-sessions
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-window-ask:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/assets':
+        specifier: workspace:*
+        version: link:../../assets
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-window-bubbles:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-window-console:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+
+  packages/client/ui-window-flyout:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+
+  packages/client/ui-window-pet:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/dsh-util-crypto':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@lucky/chat':
+        specifier: workspace:*
+        version: link:../chat
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@lucky/live2d':
+        specifier: workspace:*
+        version: link:../../live2d/live2d
+      '@lucky/live2d-stage':
+        specifier: workspace:*
+        version: link:../live2d-stage
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../ui-components
+      '@lucky/ui-window':
+        specifier: workspace:*
+        version: link:../ui-window
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
 
   packages/core/agent:
     dependencies:
@@ -1150,6 +1767,9 @@ importers:
       '@deepseek-ai/dsh-session-query':
         specifier: 'catalog:'
         version: 0.2.1-rc.4(de8522068c68761daf22113bf1e7063d)
+      '@deepseek-ai/dsh-settings':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(0cb0dac60f28f72d8dec33474a1093fb)
       '@deepseek-ai/dsh-token-meter':
         specifier: 'catalog:'
         version: 0.2.1-rc.4(06bcf903ce9c0c2a68824083dd6b4192)
@@ -1286,6 +1906,93 @@ importers:
       chokidar:
         specifier: ^4.0.3
         version: 4.0.3
+
+  packages/plugin/agent-sdk:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../agent/contract
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../../client/runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../../client/contracts
+      '@lucky/events':
+        specifier: workspace:*
+        version: link:../../util/events
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@lucky/util-core':
+        specifier: workspace:*
+        version: link:../../util/core
+
+  packages/plugin/host:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/cordis-plugin-group':
+        specifier: ^1.0.5
+        version: 1.0.5(@deepseek-ai/cordis-plugin-loader@1.0.6)(@deepseek-ai/cordis@4.0.5)
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: ^1.0.10
+        version: 1.0.10(@deepseek-ai/cordis-plugin-loader@1.0.6)(@deepseek-ai/cordis@4.0.5)
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: ^1.0.6
+        version: 1.0.6(@deepseek-ai/cordis@4.0.5)(node-addon-require-builtin@0.1.9)
+      '@deepseek-ai/dsh-app-boot':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis-plugin-group@1.0.5(@deepseek-ai/cordis-plugin-loader@1.0.6)(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-home-paths@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))(@deepseek-ai/dsh-launch-environment@0.2.1-rc.4(@deepseek-ai/cordis@4.0.5))
+      '@lucky/agent-runtime':
+        specifier: workspace:*
+        version: link:../../agent/runtime
+      '@lucky/agent-sdk':
+        specifier: workspace:*
+        version: link:../agent-sdk
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../../client/contracts
+      '@lucky/events':
+        specifier: workspace:*
+        version: link:../../util/events
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@lucky/persona':
+        specifier: workspace:*
+        version: link:../../persona/persona
+      '@lucky/plugin-manager':
+        specifier: workspace:*
+        version: link:../manager
+      '@lucky/session':
+        specifier: workspace:*
+        version: link:../../session/session
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@lucky/util-core':
+        specifier: workspace:*
+        version: link:../../util/core
+
+  packages/plugin/manager:
+    dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../../client/contracts
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/providers/providers:
     dependencies:

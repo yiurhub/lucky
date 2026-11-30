@@ -207,6 +207,10 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       const { installFirehose, installAnswerers } = await import('./loop.js')
       installFirehose(ctx)
       installAnswerers(ctx)
+      // The theme preference is a lucky product setting mirrored into dsh's
+      // own `ui-theme` namespace; the listener is a fiber effect of this tree.
+      const { installThemeSync } = await import('./theme-sync.js')
+      installThemeSync(ctx)
 
       // The supervisor's own face to other plugins, on the tree they run in —
       // the same provide-after-boot shape luckyAgentBridge uses.

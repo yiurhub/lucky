@@ -27,7 +27,7 @@ The core family holds the two modules the rest of lucky imports by name instead 
 | [`agent/`](agent/README.md) | The agent-facing surface: the turn entry, the live agent registry, the mode preference, the chat wire frames and the subagent dispatch primitive — all around dsh's native agent driver, which owns the loop | — |
 | [`tools/`](tools/README.md) | The tool contract: `defineTool` (body plus identity over a zod schema) and the `ToolMeta` render-hint side-table the backend, the desktop and the dsh tool plugins share | — |
 
-Neither package registers a service. A dsh tool plugin projects a `LuckyTool` onto a `ToolDefinition` and registers it into `ctx.tools`; the agent surface reads and writes process state and calls the driver.
+Neither package registers a service. A dsh tool plugin projects a `ToolDecl` onto a `ToolDefinition` and registers it into `ctx.tools`; the agent surface reads and writes process state and calls the driver.
 
 -----
 

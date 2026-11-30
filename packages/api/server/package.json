@@ -47,6 +47,8 @@
     "@lucky/memory": "workspace:*",
     "@lucky/permissions": "workspace:*",
     "@lucky/persona": "workspace:*",
+    "@lucky/plugin-host": "workspace:*",
+    "@lucky/plugin-manager": "workspace:*",
     "@lucky/providers": "workspace:*",
     "@lucky/registry": "workspace:*",
     "@lucky/session": "workspace:*",

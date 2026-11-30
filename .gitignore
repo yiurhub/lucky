@@ -48,3 +48,10 @@ apps/desktop/lib/
 
 # Scratch files from agent sessions — never committed.
 .tmp-*
+
+
+docs/node_modules
+docs/.vitepress/dist
+docs/.vitepress/cache
+
+apps/web/public/plugin-docs

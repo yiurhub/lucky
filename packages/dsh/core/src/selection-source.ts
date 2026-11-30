@@ -1,21 +1,21 @@
-/** Source marker for model-selection writes. dsh's picker and lucky's own
+/** Source marker for model-selection writes. dsh's picker and this app's own
  *  routes call the same `SessionController.selectModel`; a pick made in the
- *  dsh window is mirrored onto the conversation lucky's windows are bound to,
- *  while lucky-initiated picks must not be mirrored back. */
+ *  dsh window is mirrored onto the bound conversation, while self-initiated
+ *  picks must not be mirrored back. */
 
-let luckyPicks = 0
+let selfPicks = 0
 
-/** Run one model-selection write lucky itself initiated. */
-export async function markLuckyPick<T>(run: () => Promise<T>): Promise<T> {
-  luckyPicks += 1
+/** Run one model-selection write this app initiated. */
+export async function markSelfPick<T>(run: () => Promise<T>): Promise<T> {
+  selfPicks += 1
   try {
     return await run()
   } finally {
-    luckyPicks -= 1
+    selfPicks -= 1
   }
 }
 
-/** Whether the selection event being dispatched came from lucky's own write. */
-export function isLuckyPick(): boolean {
-  return luckyPicks > 0
+/** Whether the selection event being dispatched came from this app's write. */
+export function isSelfPick(): boolean {
+  return selfPicks > 0
 }

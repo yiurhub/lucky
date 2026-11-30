@@ -8,6 +8,7 @@ import type {
   Settings,
 } from './types.js'
 import type { ApprovalRequest, ApprovalReply } from './approval-config.js'
+import type { DesktopUpdateChannel, DesktopUpdateState } from './update.js'
 import type { AskAnyRequest, AskReply } from './ask-config.js'
 import type {
 } from '@lucky/api-types'
@@ -28,11 +29,6 @@ export interface LuckyAPI {
       chrome: string
       platform: string
     }>
-  }
-  chat: {
-    /** Pet → main → agents: forward one streamed chat event so the agents
-     *  window mirrors the live2d conversation (display-only, one-way). */
-    forwardChunk(sessionId: string, event: unknown): void
   }
   dsh: {
     /** Open a session in the agents window's dsh app. Main opens-or-focuses
@@ -103,29 +99,8 @@ export interface LuckyAPI {
     }
   }
   live2d: {
-    /** Flyout / UI window → main → every renderer. Main forwards to all
-     *  windows; the pet window's app.tsx subscriber picks it up and calls
-     *  the active StageController. No-op when no pet has a stage mounted. */
-    dispatch(payload: {
-      kind: 'motion' | 'expression'
-      name: string
-      index?: number
-      file?: string
-      mode?: 'replace' | 'stack'
-    }): Promise<boolean>
-    /** Pet → main → every other window. Carries the live model's
-     *  motion / expression names so flyouts opened after a model switch
-     *  can re-render without racing the action panel's snapshot. */
-    publishModel(payload: {
-      motions: string[]
-      expressions: string[]
-      parts?: Array<{ id: string; w: number; h: number }>
-    }): void
-    /** Flyout → main → pet window: please re-send current model info. */
-    requestModel(): void
-    /** Global hotkey registration. Renderer pushes the user's
-     *  global-scoped bindings on every settings change; main unregisters
-     *  the previous set, then registers the new one via globalShortcut. */
+    /** Register global motion/expression hotkeys. Each fire posts the action
+     *  to the backend bus; the pet window is the one stage executor. */
     hotkeys: {
       register(
         bindings: Array<{
@@ -139,6 +114,17 @@ export interface LuckyAPI {
     open(req: AskAnyRequest): Promise<boolean>
     reply(choice: AskReply): Promise<boolean>
     getPending(): Promise<AskAnyRequest | null>
+  }
+  updates: {
+    status(): Promise<DesktopUpdateState>
+    check(): Promise<DesktopUpdateState>
+    download(version: string): Promise<DesktopUpdateState>
+    install(version: string): Promise<DesktopUpdateState>
+    channel: {
+      get(): Promise<DesktopUpdateChannel>
+      set(channel: DesktopUpdateChannel): Promise<DesktopUpdateState>
+    }
+    onState(cb: (state: DesktopUpdateState) => void): () => void
   }
   events: {
     on(channel: string, cb: (payload: unknown) => void): () => void

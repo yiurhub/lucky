@@ -1,26 +1,22 @@
-// Dedicated entry for the approval popup window. Same rationale as the ask
-// entry: skip the shared heavy entry and boot into a minimal chunk for
-// instant first open. The diff preview (diff2html + jsdiff) is itself lazily
-// loaded inside ApprovalWindow, so a no-diff approval loads even less.
-import { createRoot } from 'react-dom/client'
-import { applyActiveThemeCss, applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
+// Dedicated entry for the approval popup. Same as ask: the window plugin owns
+// the mount through Cordis; the entry only prepares theme/CSS.
+import { bootClientPlugins } from '@lucky/client-runtime/plugins/host.js'
+import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
+import '@lucky/ui-theme/system.css'
 import '../style.css'
-import '../style-console.css'
-import { ApprovalWindow } from '@web/pages/window/approval-window'
+import '@lucky/ui-window/style-console.css'
 
 document.documentElement.dataset.window = 'approval'
-// Apply dsh theme (light/dark mode and community plugin overrides)
 applyDshTheme()
 connectDshThemeBridge()
-// Apply the active theme's CSS so the approval popup matches the picked theme.
-applyActiveThemeCss()
-window.addEventListener('storage', (e) => {
-  // dsh theme key changed — re-apply the theme
-  if (e.key === 'dsh:theme-mode') {
-    applyDshTheme()
-  }
-})
 
-const target = document.getElementById('app')
-if (target) createRoot(target).render(<ApprovalWindow />)
+void bootClientPlugins({}, 'approval', {
+  plugins: [
+    import('@lucky/ui-theme/client'),
+    import('@lucky/ui-window-approval/client'),
+  ],
+  thirdParty: false,
+}).catch((error: unknown) => {
+  console.error('[lucky] approval window plugin boot failed', error)
+})

@@ -20,6 +20,7 @@ export const SettingsSchema = z
     // `config.api.port` cannot leave the shell probing a port nobody binds,
     // starting a second backend and then reaching neither.
     apiBaseUrl: z.string().url().default(() => `http://127.0.0.1:${getApiPort()}`),
+    remoteBaseUrl: z.string().url().optional(),
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
@@ -48,6 +49,7 @@ export const SettingsSchema = z
 export const SettingsPatchSchema = z.object({
   sessionId: z.string().min(1).optional(),
   apiBaseUrl: z.string().url().optional(),
+  remoteBaseUrl: z.string().url().optional(),
   alwaysOnTop: z.boolean().optional(),
   ttsEnabled: z.boolean().optional(),
   autoPlayTTS: z.boolean().optional(),
@@ -68,6 +70,9 @@ export const SettingsPatchSchema = z.object({
 
 const SETTINGS_DIR = join(homedir(), '.lucky')
 const SETTINGS_FILE = join(SETTINGS_DIR, 'live2d-config.json')
+/** Installer-owned remote mode. A shell-only install writes this file; the
+ *  normal config stays untouched. */
+const REMOTE_FILE = join(SETTINGS_DIR, 'remote.json')
 
 function ensureDir(): void {
   if (!existsSync(SETTINGS_DIR)) mkdirSync(SETTINGS_DIR, { recursive: true })
@@ -82,6 +87,14 @@ export function loadSettings(): Settings {
   }
   try {
     const raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8')) as Record<string, unknown>
+    if (existsSync(REMOTE_FILE)) {
+      try {
+        const remote = JSON.parse(readFileSync(REMOTE_FILE, 'utf-8')) as { remoteBaseUrl?: unknown }
+        if (typeof remote.remoteBaseUrl === 'string') raw.remoteBaseUrl = remote.remoteBaseUrl
+      } catch {
+        /* installer file unreadable — keep the local configuration */
+      }
+    }
     return SettingsSchema.parse(raw)
   } catch (e: unknown) {
     const msg = e instanceof Error ? errorMessage(e) : String(e)

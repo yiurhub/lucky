@@ -34,10 +34,10 @@ Use it when the invocation is a dsh launcher one — `web`, `plugin`, `--profile
 ### What boot-cli gives you
 
 - **`runHead(argv)`** — resolves one invocation and dispatches it. Help, version and parse errors exit inside the parser; a profile boot owns the process lifetime.
-- **`parseLuckyArgs(argv)`** — the grammar on its own, returning `LuckyInvocation` (`{ mode: 'profile' | 'plugin' | 'dump-config', … }`) for callers that want to inspect rather than run.
+- **`parseCliArgs(argv)`** — the grammar on its own, returning `CliInvocation` (`{ mode: 'profile' | 'plugin' | 'dump-config', … }`) for callers that want to inspect rather than run.
 - **The launcher grammar** as the dsh bin defines it:
   - `lucky --profile <name> [--patch <path>…] [args…]` — boot a profile, applying each `--patch` overlay after the profile's own layer.
-  - `lucky web […]` — a hardcoded alias for `--profile web`, with its own `--patch` / `--dump-config` pair. The process entry shadows this token (it means lucky's own web head there), so the alias is reachable only through `parseLuckyArgs`.
+  - `lucky web […]` — a hardcoded alias for `--profile web`, with its own `--patch` / `--dump-config` pair. The process entry shadows this token (it means lucky's own web head there), so the alias is reachable only through `parseCliArgs`.
   - `lucky --dump-config` / `--dump-default-config` — print the composed tree (with or without the user layer and `--patch` overlays) and exit without booting. Mutually exclusive, and neither takes app arguments.
   - `lucky plugin --profile <name> <pnpm args…>` — forward to pnpm inside the profile directory.
 

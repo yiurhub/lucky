@@ -34,10 +34,10 @@ kind: "package-reference"
 ### boot-cli 提供什么
 
 - **`runHead(argv)`**——解析出一次调用并分发。帮助、版本与解析错误在解析器内部退出；profile 启动则接管进程生命周期。
-- **`parseLuckyArgs(argv)`**——单独暴露的语法解析，返回 `LuckyInvocation`（`{ mode: 'profile' | 'plugin' | 'dump-config', … }`），供只想查看而不执行的调用方使用。
+- **`parseCliArgs(argv)`**——单独暴露的语法解析，返回 `CliInvocation`（`{ mode: 'profile' | 'plugin' | 'dump-config', … }`），供只想查看而不执行的调用方使用。
 - **启动器语法**，与 dsh bin 的定义一致：
   - `lucky --profile <name> [--patch <path>…] [args…]`——启动一个 profile，并依次应用每个 `--patch` 覆盖层（在 profile 自身层之后）。
-  - `lucky web […]`——`--profile web` 的硬编码别名，自带一对 `--patch` / `--dump-config`。进程入口会遮蔽这个 token（在那里它指 lucky 自己的 web 头），因此该别名只能经 `parseLuckyArgs` 抵达。
+  - `lucky web […]`——`--profile web` 的硬编码别名，自带一对 `--patch` / `--dump-config`。进程入口会遮蔽这个 token（在那里它指 lucky 自己的 web 头），因此该别名只能经 `parseCliArgs` 抵达。
   - `lucky --dump-config` / `--dump-default-config`——打印组合后的树（是否包含用户层与 `--patch` 覆盖层两种），不启动即退出。两者互斥，且都不接受 app 参数。
   - `lucky plugin --profile <name> <pnpm args…>`——在 profile 目录内转发给 pnpm。
 

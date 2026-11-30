@@ -3,6 +3,7 @@ import type { Settings, SessionStats } from '@lucky/contracts/types.js'
 import type { AskAnyRequest, AskReply } from '@lucky/contracts/ask-config.js'
 import { AGENTS_TITLEBAR_CHANNEL } from '@lucky/contracts/dsh-host.js'
 import type { ApprovalRequest, ApprovalReply } from '@lucky/contracts/approval-config.js'
+import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
 
 export interface SystemInfo {
   name: string
@@ -65,46 +66,8 @@ const api = {
     info: (): Promise<SystemInfo> => invoke<SystemInfo>('system:info'),
   },
   live2d: {
-    // Flyout / UI window → main → every renderer. Main forwards to all
-    // windows; the pet window's app.tsx subscriber picks it up and calls
-    // the active StageController. No-op when no pet has a stage mounted.
-    dispatch: (payload: {
-      kind: 'motion' | 'expression'
-      name: string
-      index?: number
-      file?: string
-      mode?: 'replace' | 'stack'
-    }): Promise<boolean> => {
-      // Also emit locally — main skips the sender window, so a same-window
-      // flyout → pet dispatch would otherwise be silently dropped.
-      window.dispatchEvent(new CustomEvent('lucky:live2d:dispatch', { detail: payload }))
-      return invoke<boolean>('live2d:dispatch', payload)
-    },
-    // Pet → main → every other window. Carries the live model's
-    // motion / expression names so flyouts opened after a model switch
-    // can re-render without racing the action panel's snapshot.
-    publishModel: (payload: {
-      motions: string[]
-      expressions: string[]
-      parts?: Array<{ id: string; w: number; h: number }>
-    }): void => {
-      ipcRenderer.send('live2d:publish-model', payload)
-    },
-    // Flyout → main → pet window: please re-send current model info.
-    // Use this on flyout mount so we don't have to wait for the next
-    // persona switch before the list paints.
-    requestModel: (): void => {
-      ipcRenderer.send('live2d:request-model-info')
-      // Also emit locally so the pet in the same window can respond —
-      // main skips the sender when forwarding.
-      window.dispatchEvent(new CustomEvent('lucky:live2d:request-model-info'))
-    },
-    // Global hotkey registration. Renderer pushes the user's
-    // `global`-scoped bindings whenever the config changes; main
-    // unregisters the previous set, then registers the new one via
-    // Electron's `globalShortcut`. Each binding fires
-    // `live2d:dispatch` on the same BrowserWindow that owns the
-    // pet so the stage handles it the same way as window-scoped binds.
+    /** Register global motion/expression hotkeys. Each fire posts the action
+     *  to the backend bus; the pet window is the one stage executor. */
     hotkeys: {
       register: (
         bindings: Array<{
@@ -130,17 +93,6 @@ const api = {
     getPending: (): Promise<ApprovalRequest | null> => invoke<ApprovalRequest | null>('approval:getPending'),
     // Approval window → main: auto-size to content. Mirrors flyout:resize.
     resize: (width: number, height: number): Promise<boolean> => invoke<boolean>('approval:resize', width, height),
-  },
-  chat: {
-    /** Pet window → main → agents window: forward one streamed chat event so
-     *  the agents window mirrors the live2d conversation live in whichever
-     *  conversation row matches the pet's active session. Display-only and
-     *  one-way — the agents window's own sends are never echoed back to the
-     *  pet. Fire-and-forget (`ipcRenderer.send`); main drops it silently when
-     *  no agents window is open, so forwarding unconditionally is cheap. */
-    forwardChunk: (sessionId: string, event: unknown): void => {
-      ipcRenderer.send('chat:forward-chunk', { sessionId, event })
-    },
   },
   dsh: {
     // Open a session in the agents window's dsh app. Main focuses the window
@@ -264,6 +216,22 @@ const api = {
     // pending slot on read so a stale question can't survive a reply.
     getPending: (): Promise<AskAnyRequest | null> => invoke<AskAnyRequest | null>('ask:getPending'),
   },
+  updates: {
+    status: (): Promise<DesktopUpdateState> => invoke<DesktopUpdateState>('updates:status'),
+    check: (): Promise<DesktopUpdateState> => invoke<DesktopUpdateState>('updates:check'),
+    download: (version: string): Promise<DesktopUpdateState> => invoke<DesktopUpdateState>('updates:download', version),
+    install: (version: string): Promise<DesktopUpdateState> => invoke<DesktopUpdateState>('updates:install', version),
+    channel: {
+      get: (): Promise<DesktopUpdateChannel> => invoke<DesktopUpdateChannel>('updates:channel:get'),
+      set: (channel: DesktopUpdateChannel): Promise<DesktopUpdateState> =>
+        invoke<DesktopUpdateState>('updates:channel:set', channel),
+    },
+    onState(cb: (state: DesktopUpdateState) => void): () => void {
+      const listener = (_: unknown, state: DesktopUpdateState): void => { cb(state) }
+      ipcRenderer.on('update:state', listener)
+      return () => { ipcRenderer.off('update:state', listener) }
+    },
+  },
   events: {
     on(channel: string, cb: (payload: unknown) => void): () => void {
       const listener = (_: unknown, p: unknown) => { cb(p) }
@@ -284,5 +252,28 @@ const api = {
 }
 
 contextBridge.exposeInMainWorld('lucky', api)
+
+// ── Native theme mirror ───────────────────────────────────────────
+// The theme presenter writes html[data-ds-theme-source]; forward it so
+// Electron's native chrome follows the app palette instead of the OS while
+// the user pinned light or dark.
+let sentThemeSource: string | null = null
+const sendThemeSource = (): void => {
+  const value = document.documentElement.getAttribute('data-ds-theme-source')
+  if (value === null || value === sentThemeSource) return
+  sentThemeSource = value
+  ipcRenderer.send('theme:set', value)
+}
+const observeThemeSource = (): void => {
+  new MutationObserver(sendThemeSource).observe(document.documentElement, {
+    attributeFilter: ['data-ds-theme-source'],
+  })
+  sendThemeSource()
+}
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', observeThemeSource, { once: true })
+} else {
+  observeThemeSource()
+}
 
 export type LuckyAPI = typeof api

@@ -62,7 +62,7 @@ export async function getSessionMessages(
  *  server's own contract. The reasoning vocabulary a control needs rides the
  *  session record (`GET /:id`), not this: the stats route folds the transcript,
  *  and a stop list is not worth that. */
-export type SessionStats = BaseSessionStats
+export type SessionStats = BaseSessionStats & { contextPressure?: SessionListItem['contextPressure'] }
 
 /** Fetch a session's token stats. Used by the agents panel header badge;
  *  refreshed after each turn so the context-window meter stays current. */
@@ -78,9 +78,9 @@ export type { SessionListItem }
 
 /** List existing sessions — used by the create-agent modal's "bind to an
  *  existing session" selector. Best-effort; a failed fetch returns []. */
-export async function listSessions(): Promise<SessionListItem[]> {
+export async function listSessions(options: { stats?: boolean } = {}): Promise<SessionListItem[]> {
   const base = await getApiBaseUrl()
-  const res = await fetch(`${base}/api/v1/sessions`)
+  const res = await fetch(`${base}/api/v1/sessions${options.stats === false ? '?stats=0' : ''}`)
   if (!res.ok) throw new Error(`sessions list ${res.status}`)
   const body = (await res.json()) as { object?: string; data?: SessionListItem[]; sessions?: SessionListItem[] }
   // Hermes api_server.py:3278 pagination shape: {object:"list", data:[...]}.
@@ -183,6 +183,7 @@ export interface SessionRecord {
   persona: string
   model: string
   effort?: string
+  title?: string
   createdAt: number
   updatedAt: number
   boundPersona?: string

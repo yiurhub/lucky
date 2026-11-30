@@ -27,8 +27,8 @@
  */
 
 import { mkdirSync, watch } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { getLuckyDir } from '@lucky/home-paths'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -59,7 +59,7 @@ interface PersonaCard extends Pick<Persona, 'name' | 'character' | 'traits' | 'v
 const FALLBACK: PersonaCard = { name: 'LUCKY' }
 /** Probe id that is never a session id — always resolves the default persona. */
 const DEFAULT_PROBE = '__lucky_default__'
-const LUCKY_ROOT = join(homedir(), '.lucky')
+const LUCKY_ROOT = getLuckyDir()
 const REFRESH_MS = 60_000
 
 /** Every expression registered by the persona, whichever form the config

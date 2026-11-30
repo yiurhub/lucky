@@ -5,6 +5,10 @@ packages:
   - packages/*/*
   - plugins/*
 
+# pnpm 12's pacquet package import can abort on Windows when a file watcher
+# holds node_modules; scripts therefore rely on an explicit `pnpm install`.
+verifyDepsBeforeRun: false
+
 # One declaration per @deepseek-ai package for the whole workspace: a dsh
 # bump edits this block (and nothing else) — every package.json that
 # references these reads `catalog:` instead of a version string.

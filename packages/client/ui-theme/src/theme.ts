@@ -1,24 +1,40 @@
 /**
- * Theme utilities — dsh design system integration.
+ * dsh design-system theme runtime.
  *
- * The dsh theme uses `body[data-ds-dark-theme]` as the dark-mode
- * selector (matching the official dsh web UI).  All tokens come
- * from @deepseek-ai/dsh-client-ui-theme via dsh-theme.css.
- *
- * Community theme plugin compatibility: token overrides from the
- * dsh host (agents window) are broadcast via IPC and applied as
- * inline style variables on `body` — see `applyDshTokenOverrides()`.
+ * One light/dark/system preference per document. The preference is persisted
+ * in the key the boot scripts read, resolved through `prefers-color-scheme`,
+ * and projected onto dsh's own document attributes (`body[data-ds-dark-theme]`,
+ * `html[data-ds-theme-source]`), so the token sheets, the desktop's native
+ * theme mirror, and every Lucky window agree without a second theme system.
  *
  * @module
  */
 
+import { useSyncExternalStore } from 'react'
+
 export type ThemeMode = 'light' | 'dark' | 'system'
 
-// Key shared across every Lucky window: main.tsx / entries/*.tsx listen
-// for 'dsh:theme-mode' storage events to re-apply the theme in lockstep.
+/** One resolved theme state, published on every change. */
+export interface ThemeSnapshot {
+  /** The persisted preference. */
+  mode: ThemeMode
+  /** The active palette (`system` resolved through the OS preference). */
+  resolved: 'light' | 'dark'
+  /** Monotonic change counter. */
+  revision: number
+}
+
+// Shared across every Lucky window: main.tsx / entries/*.tsx listen for
+// 'dsh:theme-mode' storage events to re-apply the theme in lockstep.
 const THEME_KEY = 'dsh:theme-mode'
 
-function readMode(): ThemeMode {
+const listeners = new Set<() => void>()
+let media: MediaQueryList | null = null
+let mode: ThemeMode = readStoredMode()
+let revision = 0
+let snapshot: ThemeSnapshot = buildSnapshot()
+
+function readStoredMode(): ThemeMode {
   try {
     const v = localStorage.getItem(THEME_KEY)
     if (v === 'dark' || v === 'light' || v === 'system') return v
@@ -28,26 +44,133 @@ function readMode(): ThemeMode {
   return 'system'
 }
 
-function isDark(mode: ThemeMode): boolean {
-  if (mode === 'system') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  }
-  return mode === 'dark'
+function mediaDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  media ??= window.matchMedia('(prefers-color-scheme: dark)')
+  return media.matches
 }
 
-/**
- * Apply the dsh theme mode to the document.
- * Sets `body[data-ds-dark-theme]` for dark mode (dsh convention).
- */
-export function applyDshTheme(): void {
-  const mode = readMode()
-  const dark = isDark(mode)
-  if (dark) {
-    document.body.setAttribute('data-ds-dark-theme', '')
-  } else {
-    document.body.removeAttribute('data-ds-dark-theme')
+function buildSnapshot(): ThemeSnapshot {
+  const resolved = mode === 'system' ? (mediaDark() ? 'dark' : 'light') : mode
+  return { mode, resolved, revision }
+}
+
+/** Write dsh's document contract. The theme-source attribute is what the
+ *  desktop preload mirrors into Electron's `nativeTheme`. */
+function applyThemeAttributes(): void {
+  if (typeof document === 'undefined') return
+  const dark = snapshot.resolved === 'dark'
+  document.body.toggleAttribute('data-ds-dark-theme', dark)
+  document.documentElement.style.colorScheme = snapshot.resolved
+  document.documentElement.setAttribute(
+    'data-ds-theme-source',
+    snapshot.mode === 'system' ? 'system' : snapshot.resolved,
+  )
+}
+
+function publish(): void {
+  revision += 1
+  snapshot = buildSnapshot()
+  applyThemeAttributes()
+  for (const fn of [...listeners]) fn()
+}
+
+/** The current resolved theme state. */
+export function getThemeSnapshot(): ThemeSnapshot {
+  return snapshot
+}
+
+/** Subscribe to theme changes; returns the disposer. */
+export function subscribeTheme(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => {
+    listeners.delete(fn)
   }
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+}
+
+/** The backend/dsh sync face, installed by the theme-sync plugin. */
+export interface ThemeRemote {
+  read(): Promise<ThemeMode | null>
+  write(mode: ThemeMode): void
+}
+
+let remote: ThemeRemote | null = null
+
+/** Install the backend sync face and adopt its current value. */
+export function setThemeRemote(next: ThemeRemote | null): void {
+  remote = next
+  if (next === null) return
+  void next.read()
+    .then((nextMode) => {
+      if (nextMode !== null) adoptRemoteMode(nextMode)
+    })
+    .catch(() => undefined)
+}
+
+/** Adopt a preference that came from dsh without echoing it back. */
+export function adoptRemoteMode(next: ThemeMode): void {
+  if (next === mode) return
+  mode = next
+  try {
+    localStorage.setItem(THEME_KEY, next)
+  } catch {
+    /* private mode */
+  }
+  publish()
+}
+
+/** Switch the shared preference and persist it for the next boot. */
+export function setThemeMode(next: ThemeMode): void {
+  if (next === mode) return
+  mode = next
+  try {
+    localStorage.setItem(THEME_KEY, next)
+  } catch {
+    /* private mode */
+  }
+  publish()
+  remote?.write(next)
+}
+
+/** Start the OS-preference and cross-window storage listeners once per
+ *  document; returns their disposer. */
+export function initTheme(): () => void {
+  if (typeof window === 'undefined') return () => undefined
+  media ??= window.matchMedia('(prefers-color-scheme: dark)')
+  applyThemeAttributes()
+  const onMedia = (): void => {
+    if (mode === 'system') publish()
+  }
+  media.addEventListener('change', onMedia)
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key !== THEME_KEY) return
+    const next = event.newValue
+    if (next !== 'light' && next !== 'dark' && next !== 'system') return
+    if (next === mode) return
+    mode = next
+    publish()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    media?.removeEventListener('change', onMedia)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+/** Apply the stored preference to the document. Kept as the early boot call
+ *  every window entry makes before its plugin kernel runs. */
+export function applyDshTheme(): void {
+  applyThemeAttributes()
+}
+
+/** Set the global theme mode. */
+export const applyTheme = (next: ThemeMode): void => {
+  setThemeMode(next)
+}
+
+/** Subscribe a component to the shared mode. */
+export function useThemeMode(): ThemeMode {
+  return useSyncExternalStore(subscribeTheme, () => snapshot.mode, () => snapshot.mode)
 }
 
 /**
@@ -92,41 +215,24 @@ export function clearDshTokenOverrides(): void {
 }
 
 /**
- * Set the global theme mode for the document.
- */
-export const applyTheme = (mode: ThemeMode): void => {
-  try {
-    localStorage.setItem(THEME_KEY, mode)
-  } catch {
-    /* ignore */
-  }
-  applyDshTheme()
-}
-
-/**
  * Legacy no-op kept only because the ask/approval entries still import
  * it; the dsh theme is applied entirely via dsh-theme.css +
  * applyDshTheme(). Delete once those entries drop the call.
  */
 export const applyActiveThemeCss = (): void => {}
 
-/**
- * Optional theme hook — returns null when used outside a provider.
+/** Optional theme hook — returns null when used outside a provider.
  * Shared components rendered in surfaces without a theme provider
  * (e.g., legacy settings UI, standalone approval window) use this
- * and fall back to a default theme instead of throwing.
- */
+ * and fall back to a default theme instead of throwing. */
 export interface ThemeValue {
   theme: ThemeMode
   setTheme: (t: ThemeMode) => void
 }
 
-export function useOptionalLuckyTheme(): ThemeValue {
-  const theme = readMode()
-  const setTheme = (t: ThemeMode) => {
-    applyTheme(t)
-  }
-  return { theme, setTheme }
+export function useOptionalTheme(): ThemeValue {
+  const theme = useThemeMode()
+  return { theme, setTheme: setThemeMode }
 }
 
 // ── Community theme plugin bridge listener ───────────────────────────

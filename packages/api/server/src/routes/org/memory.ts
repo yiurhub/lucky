@@ -14,7 +14,7 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { getSessionPersona } from '@lucky/persona'
 import type { PersonaCard } from '@lucky/settings'
 import { knowledgeGraph, type KnowledgeGraph } from '@lucky/memory'
-import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@lucky/memory'
+import { buildMemoryLayers, entriesChars, ENTRY_LIMITS, notesFile, readEntries, searchMemoryLayers } from '@lucky/memory'
 
 export interface MemoryTarget {
   entries: string[]
@@ -75,6 +75,21 @@ async function personaCard(id: string): Promise<PersonaCard[]> {
 }
 
 const app = new Hono()
+
+/** Query the L1/L2/L3 projection. The same search the memory_search tool runs,
+ *  exposed to the console without a second implementation. */
+app.get('/search', async (c) => {
+  const sid = c.req.query('session') || getActiveSessionId() || 'main'
+  const query = c.req.query('q') ?? ''
+  if (query.trim() === '') return c.json({ query, total: 0, hits: [] })
+  const limitRaw = Number(c.req.query('limit') ?? '8')
+  const limit = Number.isFinite(limitRaw) ? Math.min(20, Math.max(1, Math.trunc(limitRaw))) : 8
+  const scopeRaw = c.req.query('scope')
+  const scope = scopeRaw === 'memory' || scopeRaw === 'user' || scopeRaw === 'knowledge' ? scopeRaw : 'all'
+  const charId = (await getSessionPersona(sid)).id
+  const layers = await buildMemoryLayers(sid, charId)
+  return c.json(searchMemoryLayers(layers, query, limit, scope))
+})
 
 app.get('/graph', async (c) => {
   // The agent's notes are per session: the caller names one, else the active

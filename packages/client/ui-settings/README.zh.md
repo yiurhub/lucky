@@ -1,5 +1,5 @@
 ---
-description: "控制台：全部设置面板 —— 通用、角色、记忆、会话、用量、工具、模型、语音、网关、配置、权限、关于 —— 共用一个导航外壳。"
+description: "控制台的共享注册表、外观 hook、scoped 样式和页面辅助；每个页面插件持有自己的面板。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-settings` 是控制台窗口：十二个内置面板共用一个导航外壳。`panels.tsx` 把每个面板注册进控制台的 `pages` 扩展注册表（id、label、icon、render、order），窗口渲染被选中的那个，每个面板都是自己惰性导入的 chunk；面板是一个目录或文件（`general/`、`providers/`、`tools/`、`sessions/`、`usage/`、`memory/`、`gateway/`、`tts/`），各带自己的 CSS module。同一个注册表也是 Lucky 插件的扩展点：插件 bundle 注册一个页面（或用 `override` 覆盖内置页），导航无需重新构建就能跟上。`scoped.ts` 是让样式表成立的那一块：面板逐字保留原样式表的 class 文本，`makeScoped()` 在渲染时只把 module 自己的 token 换成哈希名，因此这些样式表在没有被改写的情况下度过了目录搬迁。
+`@lucky/ui-settings` 持有控制台的共享注册表门面、外观 hook、scoped 样式和页面辅助。每个页面都是自己的 client 插件包（`@lucky/ui-settings-general`、`-providers`……`-plugins`，其中插件页管理 lucky-agent 插件），声明 `lucky.client`，包内持有自己的面板实现并注册进 `ctx.pages`（id、label、icon、render、prefetch、order）；外壳渲染被选中的那个，每个面板都是自己惰性导入的 chunk。`panels.tsx` 保留 `HOME_PAGE`、导航 hook、`renderPanel`/`navigateTo` 与 hover 预热（预热函数由各页面插件自己提供）；控制台**外壳**在 `@lucky/ui-window-console`。同一个注册表也是第三方插件的扩展点：bundle 注册一个页面（或用 `override` 覆盖内置页），导航无需重新构建就能跟上。`scoped.ts` 是让样式表成立的那一块：面板逐字保留原样式表的 class 文本，`makeScoped()` 在渲染时只把 module 自己的 token 换成哈希名。
 
 ## Table of Contents
 
@@ -44,7 +44,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 
 ### What `@lucky/ui-settings` gives you
 
-- **`panels.js`** —— 内置面板向 `pages` 注册表的注册、`Page` 类型（页面 id）、`HOME_PAGE`、`useCapsuleItems()`、`renderPanel(page, navigate)`，以及在被选中前预热该面板 chunk 的 `prefetchPanel(page)`。
+- **`panels.js`** —— `Page` 类型（页面 id）、`HOME_PAGE`、`pages` 注册表、`useCapsuleItems()`、`renderPanel(page, navigate)`、`navigateTo(page)`，以及在被选中前预热该面板 chunk 的 `prefetchPanel(page)`。
 - **`prefetch-vendors.js`** —— `prefetchConsoleVendors()`：在需要它们的面板打开前加载编辑器、图表与 diff 查看器的 chunk，使首次打开不会闪骨架。
 - **`appearance.js`** —— `useAppearance()` 与导航模式访问器：侧栏或顶部导航、折叠与否，按窗口持久化。
 - **`scoped.ts`** —— `makeScoped(styles)`，每个面板渲染时都经过的 class 名作用域器。

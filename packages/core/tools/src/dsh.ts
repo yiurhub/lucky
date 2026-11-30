@@ -1,4 +1,4 @@
-/** The tool contract's dsh side: projecting a `LuckyTool` onto dsh's
+/** The tool contract's dsh side: projecting a `ToolDecl` onto dsh's
  *  `ctx.tools` registry, and keeping one plugin's registrations in step with
  *  the console's enable/disable store. Every `@lucky/dsh-tool-*` plugin goes
  *  through this module, so a tool plugin owns only its declarations and the
@@ -12,7 +12,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { toolMeta, type LuckyTool, type ToolMeta } from './index.js'
+import { toolMeta, type ToolDecl, type ToolMeta } from './index.js'
 import { enabledTools } from './tool-store.js'
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
@@ -38,7 +38,7 @@ function presentCallOf(
  *  implementation (`t.invoke`); the calling session rides `configurable` so a
  *  body that reads it — the persona it edits, the voice it speaks in — reads
  *  the right one, and cancellation forwards `exec.signal`. */
-function toDefinition(t: LuckyTool): ToolDefinition {
+function toDefinition(t: ToolDecl): ToolDefinition {
   const meta = toolMeta[t.name]
   return defineTool({
     name: t.name,
@@ -77,7 +77,7 @@ function toDefinition(t: LuckyTool): ToolDefinition {
 class ToolSet extends Service {
   private readonly disposers = new Map<string, () => void>()
 
-  constructor(ctx: Context, serviceName: string, private readonly declared: readonly LuckyTool[]) {
+  constructor(ctx: Context, serviceName: string, private readonly declared: readonly ToolDecl[]) {
     super(ctx, serviceName)
   }
 
@@ -117,7 +117,7 @@ class ToolSet extends Service {
  *  the registrations when the fiber disposes. */
 export function mountToolSet(
   ctx: Context,
-  opts: { service: string; tools: readonly LuckyTool[]; label: string },
+  opts: { service: string; tools: readonly ToolDecl[]; label: string },
 ): void {
   ctx.effect(() => {
     const set = new ToolSet(ctx, opts.service, opts.tools)

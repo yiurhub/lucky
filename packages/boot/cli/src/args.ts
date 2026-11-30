@@ -49,7 +49,7 @@ interface PluginInvocation {
 }
 
 /** The resolved `lucky` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
-export type LuckyInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation
+export type CliInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation
 
 /** Launcher flags shared by the default command and the `web` alias. */
 interface BootOptions {
@@ -91,7 +91,7 @@ function readVersion(): string {
  * @param args - the leftover arguments, in argv order.
  * @returns the resolved invocation.
  */
-function resolveBoot(program: Command, profile: string, options: BootOptions, args: string[]): LuckyInvocation {
+function resolveBoot(program: Command, profile: string, options: BootOptions, args: string[]): CliInvocation {
   const patches = options.patch ?? []
   if (patches.includes('')) program.error('error: --patch needs a path')
   if (options.dumpConfig !== true && options.dumpDefaultConfig !== true) {
@@ -119,8 +119,8 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  * @param argv - arguments after the Node binary and script.
  * @returns the resolved invocation.
  */
-export function parseLuckyArgs(argv: readonly string[]): LuckyInvocation {
-  let resolved: LuckyInvocation | undefined
+export function parseCliArgs(argv: readonly string[]): CliInvocation {
+  let resolved: CliInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
   // inferred type would be circular through its own chain.
   const program: Command = new Command()

@@ -134,6 +134,9 @@ export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview
 export interface Settings {
   sessionId: string
   apiBaseUrl: string
+  /** Remote lucky web origin; when set the desktop shell loads it and does not
+   *  spawn the local backend. */
+  remoteBaseUrl?: string
   alwaysOnTop: boolean
   // TTS preferences live ENTIRELY on the renderer side — the backend's
   // ~/.lucky/config.json carries the engines, the voice registry and each

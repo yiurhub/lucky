@@ -261,6 +261,29 @@ async function bootDshRuntime(): Promise<void> {
       return { sessionId: sid, reply: await gatewayTurn(sid, text, opts) }
     },
   })
+  // Warm the session list off the request path: the first fold of a cold log
+  // set is the slow part, and every window's startup no longer waits for it
+  // (the active id has its own cheap route).
+  void (async () => {
+    const [{ listSessions, getActiveSessionId }, { computeSessionStats, sessionViews }] = await Promise.all([
+      import('@lucky/session'),
+      import('@lucky/session/stats.js'),
+    ])
+    // The active row is what a window paints first; warm it before the rest.
+    const active = getActiveSessionId()
+    if (active !== null) {
+      await sessionViews(active).catch(() => undefined)
+      await computeSessionStats(active).catch(() => undefined)
+    }
+    const rows = await listSessions()
+    // Warm dsh's five-slot observation cache and the version-keyed stats
+    // before a window asks; otherwise the first sessions page pays the fold.
+    await Promise.allSettled(rows.map(row => sessionViews(row.id)))
+    // Only the first few rows are visible above the fold; the per-row
+    // hydration on the page fills the rest without a 12s background sweep.
+    await Promise.allSettled(rows.slice(0, 3).map(row => computeSessionStats(row.id)))
+  })().catch((e: unknown) => { log.warn(`session prewarm failed: ${errorMessage(e)}`) })
+
   // External MCP pool — the mounts live on the host's ctx.tools, so this
   // runs here (the host IS the dependency) and settles before the first
   // turn can bind its tool catalog. A broken MCP server fails its boot,
@@ -324,6 +347,17 @@ export async function setup(): Promise<void> {
           setTimeout(() => process.exit(1), 100) // let the log/state flush
           throw e
         }
+      },
+      'booting',
+    ],
+    // Lucky's own host plugin tree. It is independent of the dsh tree and
+    // fails soft per plugin: a broken install must not take the backend down.
+    [
+      'plugins',
+      async () => {
+        const { bootLuckyPlugins } = await import('@lucky/plugin-host')
+        const result = await bootLuckyPlugins()
+        if (result.failed.length > 0) log.warn({ failed: result.failed }, 'lucky host plugins failed')
       },
       'booting',
     ],

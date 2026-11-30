@@ -13,15 +13,16 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
 import { gt, valid } from 'semver'
-import type { DesktopUpdateState } from '@lucky/contracts/update.js'
-import { LuckyUpdateHttpExecutor } from './update-http-executor.js'
+import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
+import { UpdateHttpExecutor } from './update-http-executor.js'
 import { DesktopUpdatePreparationError } from './update-error.js'
 
 const { autoUpdater } = electronUpdater
 
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
-  private current: DesktopUpdateState = { phase: 'idle' }
+  private current: DesktopUpdateState
+  private channel: DesktopUpdateChannel
   private candidate: string | undefined
   private downloaded = false
   private disposed = false
@@ -60,23 +61,23 @@ export class DesktopUpdateCoordinator {
     private readonly updater: AppUpdater = autoUpdater,
     private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
+    channel: DesktopUpdateChannel = 'nightly',
   ) {
+    this.channel = channel
+    this.current = { phase: 'idle', channel, available: this.enabled() }
     if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
-      const transportOwner = updater as AppUpdater & { httpExecutor: LuckyUpdateHttpExecutor }
-      transportOwner.httpExecutor = new LuckyUpdateHttpExecutor(
+      const transportOwner = updater as AppUpdater & { httpExecutor: UpdateHttpExecutor }
+      transportOwner.httpExecutor = new UpdateHttpExecutor(
         Number(process.env.LUCKY_DESKTOP_UPDATE_HTTP_IDLE_TIMEOUT_MS ?? 60_000),
         (authInfo, callback) => { updater.emit('login', authInfo, callback) },
       )
     }
     this.updater.autoDownload = false
-    // Installation is the shell's own quit handoff (`install()`, gated on the
-    // graceful stop), never electron-updater's implicit install-at-quit.
+    // Installation is the shell's explicit `install()` action, never
+    // electron-updater's implicit install-at-quit.
     this.updater.autoInstallOnAppQuit = false
-    this.updater.channel = 'nightly'
-    this.updater.allowPrerelease = true
-    // Selecting a channel can enable downgrade in electron-updater.
-    this.updater.allowDowngrade = false
+    this.applyChannel()
     this.updater.on('download-progress', this.onProgress)
     this.updater.on('update-downloaded', this.onDownloaded)
     this.updater.on('error', this.onError)
@@ -85,6 +86,24 @@ export class DesktopUpdateCoordinator {
   /** Latest observable state; complete download identity remains main-process-owned. */
   get state(): DesktopUpdateState {
     return this.current
+  }
+
+  /**
+   * Follow another feed. Only allowed between operations; a prepared target
+   * belongs to the old channel and is discarded.
+   * @param channel - Validated operator channel.
+   * @returns The reset idle state.
+   */
+  setChannel(channel: DesktopUpdateChannel): DesktopUpdateState {
+    this.assertLive()
+    if (this.checkOperation !== undefined || this.downloadOperation !== undefined || this.installOperation !== undefined) {
+      throw new Error('desktop update: cannot change channel while an operation is running')
+    }
+    this.channel = channel
+    this.applyChannel()
+    this.candidate = undefined
+    this.downloaded = false
+    return this.setState({ phase: 'idle', channel })
   }
 
   /**
@@ -139,11 +158,9 @@ export class DesktopUpdateCoordinator {
       try {
         if (!await this.beforeRestart()) return this.setState({ phase: 'ready', version })
         this.assertLive()
-        // The first flag installs without showing the platform installer UI;
-        // the second stays off so the user-initiated quit this rides is not
-        // undone by a relaunch (dsh's dialog path forces it back on for its
-        // own "install and restart").
-        this.updater.quitAndInstall(true, false)
+        // dsh's "install and restart": silent platform install, then relaunch
+        // into the new version.
+        this.updater.quitAndInstall(true, true)
         return this.current
       } catch (error) {
         if (this.current.phase === 'error' && this.current.failedOperation === 'install') return this.current
@@ -167,12 +184,20 @@ export class DesktopUpdateCoordinator {
     if (this.disposed) throw new Error('desktop update: coordinator is disposed')
   }
 
+  private applyChannel(): void {
+    this.updater.channel = this.channel
+    // electron-updater's channel setter enables downgrades.
+    this.updater.allowDowngrade = false
+    this.updater.allowPrerelease = true
+  }
+
   private setState(state: DesktopUpdateState): DesktopUpdateState {
+    const next = { available: this.enabled(), channel: this.channel, ...state }
     if (!this.disposed) {
-      this.current = state
-      this.publish(state)
+      this.current = next
+      this.publish(next)
     }
-    return state
+    return next
   }
 
   private failure(error: unknown, failedOperation: 'check' | 'download' | 'install'): DesktopUpdateState {

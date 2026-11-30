@@ -223,6 +223,7 @@ export const openapiSpec = {
     { name: 'Memory', description: 'The knowledge graph.' },
     { name: 'Gateway', description: 'Platform bots.' },
     { name: 'OpenAI', description: 'OpenAI-compatible surface.' },
+    { name: 'Plugins', description: 'Lucky-agent plugin install, remove, update and search.' },
     { name: 'Client plugins', description: 'Installed browser plugins and their bundles.' },
   ],
   paths: {
@@ -331,6 +332,15 @@ export const openapiSpec = {
           '201': jsonResponse('The created session.', { $ref: '#/components/schemas/SessionConfig' }),
           '400': errorResponse,
         },
+      },
+    },
+    '/api/v1/sessions/active': {
+      get: {
+        tags: ['Sessions'],
+        summary: 'Active session id',
+        description: 'The process active-session flag; never folds the session logs.',
+        operationId: 'getActiveSession',
+        responses: { '200': jsonResponse('The active session id, or null.', { type: 'object' }) },
       },
     },
     '/api/v1/sessions/{id}': {
@@ -1366,6 +1376,16 @@ export const openapiSpec = {
         responses: { '200': { description: 'The file.' }, '404': errorResponse },
       },
     },
+    '/api/v1/live2d/dispatch': {
+      post: {
+        tags: ['Live2D'],
+        summary: 'Dispatch a stage motion or expression',
+        description: 'Publishes the intent on the backend bus; the pet window is the only executor.',
+        operationId: 'dispatchLive2d',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { '200': jsonResponse('Dispatched.', { type: 'object' }), '400': errorResponse },
+      },
+    },
     '/api/v1/live2d/prompt': {
       get: {
         tags: ['Live2D'],
@@ -1592,6 +1612,22 @@ export const openapiSpec = {
       },
     },
 
+    '/api/v1/memory/search': {
+      get: {
+        tags: ['Memory'],
+        summary: 'Search L1/L2/L3 memory',
+        description: 'Same projection the memory_search tool reads; hits carry layer, scene and source.',
+        operationId: 'searchMemoryLayers',
+        parameters: [
+          { name: 'session', in: 'query', schema: { type: 'string' } },
+          { name: 'q', in: 'query', schema: { type: 'string' }, required: true },
+          { name: 'scope', in: 'query', schema: { type: 'string', enum: ['all', 'memory', 'user', 'knowledge'] } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 } },
+        ],
+        responses: { '200': jsonResponse('Ranked hits.', { type: 'object' }) },
+      },
+    },
+
     // ── Gateway ───────────────────────────────────────────────────────
     '/api/v1/gateway/status': {
       get: {
@@ -1759,6 +1795,196 @@ export const openapiSpec = {
       },
     },
 
+    // ── Theme ─────────────────────────────────────────────────────────
+    '/api/v1/theme': {
+      get: {
+        tags: ['Config'],
+        summary: 'Shared theme preference',
+        description:
+          'The durable light/dark/system preference lucky windows apply and dsh’s `ui-theme` namespace mirrors. ' +
+          '`null` until either host has picked one.',
+        operationId: 'getThemePreference',
+        responses: {
+          '200': jsonResponse('The current preference.', {
+            type: 'object',
+            properties: { mode: { type: ['string', 'null'], enum: ['light', 'dark', 'system', null] } },
+            required: ['mode'],
+          }),
+        },
+      },
+      put: {
+        tags: ['Config'],
+        summary: 'Set the shared theme preference',
+        description: 'Persists locally and writes dsh’s `ui-theme` namespace when its host is up.',
+        operationId: 'setThemePreference',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { mode: { type: 'string', enum: ['light', 'dark', 'system'] } },
+                required: ['mode'],
+              },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('The stored preference and whether dsh accepted it.', {
+            type: 'object',
+            properties: { mode: { type: 'string' }, synced: { type: 'boolean' } },
+            required: ['mode', 'synced'],
+          }),
+          '400': errorResponse,
+        },
+      },
+    },
+
+    // ── Lucky-agent plugins ───────────────────────────────────────────
+    '/api/v1/plugins': {
+      get: {
+        tags: ['Plugins'],
+        summary: 'Installed lucky-agent plugins',
+        description: 'Packages tagged `lucky-agent` under the `~/.lucky/profiles/default` pnpm root, resolved to their browser entries.',
+        operationId: 'listPlugins',
+        responses: { '200': jsonResponse('The installed plugins.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/tray/menu': {
+      get: {
+        tags: ['Plugins'],
+        summary: 'Desktop tray menu contributions',
+        description: 'Rows host plugins registered on the lucky Cordis tree; read on every tray open.',
+        operationId: 'listTrayMenu',
+        responses: { '200': jsonResponse('Tray rows in menu order.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/tray/click': {
+      post: {
+        tags: ['Plugins'],
+        summary: 'Invoke a tray menu row',
+        operationId: 'invokeTrayItem',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('The owning plugin ran.', { type: 'object' }),
+          '400': errorResponse,
+          '404': errorResponse,
+        },
+      },
+    },
+    '/api/v1/plugins/builds': {
+      get: {
+        tags: ['Plugins'],
+        summary: 'Pending dependency build approvals',
+        description: 'The `allowBuilds` keys pnpm skipped and the user has not decided yet.',
+        operationId: 'listPendingBuilds',
+        responses: { '200': jsonResponse('Pending build script names.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/plugins/allow-builds': {
+      post: {
+        tags: ['Plugins'],
+        summary: 'Allow dependency build scripts',
+        description: 'Writes `allowBuilds: true` for the named packages, then reruns the profile install.',
+        operationId: 'approvePendingBuilds',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { names: { type: 'array', items: { type: 'string' } } },
+                required: ['names'],
+              },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('pnpm output and the remaining pending builds.', { type: 'object' }),
+          '400': errorResponse,
+          '500': errorResponse,
+        },
+      },
+    },
+    '/api/v1/plugins/search': {
+      get: {
+        tags: ['Plugins'],
+        summary: 'Search the npm registry for lucky-agent plugins',
+        description: 'Registry search restricted to the `lucky-agent` keyword.',
+        operationId: 'searchPlugins',
+        parameters: [{ name: 'q', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { '200': jsonResponse('Search hits.', { type: 'object' }), '500': errorResponse },
+      },
+    },
+    '/api/v1/plugins/install': {
+      post: {
+        tags: ['Plugins'],
+        summary: 'Install a lucky-agent plugin',
+        description: 'Accepts a registry name, absolute directory, git URL, or tarball URL; runs pnpm in the plugin root.',
+        operationId: 'installPlugin',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { spec: { type: 'string' } }, required: ['spec'] },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('pnpm output and the installed row.', { type: 'object' }),
+          '400': errorResponse,
+          '500': errorResponse,
+        },
+      },
+    },
+    '/api/v1/plugins/remove': {
+      post: {
+        tags: ['Plugins'],
+        summary: 'Remove a lucky-agent plugin',
+        operationId: 'removePlugin',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+            },
+          },
+        },
+        responses: { '200': jsonResponse('pnpm output.', { type: 'object' }), '500': errorResponse },
+      },
+    },
+    '/api/v1/plugins/update': {
+      post: {
+        tags: ['Plugins'],
+        summary: 'Update lucky-agent plugins',
+        description: 'Updates one plugin, or every installed plugin when `id` is omitted.',
+        operationId: 'updatePlugin',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': { schema: { type: 'object', properties: { id: { type: 'string' } } } },
+          },
+        },
+        responses: { '200': jsonResponse('pnpm output.', { type: 'object' }), '500': errorResponse },
+      },
+    },
+    '/api/v1/plugins/versions': {
+      get: {
+        tags: ['Plugins'],
+        summary: 'Installed and available plugin versions',
+        operationId: 'pluginVersions',
+        parameters: [{ name: 'id', in: 'query', required: true, schema: { type: 'string' } }],
+        responses: { '200': jsonResponse('Version inventory.', { type: 'object' }), '500': errorResponse },
+      },
+    },
+
     // ── Client plugins ────────────────────────────────────────────────
     '/api/v1/client-plugins': {
       get: {
@@ -1766,7 +1992,7 @@ export const openapiSpec = {
         summary: 'Installed client-plugin manifest',
         description:
           'One row per package declaring `lucky.client.platform = "web"` under the repo plugins tree or ' +
-          '`~/.lucky/plugins/`, with the same-origin bundle path and any OS windows it declares.',
+          '`~/.lucky/profiles/default/`, with the same-origin bundle path and any OS windows it declares.',
         operationId: 'listClientPlugins',
         responses: {
           '200': jsonResponse('The manifest.', {

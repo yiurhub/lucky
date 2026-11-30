@@ -1,0 +1,43 @@
+{
+  "name": "@lucky/ui-settings-sessions",
+  "version": "0.1.0",
+  "description": "Console page plugin: 会话",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.tsx",
+      "default": "./src/client.tsx"
+    },
+    "./sessions/diff-viewer.js": {
+      "types": "./src/sessions/diff-viewer.tsx",
+      "default": "./src/sessions/diff-viewer.tsx"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "console"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-token-meter": "catalog:",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/session": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "@lucky/ui-settings": "workspace:*",
+    "react": "^18.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

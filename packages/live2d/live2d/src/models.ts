@@ -3,7 +3,7 @@
  *  One resolver for both hosts: a model is a directory holding a Cubism
  *  manifest, `live2d_model` on the persona names it, and the files are served
  *  over HTTP so the stage loads the same URL wherever it runs. */
-import { readFile, readdir, access } from 'node:fs/promises'
+import { readFile, readdir, access, stat } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { MODEL_GLOBS, MODEL_SKIP_DIRS } from '@lucky/contracts/app-config.js'
@@ -58,10 +58,21 @@ function modelRoot(value: string): string | null {
 }
 
 /** The manifest a `live2d_model` value resolves to, relative to the model root. */
+const manifestMemo = new Map<string, { mtimeMs: number; manifest: string | null }>()
+
 export async function resolveModel(id: string): Promise<string | null> {
   if (!id) return null
   const root = modelRoot(id)
-  return root === null ? null : findModelInRoot(root)
+  if (root === null) return null
+  // Every asset request resolves the model id; walking the tree each time is
+  // pure waste. The directory mtime is the cheap invalidation signal.
+  const mtimeMs = await stat(root).then(s => s.mtimeMs).catch(() => null)
+  if (mtimeMs === null) return null
+  const hit = manifestMemo.get(id)
+  if (hit && hit.mtimeMs === mtimeMs) return hit.manifest
+  const manifest = await findModelInRoot(root)
+  manifestMemo.set(id, { mtimeMs, manifest })
+  return manifest
 }
 
 /** Every installed model — a directory holding a manifest, named relative to

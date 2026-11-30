@@ -8,11 +8,11 @@
 import { bus } from '@lucky/events'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { dshSessionViews } from '@lucky/dsh-core/read.js'
 import { isVisibleSession } from './visibility.js'
 import {
   isDeleted,
   listSessions,
+  listSessionsLight,
   getSession,
   createSession,
   deleteSession,
@@ -26,6 +26,7 @@ import {
   loadArchivedMessagePage,
   computeSessionStats,
   sessionReasoning,
+  sessionViews,
   deriveFirstPrompt,
 } from '@lucky/session/sessions.js'
 import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session'
@@ -43,11 +44,38 @@ const app = new Hono()
 // session.json/checkpoints.db mtime to key a route cache on.
 app.get('/', async (c) => {
   const active = getActiveSessionId()
-  const sessions = await listSessions()
+  const lightMode = c.req.query('stats') === '0'
+  const sessions = lightMode ? await listSessionsLight() : await listSessions()
+  // `?stats=0`: paint the list from the headers/config alone, then let the
+  // panel hydrate one row at a time. The full path below replays dsh's cold
+  // session logs (its cache holds five) and is what made a large library look
+  // frozen; this path never observes a transcript.
+  if (lightMode) {
+    const bindings = await persona.listPersonaBindings()
+    const rows: SessionListItem[] = sessions.map(s => ({
+      ...s,
+      boundPersona: bindings[s.id] ?? null,
+      active: s.id === active,
+      blank: false,
+      contextPressure: null,
+      stats: null,
+      firstPrompt: '',
+      title: s.title ?? s.id,
+    }))
+    const visible = rows.filter(s => isVisibleSession(s, bindings))
+    const body = JSON.stringify({
+      object: 'list' as const,
+      data: visible,
+      limit: visible.length,
+      offset: 0,
+      has_more: false,
+    })
+    return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  }
   // dsh's own session views (blank bit, context pressure, token totals) —
   // observed once per session and shared: the stats below read the same
   // projections, so a second observation per row would only repeat the fold.
-  const dshResults = await Promise.allSettled(sessions.map(s => dshSessionViews(s.id)))
+  const dshResults = await Promise.allSettled(sessions.map(s => sessionViews(s.id)))
   const [statsResults, promptResults] = await Promise.all([
     Promise.allSettled(
       sessions.map((s, i) =>
@@ -93,13 +121,16 @@ app.get('/', async (c) => {
   const body = JSON.stringify({
     object: 'list' as const,
     data: visible,
-    sessions: visible,
     limit: visible.length,
     offset: 0,
     has_more: false,
   })
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
+
+// The active session id is process state, not a list fold — every window's
+// first paint asks for it, so it must not replay the session logs.
+app.get('/active', c => c.json({ id: getActiveSessionId() }))
 
 // Single session detail. 404 when the session directory doesn't exist.
 app.get('/:id', async (c) => {
@@ -128,7 +159,7 @@ app.get('/:id/history', async (c) => {
   const limit = limitParam !== undefined ? Number(limitParam) : undefined
   const [complete, views] = await Promise.all([
     loadArchivedMessages(id, { inflate: true }),
-    dshSessionViews(id),
+    sessionViews(id),
   ])
   const totals = views.tokenUsage
   const totalTokens = totals
@@ -195,11 +226,14 @@ app.get('/:id/stats', async (c) => {
   const id = c.req.param('id')
   const session = await getSession(id)
   if (!session) return c.json({ error: 'Session not found' }, 404)
-  const stats = await computeSessionStats(id)
+  const [stats, views] = await Promise.all([
+    computeSessionStats(id),
+    sessionViews(id).catch(() => null),
+  ])
   // dsh per-model reasoning metadata for the bound model — the console
   // effort slider's stop list (null when the model resolves none).
   const reasoning = await sessionReasoning(session.config.model)
-  return c.json({ ...(stats ?? {}), reasoning })
+  return c.json({ ...(stats ?? {}), contextPressure: views?.contextPressure ?? null, reasoning })
 })
 
 // Single-session usage endpoint returning cost, tokens, context window fill %, and model.
@@ -261,6 +295,11 @@ app.post('/:id/bind', async (c) => {
   // Announced, not just stored: every window resolves the active session from
   // the backend, so the bus is what tells them it moved.
   bus.emit('session:active-changed', { sessionId: id })
+  // Warm the row the sessions page paints first. The boot prewarm ran before
+  // the desktop bound its session, so the active id was still empty there.
+  void sessionViews(id)
+    .then(views => computeSessionStats(id, views))
+    .catch(() => undefined)
   return c.json({ ok: true, activeId: id })
 })
 

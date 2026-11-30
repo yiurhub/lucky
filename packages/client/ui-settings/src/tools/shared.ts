@@ -23,3 +23,24 @@ export function tileInitial(name: string): string {
   const ch = name.trim().charAt(0)
   return (ch || '?').toUpperCase()
 }
+
+export interface CatalogHit {
+  providerId: string
+  providerName: string
+  baseUrl: string
+  api: string
+  icon?: string
+  iconColor?: string
+  category?: string
+  websiteUrl?: string
+  model: {
+    id: string
+    name: string
+    input: string[]
+    output?: string[]
+    cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+    contextWindow?: number
+    maxTokens?: number
+    toolCall: boolean
+  }
+}

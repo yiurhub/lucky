@@ -1,6 +1,6 @@
 {
   "name": "lucky-live2d",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Live2D desktop pet client for lucky backend",
   "main": "lib/main.js",
