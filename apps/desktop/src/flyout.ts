@@ -4,11 +4,9 @@
 // never needs scrollbars. Only one flyout exists at a time. Dismissed
 // on blur (click anywhere else), Escape, or selection.
 //
-// State for the TTS flyout is PERSISTED: the pet hands its current settings
-// to the flyout on open, and the flyout writes changes back through
-// `settings.update` so they survive a restart. The persona flyout is
-// self-sufficient (reads personas via IPC, switches session via
-// settings.update).
+// TTS preferences are persisted settings; the pet publishes the current
+// values on the same-origin flyout channel before opening the window. The
+// persona flyout is self-sufficient (reads personas via the backend).
 import { BrowserWindow, ipcMain } from 'electron'
 import { findPreloadScript } from './window-registry.js'
 import { appUrl } from './web-document.js'

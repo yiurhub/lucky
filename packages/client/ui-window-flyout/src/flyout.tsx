@@ -4,9 +4,9 @@
 // shared Toggle / Slider primitives but lays them out horizontally
 // to keep the panel under ~180px wide.
 //
-// These windows render WITHOUT a StoresProvider — they talk to the
-// backend via IPC and seed state from the `flyout:init` event the
-// action panel hands on open. No React context means no `useStores()`.
+// These windows render WITHOUT a StoresProvider. The shell opens the window;
+// seed values and later re-pushes ride the same-origin `lucky:flyout` channel.
+// No React context means no `useStores()`.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Persona } from '@lucky/contracts/types.js'
@@ -177,8 +177,8 @@ function TtsFlyout(): React.JSX.Element {
   useEscapeClose()
 
   // Source of truth is the persisted Settings on disk. Always re-read
-  // on mount AND on every flyout:init event (action panel re-pushes
-  // fresh state on each reopen). Without the explicit settings.get
+  // on mount AND on every flyout channel state push (the action panel
+  // re-publishes fresh state on each reopen). Without the explicit settings.get
   // below, a flyout that mounts after a settings:update broadcast
   // could open with stale payload and never catch up.
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(TTS_DEFAULTS.ttsEnabled)

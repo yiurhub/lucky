@@ -129,9 +129,8 @@ const api = {
     },
   },
   flyout: {
-    // Open a flyout window. The main process centers it on the pet
-    // (live2d) window — no anchor coords needed. `state` is handed to
-    // the flyout on ready (used by the TTS flyout to seed its values).
+    // Open a flyout window. Main centers it on the pet window; seed values
+    // travel over the same-origin flyout channel, not IPC.
     open: (opts: { kind: 'personas' | 'tts' | 'models' }): Promise<boolean> =>
       invoke<boolean>('flyout:open', opts),
     close: (): Promise<boolean> => invoke<boolean>('flyout:close'),
