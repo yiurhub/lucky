@@ -24,7 +24,7 @@ import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/ds
 import { matchPermissionPattern, rememberApproval } from '@lucky/permissions'
 import type { SessionSource } from './types.js'
 import logger from './logger.js'
-import { getAdapter } from './index.js'
+import { getAdapter, instanceForSession, lastChatOf } from './index.js'
 import { loadGatewayConfig, parkTimeoutMs } from './config.js'
 
 const log = logger('gateway:parks')
@@ -90,7 +90,19 @@ function targetOf(
 ): { instanceId: string; source: SessionSource } | undefined {
   const session = typeof agent?.id === 'string' ? agent.id : ''
   const turn = activeTurn.get(session)
-  if (!turn) return undefined
+  if (!turn) {
+    // The in-memory claim is the turn's own chat; a bound session driven from
+    // the dsh window, or one whose turn was disposed by a host restart, still
+    // belongs to its gateway instance. Ask that instance's last chat rather
+    // than parking on a surface that cannot answer.
+    const instanceId = instanceForSession(session)
+    const chatId = instanceId ? lastChatOf(instanceId) : undefined
+    if (instanceId && chatId && getAdapter(instanceId)) {
+      log.info({ session, instance: instanceId, chatId }, 'park reclaimed from the session binding')
+      return { instanceId, source: { platform: instanceId, chatId } }
+    }
+    return undefined
+  }
   if (!getAdapter(turn.instanceId)) {
     log.warn({ session, instance: turn.instanceId }, 'gateway instance is offline — park delegated')
     return undefined

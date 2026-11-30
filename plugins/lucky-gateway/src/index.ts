@@ -129,8 +129,13 @@ async function writeSessionBinding(
   const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
   const entry = platforms[instanceId]
   if (!entry || (onlyIfUnset && entry.session_id)) return false
-  if (sessionId) entry.session_id = sessionId
-  else delete entry.session_id
+  if (sessionId) {
+    entry.session_id = sessionId
+    sessionInstances.set(sessionId, instanceId)
+  } else {
+    delete entry.session_id
+    for (const [sid, iid] of sessionInstances) if (iid === instanceId) sessionInstances.delete(sid)
+  }
   await writeGatewayConfigDocument({ ...doc, platforms })
   return true
 }
@@ -422,6 +427,7 @@ export async function initGateway(): Promise<void> {
   const cfg = await loadGatewayConfig()
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
     if (!pcfg) continue
+    if (pcfg.sessionId) sessionInstances.set(pcfg.sessionId, id)
     await connectPlatform(id, pcfg)
   }
   await startSessionReset()
@@ -684,6 +690,18 @@ const IDLE_MODES = new Set(['idle', 'both'])
 /** Chat each instance last talked to — where a reset notice goes. dsh knows
  *  sessions, not platform chats, so the origin chat is lucky's own fact. */
 const lastChat = new Map<string, string>()
+
+/** Session → gateway instance binding, mirrored from the config on connect and
+ *  on every write. The park relay falls back to it when a turn lost its
+ *  in-memory claim (a host restart, or the operator driving the bound session
+ *  from the dsh window). */
+const sessionInstances = new Map<string, string>()
+export function instanceForSession(sessionId: string): string | undefined {
+  return sessionInstances.get(sessionId)
+}
+export function lastChatOf(instanceId: string): string | undefined {
+  return lastChat.get(instanceId)
+}
 
 /** Persist the chat an instance last spoke in — a field write on the raw
  *  document, like the session binding, so a command or a hand edit never
