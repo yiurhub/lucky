@@ -32,7 +32,7 @@
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "mpg123-decoder": "^1.0.3",
-    "msedge-tts": "^2.0.0"
+    "msedge-tts": "^2.1.1"
   },
   "publishConfig": {
     "access": "public"
