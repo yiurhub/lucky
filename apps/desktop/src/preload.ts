@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Settings, SessionStats } from '@lucky/contracts/types.js'
-import type { AskReply } from '@lucky/contracts/ask-config.js'
+
 import { AGENTS_TITLEBAR_CHANNEL } from '@lucky/contracts/dsh-host.js'
 import type { ApprovalRequest, ApprovalReply } from '@lucky/contracts/approval-config.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
@@ -187,19 +187,13 @@ const api = {
     },
   },
   ask: {
-    // Pet window → main: open the ask window with the LLM's question.
-    // Main parks the window above the head anchor (or centers it) and
-    // forwards the request via the 'ask:request' event. CC AskUserQuestion
-    // parity: the wire shape is `{ questions: [{question, header,
-    // options: [{label, description?, preview?}], multiSelect?}] }`.
-    open: (): Promise<boolean> => invoke<boolean>('ask:open'),
-    // Ask window → main: user picked options. Main forwards to the
-    // opener as 'ask:reply' so the renderer's chat handler can resume
-    // the agent through the normal chat pipeline (which drives bubbles
-    // + TTS). CC parity: `{ answers: { [questionText]: 'label' } }`,
-    // multi-select labels comma-joined to match the tool's
-    // flatten-into-string contract.
-    reply: (choice: AskReply): Promise<boolean> => invoke<boolean>('ask:reply', choice),
+    // Opener → main: open the ask window for a channel token. The question
+    // itself travels over the same-origin channel, not IPC.
+    open: (token: string): Promise<boolean> => invoke<boolean>('ask:open', token),
+    // Ask window → main: the token bound to this window; the verdict itself
+    // goes over the channel.
+    bind: (): Promise<string | null> => invoke<string | null>('ask:bind'),
+    close: (): Promise<boolean> => invoke<boolean>('ask:close'),
   },
   updates: {
     status: (): Promise<DesktopUpdateState> => invoke<DesktopUpdateState>('updates:status'),

@@ -139,8 +139,8 @@ function defaultHandler(event: string, payload: unknown): void {
         return
       }
       const body = JSON.parse(JSON.stringify(parsed.data)) as AskAnyRequest
-      askRequest(body)
-      void shell?.ask.open().catch((e: unknown) => {
+      const askToken = askRequest(body)
+      void shell?.ask.open(askToken).catch((e: unknown) => {
         log.warn({ err: e }, 'ask open failed')
       })
       return

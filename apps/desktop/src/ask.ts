@@ -9,23 +9,22 @@
 //     stable centred target beats chasing the pet around the screen).
 //   - Closed handler: tell the pet the question was cancelled so the
 //     agent doesn't hang and the input lock releases.
-//   - pendingReq buffer + `ask:getPending` IPC so the renderer recovers
-//     from the did-finish-load race (IPC push fires before React mounts,
-//     so a push-only design loses the first event on every fresh window).
+//   - request + verdict travel over the same-origin `lucky:ask` channel;
+//     main carries only the window lifecycle and the per-open routing token.
 //
 // State lifecycle:
-//   - pet calls `ask:open` with `{ questions: [...] }` (CC AskUserQuestion shape)
-//   - main opens (or reuses) the ask window via openWindow('ask'), parks
-//     the request in `pendingReq`, forwards via `ask:request`
-//   - the ask renderer shows tabs + options; user picks → calls `ask:reply`
-//     with `{ answers: { [questionText]: 'label' } }`
-//   - main forwards the reply to the pet, closes the window
+//   - opener mints a token, publishes {token, request} on the channel, then
+//     calls `ask:open(token)`
+//   - main opens/reuses the ask window and binds the token to it
+//   - the renderer resolves its question from the channel; the user's
+//     verdict goes back on the same token
+//   - main hides the window and releases the opener's input lock
 //
 // All configuration (window geometry, IPC payload shapes, behaviour policy)
 // lives in `@lucky/contracts/ask-config`; this module imports the Zod schemas for IPC
 // validation.
 import { BrowserWindow, ipcMain, screen } from 'electron'
-import { AskReplySchema } from '@lucky/contracts/ask-config.js'
+
 import { buildStandardWindow, getWindow, openWindow, registerWindow, type WindowFactory } from './window-registry.js'
 import { WINDOW_PRESETS } from './window-options.js'
 import { scope } from './log.js'
@@ -43,6 +42,7 @@ let petWindowGetter: (() => BrowserWindow | null) | null = null
 // signalled the opener; the factory's `close` handler emits an
 // empty-answers reply only when it hasn't. Reset per open.
 let replied = false
+let currentToken: string | null = null
 // Opener tracking: the ask OS window can be opened from either the pet
 // window (pet path sends a message → its stream hits an interrupt →
 // sse-client calls ask.open) or the settings / agent-panel window
@@ -111,10 +111,8 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
       if (replied) return
       replied = true
       const opener = currentOpener && !currentOpener.isDestroyed() ? currentOpener : (petWindowGetter?.() ?? null)
-      if (opener && !opener.isDestroyed()) {
-        opener.webContents.send('ask:reply', { answers: {} })
-        opener.webContents.send('ask:closed', { id: 'current' })
-      }
+      if (!win.isDestroyed()) win.webContents.send('ask:cancel')
+      if (opener && !opener.isDestroyed()) opener.webContents.send('ask:closed', { id: 'current' })
     })
     // Quit-time teardown: `closed` only fires when hideOnClose lets the
     // close proceed (app quit). Best-effort notify so a destroying opener
@@ -134,9 +132,10 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
   // ask:open needs the IPC sender so we can route the verdict back to the
   // right window — the `h` helper discards `event`, so this handler is
   // registered with `ipcMain.handle` directly.
-  ipcMain.handle('ask:open', (event) => {
+  ipcMain.handle('ask:open', (event, token: unknown) => {
     replied = false
-    // Capture the opener for ask:reply / ask:closed routing. The pet is the
+    currentToken = typeof token === 'string' ? token : null
+    // Capture the opener for the lifecycle `ask:closed` signal. The pet is the
     // default fallback if the sender can't be resolved to a live window.
     const senderWin = BrowserWindow.fromWebContents(event.sender)
     currentOpener = senderWin ?? petWindowGetter?.() ?? null
@@ -151,9 +150,9 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
 
     // Reuse the existing window if it survived a previous ask — the user is
     // still mid-conversation, replacing the question beats stacking a
-    // second one. The renderer resets its state on each 'ask:request'
-    // event. The ask preset is alwaysOnTop: modal-panel so a fresh open
-    // puts it above the bubble overlay on its own.
+    // second one. The bound token drives its request subscription. The ask
+    // preset is alwaysOnTop: modal-panel so a fresh open puts it above the
+    // bubble overlay on its own.
     if (!openWindow('ask', { alwaysOnTop: 'modal-panel' })) return false
     const win = askWindow()
     if (!win) return true
@@ -163,32 +162,20 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
     if (!win.isVisible()) win.show()
     win.focus()
 
+    const send = (): void => { if (!win.isDestroyed()) win.webContents.send('ask:bind', currentToken) }
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+    else send()
     return true
   })
 
-  h('ask:reply', (payload: unknown) => {
-    // CC parity: reply is `{ answers: { [questionText]: 'label' } }` keyed
-    // by full question text — multi-select labels are comma-joined by the
-    // renderer to match the upstream tool's flatten-into-string contract.
-    // Route the reply to the OPENER (the window that opened this ask), not
-    // unconditionally to the pet. The pet renderer doesn't know the ask
-    // was opened from a different window; if it receives ask:reply it
-    // would start a parallel sendMessage stream and the user's answer
-    // would surface as pet bubbles. Fall back to the pet only when no
-    // opener was captured (e.g. a legacy code path that bypassed
-    // ask:open).
-    const opener = currentOpener && !currentOpener.isDestroyed() ? currentOpener : (petWindowGetter?.() ?? null)
-    const parsed = AskReplySchema.safeParse(payload)
-    if (!parsed.success) {
-      throw new Error(`ask:reply invalid: ${parsed.error.issues[0]?.message ?? 'bad shape'}`)
-    }
+  h('ask:bind', () => currentToken)
+  h('ask:close', () => {
     replied = true
-    if (opener) {
-      opener.webContents.send('ask:reply', { answers: parsed.data.answers })
-      opener.webContents.send('ask:closed', { id: 'current' })
-    }
+    const opener = currentOpener && !currentOpener.isDestroyed() ? currentOpener : (petWindowGetter?.() ?? null)
+    if (opener && !opener.isDestroyed()) opener.webContents.send('ask:closed', { id: 'current' })
     setImmediate(() => { closeAsk() })
     currentOpener = null
+    currentToken = null
     return true
   })
 

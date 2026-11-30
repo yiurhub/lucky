@@ -9,6 +9,7 @@ import { getSessionId } from '@lucky/client-runtime/apis/base.js'
 import { getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
 import { connectEvents } from '@lucky/client-runtime/apis/index.js'
+import { onAskReply as subscribeAskReply } from '@lucky/client-runtime/events/ask-channel.js'
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { resumeParkedTurn } from '@lucky/client-runtime/apis/chat.js'
@@ -697,7 +698,7 @@ export default function App(): React.JSX.Element {
       if (!wasLastStreamInterrupted()) return
       void sendMessage({ message: '', resume })
     }
-    return onShellEvent('ask:reply', (payload) => { void onAskReply(payload) })
+    return subscribeAskReply((_token, payload) => { void onAskReply(payload) })
   }, [])
 
   // Renderer-side tool dispatcher. The SSE consumer emits

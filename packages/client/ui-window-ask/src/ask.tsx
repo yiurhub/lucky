@@ -25,8 +25,8 @@ import {
   type AskReply,
   type AskUserQuestionAnswerItem,
 } from '@lucky/contracts/ask-config.js'
-import { shell } from '@lucky/client-runtime/host.js'
-import { onAskRequest } from '@lucky/client-runtime/events/ask-channel.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { askReply, onAskRequest } from '@lucky/client-runtime/events/ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('ask')
@@ -310,6 +310,7 @@ function cfg_behavior(): { optionStaggerMs: number; maxRomanOptions: number } {
 export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.Element {
   const cfg = useMemo(() => mergeAskConfig(ASK_DEFAULTS, configOverride), [configOverride])
   const [req, setReq] = useState<AskAnyRequest | null>(null)
+  const [askToken, setAskToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [, setNow] = useState<Date>(() => new Date())
   // Bumped on every request so MultiQuestionView remounts on a reused
@@ -331,7 +332,16 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
   // case. Drop it with a console warn (same shape main uses) and keep the
   // window on the awaiting-question placeholder.
   useEffect(() => {
-    const off = onAskRequest((payload) => {
+    void shell?.ask.bind().then((bound) => { if (bound) setAskToken(bound) })
+    const offBind = onShellEvent('ask:bind', (next) => {
+      if (typeof next === 'string') setAskToken(next)
+    })
+    return offBind
+  }, [])
+
+  useEffect(() => {
+    if (!askToken) return
+    const off = onAskRequest(askToken, (payload) => {
       log.debug({ payload }, 'request received')
       const parsed = AskAnyRequestSchema.safeParse(payload)
       if (!parsed.success) {
@@ -344,8 +354,9 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
       settled.current = false
       setReqId(n => n + 1)
     })
-    return off
-  }, [])
+    const offCancel = onShellEvent('ask:cancel', () => { sendReply({ answers: [] }) })
+    return () => { off(); offCancel() }
+  }, [askToken])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
@@ -371,7 +382,8 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
     // close can fire a cancel before the reply lands) and on a hideOnClose
     // window would only hide, never destroy. An empty answers array = cancel
     // (Esc / X), resuming the ask with no-answer.
-    void shell?.ask.reply(reply).catch((e: unknown) => { log.warn({ err: e }, 'reply IPC failed') })
+    if (askToken) askReply(askToken, reply)
+    void shell?.ask.close()
   }
 
   // Stable № stamp from the first question's text hash, padded to 3 digits.

@@ -42,8 +42,8 @@ export function wasLastStreamInterrupted(): boolean {
 function openAsk(req: AskAnyRequest): void {
   log.debug({ req }, 'open')
   const safe = JSON.parse(JSON.stringify(req)) as AskAnyRequest
-  askRequest(safe)
-  if (shell !== null) void shell.ask.open()
+  const askToken = askRequest(safe)
+  if (shell !== null) void shell.ask.open(askToken)
 }
 
 /** Optional callback fired after the SSE stream terminates with the

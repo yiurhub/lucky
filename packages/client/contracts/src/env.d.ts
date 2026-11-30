@@ -9,7 +9,7 @@ import type {
 } from './types.js'
 import type { ApprovalRequest, ApprovalReply } from './approval-config.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from './update.js'
-import type { AskAnyRequest, AskReply } from './ask-config.js'
+import type { AskReply } from './ask-config.js'
 import type {
 } from '@lucky/api-types'
 import type { UsageResult } from '@lucky/api-types'
@@ -109,8 +109,9 @@ export interface LuckyAPI {
     }
   }
   ask: {
-    open(): Promise<boolean>
-    reply(choice: AskReply): Promise<boolean>
+    open(token: string): Promise<boolean>
+    bind(): Promise<string | null>
+    close(): Promise<boolean>
   }
   updates: {
     status(): Promise<DesktopUpdateState>
