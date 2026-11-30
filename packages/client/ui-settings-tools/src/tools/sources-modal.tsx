@@ -204,49 +204,36 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
 
         <section className={m('sources-section')}>
           <header className={m('sources-section-head')}>
-            <span>内置来源</span>
-            <span className={m('sources-section-sub')}>BUILTIN</span>
-          </header>
-          {loading ? <SourceRowsSkeleton /> : null}
-          {mine
-            .filter(s => s.builtin)
-            .map(s => (
-              <SourceRow key={s.id} src={s} onToggle={() => { toggle(s) }} />
-            ))}
-          {!loading && mine.filter(s => s.builtin).length === 0 ? (
-            <p className={m('sources-empty')}>— 无内置来源 —</p>
-          ) : null}
-        </section>
-
-        <section className={m('sources-section')}>
-          <header className={m('sources-section-head')}>
-            <span>自定义来源</span>
-            <span className={m('sources-section-sub')}>CUSTOM</span>
+            <span>安装来源</span>
+            <span className={m('sources-section-sub')}>SOURCES</span>
             {formOpen ? null : (
               <button
                 type="button"
                 className={m('sources-section-add')}
                 onClick={() => { setFormOpen(true) }}
-                title="签发新来源"
+                title="添加自定义来源"
               >
-                <Icon name="plus" size={11} /> 签发新来源
+                <Icon name="plus" size={11} /> 添加自定义来源
               </button>
             )}
           </header>
           {loading ? <SourceRowsSkeleton /> : null}
-          {mine
-            .filter(s => !s.builtin)
-            .map(s => (
-              <SourceRow key={s.id} src={s} onRemove={() => { removeCustom(s) }} />
-            ))}
-          {!loading && mine.filter(s => !s.builtin).length === 0 ? (
-            <p className={m('sources-empty')}>— 尚未添加自定义来源 —</p>
+          {mine.map(s => (
+            <SourceRow
+              key={s.id}
+              src={s}
+              onToggle={s.builtin ? () => { toggle(s) } : undefined}
+              onRemove={s.builtin ? undefined : () => { removeCustom(s) }}
+            />
+          ))}
+          {!loading && mine.length === 0 ? (
+            <p className={m('sources-empty')}>— 暂无安装来源 —</p>
           ) : null}
 
           {formOpen ? (
             <div className={m('sources-issue')}>
               <div className={m('sources-issue-head')}>
-                <Icon name="plus" size={13} /> 签发新来源
+                <Icon name="plus" size={13} /> 添加自定义来源
                 <div className={m('sources-issue-actions')}>
                   <Button variant="secondary" onClick={cancelForm}>
                     取消
