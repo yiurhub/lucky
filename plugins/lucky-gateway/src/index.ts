@@ -428,6 +428,7 @@ export async function initGateway(): Promise<void> {
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
     if (!pcfg) continue
     if (pcfg.sessionId) sessionInstances.set(pcfg.sessionId, id)
+    if (pcfg.lastChatId) lastChat.set(id, pcfg.lastChatId)
     await connectPlatform(id, pcfg)
   }
   await startSessionReset()
