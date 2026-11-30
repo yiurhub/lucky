@@ -1,39 +1,58 @@
 .effort-uc-panel {
+  position: relative;
   width: 100%;
-  max-width: 520px;
   margin-top: 10px;
-  padding: 12px 14px;
+  padding: 16px 20px 20px;
   background: var(--dsw-alias-interactive-bg-hover);
   border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 12px;
+  border-radius: 14px;
   color: var(--dsw-alias-label-primary);
+  outline: none;
   -webkit-app-region: no-drag;
+}
+.effort-uc-panel:focus-visible {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
 }
 .effort-uc-panel, .effort-uc-panel * { box-sizing: border-box; }
 .effort-uc-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 9px;
+  margin-bottom: 18px;
 }
 .effort-uc-title {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  color: var(--dsw-alias-label-primary);
   user-select: none;
 }
 .effort-uc-title-dim { color: var(--dsw-alias-label-secondary); }
 .effort-uc-title-accent {
   display: inline-block;
-  color: var(--dsw-alias-label-primary);
-  font-weight: 600;
-  animation: effort-uc-label-in 0.28s var(--ds-ease-in-out);
+  color: var(--dsw-alias-label-secondary);
+  /* Only the Max (last) node shows the theme color; other levels stay muted. */
+  animation: effort-uc-label-in 0.32s var(--ds-ease-in-out);
+}
+.effort-uc-title-accent.is-max {
+  color: var(--dsw-alias-state-business-primary);
+}
+.effort-uc-label-slot {
+  display: inline-block;
+  overflow: hidden;
+  line-height: 1.25;
+  vertical-align: bottom;
 }
 @keyframes effort-uc-label-in {
-  from { transform: translateY(70%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from { transform: translateY(100%); opacity: 0; }
+  to   { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .effort-uc-title-accent { animation: none; }
 }
 .effort-uc-help {
   width: 18px;
@@ -55,89 +74,15 @@
   border-color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-alias-state-business-tertiary);
 }
-.effort-uc-rail {
-  position: relative;
-  height: 24px;
-  margin: 0 20px;
-}
-.effort-uc-rail-line,
-.effort-uc-rail-fill {
-  position: absolute;
-  top: 50%;
-  height: 2px;
-  border-radius: 1px;
-  transform: translateY(-50%);
-}
-.effort-uc-rail-line { left: 0; right: 0; background: var(--dsw-alias-border-l1); }
-.effort-uc-rail-fill {
-  left: 0;
-  width: var(--effort-pct);
-  background: var(--dsw-alias-state-business-primary);
-  transition: width 220ms var(--ds-ease-in-out);
-}
-.effort-uc-node {
-  position: absolute;
-  top: 50%;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  transform: translate(-50%, -50%);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.effort-uc-node-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
-  transition: width 180ms var(--ease-spring), height 180ms var(--ease-spring),
-              background-color 180ms var(--ds-ease-in-out), border-color 180ms var(--ds-ease-in-out),
-              box-shadow 180ms var(--ds-ease-in-out);
-}
-.effort-uc-node:hover .effort-uc-node-dot { border-color: var(--dsw-alias-state-business-primary); }
-.effort-uc-node.is-on .effort-uc-node-dot {
-  width: 12px;
-  height: 12px;
-  border-color: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 4px var(--dsw-alias-state-business-tertiary);
-}
-.effort-uc-node:focus-visible { outline: none; }
-.effort-uc-node:focus-visible .effort-uc-node-dot { box-shadow: 0 0 0 4px var(--dsw-alias-state-business-tertiary); }
-.effort-uc-labels {
-  position: relative;
-  height: 16px;
-  margin: 2px 20px 0;
-}
-.effort-uc-label {
-  position: absolute;
-  transform: translateX(-50%);
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 10px;
-  line-height: 16px;
-  white-space: nowrap;
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.effort-uc-label.is-on { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
 .effort-uc-help-list {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 0 0 10px;
   padding: 8px 10px;
   background: var(--dsw-alias-bg-layer-1);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 8px;
   display: grid;
   gap: 4px;
-  animation: effort-uc-help-in 0.22s var(--ds-ease-in-out);
-}
-@keyframes effort-uc-help-in {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 .effort-uc-help-list li {
   display: flex;
@@ -149,9 +94,63 @@
 .effort-uc-help-list li.is-active { color: var(--dsw-alias-label-primary); }
 .effort-uc-help-name { width: 52px; flex: none; font-weight: 600; }
 .effort-uc-help-desc { opacity: 0.85; }
-@media (prefers-reduced-motion: reduce) {
-  .effort-uc-rail-fill, .effort-uc-node-dot, .effort-uc-help { transition: none; }
+.effort-uc-track-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
 }
+.effort-uc-track {
+  position: relative;
+  width: 100%;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--dsw-alias-border-l1);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent);
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+/* The lit field, drawn by the panel's rAF loop (see the draw effect): the 4px
+   cell grid, painted on one canvas rather than as a DOM element per cell. It
+   spans the thumb's travel only, so the grid never reaches under or beside the
+   thumb. */
+.effort-uc-field {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 24px;
+  pointer-events: none;
+}
+.effort-uc-dot {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary);
+  z-index: 5;
+  pointer-events: none;
+}
+.effort-uc-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--dsw-alias-button-elevated-fill);
+  box-shadow: var(--dsw-shadow-lv1);
+  cursor: grab;
+  z-index: 10;
+  touch-action: none;
+}
+.effort-uc-thumb:active { cursor: grabbing; }
 .command-row-pill-dot[data-health]{
   animation: none;
 }
