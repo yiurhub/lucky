@@ -213,6 +213,7 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
   }
   credentialCache.delete(`${instanceId} ${slot}`)
   credentialPresenceCache.delete(ref)
+  invalidate('gateway:config')
   return c.json({ ok: true })
 })
 
