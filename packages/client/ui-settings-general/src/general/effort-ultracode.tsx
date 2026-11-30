@@ -1,10 +1,10 @@
-// Reasoning-effort control — dsh's per-model effort stops as a segmented
-// picker. The caller passes no stops when the model reports none, and the
-// panel renders nothing rather than inventing a level. Descriptions stay
-// behind the `?` toggle so the row itself is one line.
+// Reasoning-effort slider — dsh's per-model effort stops on the system range
+// control. The caller passes no stops when the model reports none, and the
+// row renders nothing rather than inventing a level.
 
-import { memo, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { animate } from 'animejs'
+import { Icon } from '@lucky/ui-primitives'
 import css from '../general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
@@ -36,6 +36,17 @@ export const EffortUltracode = memo(function EffortUltracode({
   const found = stops.findIndex(s => s.value === value)
   const idx = Math.max(0, found >= 0 ? found : stops.findIndex(s => s.value === defaultId))
   const active = stops[idx] ?? stops[0]
+  const maxIdx = Math.max(0, stops.length - 1)
+  const pct = maxIdx === 0 ? 100 : (idx / maxIdx) * 100
+  const labelRef = useRef<HTMLSpanElement | null>(null)
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const el = labelRef.current
+    if (!el) return
+    const tween = animate(el, { opacity: [0.4, 1], translateY: [3, 0], duration: 180, ease: 'outQuad' })
+    return () => { tween.pause() }
+  }, [active.value])
 
   if (stops.length === 0) return <></>
 
@@ -44,7 +55,7 @@ export const EffortUltracode = memo(function EffortUltracode({
       <div className={m('effort-uc-header')}>
         <span className={m('effort-uc-title')}>
           <span className={m('effort-uc-title-dim')}>推理等级</span>
-          <span key={active.value} className={m('effort-uc-title-accent')}>{active.label}</span>
+          <span ref={labelRef} key={active.value} className={m('effort-uc-title-accent')}>{active.label}</span>
         </span>
         <button
           type="button"
@@ -53,40 +64,36 @@ export const EffortUltracode = memo(function EffortUltracode({
           aria-label="Effort levels"
           aria-expanded={helpOpen}
         >
-          ?
+          <Icon name="info" size={12} />
         </button>
       </div>
 
-      <div className={m('effort-uc-stops')} role="radiogroup" aria-label="reasoning effort">
-        {stops.map((lv) => {
-          const selected = lv.value === active.value
-          return (
-            <button
-              key={lv.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              className={m(`effort-uc-stop${selected ? ' is-on' : ''}`)}
-              title={lv.description}
-              onClick={(e) => {
-                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                  animate(e.currentTarget, { scale: [0.96, 1], duration: 240, ease: 'outBack' })
-                }
-                onChange(lv.value)
-              }}
-            >
-              {lv.label}
-            </button>
-          )
-        })}
+      <input
+        type="range"
+        className={m('effort-uc-slider')}
+        min={0}
+        max={maxIdx}
+        step={1}
+        value={idx}
+        style={{ '--effort-pct': `${pct}%` } as React.CSSProperties}
+        aria-label="reasoning effort"
+        aria-valuetext={active.label}
+        onChange={(e) => {
+          onChange(stops[Number(e.currentTarget.value)].value)
+        }}
+      />
+      <div className={m('effort-uc-labels')} aria-hidden>
+        {stops.map((stop, i) => (
+          <span key={stop.value} className={m(`effort-uc-label${i === idx ? ' is-on' : ''}`)}>{stop.label}</span>
+        ))}
       </div>
 
       {helpOpen ? (
         <ul className={m('effort-uc-help-list')}>
-          {stops.map(lv => (
-            <li key={lv.value} className={lv.value === active.value ? 'is-active' : undefined}>
-              <span className={m('effort-uc-help-name')}>{lv.label}</span>
-              <span className={m('effort-uc-help-desc')}>{lv.description}</span>
+          {stops.map(stop => (
+            <li key={stop.value} className={stop.value === active.value ? 'is-active' : undefined}>
+              <span className={m('effort-uc-help-name')}>{stop.label}</span>
+              <span className={m('effort-uc-help-desc')}>{stop.description}</span>
             </li>
           ))}
         </ul>

@@ -840,6 +840,10 @@ export interface InvokeOptions {
    *  handle the model reads the saved bytes with — dsh never hands a file to a
    *  provider natively. */
   files?: Array<{ data: Uint8Array; name?: string }>
+  /** Keep the pump alive through a permission/ask frame: a surface that
+   *  answers the park in-band (the gateway chat relay) needs the turn's
+   *  post-approval content, where the interactive chat resumes explicitly. */
+  awaitParks?: boolean
   /** Accepted for wire compat — passthrough attachments are not model-visible
    *  on the native path yet. */
   content?: unknown
@@ -1078,7 +1082,7 @@ function framePump(sid: string, opts: InvokeOptions): AsyncGenerator<IResponseMe
   const sub = (f: IResponseMessage): void => {
     queue.push(f)
     wake?.()
-    if (f.type === 'finish' || f.type === 'permission' || f.type === 'ask') {
+    if ((f.type === 'finish' || f.type === 'permission' || f.type === 'ask') && !opts.awaitParks) {
       done = true
       wake?.()
     }

@@ -82,12 +82,29 @@ function writer(kind: BubbleKind, agent: string | null = null): BubbleWriter {
     return { kind, push() {}, close() {} }
   }
   bus.emit('chat:ai-start')
+  // Tokens arrive far faster than the display can use them. Coalesce one
+  // animation frame at a time: the markdown renderer and the overlay store
+  // then update at most 60 times a second instead of once per token, which
+  // is what made a long reply feel slow while it streamed.
+  let pending = ''
+  let frame = 0
+  const flush = (): void => {
+    frame = 0
+    if (pending === '') return
+    const text = pending
+    pending = ''
+    bus.emit('chat:ai-token', text)
+  }
   return {
     kind,
     push: (text: string) => {
-      if (text) bus.emit('chat:ai-token', text)
+      if (!text) return
+      pending += text
+      if (frame === 0) frame = requestAnimationFrame(flush)
     },
     close: () => {
+      if (frame !== 0) cancelAnimationFrame(frame)
+      flush()
       bus.emit('chat:ai-bubble-end')
     },
   }

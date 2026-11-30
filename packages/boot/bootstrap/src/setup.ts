@@ -58,6 +58,9 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
       sessionId,
       streaming: true,
       chat: false,
+      // The gateway chat is the answerer for this turn's parks; the pump must
+      // keep reading until the post-approval reply and the finish frame.
+      awaitParks: true,
       images: opts.images,
       files: opts.files,
     })) as AsyncGenerator<{ type: string; data: unknown }>

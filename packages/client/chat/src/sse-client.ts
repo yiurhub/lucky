@@ -186,17 +186,27 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
           data?: unknown
           msg_id?: string
         }
+        const partText = (part: unknown): string => {
+          if (typeof part === 'string') return part
+          if (!part || typeof part !== 'object') return ''
+          const p = part as { text?: unknown; content?: unknown }
+          if (typeof p.text === 'string') return p.text
+          if (typeof p.content === 'string') return p.content
+          return ''
+        }
         const asTextData = (d: unknown): { text: string; sender?: string } => {
           if (typeof d === 'string') return { text: d }
-          if (
-            d &&
-            typeof d === 'object' &&
-            'content' in d &&
-            typeof (d as { content?: unknown }).content === 'string'
-          ) {
-            const o = d as { content: string; senderName?: string; teammateMessage?: boolean }
-            return { text: o.content, sender: o.teammateMessage ? (o.senderName ?? 'peer') : undefined }
+          if (!d || typeof d !== 'object') return { text: '' }
+          const o = d as {
+            content?: unknown
+            parts?: unknown
+            senderName?: string
+            teammateMessage?: boolean
           }
+          const sender = o.teammateMessage ? (o.senderName ?? 'peer') : undefined
+          if (typeof o.content === 'string') return { text: o.content, sender }
+          if (Array.isArray(o.parts)) return { text: o.parts.map(partText).join(''), sender }
+          if (Array.isArray(o.content)) return { text: o.content.map(partText).join(''), sender }
           return { text: '' }
         }
 
