@@ -217,18 +217,22 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
               </button>
             )}
           </header>
-          {loading ? <SourceRowsSkeleton /> : null}
-          {mine.map(s => (
-            <SourceRow
-              key={s.id}
-              src={s}
-              onToggle={s.builtin ? () => { toggle(s) } : undefined}
-              onRemove={s.builtin ? undefined : () => { removeCustom(s) }}
-            />
-          ))}
-          {!loading && mine.length === 0 ? (
-            <p className={m('sources-empty')}>— 暂无安装来源 —</p>
-          ) : null}
+          {formOpen ? null : (
+            <>
+              {loading ? <SourceRowsSkeleton /> : null}
+              {mine.map(s => (
+                <SourceRow
+                  key={s.id}
+                  src={s}
+                  onToggle={s.builtin ? () => { toggle(s) } : undefined}
+                  onRemove={s.builtin ? undefined : () => { removeCustom(s) }}
+                />
+              ))}
+              {!loading && mine.length === 0 ? (
+                <p className={m('sources-empty')}>— 暂无安装来源 —</p>
+              ) : null}
+            </>
+          )}
 
           {formOpen ? (
             <div className={m('sources-issue')}>
