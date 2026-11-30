@@ -1,7 +1,7 @@
 {
   "name": "@lucky/plugin-host",
   "version": "0.1.0",
-  "description": "@lucky/plugin-host ¡ª boots the lucky-agent host plugin tree from the default profile and reloads it after install/remove/update",
+  "description": "@lucky/plugin-host â€” boots the lucky-agent host plugin tree from the default profile and reloads it after install/remove/update",
   "type": "module",
   "exports": {
     ".": {
