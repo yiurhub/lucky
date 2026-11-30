@@ -17,7 +17,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [ ] Remaining page-by-page “younger” polish is not being invented without a concrete page/issue.
 
 ## 3. Performance
-- [x] Sessions light list, active-first stats, bind warm, stats/views in-flight dedupe.
+- [x] Sessions light list, active-first stats, bind warm, stats/views in-flight dedupe; the agents list now registers missing sessions from the light header list and skips transcript reads for titled rows.
 - [x] Providers usage lazy-on-visibility with 2-concurrency cap; model list capped with expand.
 - [x] Memory large-graph layout no force first paint; Live2D core/PIXI preload + model memo/cache.
 - [x] Effort canvas pauses when hidden/backgrounded.
@@ -50,10 +50,9 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 9. Memory system
 - [x] L1/L2/L3 projection (`packages/memory/memory/src/layers.ts`) and `/api/v1/memory/search`.
 - [x] `memory_search` agent tool over L1 atoms/L2 scenes/L3 USER profile with traceable source/scene.
-- [ ] Memory page search should use `/api/v1/memory/search` (not only graph-node filtering).
+- [x] Memory page search uses `/api/v1/memory/search` and renders ranked L1/L2/L3 hits; graph-node filtering still drives canvas highlights.
 - [x] Memory page redesign, real layered graph, search, retry, animation, index.
 - [ ] LLM distill/consolidation (L1→L2→L3 promotion) is not implemented; current layers are derived from existing notes/knowledge/persona.
-- [ ] Memory page content search should call the same `/memory/search` API rather than only filtering graph nodes.
 
 ## 10. Gateway upgrade (same direction as memory)
 - [x] L1 logs / L2 instances / L3 service search API and page search box.

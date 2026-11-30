@@ -6,7 +6,8 @@
 // than a random simulation. Motion is limited to hover/selection transitions
 // plus the count-up in the page header; prefers-reduced-motion is respected.
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
 import css from '../memory-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import {
@@ -25,9 +26,19 @@ const H = 640
 
 interface Props {
   graph: MemoryGraph
+  sessionId: string
   selected: string | null
   focusLayer: MemoryLayer | null
   onSelect: (id: string | null) => void
+}
+
+interface SearchHit {
+  layer: 'L1' | 'L2' | 'L3'
+  id: string
+  text: string
+  source: string
+  scene?: string
+  score: number
 }
 
 /** Curved edge from the child (lower) to its parent (upper). A relation edge
@@ -49,11 +60,13 @@ function nodeClass(n: GraphNode): string {
   return `memory-graph-node is-l${n.layer} is-${n.kind}`
 }
 
-export function BrainGraph({ graph, selected, focusLayer, onSelect }: Props): React.JSX.Element {
+export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }: Props): React.JSX.Element {
   const rawId = useId().replace(/[^a-zA-Z0-9]/g, '')
   const [hovered, setHovered] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [matchIdx, setMatchIdx] = useState(0)
+  const [apiHits, setApiHits] = useState<SearchHit[] | null>(null)
+  const [apiError, setApiError] = useState(false)
 
   const nodes = graph.nodes
   const byId = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes])
@@ -85,6 +98,46 @@ export function BrainGraph({ graph, selected, focusLayer, onSelect }: Props): Re
   }, [query, nodes])
   const currentMatch = matches.length ? matches[matchIdx % matches.length] : null
   const matchIds = useMemo(() => new Set(matches.map(n => n.id)), [matches])
+
+  // The page's search answers from the same layered index the memory_search
+  // tool uses; the local matcher above only drives canvas highlights.
+  useEffect(() => {
+    const q = query.trim()
+    setApiHits(null)
+    setApiError(false)
+    if (!q) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const base = await getApiBaseUrl()
+          const res = await fetch(
+            `${base}/api/v1/memory/search?session=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(q)}&limit=6`,
+            { signal: controller.signal },
+          )
+          if (!res.ok) throw new Error(String(res.status))
+          const body = (await res.json()) as { hits?: SearchHit[] }
+          setApiHits(Array.isArray(body.hits) ? body.hits : [])
+        } catch {
+          if (!controller.signal.aborted) setApiError(true)
+        }
+      })()
+    }, 260)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query, sessionId])
+
+  const jumpHit = (hit: SearchHit): void => {
+    const node = nodes.find(n =>
+      n.detail.title === hit.text
+      || n.name === hit.text
+      || n.detail.text.includes(hit.text)
+      || (hit.scene !== undefined && n.name === hit.scene),
+    )
+    if (node) onSelect(node.id)
+  }
 
   const childrenOf = (id: string): number => links.filter(l => l.target === id && l.relation === 'member').length
   const select = (id: string | null): void => { onSelect(id) }
@@ -141,6 +194,30 @@ export function BrainGraph({ graph, selected, focusLayer, onSelect }: Props): Re
               定位「{currentMatch.name}」
             </button>
           )}
+          {query.trim() !== '' && (apiHits !== null || apiError) ? (
+            <div className={m('memory-graph-hits')} role="listbox" aria-label="记忆搜索结果">
+              {apiError ? (
+                <span className={m('memory-graph-hit-empty')}>搜索失败</span>
+              ) : apiHits && apiHits.length === 0 ? (
+                <span className={m('memory-graph-hit-empty')}>没有匹配的记忆</span>
+              ) : (
+                (apiHits ?? []).map(hit => (
+                  <button
+                    key={`${hit.layer}:${hit.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className={m('memory-graph-hit')}
+                    onClick={() => { jumpHit(hit) }}
+                  >
+                    <span className={m('memory-graph-hit-layer')}>{hit.layer}</span>
+                    <span className={m('memory-graph-hit-text')}>{hit.text}</span>
+                    <span className={m('memory-graph-hit-source')}>{hit.scene ?? hit.source}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
 

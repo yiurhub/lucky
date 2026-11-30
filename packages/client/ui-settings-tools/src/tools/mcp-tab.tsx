@@ -502,10 +502,6 @@ export function McpTab(): React.JSX.Element {
             void reloadUntilFound(key)
             setInstallOpen(false)
           }}
-          onCustom={() => {
-            setInstallOpen(false)
-            setMode({ kind: 'add' })
-          }}
           placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
         />
       </Modal>

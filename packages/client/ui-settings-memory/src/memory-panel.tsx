@@ -259,6 +259,7 @@ export function MemoryPanel(): React.JSX.Element {
             <div className={m('memory-graph-card')}>
               <BrainGraph
                 graph={graph}
+                sessionId={sid}
                 selected={selected}
                 focusLayer={focus === 'all' ? null : focus}
                 onSelect={setSelected}

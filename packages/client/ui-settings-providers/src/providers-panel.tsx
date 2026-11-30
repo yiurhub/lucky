@@ -340,10 +340,6 @@ export function ProvidersPanel(): React.JSX.Element {
         <HubSearch
           kind="provider"
           onPick={(h) => { setCatalogPick(h); setCatalogOpen(false) }}
-          onCustom={() => {
-            setCatalogOpen(false)
-            setShowAdd(true)
-          }}
           placeholder="浏览 catalog — claude, gpt, qwen, deepseek, gemini…"
         />
       </Modal>

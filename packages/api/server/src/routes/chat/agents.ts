@@ -11,15 +11,12 @@ import {
   deleteSession,
   resetSession,
   getActiveSessionId,
-  getFirstUserPrompt,
-  getSession,
-  getSessionCwd,
   setSessionCwd,
   clearSessionCwd,
   setSessionTitle,
   patchSession,
   getOrCreateSession,
-  listSessions,
+  listSessionsLight,
 } from '@lucky/session/sessions.js'
 import type { SessionConfig } from '@lucky/session'
 import type { AgentListItem } from '@lucky/agent/registry.js'
@@ -57,7 +54,9 @@ app.get('/', async (c) => {
   // are conversations — register a row for each so the list never drops a
   // session whose def was lost.
   const knownSessionIds = new Set(registry.listAgents().map(a => a.sessionId))
-  for (const s of await listSessions()) {
+  const lightSessions = await listSessionsLight()
+  const lightById = new Map(lightSessions.map(s => [s.id, s]))
+  for (const s of lightSessions) {
     if (!knownSessionIds.has(s.id) && !registry.getAgent(s.id)) {
       registry.registerAgent({
         name: s.id,
@@ -81,32 +80,37 @@ app.get('/', async (c) => {
     registry
       .listAgents()
       .filter(a => !a.parentName)
-      .map(async a => ({
-        name: a.name,
-        sessionId: a.sessionId,
-        parentName: a.parentName,
-        type: a.type ?? 'lucky',
-        status: a.status,
-        description: a.description,
-        createdAt: a.createdAt,
-        lastActiveAt: a.lastActiveAt,
-        pendingApproval: a.pendingApproval,
-        personaName: (await getSessionPersona(a.sessionId)).name,
-        cli: a.cli,
-        group: a.group,
-        customTitle: a.customTitle,
-        pinned: a.pinned ?? false,
-        pinOrder: a.pinOrder,
-        sortOrder: a.sortOrder,
-        // Session-pinned workspace (the session's pinned cwd) — the Explorer column's
-        // bound root, server-side.
-        cwd: (await getSessionCwd(a.sessionId)) ?? null,
-        // The session's stored title (user rename) wins, else the derived first
-        // user prompt, else the agent name. Read from the session entity itself —
-        // `main` is bootstrap-registered without a hydrated customTitle, so the
-        // registry field alone would lose its rename.
-        title: (await getSession(a.sessionId))?.config.title || (await getFirstUserPrompt(a.sessionId)) || a.name,
-      })),
+      .map(async (a) => {
+        // The light list already carries the cached title/cwd; reading the
+        // session again here made this route fold every transcript once per
+        // agent just to render the list.
+        const session = lightById.get(a.sessionId)
+        const persona = await getSessionPersona(a.sessionId)
+        return {
+          name: a.name,
+          sessionId: a.sessionId,
+          parentName: a.parentName,
+          type: a.type ?? 'lucky',
+          status: a.status,
+          description: a.description,
+          createdAt: a.createdAt,
+          lastActiveAt: a.lastActiveAt,
+          pendingApproval: a.pendingApproval,
+          personaName: persona.name,
+          cli: a.cli,
+          group: a.group,
+          customTitle: a.customTitle,
+          pinned: a.pinned ?? false,
+          pinOrder: a.pinOrder,
+          sortOrder: a.sortOrder,
+          // Session-pinned workspace (the session's pinned cwd) — the Explorer
+          // column's bound root, server-side.
+          cwd: session?.cwd ?? null,
+          // The session's stored title (user rename) wins, then the registry's
+          // hydrated title, then the agent name.
+          title: session?.title || a.customTitle || a.name,
+        }
+      }),
   )
   return c.json({ agents })
 })

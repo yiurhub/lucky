@@ -233,29 +233,6 @@
   border-color: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-state-business-primary);
 }
-.skills-search-custom-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 10.5px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-              background var(--ds-transition-duration) var(--ds-ease-in-out),
-              color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.skills-search-custom-inline:hover {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
-}
 .skills-hub {
   /* Right padding + matching negative margin: the scrollport (and so the
      scrollbar) sits in the panel's gutter, not over the hit rows — plus the
