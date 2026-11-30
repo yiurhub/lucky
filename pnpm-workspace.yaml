@@ -57,6 +57,12 @@ catalog:
   '@deepseek-ai/dsh-workspace': 0.2.2-rc.5
   '@deepseek-ai/schemastery': ^3.18.5
 
+# One cordis instance: dsh 0.2.2's packages declare both ~4.0.5 and
+# ~4.1.0 peer ranges; without this pnpm nests a second copy and module
+# augmentation lands on the wrong Context type.
+overrides:
+  '@deepseek-ai/cordis': 4.1.0
+
 nodeLinker: hoisted
 # Deliberate cycle: the server composes @lucky/* plugins, the plugins' built
 # libs import lucky/dist/* (one shared runtime identity, healed in packaged

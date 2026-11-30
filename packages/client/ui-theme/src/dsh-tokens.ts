@@ -92,8 +92,9 @@ export function dshTokenSheets(): DshTokenSheets {
   const source = readFileSync(bundle, 'utf8')
   const found = new Map<string, string>()
   for (const match of source.matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)_css_default\s*=\s*(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/gu)) {
-    const raw = match[2] ?? match[3] ?? ''
-    const value = match[2] !== undefined
+    const quoted = match[2]
+    const raw = quoted || match[3] || ''
+    const value = quoted
       ? JSON.parse(`"${raw}"`) as string
       : raw.replace(/\\`/g, '`').replace(/\\\\/g, '\\')
     if (!found.has(match[1])) found.set(match[1], value)
