@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, Button, AdaptiveGridSkeleton, Modal } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, Modal, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import css from '../tools-panel.module.css'
@@ -395,8 +395,22 @@ export function McpTab(): React.JSX.Element {
           </span>
         </div>
         <div className="panel-page-actions">
-          <Button variant="ghost" onClick={() => void fetchFresh()} disabled={refreshing}>
-            <Icon name="reset" size={12} /> 刷新
+          <TextInput
+            className={m('skills-filter')}
+            clearable
+            value={filter}
+            onChange={setFilter}
+            placeholder="筛选 server…"
+          />
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label={refreshing ? '刷新中' : '刷新'}
+            title={refreshing ? '刷新中…' : '刷新'}
+            onClick={() => void fetchFresh()}
+            disabled={refreshing}
+          >
+            <Icon name="refresh" size={12} />
           </Button>
           <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
             <Icon name="plus" size={12} /> 安装
@@ -410,14 +424,6 @@ export function McpTab(): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">SERVERS</span>
-          <input
-            className={m('skills-filter')}
-            type="search"
-            value={filter}
-            onChange={(e) => { setFilter(e.currentTarget.value) }}
-            placeholder="筛选 server…"
-            aria-label="筛选 MCP servers"
-          />
           <span className="skills-zone-meta">{servers === null ? '加载中…' : `${visibleServers.length}/${servers.length} 个`}</span>
         </div>
 
@@ -483,7 +489,7 @@ export function McpTab(): React.JSX.Element {
       <Modal
         open={installOpen}
         title="安装 MCP Server"
-        size="md"
+        size="lg"
         shellClassName={m('install-modal')}
         hideConfirm
         onClose={() => { setInstallOpen(false) }}

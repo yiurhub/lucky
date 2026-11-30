@@ -11,9 +11,9 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // the card opens edit), per-model default pills underneath. The card that
 // currently holds the default model gets a blue highlight.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, Badge, Modal, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { HubSearch, type CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
@@ -117,7 +117,9 @@ export function ProvidersPanel(): React.JSX.Element {
   // True while HubSearch is showing catalog hit rows — the CONFIGURED
   // list below steps aside so the results replace it, and returns once
   // the query is cleared.
-  const [searchActive, setSearchActive] = useState(false)
+  const [catalogOpen, setCatalogOpen] = useState(false)
+  const [filter, setFilter] = useState('')
+  const deferredFilter = useDeferredValue(filter)
 
   const fetchRows = async (): Promise<void> => {
     try {
@@ -189,11 +191,16 @@ export function ProvidersPanel(): React.JSX.Element {
   }
 
   const existingNames = useMemo(() => (rows ?? []).map(r => r.id), [rows])
+  const visibleRows = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase()
+    const list = rows ?? []
+    return q === '' ? list : list.filter(r => `${r.id} ${r.displayName} ${r.baseUrl}`.toLowerCase().includes(q))
+  }, [rows, deferredFilter])
   const firstLoad = rows === null
 
   return (
     // No wrapping Card — flat page: header row + catalog search + list on canvas.
-    <section className="panel-page panel-page--list">
+    <section className={`panel-page panel-page--list ${sc('providers-panel')}`}>
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Providers</h3>
@@ -202,8 +209,25 @@ export function ProvidersPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="panel-page-actions">
-          <Button variant="secondary" onClick={() => void refresh()} disabled={refreshing}>
-            <Icon name="reset" size={12} /> 刷新
+          <TextInput
+            className={sc('providers-filter')}
+            clearable
+            value={filter}
+            onChange={setFilter}
+            placeholder="筛选 provider…"
+          />
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label={refreshing ? '刷新中' : '刷新'}
+            title={refreshing ? '刷新中…' : '刷新'}
+            onClick={() => void refresh()}
+            disabled={refreshing}
+          >
+            <Icon name="refresh" size={12} />
+          </Button>
+          <Button variant="primary" onClick={() => { setCatalogOpen(true) }}>
+            <Icon name="search" size={12} /> 浏览 catalog
           </Button>
           <Button variant="primary" onClick={() => { setShowAdd(true) }}>
             <Icon name="plus" size={12} /> 手动添加
@@ -211,17 +235,10 @@ export function ProvidersPanel(): React.JSX.Element {
         </div>
       </header>
 
-      <HubSearch
-        kind="provider"
-        onPick={(h) => { setCatalogPick(h) }}
-        onActiveChange={setSearchActive}
-        placeholder="浏览 catalog — claude, gpt, qwen, deepseek, gemini…"
-      />
-
-      <div className="skills-installed" hidden={searchActive}>
+      <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">CONFIGURED</span>
-          <span className="skills-zone-meta">{rows === null ? '加载中…' : `${rows.length} 个`}</span>
+          <span className="skills-zone-meta">{rows === null ? '加载中…' : `${visibleRows.length}/${rows.length} 个`}</span>
           <span className="skills-zone-meta">
             {rows
               ? `${rows.filter(r => r.source === 'local').length} 本地 · ${rows.filter(r => r.source === 'seed').length} 内置 · ${rows.filter(r => r.source === 'default').length} DSH`
@@ -311,6 +328,21 @@ export function ProvidersPanel(): React.JSX.Element {
           await fetchRows()
         }}
       />
+      <Modal
+        open={catalogOpen}
+        title="Providers Catalog"
+        size="lg"
+        shellClassName={sc('catalog-modal')}
+        hideConfirm
+        onClose={() => { setCatalogOpen(false) }}
+        onConfirm={() => { setCatalogOpen(false) }}
+      >
+        <HubSearch
+          kind="provider"
+          onPick={(h) => { setCatalogPick(h); setCatalogOpen(false) }}
+          placeholder="浏览 catalog — claude, gpt, qwen, deepseek, gemini…"
+        />
+      </Modal>
     </section>
   )
 }

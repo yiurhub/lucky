@@ -12,6 +12,19 @@
   flex: 1;
   min-height: 0;
 }
+.tools-panel > :global(.ui-nav-tabs) { margin-bottom: 8px; align-self: flex-start; padding-left: 0; }
+.tools-panel > :global(.ui-nav-tabs) :global(.ui-nav-tab:first-child) { padding-left: 0; }
+.tools-panel :global(.panel-page-head) { margin-bottom: 14px; align-items: center; }
+.tools-panel :global(.panel-page-title) { align-items: center; row-gap: 4px; }
+.tools-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
+.tools-panel :global(.skills-zone-eyebrow) {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+}
 
 .skills-stat {
   display: inline-flex;
@@ -1014,4 +1027,31 @@ aside.manifest-aside {
 }
 .skills-filter:focus { border-color: var(--dsw-alias-state-business-primary); background: var(--dsw-alias-bg-layer-1); }
 
-.install-modal { width: min(620px, calc(100vw - 32px)); max-height: min(820px, calc(100vh - 32px)); }
+.install-modal {
+  width: min(720px, calc(100vw - 32px));
+  max-width: 720px;
+  max-height: min(820px, calc(100vh - 32px));
+}
+.install-modal :global(.ui-modal-body) {
+  min-height: 0;
+  max-height: min(66vh, 600px);
+  overflow-y: auto;
+}
+.install-modal :global(.skills-hub) {
+  max-height: min(44vh, 420px);
+  overflow-y: auto;
+}
+/* Keep the search field and prompt chips in place while results scroll. */
+.install-modal :global(.skills-search-bar) {
+  max-width: 460px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.install-modal :global(.skills-search-prompts) {
+  position: sticky;
+  top: 48px;
+  z-index: 1;
+  background: var(--dsw-alias-bg-layer-2);
+}

@@ -8,7 +8,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { Button, EmptyState, Skeleton, TextInput } from '@lucky/ui-primitives'
 import {
   gatewayConfig,
   gatewayLogs,
@@ -229,13 +229,12 @@ export function GatewayPanel(): React.JSX.Element {
           <span className="panel-page-sub">多平台消息网关 · 连接 · 统计 · 配置 · 日志（数据来自 gateway 插件）</span>
         </div>
         <div className="panel-page-actions">
-          <input
+          <TextInput
             className={m('gw-search-input')}
-            type="search"
+            clearable
             value={search}
-            onChange={(e) => { setSearch(e.currentTarget.value) }}
+            onChange={setSearch}
             placeholder="搜索实例 / 日志 / 服务…"
-            aria-label="搜索网关"
           />
           <Button variant="secondary" onClick={refresh}>
             <IconRefreshOutlineRegular size={14} /> 刷新

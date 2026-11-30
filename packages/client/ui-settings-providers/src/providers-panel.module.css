@@ -558,3 +558,16 @@
 
 /* Zero-height lazy boundary for the provider usage footer. */
 .cp-usage-sentinel { height: 1px; margin-top: -1px; }
+
+.providers-filter { width: 170px; }
+.providers-panel .panel-page-head { margin-bottom: 14px; }
+.providers-panel .skills-zone-eyebrow {
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: .04em;
+  color: var(--dsw-alias-label-tertiary);
+}
+.catalog-modal { width: min(720px, calc(100vw - 32px)); max-width: 720px; max-height: min(820px, calc(100vh - 32px)); }
+.catalog-modal :global(.ui-modal-body) { min-height: 0; max-height: min(66vh, 600px); overflow-y: auto; }
+.catalog-modal :global(.skills-search-bar) { max-width: 460px; position: sticky; top: 0; z-index: 2; background: var(--dsw-alias-bg-layer-2); }
+.catalog-modal :global(.skills-hub) { max-height: min(44vh, 420px); overflow-y: auto; }

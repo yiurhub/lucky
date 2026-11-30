@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, AdaptiveGridSkeleton, Modal } from '@lucky/ui-primitives'
+import { Button, EmptyState, AdaptiveGridSkeleton, Modal, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listSkills, toggleSkill, uninstallSkill } from '@lucky/client-runtime/apis/skills.js'
@@ -181,11 +181,27 @@ export function SkillsTab(): React.JSX.Element {
           <span className="panel-page-sub">搜索 hub · 一键安装 · 也支持多来源（齿轮里开关/添加）</span>
         </div>
         <div className="panel-page-actions">
+          <TextInput
+            className={m('skills-filter')}
+            clearable
+            value={filter}
+            onChange={setFilter}
+            placeholder="筛选已安装…"
+          />
           <span className={m('skills-stat')}>
             <span className={m('skills-stat-dot')} aria-hidden />
             <span className={m('skills-stat-num')}>{(skills ?? []).length}</span>
             <span className={m('skills-stat-label')}>installed</span>
           </span>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="刷新"
+            title="刷新"
+            onClick={() => void reload()}
+          >
+            <Icon name="refresh" size={12} />
+          </Button>
           <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
             <Icon name="plus" size={12} /> 安装
           </Button>
@@ -195,18 +211,7 @@ export function SkillsTab(): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">INSTALLED</span>
-          <input
-            className={m('skills-filter')}
-            type="search"
-            value={filter}
-            onChange={(e) => { setFilter(e.currentTarget.value) }}
-            placeholder="筛选已安装…"
-            aria-label="筛选已安装 skills"
-          />
           <span className="skills-zone-meta">{skills === null ? '加载中…' : `${visibleSkills.length}/${skills.length} 个`}</span>
-          <Button variant="ghost" iconOnly aria-label="刷新" title="刷新" onClick={() => void reload()}>
-            <Icon name="refresh" size={12} />
-          </Button>
         </div>
 
         {loadError ? (
@@ -253,7 +258,7 @@ export function SkillsTab(): React.JSX.Element {
       <Modal
         open={installOpen}
         title="安装 Skill"
-        size="md"
+        size="lg"
         shellClassName={m('install-modal')}
         hideConfirm
         onClose={() => { setInstallOpen(false) }}

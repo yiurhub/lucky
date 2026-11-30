@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton, TextInput } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listTools, toggleTool } from '@lucky/client-runtime/apis/tools.js'
@@ -146,13 +146,12 @@ export function ToolsTab(): React.JSX.Element {
           <span className="panel-page-sub">LLM function-calling · 按来源分组 · builtin / live2d 可开关</span>
         </div>
         <div className="panel-page-actions">
-          <input
+          <TextInput
             className={m('skills-filter')}
-            type="search"
+            clearable
             value={filter}
-            onChange={(e) => { setFilter(e.currentTarget.value) }}
+            onChange={setFilter}
             placeholder="筛选 tool…"
-            aria-label="筛选 tools"
           />
         </div>
       </header>

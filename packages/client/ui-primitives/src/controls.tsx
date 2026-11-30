@@ -23,35 +23,54 @@ import { Icon } from './icon'
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
   onChange?: (v: string) => void
+  /** Show a trailing clear button when the field has a value. */
+  clearable?: boolean
 }
 
 /** Text input with the shared focus ring. `onChange` receives the
  *  current value as a string. A `type="password"` field carries a
  *  trailing eye toggle that flips it to plain text; no caller prop. */
-export function TextInput({ onChange, className, type, ...rest }: InputProps): React.JSX.Element {
+export function TextInput({ onChange, className, type, clearable = false, value, ...rest }: InputProps): React.JSX.Element {
   const [revealed, setRevealed] = useState(false)
+  const needsWrap = type === 'password' || clearable
+  const hasValue = value !== undefined && String(value) !== ''
   const field = (
     <input
       {...rest}
+      value={value}
       type={type === 'password' && revealed ? 'text' : type}
-      className={`dsh-field${type === 'password' ? ' dsh-field--reveal' : ''}${className ? ` ${className}` : ''}`}
+      className={`dsh-field${needsWrap ? ' dsh-field--reveal' : ''}${className ? ` ${className}` : ''}`}
       onChange={onChange ? (e) => { onChange(e.currentTarget.value) } : undefined}
     />
   )
-  if (type !== 'password') return field
+  if (!needsWrap) return field
   return (
     <span className="dsh-field-wrap">
       {field}
-      <button
-        type="button"
-        className="dsh-field-eye"
-        aria-label={revealed ? '隐藏密码' : '显示密码'}
-        aria-pressed={revealed}
-        onMouseDown={(e) => { e.preventDefault() }}
-        onClick={() => { setRevealed(v => !v) }}
-      >
-        <Icon name={revealed ? 'eye-off' : 'eye'} size={16} />
-      </button>
+      {clearable && hasValue ? (
+        <button
+          type="button"
+          className="dsh-field-eye"
+          aria-label="清空"
+          title="清空"
+          onMouseDown={(e) => { e.preventDefault() }}
+          onClick={() => { onChange?.('') }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      ) : null}
+      {type === 'password' ? (
+        <button
+          type="button"
+          className="dsh-field-eye"
+          aria-label={revealed ? '隐藏密码' : '显示密码'}
+          aria-pressed={revealed}
+          onMouseDown={(e) => { e.preventDefault() }}
+          onClick={() => { setRevealed(v => !v) }}
+        >
+          <Icon name={revealed ? 'eye-off' : 'eye'} size={16} />
+        </button>
+      ) : null}
     </span>
   )
 }
