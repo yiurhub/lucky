@@ -9,7 +9,8 @@ import { animate } from 'animejs'
 import { useQuery } from '@tanstack/react-query'
 import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
-import { Icon, NavTabs, Skeleton, type NavItem } from '@lucky/ui-primitives'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { Button, Icon, NavTabs, Skeleton, type NavItem } from '@lucky/ui-primitives'
 import {
   buildGraph,
   KIND_LABEL,
@@ -211,6 +212,7 @@ function SceneRail({ graph, onSelect }: { graph: MemoryGraph; onSelect: (id: str
 export function MemoryPanel(): React.JSX.Element {
   const [selected, setSelected] = useState<string | null>(null)
   const [focus, setFocus] = useState<'all' | MemoryLayer>('all')
+  const [distilling, setDistilling] = useState(false)
   const { ui } = useStores()
   const [uiState] = ui
   const sid = uiState.settings?.sessionId || 'main'
@@ -226,6 +228,31 @@ export function MemoryPanel(): React.JSX.Element {
   const selectedNode = graph?.nodes.find(n => n.id === selected) ?? null
   const loadError = error instanceof Error ? error.message : null
   const allEmpty = graph !== null && graph.nodes.length === 0
+  async function distill(): Promise<void> {
+    setDistilling(true)
+    try {
+      const base = await getApiBaseUrl()
+      const res = await fetch(`${base}/api/v1/memory/distill`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: sid }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { error?: string; scenes?: unknown[]; profile?: unknown[] }
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+      await refetch()
+      bus.emit('ui:toast', {
+        text: `记忆整理完成 · ${body.scenes?.length ?? 0} 个场景 · ${body.profile?.length ?? 0} 条画像`,
+        durationMs: 5000,
+      })
+    } catch (e) {
+      bus.emit('ui:toast', {
+        text: `整理失败：${e instanceof Error ? e.message : String(e)}`,
+        durationMs: 6000,
+      })
+    } finally {
+      setDistilling(false)
+    }
+  }
 
   return (
     <section className={m('memory-panel')}>
@@ -235,6 +262,11 @@ export function MemoryPanel(): React.JSX.Element {
           <span className="panel-page-sub">
             L1 原子 → L2 场景 → L3 画像 · 按会话隔离，user 全局共用
           </span>
+        </div>
+        <div className="panel-page-actions">
+          <Button variant="secondary" disabled={distilling} onClick={() => void distill()}>
+            {distilling ? '整理中…' : '整理记忆'}
+          </Button>
         </div>
       </header>
 

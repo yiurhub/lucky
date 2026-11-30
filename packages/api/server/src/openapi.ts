@@ -1628,6 +1628,19 @@ export const openapiSpec = {
       },
     },
 
+    '/api/v1/memory/distill': {
+      post: {
+        tags: ['Memory'],
+        summary: 'Consolidate L1 memory into L2 scenes and an L3 profile',
+        description: 'One explicit LLM call over the session atoms; the source notes stay untouched and the result is stored beside them.',
+        operationId: 'distillMemory',
+        requestBody: {
+          content: { 'application/json': { schema: { type: 'object', properties: { sessionId: { type: 'string' } } } } },
+        },
+        responses: { '200': jsonResponse('Stored distilled scenes and profile.', { type: 'object' }) },
+      },
+    },
+
     // ── Gateway ───────────────────────────────────────────────────────
     '/api/v1/gateway/search': {
       get: {

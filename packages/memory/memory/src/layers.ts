@@ -8,6 +8,7 @@
 
 import { knowledgeGraph } from './knowledge.js'
 import { readEntries } from './notes.js'
+import { readDistilled } from './distill.js'
 
 export type MemoryAtomSource = 'memory' | 'user' | 'fact' | 'doc'
 
@@ -52,10 +53,11 @@ export interface MemorySearchResult {
 
 /** Build the three layers for one session and its bound character. */
 export async function buildMemoryLayers(sessionId: string, charId = 'lucky'): Promise<MemoryLayers> {
-  const [user, memory, knowledge] = await Promise.all([
+  const [user, memory, knowledge, distilled] = await Promise.all([
     readEntries('user', ''),
     readEntries('memory', sessionId),
     knowledgeGraph(charId),
+    readDistilled(sessionId),
   ])
   const atoms: MemoryLayerAtom[] = []
   const scenes: MemoryLayerScene[] = []
@@ -102,7 +104,17 @@ export async function buildMemoryLayers(sessionId: string, charId = 'lucky'): Pr
     atom('doc', id, doc.name || doc.key, doc.content)
   }
 
-  return { sessionId, atoms, scenes, persona: user }
+  // A manual LLM consolidation is another read of the same atoms: its scenes
+  // stay L2 and its stable facts join the L3 profile.
+  if (distilled) {
+    distilled.scenes.forEach((item, i) => {
+      const id = `scene:distilled:${i}`
+      scene(id, item.title, 'distilled.json')
+      atom('doc', id, item.title, item.summary)
+    })
+  }
+  const profile = [...new Set([...user, ...(distilled?.profile ?? [])])]
+  return { sessionId, atoms, scenes, persona: profile }
 }
 
 /** Search all three layers. L1 hits match atom text; L2 hits match a scene

@@ -14,7 +14,20 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { getSessionPersona } from '@lucky/persona'
 import type { PersonaCard } from '@lucky/settings'
 import { knowledgeGraph, type KnowledgeGraph } from '@lucky/memory'
-import { buildMemoryLayers, entriesChars, ENTRY_LIMITS, notesFile, readEntries, searchMemoryLayers } from '@lucky/memory'
+import {
+  buildMemoryLayers,
+  distillPrompt,
+  entriesChars,
+  ENTRY_LIMITS,
+  notesFile,
+  parseDistilled,
+  readEntries,
+  searchMemoryLayers,
+  writeDistilled,
+} from '@lucky/memory'
+import { getAgentContext } from '@lucky/agent-runtime'
+import { getGlobalDefaultModel } from '@lucky/providers'
+import { errorMessage } from '@lucky/util-core/errors.js'
 
 export interface MemoryTarget {
   entries: string[]
@@ -89,6 +102,55 @@ app.get('/search', async (c) => {
   const charId = (await getSessionPersona(sid)).id
   const layers = await buildMemoryLayers(sid, charId)
   return c.json(searchMemoryLayers(layers, query, limit, scope))
+})
+
+/** One explicit LLM consolidation. The source notes stay untouched; the
+ *  result is stored beside them and merged by the layer projection. */
+app.post('/distill', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { sessionId?: unknown }
+  const sid = typeof body.sessionId === 'string' && body.sessionId
+    ? body.sessionId
+    : (getActiveSessionId() ?? 'main')
+  const charId = (await getSessionPersona(sid)).id
+  const layers = await buildMemoryLayers(sid, charId)
+  if (layers.atoms.length === 0) return c.json({ error: '没有可整理的记忆原子' }, 400)
+  const selection = getGlobalDefaultModel()
+  const slash = selection.indexOf('/')
+  if (slash <= 0) return c.json({ error: '未配置全局默认模型，无法整理记忆' }, 400)
+  const provider = selection.slice(0, slash)
+  const model = selection.slice(slash + 1)
+  const ctx = await getAgentContext()
+  const llm = (ctx as unknown as {
+    llm?: {
+      stream(options: {
+        provider: string
+        model: string
+        messages: Array<{ role: 'user'; content: Array<{ type: 'text'; text: string }> }>
+        system?: string
+        temperature?: number
+        maxTokens?: number
+      }): AsyncIterable<{ type: string; text?: string }>
+    }
+  }).llm
+  if (!llm) return c.json({ error: 'dsh LLM runtime unavailable' }, 503)
+  try {
+    let text = ''
+    for await (const chunk of llm.stream({
+      provider,
+      model,
+      messages: [{ role: 'user', content: [{ type: 'text', text: distillPrompt(layers) }] }],
+      system: 'You consolidate memory. Return only the requested JSON.',
+      temperature: 0,
+      maxTokens: 1200,
+    })) {
+      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+    }
+    const result = parseDistilled(text, selection)
+    await writeDistilled(sid, result)
+    return c.json(result)
+  } catch (e) {
+    return c.json({ error: `整理失败：${errorMessage(e)}` }, 502)
+  }
 })
 
 app.get('/graph', async (c) => {
