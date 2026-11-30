@@ -19,3 +19,14 @@
   background: var(--dsw-alias-state-error-primary);
   border-radius: 2px 0 0 2px;
 }
+
+.tts-panel :global(.panel-page-head) { margin-bottom: 14px; }
+.tts-panel :global(.skills-zone-head) { margin-top: 4px; margin-bottom: 8px; }
+.tts-panel :global(.skills-zone-eyebrow) {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+}

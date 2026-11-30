@@ -16,6 +16,8 @@ import {
 } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import css from './tts-panel.module.css'
+import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import {
   addTtsVoice,
   deleteTtsEngine,
@@ -52,6 +54,8 @@ const DECODER_ITEMS: DropdownItem<'wasm' | 'ffmpeg'>[] = [
 
 /** How often the console re-reads the decoder while an install runs. */
 const DECODER_POLL_MS = 1500
+
+const m = makeScoped(css)
 
 export function TtsPanel(): React.JSX.Element {
   const [activeEngine, setActiveEngine] = useState<string>('')
@@ -217,7 +221,13 @@ export function TtsPanel(): React.JSX.Element {
           registry) in a single panel-page flow, one spacing cadence. No
           page-level header: each zone's title row IS the heading, with its add
           action at the right edge. */}
-      <section className="panel-page">
+      <section className={`panel-page ${m('tts-panel')}`}>
+        <header className="panel-page-head">
+          <div className="panel-page-title">
+            <h3>语音</h3>
+            <span className="panel-page-sub">解码器 · TTS 引擎 · 音色库</span>
+          </div>
+        </header>
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">解码器</span>
           <span className="skills-zone-meta">
