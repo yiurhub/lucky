@@ -140,6 +140,15 @@ export function PersonasPanel(): React.JSX.Element {
 function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }): React.JSX.Element {
   const initial = persona.name.charAt(0).toUpperCase()
   const traits = Array.isArray(persona.traits) ? persona.traits : []
+  const [expanded, setExpanded] = useState(false)
+  // The character field is usually a full prompt. Strip the markdown tokens
+  // that read as noise outside a renderer, then keep the long form explicit.
+  const character = (persona.character ?? '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .trim()
+  const clamped = character.length > 320
   return (
     <div className={m(`persona-hero${active ? ' active' : ''}`)}>
       {/* Round, colorless avatar — mirrors the library cards. */}
@@ -157,7 +166,23 @@ function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }
             </Badge>
           ) : null}
         </div>
-        {persona.character ? <p className={m('persona-hero-character')}>{persona.character}</p> : null}
+        {character ? (
+          <>
+            <p className={m(`persona-hero-character${clamped && !expanded ? ' is-clamped' : ''}`)}>
+              {character}
+            </p>
+            {clamped ? (
+              <button
+                type="button"
+                className={m('persona-hero-character-toggle')}
+                aria-expanded={expanded}
+                onClick={() => { setExpanded(v => !v) }}
+              >
+                {expanded ? '收起' : `展开全文（${character.length} 字）`}
+              </button>
+            ) : null}
+          </>
+        ) : null}
         <div className={m('persona-hero-meta')}>
           {persona.voice ? (
             <span className={m('persona-hero-meta-item')}>

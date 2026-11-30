@@ -74,6 +74,9 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
   const [, setStatus] = useState<string>('init')
   const loadedIdRef = useRef<string | null>(null)
   const personaConfigRef = useRef<Required<Live2DConfig>>(FALLBACK_LIVE2D)
+  // The persona's stored model id, not the persona id: a character may bind
+  // any directory under ~/.lucky/live2d/.
+  const modelId = persona?.live2d_model || personaId
 
   // DRAG_THRESHOLD_PX: only count as a "drag" once the cursor has moved at
   // least this many pixels between mousedown and mouseup. Anything smaller
@@ -111,7 +114,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     let ctrl: StageController | null = null
     // The model route is a backend round-trip; start it alongside the Cubism
     // core/PIXI boot instead of only after the stage exists.
-    const earlyModel = personaId === null ? null : live2dModelUrl(personaId).catch(() => null)
+    const earlyModel = modelId === null ? null : live2dModelUrl(modelId).catch(() => null)
 
     void (async () => {
       try {
@@ -136,8 +139,8 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         // Push the initial persona config into the stage.
         ctrl.setLive2DConfig(stageConfigFrom(personaConfigRef.current))
         onReady?.(ctrl)
-        if (personaId) {
-          await tryLoad(personaId, ctrl, earlyModel)
+        if (modelId) {
+          await tryLoad(modelId, ctrl, earlyModel)
         }
       } catch (e) {
         log.error({ err: e }, 'error')
@@ -269,10 +272,10 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     personaConfigRef.current = cfg
     const ctrl = ctrlRef.current
     if (ctrl) ctrl.setLive2DConfig(stageConfigFrom(cfg))
-    if (personaId && personaId !== loadedIdRef.current) {
-      void tryLoad(personaId, ctrl)
+    if (modelId && modelId !== loadedIdRef.current) {
+      void tryLoad(modelId, ctrl)
     }
-  }, [personaId])
+  }, [modelId])
 
   async function tryLoad(
     id: string,
