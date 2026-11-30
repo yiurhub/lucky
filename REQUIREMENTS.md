@@ -17,6 +17,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [ ] Remaining page-by-page “younger” polish is not being invented without a concrete page/issue.
 
 ## 3. Performance
+- [x] Session light listing is warmed before the stats sweep; first `/sessions?stats=0` after boot measured 9ms (warm 30–50ms).
 - [x] Sessions light list, active-first stats, bind warm, stats/views in-flight dedupe; the agents list now registers missing sessions from the light header list and skips transcript reads for titled rows.
 - [x] Providers usage lazy-on-visibility with 2-concurrency cap; model list capped with expand.
 - [x] Memory large-graph layout no force first paint; Live2D core/PIXI preload + model memo/cache.
