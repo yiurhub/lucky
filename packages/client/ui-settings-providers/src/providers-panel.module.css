@@ -560,8 +560,8 @@
 .cp-usage-sentinel { height: 1px; margin-top: -1px; }
 
 .providers-filter { width: 170px; }
-.providers-panel .panel-page-head { margin-bottom: 14px; }
-.providers-panel .skills-zone-eyebrow {
+.providers-panel :global(.panel-page-head) { margin-bottom: 14px; }
+.providers-panel :global(.skills-zone-eyebrow) {
   font-size: 12px;
   line-height: 18px;
   letter-spacing: .04em;
