@@ -14,7 +14,7 @@
 
 import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
+import { useHealth, useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
@@ -76,6 +76,7 @@ export function Settings(): React.JSX.Element {
   useHealthProbe()
   const [personasState] = usePersonas()
   const [uiState, dispatchUI] = useUI()
+  const [healthState] = useHealth()
   const [page, setPage] = useState<Page>(HOME_PAGE)
   // Nav order is the page registry's; a plugin page slots in at its `order`.
   const rows = useRegistry(pages)
@@ -330,6 +331,15 @@ export function Settings(): React.JSX.Element {
       )}
 
       <div className="settings-main">
+        {healthState.state === 'offline' && healthState.lastCheckedAt !== null ? (
+          <div className="settings-health" role="alert">
+            <span>
+              无法连接服务{healthState.baseUrl ? ` · ${healthState.baseUrl}` : ''}
+            </span>
+            <button type="button" onClick={() => { location.reload() }}>重试</button>
+            <button type="button" onClick={() => { setPage(HOME_PAGE) }}>连接设置</button>
+          </div>
+        ) : null}
         {rows.map((p) => {
           const isActive = active === p.id
           if (!visited.has(p.id)) return null
