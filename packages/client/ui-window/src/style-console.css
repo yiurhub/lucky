@@ -269,11 +269,10 @@
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
               box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.settings-side-head:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.settings-side-head.is-active {
-  background: var(--dsw-alias-button-elevated-fill);
-  box-shadow: var(--dsw-shadow-lv1), 0 0 0 1px var(--dsw-alias-border-l1);
-}
+/* The profile row is not a nav cell: no full-width hover/selected capsule.
+   The square tile belongs to the page list below, matching dsh's rail. */
+.settings-side-head:hover,
+.settings-side-head.is-active { background: transparent; box-shadow: none; }
 .settings-side-head .settings-id {
   flex: 1;
   min-width: 0;
