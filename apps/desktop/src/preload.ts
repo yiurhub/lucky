@@ -148,22 +148,13 @@ const api = {
     resize: (w: number, h: number): Promise<boolean> => invoke<boolean>('flyout:resize', w, h),
   },
   bubble: {
-    // Pet window → main: push the render-ready AI bubble list + the head
-    // anchor (in PET client coords). Main forwards messages to the overlay
-    // window and translates the anchor into the overlay's own client coords.
-    pushMessages: (bubbles: unknown): Promise<boolean> => invoke<boolean>('bubble:push-messages', bubbles),
+    /** Pet → main: create/show the overlay. Bubble content travels over the
+     *  same-origin BroadcastChannel, not IPC. */
+    show: (): Promise<boolean> => invoke<boolean>('bubble:show'),
+    /** Pet → main: the request/head geometry still belongs to the shell. */
     pushAnchor: (client: { x: number; y: number }): Promise<boolean> => invoke<boolean>('bubble:push-anchor', client),
-    // Pet window → main → overlay: signal "the AI stream just ended, start
-    // your destroy countdown". The overlay is a separate OS window so the
-    // pet can't reach it directly; this routes the signal through main.
-    notifyAiEnd: (): Promise<boolean> => invoke<boolean>('bubble:notify-ai-end'),
-    // Overlay → main: its stack is empty, so there is nothing to paint and
-    // main can drop the window (an idle overlay costs the compositor).
+    /** Overlay → main: its stack is empty — drop the window. */
     empty: (): Promise<boolean> => invoke<boolean>('bubble:empty'),
-    // Overlay → main: it has mounted + registered its listeners, so replaying
-    // any content that streamed in during the lazy load lands on a listener
-    // (did-finish-load fires too early, before that effect runs).
-    ready: (): Promise<boolean> => invoke<boolean>('bubble:ready'),
   },
   voice: {
     // Pet → main: arm the offline Whisper recognizer for `modelId`. Main

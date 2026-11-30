@@ -329,7 +329,6 @@ function createWindow(): void {
 
 // Last bubble snapshot the pet pushed — held so a replay can fire when the
 // overlay finishes loading (it may mount after the first reply already streamed in).
-let lastBubbles: unknown = null
 
 
 
@@ -728,19 +727,9 @@ function registerIpc(): void {
   // render-ready bubble list + head anchor, main forwards to the overlay.
   // Anchor arrives in PET client coords; main translates into overlay coords
   // (see sendBubbleAnchor) so the overlay needs no screen knowledge.
-  h('bubble:push-messages', (bubbles: unknown) => {
-    lastBubbles = bubbles
-    // Create overlay immediately on first push (even if empty) so it's ready
-    // to receive bubbles when AI responses arrive.
+  h('bubble:show', () => {
     createBubbleOverlay()
-
-    // Show only while there are bubbles to paint.
-    if (Array.isArray(bubbles) && bubbles.length > 0) {
-      bubbleVis.show()
-    }
-    if (bubbleOverlayWin && !bubbleOverlayWin.isDestroyed()) {
-      bubbleOverlayWin.webContents.send('bubble:messages', bubbles)
-    }
+    bubbleVis.show()
     return true
   })
   h('bubble:push-anchor', (client: unknown) => {
@@ -751,29 +740,8 @@ function registerIpc(): void {
     }
     return true
   })
-  h('bubble:notify-ai-end', () => {
-    // Fan out to the bubble overlay so every bubble — newest included —
-    // starts its destroy countdown now.
-    if (bubbleOverlayWin && !bubbleOverlayWin.isDestroyed()) {
-      bubbleOverlayWin.webContents.send('bubble:ai-end')
-    }
-    return true
-  })
   h('bubble:empty', () => {
-    // Overlay → main: its stack is empty (every bubble was destroyed), so
-    // there is nothing left to paint — drop the window.
     bubbleVis.hide()
-    return true
-  })
-  h('bubble:ready', () => {
-    // Overlay → main: it has mounted and registered its listeners. Replay any
-    // content that streamed in during the lazy load + the head anchor now, so
-    // the delivery lands on a listening renderer. did-finish-load fired too
-    // early (before the effect that registers the listeners), which is why a
-    // first-reply bubble used to vanish or park at screen-center.
-    if (!bubbleOverlayWin || bubbleOverlayWin.isDestroyed()) return true
-    if (lastBubbles !== null) bubbleOverlayWin.webContents.send('bubble:messages', lastBubbles)
-    sendBubbleAnchor()
     return true
   })
   // ── Voice dictation (offline Whisper via sherpa-onnx) ──────────────

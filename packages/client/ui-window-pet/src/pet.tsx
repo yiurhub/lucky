@@ -71,6 +71,22 @@ function applyLive2dDispatch(raw: unknown): void {
   else if (p.kind === 'expression') stage.setExpression(p.name, { mode: p.mode ?? 'replace', file: p.file })
 }
 
+const bubbleChannel = typeof BroadcastChannel === 'undefined'
+  ? null
+  : new BroadcastChannel('lucky:bubbles')
+let latestBubbles: BubbleMessage[] = []
+function postBubbles(bubbles: BubbleMessage[]): void {
+  latestBubbles = bubbles
+  bubbleChannel?.postMessage({ type: 'messages', bubbles })
+}
+if (bubbleChannel !== null) {
+  bubbleChannel.onmessage = (event: MessageEvent): void => {
+    if ((event.data as { type?: string } | null)?.type === 'hello') {
+      bubbleChannel.postMessage({ type: 'messages', bubbles: latestBubbles })
+    }
+  }
+}
+
 export default function App(): React.JSX.Element {
   const { ui, chat, personas } = useStores()
   const [uiState, dispatchUI] = ui
@@ -425,7 +441,7 @@ export default function App(): React.JSX.Element {
     // stack, so switching sessions takes the bubbles the previous session's
     // reply left on screen down with it.
     if (chatState.hydrated) {
-      const clear = requestAnimationFrame(() => { void shell?.bubble.pushMessages([]) })
+      const clear = requestAnimationFrame(() => { postBubbles([]) })
       return () => { cancelAnimationFrame(clear) }
     }
     // Coalesce: chatState.messages updates per ai-token (~60Hz during
@@ -529,7 +545,8 @@ export default function App(): React.JSX.Element {
       })
       const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
       const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles
-      void shell?.bubble.pushMessages(visibleBubbles)
+      postBubbles(visibleBubbles)
+      if (visibleBubbles.length > 0) void shell?.bubble.show()
     })
     return () => { cancelAnimationFrame(raf) }
   }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface, chatState.hydrated])
@@ -903,7 +920,7 @@ export default function App(): React.JSX.Element {
       // Tell the bubble overlay (separate OS window) to start its auto-fade
       // timer. Routed through main since the overlay window doesn't share
       // this renderer's bus.
-      if (chatState.surface === 'pet') void shell?.bubble.notifyAiEnd()
+      if (chatState.surface === 'pet') bubbleChannel?.postMessage({ type: 'ai-end' })
       if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
       ttsQueue.flush(ttsOptions)
     }

@@ -188,30 +188,27 @@ export function BubbleOverlay(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    const offMsg = onShellEvent('bubble:messages', (p) => {
-      if (!Array.isArray(p)) return
-      dispatch({ type: 'set-messages', next: p as BubbleMsg[] })
-    })
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('lucky:bubbles')
+    const onChannel = (event: MessageEvent): void => {
+      const data = event.data as { type?: string; bubbles?: BubbleMsg[] } | null
+      if (data?.type === 'messages' && Array.isArray(data.bubbles)) {
+        dispatch({ type: 'set-messages', next: data.bubbles })
+      } else if (data?.type === 'ai-end') {
+        dispatch({ type: 'mark-retiring', ids: bubblesRef.current.map(m => m.id) })
+      }
+    }
+    channel?.addEventListener('message', onChannel)
+    channel?.postMessage({ type: 'hello' })
     const offAnchor = onShellEvent('bubble:anchor', (p) => {
       const a = p as Partial<Anchor>
       if (typeof a.x === 'number' && typeof a.y === 'number') {
         dispatch({ type: 'set-anchor', anchor: { x: a.x, y: a.y } })
       }
     })
-    // Round end: the conversation is "done" from the user's perspective, so
-    // EVERY bubble — newest included — starts its countdown now. Nothing may
-    // outlive the round it belonged to.
-    const offAiEnd = onShellEvent('bubble:ai-end', () => {
-      dispatch({ type: 'mark-retiring', ids: bubblesRef.current.map(m => m.id) })
-    })
-    // Signal readiness AFTER the listeners above are wired, so main's replay
-    // of any content that arrived during this lazy window's load is delivered
-    // to us instead of racing a not-yet-registered listener.
-    void shell?.bubble.ready()
     return () => {
-      offMsg()
+      channel?.removeEventListener('message', onChannel)
+      channel?.close()
       offAnchor()
-      offAiEnd()
     }
   }, [])
 

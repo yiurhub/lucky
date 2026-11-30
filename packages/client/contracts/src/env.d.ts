@@ -73,12 +73,10 @@ export interface LuckyAPI {
     resize(w: number, h: number): Promise<boolean>
   }
   bubble: {
-    pushMessages(bubbles: unknown): Promise<boolean>
+    show(): Promise<boolean>
     pushAnchor(client: { x: number; y: number }): Promise<boolean>
-    notifyAiEnd(): Promise<boolean>
     /** Overlay → main: the bubble stack is empty — drop the window. */
     empty(): Promise<boolean>
-    ready(): Promise<boolean>
   }
   voice: {
     /** Arm the offline Whisper recognizer for `modelId` (defaults to the
