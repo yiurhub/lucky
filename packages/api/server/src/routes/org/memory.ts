@@ -13,6 +13,7 @@ import { getActiveSessionId } from '@lucky/session/index.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getSessionPersona } from '@lucky/persona'
 import type { PersonaCard } from '@lucky/settings'
+import type { DistilledMemory } from '@lucky/memory'
 import { knowledgeGraph, type KnowledgeGraph } from '@lucky/memory'
 import {
   buildMemoryLayers,
@@ -21,7 +22,9 @@ import {
   ENTRY_LIMITS,
   notesFile,
   parseDistilled,
+  readDistilled,
   readEntries,
+
   searchMemoryLayers,
   writeDistilled,
 } from '@lucky/memory'
@@ -44,6 +47,7 @@ export interface MemoryGraphBody {
   user: MemoryTarget
   knowledge: KnowledgeGraph
   personas: PersonaCard[]
+  distilled: DistilledMemory | null
 }
 
 const CHARACTERS_DIR = join(getLuckyDir(), 'characters')
@@ -170,12 +174,14 @@ app.get('/graph', async (c) => {
       join(KNOWLEDGE_DIR, charId, 'catalog.json'),
       join(CHARACTERS_DIR, charId, 'persona.json'),
       CONFIG_FILE,
+      join(getLuckyDir(), 'memory', sid, 'distilled.json'),
     ],
     async (): Promise<MemoryGraphBody> => {
-      const [user, memory, knowledge] = await Promise.all([
+      const [user, memory, knowledge, distilled] = await Promise.all([
         readEntries('user', ''),
         readEntries('memory', sid),
         knowledgeGraph(charId),
+        readDistilled(sid),
       ])
       return {
         available: true,
@@ -184,6 +190,7 @@ app.get('/graph', async (c) => {
         user: target(user, ENTRY_LIMITS.user),
         knowledge,
         personas: await personaCard(charId),
+        distilled,
       }
     },
   )

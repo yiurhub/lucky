@@ -152,7 +152,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
   }
 
   const persona = payload.personas[0]
-  const profile = payload.user.entries
+  const profile = [...payload.user.entries, ...(payload.distilled?.profile ?? [])]
   const hasProfile = profile.length > 0
   const hasCharacter = payload.personas.length > 0
 
@@ -173,7 +173,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
         layer: 3,
         title: '用户画像',
         text: profile.join('\n'),
-        meta: `L3 · USER.md · ${profile.length} 条原子`,
+        meta: `L3 · USER.md + distilled.json · ${profile.length} 条原子`,
         charCount: payload.user.charCount,
         charLimit: payload.user.charLimit,
       },
@@ -244,6 +244,16 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
       meta: `${doc.docType || 'doc'} · ${doc.key}`,
     })
   }
+  payload.distilled?.scenes.forEach((scene, i) => {
+    scenes.push({
+      id: `l2:distilled:${i}`,
+      name: scene.title,
+      text: scene.summary,
+      kind: 'scene',
+      owner: primaryPersona,
+      meta: 'LLM 摘要 · distilled.json',
+    })
+  })
   const factRows: Array<{ text: string; kind: 'fact'; title: string; meta: string }> = []
   for (const fact of payload.knowledge.facts) {
     let kv: Record<string, unknown>
