@@ -1,5 +1,5 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { useEffect, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, Button, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -117,6 +117,8 @@ export function McpTab(): React.JSX.Element {
   // below steps aside so the results replace it, and returns once the
   // query is cleared.
   const [searchActive, setSearchActive] = useState(false)
+  const [filter, setFilter] = useState('')
+  const deferredFilter = useDeferredValue(filter)
   const firstLoad = servers === null
 
   const fetchFast = async (): Promise<McpServer[]> => {
@@ -363,6 +365,11 @@ export function McpTab(): React.JSX.Element {
   // installed server's name is the key HubSearch badges as INSTALLED.
   // Lowercased: the match in HubSearch is case-insensitive.
   const installedKeys = new Set((servers ?? []).map(s => s.name.toLowerCase()))
+  const visibleServers = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase()
+    const rows = servers ?? []
+    return q === '' ? rows : rows.filter(s => `${s.name} ${s.id} ${s.command} ${s.url ?? ''}`.toLowerCase().includes(q))
+  }, [servers, deferredFilter])
 
   /** Server row → the modal payload matching its transport. auth rides
    *  along so an edit of a hub-installed OAuth entry keeps its marker. */
@@ -410,7 +417,15 @@ export function McpTab(): React.JSX.Element {
       <div className="skills-installed" hidden={searchActive}>
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">SERVERS</span>
-          <span className="skills-zone-meta">{servers === null ? '加载中…' : `${servers.length} 个`}</span>
+          <input
+            className={m('skills-filter')}
+            type="search"
+            value={filter}
+            onChange={(e) => { setFilter(e.currentTarget.value) }}
+            placeholder="筛选 server…"
+            aria-label="筛选 MCP servers"
+          />
+          <span className="skills-zone-meta">{servers === null ? '加载中…' : `${visibleServers.length}/${servers.length} 个`}</span>
         </div>
 
         {loadError ? (
@@ -435,9 +450,11 @@ export function McpTab(): React.JSX.Element {
             title="还没有 MCP server"
             hint="在上方搜索官方 Registry 一键安装，或点「手动添加」填 manifest"
           />
+        ) : visibleServers.length === 0 ? (
+          <EmptyState variant="empty" title="没有匹配的 server" hint="清空筛选或换一个关键词" />
         ) : (
           <div className="hit-list">
-            {servers.map((s, i) => (
+            {visibleServers.map((s, i) => (
               <McpCard
                 key={s.id}
                 server={s}

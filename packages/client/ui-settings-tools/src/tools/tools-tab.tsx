@@ -1,5 +1,5 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -56,6 +56,8 @@ export function ToolsTab(): React.JSX.Element {
   // unique twist that the entire card is the toggle target, so
   // there's no separate pill to coordinate with.
   const [toggling, setToggling] = useState<Set<string>>(new Set())
+  const [filter, setFilter] = useState('')
+  const deferredFilter = useDeferredValue(filter)
 
   useEffect(() => {
     void reload()
@@ -124,8 +126,12 @@ export function ToolsTab(): React.JSX.Element {
   // Every tool in the list is backend-registered (builtin / live2d / mcp);
   // the Live2D stage tools come from the same dsh registry as the rest.
   const merged: ToolEntry[] = useMemo(() => data?.tools ?? [], [data])
+  const filteredTools = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase()
+    return q === '' ? merged : merged.filter(t => `${t.name} ${t.description} ${t.source}`.toLowerCase().includes(q))
+  }, [merged, deferredFilter])
 
-  const groups = GROUP_ORDER.map(g => ({ ...g, items: merged.filter(t => t.source === g.key) })).filter(
+  const groups = GROUP_ORDER.map(g => ({ ...g, items: filteredTools.filter(t => t.source === g.key) })).filter(
     g => g.items.length > 0,
   )
 
@@ -138,6 +144,16 @@ export function ToolsTab(): React.JSX.Element {
         <div className="panel-page-title">
           <h3>Tools</h3>
           <span className="panel-page-sub">LLM function-calling · 按来源分组 · builtin / live2d 可开关</span>
+        </div>
+        <div className="panel-page-actions">
+          <input
+            className={m('skills-filter')}
+            type="search"
+            value={filter}
+            onChange={(e) => { setFilter(e.currentTarget.value) }}
+            placeholder="筛选 tool…"
+            aria-label="筛选 tools"
+          />
         </div>
       </header>
 
@@ -160,6 +176,8 @@ export function ToolsTab(): React.JSX.Element {
           />
         ) : merged.length === 0 ? (
           <EmptyState variant="empty" title="没有任何 tool" />
+        ) : groups.length === 0 ? (
+          <EmptyState variant="empty" title="没有匹配的 tool" hint="清空筛选或换一个关键词" />
         ) : (
           groups.map(g => (
             <div className={m('skills-group')} key={g.key}>

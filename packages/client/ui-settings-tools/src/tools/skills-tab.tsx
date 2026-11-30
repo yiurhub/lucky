@@ -1,5 +1,5 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Button, EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -44,6 +44,8 @@ export function SkillsTab(): React.JSX.Element {
   // the INSTALLED list below steps aside so the results replace it, and
   // returns once the query is cleared.
   const [searchActive, setSearchActive] = useState(false)
+  const [filter, setFilter] = useState('')
+  const deferredFilter = useDeferredValue(filter)
 
   useEffect(() => {
     let cancelled = false
@@ -163,6 +165,11 @@ export function SkillsTab(): React.JSX.Element {
   // `${source}/${name}` reconstructs that, so HubSearch can badge a
   // search hit as INSTALLED.
   const installedKeys = new Set((skills ?? []).map(s => `${s.source}/${s.name}`))
+  const visibleSkills = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase()
+    const rows = skills ?? []
+    return q === '' ? rows : rows.filter(s => `${s.name} ${s.description} ${s.source}`.toLowerCase().includes(q))
+  }, [skills, deferredFilter])
 
   return (
     // No wrapping Card — the panel IS the page: dsh-style header row
@@ -194,7 +201,15 @@ export function SkillsTab(): React.JSX.Element {
       <div className="skills-installed" hidden={searchActive}>
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">INSTALLED</span>
-          <span className="skills-zone-meta">{skills === null ? '加载中…' : `${skills.length} 个`}</span>
+          <input
+            className={m('skills-filter')}
+            type="search"
+            value={filter}
+            onChange={(e) => { setFilter(e.currentTarget.value) }}
+            placeholder="筛选已安装…"
+            aria-label="筛选已安装 skills"
+          />
+          <span className="skills-zone-meta">{skills === null ? '加载中…' : `${visibleSkills.length}/${skills.length} 个`}</span>
           <Button variant="ghost" iconOnly aria-label="刷新" title="刷新" onClick={() => void reload()}>
             <Icon name="refresh" size={12} />
           </Button>
@@ -222,9 +237,11 @@ export function SkillsTab(): React.JSX.Element {
             title="还没有安装任何 skill"
             hint="在上方搜索 hub 关键词（如 pdf, github），或直接粘贴 owner/repo/skill 装一个"
           />
+        ) : visibleSkills.length === 0 ? (
+          <EmptyState variant="empty" title="没有匹配的 skill" hint="清空筛选或换一个关键词" />
         ) : (
           <div className="hit-list">
-            {skills.map((s, i) => (
+            {visibleSkills.map((s, i) => (
               <InstalledCard
                 key={s.name}
                 skill={s}
