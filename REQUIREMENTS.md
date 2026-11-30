@@ -29,7 +29,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [x] Node engine policy follows dsh: `^24.22.3 || >=26.13.1`; bundled runtime 24.22.3.
 
 ## 5. npm installation
-- [ ] `npm install -g lucky` / standalone npm package is not implemented. The package currently relies on the workspace dependency closure and a built `@lucky/web`.
+- [ ] `npm install -g lucky` is blocked by the published `lucky` name being owned by another project; `@lucky/web` packs cleanly, but the server still relies on the workspace closure.
 - [ ] Decide between publishing the full `@lucky/*` closure or producing a self-contained server bundle; then add release metadata/scripts and verify a clean install.
 
 ## 6. Installers (Windows/macOS/Linux, dsh style)
@@ -46,7 +46,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [x] `remoteBaseUrl` in desktop settings; shell sets `apiBaseUrl` to it, loads every window from the remote origin, and skips spawning the local backend.
 - [x] Installer remote page requires a server address and stores it in `~/.lucky/remote.json` / `remote.mode`.
 - [~] Home shows the remote origin when set; a browser can store it in local storage and API requests follow it. Remote window reload still requires a desktop restart.
-- [ ] Remote authentication/health failure UX not implemented.
+- [~] Health failure UX: the settings window now shows an offline banner with the current address, retry and a link to connection settings. Remote authentication failures still surface through the same probe without a dedicated sign-in flow.
 
 ## 9. Memory system
 - [x] L1/L2/L3 projection (`packages/memory/memory/src/layers.ts`) and `/api/v1/memory/search`.
