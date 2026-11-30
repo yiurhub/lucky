@@ -4,11 +4,16 @@
  *  tree and no packing step assembles anything (dsh desktop's split: a prepare
  *  script owns the runtime tree, this config only names it). */
 
+import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { faviconPath, iconPath } from '@lucky/assets'
 import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
 import { resolveDesktopAutoUpdateConfig } from './scripts/desktop-auto-update-environment.mjs'
+import { readInstallerLocales, renderInstallerStrings } from './scripts/installer-locales.mjs'
+import { installWindowsDirectoryInstaller } from './scripts/windows-directory-installer.mjs'
 
 /** The Electron version the staged app runs on — read from this package's own
  *  devDependency, since the packing project dir is the dependency-free staged
@@ -29,6 +34,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   }
   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch))
   const targetName = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
+  if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
   const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
@@ -43,6 +49,19 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     electronVersion,
     asar: true,
     extraMetadata: { luckyDesktopUpdateChannel: updateChannel },
+    // The installer UI is compiled and rasterised before NSIS reads it: the
+    // native window-frame helper, brand bitmaps and the locale strings file.
+    beforeBuild: async () => {
+      if (resolvedPlatform !== 'win32') return true
+      const installerUi = join(buildPaths.root, 'installer-ui')
+      await promisify(execFile)('powershell.exe', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+        join(import.meta.dirname, 'scripts', 'prepare-windows-installer.ps1'),
+        '-OutputDirectory', installerUi,
+      ], { windowsHide: true })
+      await writeFile(join(installerUi, 'strings.nsh'), renderInstallerStrings(readInstallerLocales()), 'utf8')
+      return true
+    },
     // App build output under files/; packaging artefacts + staging under the
     // target's build root. App art has one home — @lucky/assets — so no icon is
     // copied into this tree; every target names the file it wants.
@@ -94,9 +113,17 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
       forceCodeSigning: false,
     },
     nsis: {
+      uninstallDisplayName: '${productName}',
+      installerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
+      uninstallerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
       include: join(import.meta.dirname, 'scripts', 'installer.nsh'),
       oneClick: false,
-      allowToChangeInstallationDirectory: true,
+      // The custom welcome page owns the directory and enforces a per-user
+      // install, so the stock mode/directory pages never appear.
+      perMachine: false,
+      allowElevation: false,
+      allowToChangeInstallationDirectory: false,
+      installerLanguages: readInstallerLocales().map(locale => locale.id),
       // electron-updater needs a differential target to ship a patch rather
       // than the whole installer for every release.
       differentialPackage: true,
