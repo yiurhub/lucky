@@ -501,7 +501,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           <TextInput
             id="cfg-remoteBase"
             defaultValue={s?.remoteBaseUrl ?? ''}
-            placeholder={s?.apiBaseUrl || 'https://lucky.example.com'}
+            placeholder="https://lucky.example.com"
             onBlur={(e) => {
               patch('remoteBaseUrl', e.currentTarget.value.trim())
               invalidateSettingsCache()
