@@ -124,7 +124,7 @@
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 6px;
   padding: 7px 12px;
   background: var(--dsw-alias-button-elevated-fill);
   border: 1px solid var(--dsw-alias-border-l1);
@@ -156,7 +156,7 @@
   font-weight: 500;
   letter-spacing: 0;
   color: inherit;
-  flex: 1;
+  white-space: nowrap;
 }
 .ui-nav-tabs.is-cards .ui-nav-tab.active {
   background: var(--dsw-alias-state-business-tertiary);

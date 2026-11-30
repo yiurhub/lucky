@@ -709,15 +709,22 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
       } else if (src.kind === 'skill') {
         const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
         const a = custom?.skill
-          ?? (Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter as SkillAdapter] : SKILL_ADAPTERS.skillsh)
+          ?? (Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter as SkillAdapter] : undefined)
+        if (!a) throw new Error(`未注册的 skill 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
         searchP = a.search(src, q)
       } else if (src.kind === 'mcp') {
+        if (adapter !== 'catalog' && adapter !== 'official') {
+          throw new Error(`未注册的 MCP 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+        }
         searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q)
       } else {
         // openai/anthropic sources carry no searchable index of their own:
         // their catalogs are read per source by the provider route's
         // `fetchCatalogCached`, so the unified search returns nothing for them
         // rather than pretending to have hits.
+        if (adapter !== 'presets' && adapter !== 'openai' && adapter !== 'anthropic' && adapter !== 'modelsdev') {
+          throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+        }
         searchP =
           adapter === 'presets'
             ? Promise.resolve(presetProviderSearch(src, q))
@@ -756,15 +763,17 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
 }
 
 /** Resolve the skill adapter a source selected (install/preview dispatch).
- *  Custom sources keep their chosen adapter — unknown values fall back to
- *  skillsh instead of being silently swapped. */
+ *  Unknown ids fail loud — a source must not silently install through a
+ *  different adapter than the user picked. */
 export async function resolveSkillAdapter(
   src: Pick<RegistrySource, 'adapter' | 'id'>,
 ): Promise<import('@lucky/skill/sources/types.js').SkillSourceAdapter> {
   const id = src.adapter ?? 'skillsh'
   const custom = registeredAdapters.get(id)
   if (custom?.skill) return custom.skill
-  const adapter = id as SkillAdapter
   const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
-  return Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter] : SKILL_ADAPTERS.skillsh
+  if (!Object.hasOwn(SKILL_ADAPTERS, id)) {
+    throw new Error(`未注册的 skill 适配器 "${id}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+  }
+  return SKILL_ADAPTERS[id as SkillAdapter]
 }

@@ -12,8 +12,7 @@
   flex: 1;
   min-height: 0;
 }
-.tools-panel > :global(.ui-nav-tabs) { margin-bottom: 8px; align-self: flex-start; padding-left: 0; }
-.tools-panel > :global(.ui-nav-tabs) :global(.ui-nav-tab:first-child) { padding-left: 0; }
+.tools-panel > :global(.ui-nav-tabs) { margin-bottom: 8px; align-self: flex-start; }
 .tools-panel :global(.panel-page-head) { margin-bottom: 14px; align-items: center; }
 .tools-panel :global(.panel-page-title) { align-items: center; row-gap: 4px; }
 .tools-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
@@ -234,6 +233,29 @@
   border-color: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-state-business-primary);
 }
+.skills-search-custom-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+              background var(--ds-transition-duration) var(--ds-ease-in-out),
+              color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.skills-search-custom-inline:hover {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
 .skills-hub {
   /* Right padding + matching negative margin: the scrollport (and so the
      scrollbar) sits in the panel's gutter, not over the hit rows — plus the
@@ -383,6 +405,17 @@
 .sources-issue-hint {
   margin: 0; font-family: var(--dsw-font-family); font-size: 11px; color: var(--dsw-alias-label-secondary);
 }
+.sources-adapter-note {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px;
+  padding-top: 8px; border-top: 1px dashed var(--dsw-alias-border-l1);
+  font-family: var(--dsw-font-family); font-size: 10.5px; line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+.sources-adapter-link {
+  border: 0; background: transparent; padding: 0; font: inherit;
+  color: var(--dsw-alias-state-business-primary); cursor: pointer;
+}
+.sources-adapter-link:hover { text-decoration: underline; }
 .sources-error {
   margin: 0; font-family: var(--dsw-font-family); font-size: 12px; color: var(--dsw-alias-state-error-primary);
 }
@@ -1033,7 +1066,7 @@ aside.manifest-aside {
   max-height: min(820px, calc(100vh - 32px));
 }
 .install-modal :global(.ui-modal-body) {
-  min-height: 0;
+  min-height: 300px;
   max-height: min(66vh, 600px);
   overflow-y: auto;
 }

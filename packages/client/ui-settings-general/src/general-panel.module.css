@@ -115,16 +115,17 @@
   touch-action: none;
   user-select: none;
 }
-/* The lit field, drawn by the panel's rAF loop (see the draw effect): the 4px
-   cell grid, painted on one canvas rather than as a DOM element per cell. It
-   spans the thumb's travel only, so the grid never reaches under or beside the
-   thumb. */
-.effort-uc-field {
+/* Solid progress fill behind the thumb — one element, no per-pixel effects. */
+.effort-uc-fill {
   position: absolute;
   left: 0;
   top: 0;
-  height: 24px;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent);
   pointer-events: none;
+  transition: width 0.15s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .effort-uc-dot {
   position: absolute;

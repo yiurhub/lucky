@@ -12,7 +12,8 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [x] About/Memory spacing, Personas tag row, TTS icon-only switch, Tools 2px grid, Sessions dead ribbon, Backend long-pill overflow.
 - [x] Skill toggle no scrollbar flash; persona Live2D preview fills below the window titlebar instead of covering it.
 - [x] Console side nav: square 40×40 tile for hover/active; the profile row no longer paints a full-width selected capsule.
-- [ ] Tools page (Skills/MCP/Tools): plugin-manager-style install search, a separate installed-list search, spacing/layout polish.
+- [x] Tools page (Skills/MCP/Tools): plugin-manager-style install search, a separate installed-list search, tab/icon spacing, header action order.
+- [x] Effort slider: solid system-token fill replaces the per-pixel animated field.
 - [ ] Remaining page-by-page “younger” polish is not being invented without a concrete page/issue.
 
 ## 3. Performance
@@ -56,7 +57,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 
 ## 10. Gateway upgrade (same direction as memory)
 - [x] L1 logs / L2 instances / L3 service search API and page search box.
-- [ ] Tools source/install management: adapter choice is currently a hardcoded backend catalog; allow custom adapter/plugin-provided adapters instead of a closed select.
+- [x] Tools source/install management: the adapter list is the backend's live catalog (plugin-registered adapters included), a custom adapter ID field is available, and unknown adapters fail loud instead of falling back to skills.sh.
 - [ ] Gateway page still needs the same functional/visual audit (layout/spacing, search result drills, graph/flow, animation) if “same as memory” includes full page redesign.
 
 ## 11. Version / repository

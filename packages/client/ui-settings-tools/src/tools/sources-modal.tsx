@@ -15,6 +15,7 @@ import css from '../tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { registryCatalog, setRegistries } from '@lucky/client-runtime/apis/registries.js'
+import { navigateTo } from '@lucky/ui-settings/panels.js'
 
 const m = makeScoped(css)
 
@@ -27,6 +28,7 @@ interface Props {
 const KIND_LABEL: Record<'skill' | 'mcp' | 'provider', string> = { skill: 'Skill', mcp: 'MCP', provider: 'Provider' }
 
 const EMPTY_DRAFT = { id: '', name: '', baseUrl: '', adapter: '' }
+const CUSTOM_ADAPTER = '__custom__'
 
 function msg(e: unknown): string {
   return e instanceof Error ? errorMessage(e) : String(e)
@@ -48,6 +50,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   const [error, setError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
+  const [customAdapter, setCustomAdapter] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -55,6 +58,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     setError(null)
     setFormOpen(false)
     setDraft(EMPTY_DRAFT)
+    setCustomAdapter('')
     void registryCatalog()
       .then((env) => {
         if (cancelled) return
@@ -87,7 +91,9 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   const loading = all === null && !error
   const kindAdapters = adapters.filter(a => a.kind === kind)
   const adapterValue = draft.adapter || kindAdapters[0]?.id || ''
-  const selected = kindAdapters.find(a => a.id === adapterValue)
+  const customMode = adapterValue === CUSTOM_ADAPTER
+  const effectiveAdapter = customMode ? customAdapter.trim() : adapterValue
+  const selected = kindAdapters.find(a => a.id === effectiveAdapter)
 
   async function persist(nextMine: ManageableSource[]): Promise<void> {
     if (!all) return
@@ -129,7 +135,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       setError('显示名必填')
       return
     }
-    if (selected?.baseUrlRequired && !httpUrl(baseUrl)) {
+    if (!selected) {
+      setError(effectiveAdapter
+        ? `适配器 “${effectiveAdapter}” 尚未注册 — 先安装提供它的插件`
+        : '适配器必填')
+      return
+    }
+    if (selected.baseUrlRequired && !httpUrl(baseUrl)) {
       setError('Base URL 必须是可解析的 http(s) 地址')
       return
     }
@@ -142,15 +154,17 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       enabled: true,
       // The picker's options are the backend's own adapter catalog, so the
       // chosen value is always one of the ids the source contract accepts.
-      adapter: (adapterValue || undefined) as ManageableSource['adapter'],
+      adapter: effectiveAdapter as ManageableSource['adapter'],
     }
     void persist([...mine, next])
     setDraft(EMPTY_DRAFT)
+    setCustomAdapter('')
     setFormOpen(false)
   }
   function cancelForm(): void {
     setFormOpen(false)
     setDraft(EMPTY_DRAFT)
+    setCustomAdapter('')
   }
 
   return (
@@ -237,7 +251,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   <Button variant="secondary" onClick={cancelForm}>
                     取消
                   </Button>
-                  <Button variant="primary" disabled={!selected} onClick={addCustom}>
+                  <Button variant="primary" disabled={!effectiveAdapter} onClick={addCustom}>
                     签发并新增
                   </Button>
                 </div>
@@ -282,10 +296,34 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                     block
                     value={adapterValue}
                     onChange={(v: string) => { setDraft({ ...draft, adapter: v }) }}
-                    items={kindAdapters.map(a => ({ value: a.id, label: a.label, sub: a.sub }))}
+                    items={[
+                      ...kindAdapters.map(a => ({ value: a.id, label: a.label, sub: a.sub })),
+                      { value: CUSTOM_ADAPTER, label: '自定义适配器 ID…', sub: '插件注册' },
+                    ]}
                   />
                 </label>
+                {customMode ? (
+                  <label className={m('sources-field')}>
+                    <span className={m('sources-field-label')}>适配器 ID</span>
+                    <TextInput
+                      className={m('sources-field-input')}
+                      placeholder="插件注册的 adapter id"
+                      value={customAdapter}
+                      onChange={setCustomAdapter}
+                    />
+                  </label>
+                ) : null}
               </form>
+              <div className={m('sources-adapter-note')}>
+                <span>适配器是可执行代码，由插件注册；下拉项就是当前后端已注册的全部适配器。</span>
+                <button
+                  type="button"
+                  className={m('sources-adapter-link')}
+                  onClick={() => { onClose(); navigateTo('plugins') }}
+                >
+                  安装自定义适配器插件
+                </button>
+              </div>
               {selected && !selected.searchable ? (
                 <p className={m('sources-issue-hint')}>该适配器不支持关键词搜索，仅用于解析/直装</p>
               ) : null}

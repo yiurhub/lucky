@@ -50,6 +50,9 @@ interface HubSearchProps {
   prompts?: readonly string[]
   /** provider: called when a catalog hit is picked. */
   onPick?: (hit: CatalogHit) => void
+  /** Manual/custom entry outside the registry catalog. Skill mode falls back
+   *  to the source manager (custom adapters are plugin-registered code). */
+  onCustom?: () => void
   /** Fires whenever the search view takes / releases the section:
    *  true while a query is live (hit rows or the direct-install card
    *  are showing), false once the query is cleared. Hosts hide their
@@ -113,6 +116,7 @@ export function HubSearch({
   onInstalled,
   prompts,
   onPick,
+  onCustom,
   onActiveChange,
 }: HubSearchProps): React.JSX.Element {
   const provider = isProvider(kind)
@@ -401,6 +405,8 @@ export function HubSearch({
   const registryName = (id: string): string => sources.find(s => s.id === id)?.name ?? id
   const hasQuery = !!query.trim()
   const sourceName = sources.find(s => s.id === sourceId)?.name ?? ''
+  const customEntry = onCustom ?? (isSkill(kind) ? () => { setManageOpen(true) } : null)
+  const customLabel = isSkill(kind) ? '自定义来源 / 适配器' : kind === 'mcp' ? '手动添加 MCP' : '手动添加供应商'
 
   // Preview install state mirrors the hit card's computation, so the
   // modal's button flips to 已安装 in step with the card behind it.
@@ -478,6 +484,18 @@ export function HubSearch({
           spellCheck={false}
         />
         <span className={m('skills-search-actions')}>
+          {!hasQuery && customEntry ? (
+            <button
+              type="button"
+              className={m('skills-search-custom-inline')}
+              onClick={customEntry}
+              title={customLabel}
+              aria-label={customLabel}
+            >
+              <Icon name="plus" size={12} />
+              <span>自定义</span>
+            </button>
+          ) : null}
           {query ? (
             <button
               type="button"

@@ -412,11 +412,11 @@ export function McpTab(): React.JSX.Element {
           >
             <Icon name="refresh" size={12} />
           </Button>
+          <Button variant="secondary" onClick={() => { setMode({ kind: 'add' }) }}>
+            <Icon name="plus" size={12} /> 手动添加
+          </Button>
           <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
             <Icon name="plus" size={12} /> 安装
-          </Button>
-          <Button variant="primary" onClick={() => { setMode({ kind: 'add' }) }}>
-            <Icon name="plus" size={12} /> 手动添加
           </Button>
         </div>
       </header>
@@ -501,6 +501,10 @@ export function McpTab(): React.JSX.Element {
           onInstalled={(key) => {
             void reloadUntilFound(key)
             setInstallOpen(false)
+          }}
+          onCustom={() => {
+            setInstallOpen(false)
+            setMode({ kind: 'add' })
           }}
           placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
         />
