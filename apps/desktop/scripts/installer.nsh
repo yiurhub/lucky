@@ -6,6 +6,8 @@
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
+!ifndef BUILD_UNINSTALLER
+
 Var RemoteMode
 Var RemoteUrl
 Var RemoteUrlInput
@@ -90,3 +92,4 @@ FunctionEnd
     Delete "$PROFILE\.lucky\remote.json"
   ${EndIf}
 !macroend
+!endif
