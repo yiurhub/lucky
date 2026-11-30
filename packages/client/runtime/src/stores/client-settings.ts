@@ -14,7 +14,17 @@ import { shell } from '../host.js'
 export type ClientSettings = Omit<Settings, 'sessionId' | 'apiBaseUrl' | 'remoteBaseUrl' | 'alwaysOnTop'>
 
 const KEY = 'lucky:settings'
+/** A browser has no shell settings file, so its remote origin lives here. */
+const REMOTE_KEY = 'lucky:remoteBaseUrl'
 const subscribers = new Set<() => void>()
+
+function localRemote(): string {
+  try {
+    return localStorage.getItem(REMOTE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 /** The shipped defaults, rebuilt per call so a caller can't mutate the store. */
 export function defaultClientSettings(): ClientSettings {
@@ -109,7 +119,7 @@ async function hostSettings(): Promise<Partial<Settings>> {
  *  than through `getSettings()`: every API call awaits this, and the session
  *  read below is a session-list fold, not something a request should queue on. */
 export async function getApiBaseUrl(): Promise<string> {
-  return (await hostSettings()).apiBaseUrl || location.origin
+  return localRemote() || (await hostSettings()).apiBaseUrl || location.origin
 }
 
 /** The backend's active session. That flag is the only authority both hosts
@@ -168,7 +178,8 @@ export function invalidateSessionCache(): void {
 /** The whole view a panel renders: these preferences over the host's fields. */
 export async function getSettings(): Promise<Settings> {
   const host = await hostSettings()
-  const apiBaseUrl = host.apiBaseUrl || location.origin
+  const remoteBaseUrl = localRemote() || host.remoteBaseUrl
+  const apiBaseUrl = remoteBaseUrl || host.apiBaseUrl || location.origin
   return {
     // Only the host's own half comes from the host. Everything else the shell
     // reports (its file's copy of the TTS presets, voice input, chat idle
@@ -181,13 +192,14 @@ export async function getSettings(): Promise<Settings> {
     // Resolved last: the backend's active session outranks the host's record.
     sessionId: await resolveSessionId(apiBaseUrl),
     apiBaseUrl,
+    remoteBaseUrl,
   }
 }
 
 /** Persist a patch. Preference keys stay local; `alwaysOnTop` is the window's,
  *  so it goes to the host bridge — a browser has no window to pin. */
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const { alwaysOnTop, sessionId, apiBaseUrl, ...prefs } = patch
+  const { alwaysOnTop, sessionId, apiBaseUrl, remoteBaseUrl, ...prefs } = patch
   void sessionId
   if (Object.keys(prefs).length > 0) write({ ...clientSettings(), ...prefs })
   // Host-owned fields: the window pin, and the backend address the shell talks
@@ -196,7 +208,12 @@ export async function updateSettings(patch: Partial<Settings>): Promise<Settings
     const host: Partial<Settings> = {}
     if (alwaysOnTop !== undefined) host.alwaysOnTop = alwaysOnTop
     if (apiBaseUrl !== undefined) host.apiBaseUrl = apiBaseUrl
+    if (remoteBaseUrl !== undefined) host.remoteBaseUrl = remoteBaseUrl || undefined
     if (Object.keys(host).length > 0) await shell.settings.update(host)
+  } else if (remoteBaseUrl !== undefined) {
+    if (remoteBaseUrl) localStorage.setItem(REMOTE_KEY, remoteBaseUrl)
+    else localStorage.removeItem(REMOTE_KEY)
+    for (const cb of subscribers) cb()
   }
   return getSettings()
 }

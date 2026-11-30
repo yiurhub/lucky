@@ -432,13 +432,73 @@ importers:
         version: 5.9.3
 
   apps/web:
-    dependencies:
+    devDependencies:
+      '@codemirror/lang-css':
+        specifier: ^6.3.1
+        version: 6.3.1
+      '@codemirror/lang-json':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@codemirror/lang-markdown':
+        specifier: ^6.5.0
+        version: 6.5.2
+      '@codemirror/language':
+        specifier: ^6.12.4
+        version: 6.12.4
+      '@codemirror/state':
+        specifier: ^6.7.1
+        version: 6.7.5
+      '@codemirror/view':
+        specifier: ^6.43.8
+        version: 6.43.12
+      '@deepseek-ai/dsh-client-store':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@deepseek-ai/dsh-file-reference':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-agent@0.2.1-rc.4(8ec018824675a629e70103f38a0c2621))
+      '@deepseek-ai/dsh-util-crypto':
+        specifier: 'catalog:'
+        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
+      '@icon-park/react':
+        specifier: ^1.4.2
+        version: 1.4.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@lucky/assets':
+        specifier: workspace:*
+        version: link:../../packages/assets
+      '@lucky/chat':
+        specifier: workspace:*
+        version: link:../../packages/client/chat
       '@lucky/client-plugins-hmr':
         specifier: workspace:*
         version: link:../../packages/client/client-plugins-hmr
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../../packages/client/runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../../packages/client/contracts
+      '@lucky/live2d':
+        specifier: workspace:*
+        version: link:../../packages/live2d/live2d
+      '@lucky/live2d-stage':
+        specifier: workspace:*
+        version: link:../../packages/client/live2d-stage
       '@lucky/theme-sync':
         specifier: workspace:*
         version: link:../../packages/client/theme-sync
+      '@lucky/ui-components':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-components
+      '@lucky/ui-primitives':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-primitives
+      '@lucky/ui-settings':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-settings
       '@lucky/ui-settings-about':
         specifier: workspace:*
         version: link:../../packages/client/ui-settings-about
@@ -508,67 +568,6 @@ importers:
       '@lucky/ui-window-pet':
         specifier: workspace:*
         version: link:../../packages/client/ui-window-pet
-    devDependencies:
-      '@codemirror/lang-css':
-        specifier: ^6.3.1
-        version: 6.3.1
-      '@codemirror/lang-json':
-        specifier: ^6.0.2
-        version: 6.0.2
-      '@codemirror/lang-markdown':
-        specifier: ^6.5.0
-        version: 6.5.2
-      '@codemirror/language':
-        specifier: ^6.12.4
-        version: 6.12.4
-      '@codemirror/state':
-        specifier: ^6.7.1
-        version: 6.7.5
-      '@codemirror/view':
-        specifier: ^6.43.8
-        version: 6.43.12
-      '@deepseek-ai/dsh-client-store':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
-      '@deepseek-ai/dsh-client-ui-primitives':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
-      '@deepseek-ai/dsh-file-reference':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-agent@0.2.1-rc.4(8ec018824675a629e70103f38a0c2621))
-      '@deepseek-ai/dsh-util-crypto':
-        specifier: 'catalog:'
-        version: 0.2.1-rc.4(@deepseek-ai/cordis@4.0.5)
-      '@icon-park/react':
-        specifier: ^1.4.2
-        version: 1.4.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@lucky/assets':
-        specifier: workspace:*
-        version: link:../../packages/assets
-      '@lucky/chat':
-        specifier: workspace:*
-        version: link:../../packages/client/chat
-      '@lucky/client-runtime':
-        specifier: workspace:*
-        version: link:../../packages/client/runtime
-      '@lucky/contracts':
-        specifier: workspace:*
-        version: link:../../packages/client/contracts
-      '@lucky/live2d':
-        specifier: workspace:*
-        version: link:../../packages/live2d/live2d
-      '@lucky/live2d-stage':
-        specifier: workspace:*
-        version: link:../../packages/client/live2d-stage
-      '@lucky/ui-components':
-        specifier: workspace:*
-        version: link:../../packages/client/ui-components
-      '@lucky/ui-primitives':
-        specifier: workspace:*
-        version: link:../../packages/client/ui-primitives
-      '@lucky/ui-settings':
-        specifier: workspace:*
-        version: link:../../packages/client/ui-settings
       '@microsoft/fetch-event-source':
         specifier: ^2.0.1
         version: 2.0.1
@@ -1190,19 +1189,9 @@ importers:
       '@lucky/ui-settings':
         specifier: workspace:*
         version: link:../ui-settings
-      highlight.js:
-        specifier: ^11.12.0
-        version: 11.12.0
-      markdown-it:
-        specifier: ^14.3.2
-        version: 14.3.2
       react:
         specifier: ^18.3.1
         version: 18.3.1
-    devDependencies:
-      '@types/markdown-it':
-        specifier: ^14.2.0
-        version: 14.2.0
 
   packages/client/ui-settings-gateway:
     dependencies:
@@ -1254,6 +1243,9 @@ importers:
       '@lucky/ui-theme':
         specifier: workspace:*
         version: link:../ui-theme
+      animejs:
+        specifier: ^4.5.0
+        version: 4.5.0
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -1924,6 +1916,9 @@ importers:
       '@lucky/events':
         specifier: workspace:*
         version: link:../../util/events
+      '@lucky/registry':
+        specifier: workspace:*
+        version: link:../../registry/registry
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -1969,6 +1964,9 @@ importers:
       '@lucky/plugin-manager':
         specifier: workspace:*
         version: link:../manager
+      '@lucky/registry':
+        specifier: workspace:*
+        version: link:../../registry/registry
       '@lucky/session':
         specifier: workspace:*
         version: link:../../session/session
@@ -2254,6 +2252,9 @@ importers:
       '@discordjs/voice':
         specifier: ^0.19.2
         version: 0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(opusscript@0.0.8)
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../packages/util/home-paths
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../packages/permissions/permissions
@@ -2338,6 +2339,9 @@ importers:
       '@lucky/memory':
         specifier: workspace:*
         version: link:../../packages/memory/memory
+      '@lucky/persona':
+        specifier: workspace:*
+        version: link:../../packages/persona/persona
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core
@@ -2365,6 +2369,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.18.5
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../packages/util/home-paths
       '@lucky/persona':
         specifier: workspace:*
         version: link:../../packages/persona/persona

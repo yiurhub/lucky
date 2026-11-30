@@ -236,8 +236,14 @@ export function GatewayPanel(): React.JSX.Element {
             onChange={setSearch}
             placeholder="搜索实例 / 日志 / 服务…"
           />
-          <Button variant="secondary" onClick={refresh}>
-            <IconRefreshOutlineRegular size={14} /> 刷新
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="刷新"
+            title="刷新"
+            onClick={refresh}
+          >
+            <IconRefreshOutlineRegular size={12} />
           </Button>
         </div>
       </header>

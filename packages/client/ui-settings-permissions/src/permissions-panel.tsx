@@ -284,12 +284,15 @@ export function PermissionsPanel(): React.JSX.Element {
             aria-label="筛选权限规则"
           />
           <Button
-            variant="secondary"
+            variant="ghost"
+            iconOnly
+            aria-label="刷新"
+            title="刷新"
             onClick={() => {
               void reload()
             }}
           >
-            <IconRefreshOutlineRegular size={14} /> 刷新
+            <IconRefreshOutlineRegular size={12} />
           </Button>
         </div>
       </header>

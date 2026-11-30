@@ -21,11 +21,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 28px;
-  flex-wrap: wrap;
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
   /* A definite-height page hands its leftover to the list alone — the head
      keeps its box even on a window shorter than head + search. */
   flex-shrink: 0;
+}
+.panel-page-title { flex: 1; }
+.panel-page-actions { margin-left: auto; }
+@media (max-width: 720px) {
+  .panel-page-head { flex-wrap: wrap; }
+  .panel-page-actions { margin-left: 0; }
 }
 .panel-page-title {
   display: flex;

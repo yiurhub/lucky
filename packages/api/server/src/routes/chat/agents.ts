@@ -40,22 +40,24 @@ app.get('/', async (c) => {
   // live-spawned ones). listAgentDefs is mtime-cached, so repeated listings
   // are a stat. Idempotent: skips names already registered so a live agent's
   // runtime fields (status / pendingApproval / timestamps) survive.
+  const lightSessions = await listSessionsLight()
+  const lightById = new Map(lightSessions.map(s => [s.id, s]))
   const defs = await listAgentDefs()
   for (const def of defs) {
     if (!registry.getAgent(def.name)) {
       // Conversation-side fields (title / pinned / pinOrder / sortOrder / type /
-      // cli / group / model) hydrate from the SESSION file — the def carries
-      // only agent identity (conversation properties live on the conversation).
-      // hydrateAgentFromDef also migrates legacy def values into the session facade once.
-      registry.registerAgent({ ...(await hydrateAgentFromDef(def)), status: 'idle' })
+      // cli / group / model) hydrate from the light session row; only a row the
+      // header list does not know needs the full session fold.
+      registry.registerAgent({
+        ...(await hydrateAgentFromDef(def, lightById.get(def.sessionId))),
+        status: 'idle',
+      })
     }
   }
   // Sessions without a def file (created through the chat API directly) still
   // are conversations — register a row for each so the list never drops a
   // session whose def was lost.
   const knownSessionIds = new Set(registry.listAgents().map(a => a.sessionId))
-  const lightSessions = await listSessionsLight()
-  const lightById = new Map(lightSessions.map(s => [s.id, s]))
   for (const s of lightSessions) {
     if (!knownSessionIds.has(s.id) && !registry.getAgent(s.id)) {
       registry.registerAgent({

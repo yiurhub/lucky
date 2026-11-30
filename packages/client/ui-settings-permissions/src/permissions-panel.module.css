@@ -97,4 +97,4 @@
 .perm-sk-del   { width: 28px; height: 28px; border-radius: var(--r-sm); }
 @keyframes shell-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
-.perm-filter { width: 170px; }
+.perm-filter { width: 170px; height: 26px; font-size: 11px; }

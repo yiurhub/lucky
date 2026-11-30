@@ -10,7 +10,7 @@
   width: 22px;
   height: 22px;
   border-radius: 7px;
-  background: linear-gradient(135deg, var(--dsw-alias-state-business-tertiary), rgba(184, 164, 220, 0.35));
+  background: var(--dsw-alias-state-business-tertiary);
   color: var(--dsw-alias-state-business-primary);
 }
 .about-section { margin-bottom: 0; }

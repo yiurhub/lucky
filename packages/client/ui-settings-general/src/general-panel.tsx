@@ -371,7 +371,9 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const currentSessionId = s?.sessionId ?? '—'
   const sessionCount = sessionIds.length
   const personaCount = personasState.list.length
-  const apiBase = s?.apiBaseUrl ?? ''
+  // The remote web origin wins when one is configured: that is the server the
+  // windows and plugins actually come from, not the local API beside it.
+  const apiBase = s?.remoteBaseUrl || s?.apiBaseUrl || ''
   // True once `apiBase` is set — feeds the hero backend tone and
   // the GroupRow pill so configured backends read as "live" rather
   // than the neutral tech stub.
@@ -489,18 +491,19 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       <DesktopUpdateCard />
 
-      <GroupCard icon="nav-backend" title="后端连接" hint="lucky backend 的 HTTP 根。">
+      <GroupCard icon="nav-backend" title="服务地址" hint="桌面窗口、插件与 API 都来自这个地址。">
         <GroupRow
-          label="后端地址"
-          hint="lucky backend 的 HTTP 根。"
-          status="HTTP"
-          statusTone={apiLive ? 'live' : 'tech'}
+          label="远程地址"
+          hint="留空使用当前本机服务；填写后桌面重启并从该地址加载，不再启动本机后端。"
+          status="REMOTE"
+          statusTone={s?.remoteBaseUrl ? 'live' : 'muted'}
         >
           <TextInput
-            id="cfg-apiBase"
-            defaultValue={s?.apiBaseUrl ?? ''}
+            id="cfg-remoteBase"
+            defaultValue={s?.remoteBaseUrl ?? ''}
+            placeholder={s?.apiBaseUrl || 'https://lucky.example.com'}
             onBlur={(e) => {
-              patch('apiBaseUrl', e.currentTarget.value)
+              patch('remoteBaseUrl', e.currentTarget.value.trim())
               invalidateSettingsCache()
             }}
           />

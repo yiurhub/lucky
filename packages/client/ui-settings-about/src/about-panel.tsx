@@ -48,7 +48,7 @@ export function AboutPanel(): React.JSX.Element {
         <header className="panel-page-head">
           <div className="panel-page-title">
             <h3>关于</h3>
-            <span className="panel-page-sub">Desktop pet client for lucky backend</span>
+            <span className="panel-page-sub">Lucky 桌面客户端 · dsh Cordis</span>
           </div>
         </header>
 
@@ -86,7 +86,7 @@ export function AboutPanel(): React.JSX.Element {
             <span className="skills-zone-eyebrow">RUNTIME</span>
           </div>
           <div className="ui-group">
-            <DataRow label="后端地址" value={s?.apiBaseUrl ?? '—'} />
+            <DataRow label="服务地址" value={s?.remoteBaseUrl || s?.apiBaseUrl || '—'} />
             <DataRow label="当前 session" value={s?.sessionId ?? '—'} />
             <DataRow label="当前 persona" value={p ? `${p.name} (${p.id})` : '—'} />
             <DataRow label="角色音色" value={p?.voice ?? '—'} />

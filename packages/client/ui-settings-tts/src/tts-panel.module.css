@@ -20,7 +20,7 @@
   border-radius: 2px 0 0 2px;
 }
 
-.tts-panel :global(.panel-page-head) { margin-bottom: 14px; }
+.tts-panel :global(.panel-page-head) { margin-bottom: 16px; }
 .tts-panel :global(.skills-zone-head) { margin-top: 4px; margin-bottom: 8px; }
 .tts-panel :global(.skills-zone-eyebrow) {
   font-size: 12px;

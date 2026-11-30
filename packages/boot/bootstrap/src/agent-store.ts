@@ -59,7 +59,7 @@ let loaded = false
  *  migrate into the session facade once (never overwriting a session value, and
  *  only when the session exists). When the session is missing, legacy def
  *  values are used as a fallback so the agent still registers. */
-export async function hydrateAgentFromDef(def: AgentDef): Promise<{
+export async function hydrateAgentFromDef(def: AgentDef, light?: SessionConfig): Promise<{
   name: string
   sessionId: string
   parentName?: string
@@ -73,7 +73,7 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
   pinOrder?: number
   sortOrder?: number
 }> {
-  const cfg = (await getSession(def.sessionId).catch(() => null))?.config
+  const cfg = light ?? (await getSession(def.sessionId).catch(() => null))?.config
   // Session missing (deleted dir, orphaned def) — fall back to the def's own
   // values so the agent still registers; there is nothing to migrate into.
   if (!cfg) {
@@ -101,7 +101,7 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
   if (def.cli !== undefined && cfg.cli === undefined) migrate.cli = def.cli
   if (def.group !== undefined && cfg.group === undefined) migrate.group = def.group
   if (def.model && !cfg.model) migrate.model = def.model
-  if (Object.keys(migrate).length > 0) {
+  if (Object.keys(migrate).length > 0 && light === undefined) {
     // Best-effort — a failed write just re-migrates on the next load.
     await patchSession(def.sessionId, migrate).catch(() => {})
   }

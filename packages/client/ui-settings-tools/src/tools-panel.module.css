@@ -13,7 +13,7 @@
   min-height: 0;
 }
 .tools-panel > :global(.ui-nav-tabs) { margin-bottom: 8px; align-self: flex-start; }
-.tools-panel :global(.panel-page-head) { margin-bottom: 14px; align-items: center; }
+.tools-panel :global(.panel-page-head) { margin-bottom: 16px; align-items: center; }
 .tools-panel :global(.panel-page-title) { align-items: center; row-gap: 4px; }
 .tools-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
 .tools-panel :global(.skills-zone-eyebrow) {
@@ -1043,7 +1043,7 @@ aside.manifest-aside {
   max-height: min(820px, calc(100vh - 32px));
 }
 .install-modal :global(.ui-modal-body) {
-  min-height: 300px;
+  min-height: 0;
   max-height: min(66vh, 600px);
   overflow-y: auto;
 }

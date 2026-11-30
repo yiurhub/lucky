@@ -527,7 +527,7 @@
 /* ── Usage-query configuration panel ────────────────────────────────
    Section cards inside the FormModal body, in the same quiet register
    as the rest of the settings surfaces. */
-.cp-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent); }
+.cp-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent); }
 .cp-card.is-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .cp-card-title { font: 600 12.5px/1.4 var(--dsw-font-family); color: var(--dsw-alias-label-primary); }
 .cp-hint { font: 400 11px/1.6 var(--dsw-font-family); color: var(--dsw-alias-label-tertiary); }
@@ -560,7 +560,8 @@
 .cp-usage-sentinel { height: 1px; margin-top: -1px; }
 
 .providers-filter { width: 170px; }
-.providers-panel :global(.panel-page-head) { margin-bottom: 14px; }
+.providers-panel :global(.panel-page-head) { margin-bottom: 16px; }
+.providers-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
 .providers-panel :global(.skills-zone-eyebrow) {
   font-size: 12px;
   line-height: 18px;
