@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useMemo, useState } from 'react'
 import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
+import { TextInput } from '@lucky/ui-primitives'
 import css from '../memory-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import {
@@ -173,12 +174,13 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
           <span className={m('is-l1')}>L1 原子</span>
         </div>
         <div className={m('memory-graph-search')}>
-          <input
+          <TextInput
             type="search"
+            className={m('memory-graph-search-field')}
             value={query}
             placeholder="搜索记忆、场景或人物…"
             aria-label="搜索记忆节点"
-            onChange={(e) => { setQuery(e.currentTarget.value); setMatchIdx(0) }}
+            onChange={(v) => { setQuery(v); setMatchIdx(0) }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); stepMatch() }
               else if (e.key === 'Escape') { setQuery(''); setMatchIdx(0) }

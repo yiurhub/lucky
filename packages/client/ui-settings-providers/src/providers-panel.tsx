@@ -226,11 +226,11 @@ export function ProvidersPanel(): React.JSX.Element {
           >
             <Icon name="refresh" size={12} />
           </Button>
+          <Button variant="secondary" onClick={() => { setShowAdd(true) }}>
+            <Icon name="plus" size={12} /> 手动添加
+          </Button>
           <Button variant="primary" onClick={() => { setCatalogOpen(true) }}>
             <Icon name="search" size={12} /> 浏览 catalog
-          </Button>
-          <Button variant="primary" onClick={() => { setShowAdd(true) }}>
-            <Icon name="plus" size={12} /> 手动添加
           </Button>
         </div>
       </header>

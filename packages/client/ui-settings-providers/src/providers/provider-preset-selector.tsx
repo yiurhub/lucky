@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
-import { Skeleton, useAdaptiveCount } from '@lucky/ui-primitives'
+import { Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import css from '../providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { providerPresets } from '@lucky/client-runtime/apis/providers.js'
@@ -64,7 +64,6 @@ export function ProviderPresetSelector({
   const [searchQuery, setSearchQuery] = useState('')
   const [sortMode, setSortMode] = useState<SortMode>('original')
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -101,7 +100,6 @@ export function ProviderPresetSelector({
         e.preventDefault()
         e.stopPropagation()
         setSearchOpen(true)
-        requestAnimationFrame(() => searchInputRef.current?.focus())
       }
     }
     globalThis.addEventListener('keydown', handle, true)
@@ -128,13 +126,12 @@ export function ProviderPresetSelector({
       <div className={sc('provider-preset-head')}>
         <span className={sc('provider-preset-label')}>预设供应商</span>
         {searchOpen ? (
-          <input
-            ref={searchInputRef}
+          <TextInput
             type="text"
             className={sc('provider-preset-search-input')}
             placeholder="搜索服务商…"
             value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.currentTarget.value) }}
+            onChange={setSearchQuery}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 setSearchQuery('')

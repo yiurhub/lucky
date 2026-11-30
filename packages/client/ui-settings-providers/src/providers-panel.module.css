@@ -219,16 +219,7 @@
 .provider-preset-search-input {
   flex: 0 1 200px;
   min-width: 0;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-primary);
-  font: 500 11px/1 var(--dsw-font-family);
-  outline: none;
 }
-.provider-preset-search-input:focus { border-color: var(--dsw-alias-state-business-primary); }
 .provider-preset-tool {
   display: inline-flex;
   align-items: center;
@@ -559,7 +550,7 @@
 /* Zero-height lazy boundary for the provider usage footer. */
 .cp-usage-sentinel { height: 1px; margin-top: -1px; }
 
-.providers-filter { width: 170px; }
+.providers-filter { width: 180px; }
 .providers-panel :global(.panel-page-head) { margin-bottom: 16px; }
 .providers-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
 .providers-panel :global(.skills-zone-eyebrow) {
