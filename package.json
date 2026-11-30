@@ -36,7 +36,9 @@
     "docs:dev": "npm --prefix docs run dev",
     "docs:preview": "npm --prefix docs run preview",
     "build:docs": "node scripts/build-docs.mjs",
-    "publish:npm": "pnpm build && pnpm -r --filter '!@lucky/ui-*' --filter '!@lucky/theme-sync' --filter '!@lucky/client-plugins-hmr' publish --access public --no-git-checks"
+    "publish:npm": "pnpm build && pnpm -r --filter '!@lucky/ui-*' --filter '!@lucky/theme-sync' --filter '!@lucky/client-plugins-hmr' publish --access public --no-git-checks",
+    "sync:dsh-input": "node scripts/sync-dsh-chat-input.mjs --write",
+    "check:dsh-input": "node scripts/sync-dsh-chat-input.mjs"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",
