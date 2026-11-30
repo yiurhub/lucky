@@ -19,6 +19,7 @@ import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/persona
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
 import { getSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { onFlyoutState } from '@lucky/client-runtime/events/flyout-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('flyout')
@@ -208,7 +209,7 @@ function TtsFlyout(): React.JSX.Element {
     // Pull the latest settings on mount; the action panel's
     // flyout:init payload (if any) is then layered on top.
     void refreshFromDisk()
-    const offInit = onShellEvent('flyout:init', (payload) => {
+    const offInit = onFlyoutState('tts', (payload) => {
       const s = payload as TtsInit | null
       if (!s) return
       // The pet's payload is the value source for this open — the rows can
@@ -391,7 +392,7 @@ function ModelsFlyout(): React.JSX.Element {
           setExpressions([])
         }
       })
-    const offInit = onShellEvent('flyout:init', (payload) => {
+    const offInit = onFlyoutState('models', (payload) => {
       void load((payload as ModelsInit | undefined)?.personaId)
     })
     return () => {

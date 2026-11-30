@@ -132,7 +132,7 @@ const api = {
     // Open a flyout window. The main process centers it on the pet
     // (live2d) window — no anchor coords needed. `state` is handed to
     // the flyout on ready (used by the TTS flyout to seed its values).
-    open: (opts: { kind: 'personas' | 'tts' | 'models'; state?: unknown }): Promise<boolean> =>
+    open: (opts: { kind: 'personas' | 'tts' | 'models' }): Promise<boolean> =>
       invoke<boolean>('flyout:open', opts),
     close: (): Promise<boolean> => invoke<boolean>('flyout:close'),
     // Tell the main process to fit the flyout window to its measured content.

@@ -67,7 +67,7 @@ export interface LuckyAPI {
     }
   }
   flyout: {
-    open(opts: { kind: 'personas' | 'tts' | 'models'; state?: unknown }): Promise<boolean>
+    open(opts: { kind: 'personas' | 'tts' | 'models' }): Promise<boolean>
     close(): Promise<boolean>
     resize(w: number, h: number): Promise<boolean>
   }

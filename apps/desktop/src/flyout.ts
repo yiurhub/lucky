@@ -46,7 +46,6 @@ export function isFlyoutOpen(): boolean {
 
 interface OpenOpts {
   kind: string
-  state?: unknown
 }
 
 export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): void {
@@ -108,8 +107,6 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
       if (win.isDestroyed()) return
       win.show()
       win.focus()
-      // Hand the TTS flyout its initial values (the pet's current state).
-      if (opts.state !== undefined) win.webContents.send('flyout:init', opts.state)
       // Dismiss when focus leaves the flyout. Attached after a short delay
       // so the initial focus handshake doesn't trip an instant close. The
       // pet and the flyout are BOTH always-on-top, so the OS can bounce

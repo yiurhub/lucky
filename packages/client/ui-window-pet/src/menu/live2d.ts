@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { activeStage } from '@lucky/live2d-stage/stage.js'
 import { shell } from '@lucky/client-runtime/host.js'
+import { flyoutState } from '@lucky/client-runtime/events/flyout-channel.js'
 
 export const name = 'pet-menu:live2d'
 
@@ -13,7 +14,10 @@ export function apply(ctx: Context): void {
     order: 30,
     label: '动作 / 表情',
     icon: 'sparkles',
-    run: (context) => { void shell?.flyout.open({ kind: 'models', state: { personaId: context.personaId } }) },
+    run: (context) => {
+      flyoutState('models', { personaId: context.personaId })
+      void shell?.flyout.open({ kind: 'models' })
+    },
   }))
   ctx.effect(() => ctx.petActions.register('live2d:expr-restore', {
     order: 31,
