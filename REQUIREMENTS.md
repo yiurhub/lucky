@@ -11,7 +11,8 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [x] Memory page: L1/L2/L3 tabs, neutral system-token graph, readable index, search, retry, L1 focus labels.
 - [x] About/Memory spacing, Personas tag row, TTS icon-only switch, Tools 2px grid, Sessions dead ribbon, Backend long-pill overflow.
 - [x] Skill toggle no scrollbar flash; persona Live2D preview fills below the window titlebar instead of covering it.
-- [x] Console side nav selected/hover is a 40×40 square tile (dsh shape), not a full-width rectangle.
+- [x] Console side nav: square 40×40 tile for hover/active; the profile row no longer paints a full-width selected capsule.
+- [ ] Tools page (Skills/MCP/Tools): plugin-manager-style install search, a separate installed-list search, spacing/layout polish.
 - [ ] Remaining page-by-page “younger” polish is not being invented without a concrete page/issue.
 
 ## 3. Performance
@@ -48,12 +49,14 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 9. Memory system
 - [x] L1/L2/L3 projection (`packages/memory/memory/src/layers.ts`) and `/api/v1/memory/search`.
 - [x] `memory_search` agent tool over L1 atoms/L2 scenes/L3 USER profile with traceable source/scene.
+- [ ] Memory page search should use `/api/v1/memory/search` (not only graph-node filtering).
 - [x] Memory page redesign, real layered graph, search, retry, animation, index.
 - [ ] LLM distill/consolidation (L1→L2→L3 promotion) is not implemented; current layers are derived from existing notes/knowledge/persona.
 - [ ] Memory page content search should call the same `/memory/search` API rather than only filtering graph nodes.
 
 ## 10. Gateway upgrade (same direction as memory)
 - [x] L1 logs / L2 instances / L3 service search API and page search box.
+- [ ] Tools source/install management: adapter choice is currently a hardcoded backend catalog; allow custom adapter/plugin-provided adapters instead of a closed select.
 - [ ] Gateway page still needs the same functional/visual audit (layout/spacing, search result drills, graph/flow, animation) if “same as memory” includes full page redesign.
 
 ## 11. Version / repository
