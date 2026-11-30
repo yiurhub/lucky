@@ -179,11 +179,6 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
     return true
   })
 
-  // No ask:close handler — the generic window:close(name='ask') in
-  // main/index.ts handles destruction, and the factory's 'closed'
-  // event handler already fires 'ask:closed' to the opener (releasing the
-  // input lock). One generic close path instead of two ask-specific
-  // IPCs that all do the same destroy().
 
 }
 
