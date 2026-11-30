@@ -399,7 +399,7 @@ async function directoryMtime(path: string): Promise<number> {
 
 let nativeSkillsCache: { at: number; rows: RegistrySkillRow[] } | null = null
 let nativeSkillsInflight: Promise<RegistrySkillRow[]> | null = null
-const NATIVE_SKILLS_TTL_MS = 30_000
+const NATIVE_SKILLS_TTL_MS = 5 * 60_000
 
 /** The dsh-native share of the shared catalog, cached briefly: the registry
  *  list walks every contribution's directory for its mtime, and the Skills
