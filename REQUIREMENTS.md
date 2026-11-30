@@ -1,0 +1,61 @@
+# Lucky requirements tracker
+
+Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
+
+## 1. Desktop shell / IPC
+- [x] Remove chat mirror IPC (`chat:forward-chunk`, `chat:mirror-chunk`, `feedMirrorEvent`).
+- [x] Move Live2D dispatch/model-info off shell IPC to `POST /api/v1/live2d/dispatch` + backend bus.
+- [~] Remaining shell relays are OS-window UI only: approval/ask popups, bubble overlay, flyout resize, tray/window controls, offline voice, global hotkeys. Business logic still needs an audit before calling this fully closed.
+
+## 2. Pages / visual
+- [x] Memory page: L1/L2/L3 tabs, neutral system-token graph, readable index, search, retry, L1 focus labels.
+- [x] About/Memory spacing, Personas tag row, TTS icon-only switch, Tools 2px grid, Sessions dead ribbon, Backend long-pill overflow.
+- [x] Skill toggle no scrollbar flash; persona Live2D preview fills below the window titlebar instead of covering it.
+- [x] Console side nav selected/hover is a 40×40 square tile (dsh shape), not a full-width rectangle.
+- [ ] Remaining page-by-page “younger” polish is not being invented without a concrete page/issue.
+
+## 3. Performance
+- [x] Sessions light list, active-first stats, bind warm, stats/views in-flight dedupe.
+- [x] Providers usage lazy-on-visibility with 2-concurrency cap; model list capped with expand.
+- [x] Memory large-graph layout no force first paint; Live2D core/PIXI preload + model memo/cache.
+- [x] Effort canvas pauses when hidden/backgrounded.
+
+## 4. Naming / comments / interfaces
+- [x] Generic names normalized (`__ModuleLoader__`, `ToolDecl`, `PluginModule`, `getPluginContext`, `ScopedLogger`, `McpMountFace`, update executor, etc.).
+- [ ] Continue removing invented names and stale comments when touching files; external seams follow dsh/Cordis names.
+- [x] Node engine policy follows dsh: `^24.22.3 || >=26.13.1`; bundled runtime 24.22.3.
+
+## 5. npm installation
+- [ ] `npm install -g lucky` / standalone npm package is not implemented. The package currently relies on the workspace dependency closure and a built `@lucky/web`.
+- [ ] Decide between publishing the full `@lucky/*` closure or producing a self-contained server bundle; then add release metadata/scripts and verify a clean install.
+
+## 6. Installers (Windows/macOS/Linux, dsh style)
+- [x] Windows remote/local page exists (`apps/desktop/scripts/installer.nsh`); remote requires `http(s)://`, writes `~/.lucky/remote.*`, deletes local backend/runtime after install, and preserves remote mode across updates.
+- [ ] Port dsh's native NSIS UI (theme/pages/assets/locales/window-frame) rather than the current basic NSIS page.
+- [ ] macOS DMG and Linux AppImage/deb need the dsh-style presentation and equivalent remote-shell choice.
+- [ ] Installer should not merely delete a full payload post-install: build/choose a shell-only payload.
+
+## 7. Cordis plugin shape
+- [x] Windows/pages are client plugins; built-in plugin roster is generated; installed plugins hot-load.
+- [~] Continue enforcing “everything is a plugin” when adding new surfaces; no parallel registries.
+
+## 8. Desktop as a shell + remote mode
+- [x] `remoteBaseUrl` in desktop settings; shell sets `apiBaseUrl` to it, loads every window from the remote origin, and skips spawning the local backend.
+- [x] Installer remote page requires a server address and stores it in `~/.lucky/remote.json` / `remote.mode`.
+- [ ] Home/plugin URL behavior in remote mode needs end-to-end verification (remote web origin, plugin manifests, docs, agents iframe).
+- [ ] Remote authentication/health failure UX not implemented.
+
+## 9. Memory system
+- [x] L1/L2/L3 projection (`packages/memory/memory/src/layers.ts`) and `/api/v1/memory/search`.
+- [x] `memory_search` agent tool over L1 atoms/L2 scenes/L3 USER profile with traceable source/scene.
+- [x] Memory page redesign, real layered graph, search, retry, animation, index.
+- [ ] LLM distill/consolidation (L1→L2→L3 promotion) is not implemented; current layers are derived from existing notes/knowledge/persona.
+- [ ] Memory page content search should call the same `/memory/search` API rather than only filtering graph nodes.
+
+## 10. Gateway upgrade (same direction as memory)
+- [x] L1 logs / L2 instances / L3 service search API and page search box.
+- [ ] Gateway page still needs the same functional/visual audit (layout/spacing, search result drills, graph/flow, animation) if “same as memory” includes full page redesign.
+
+## 11. Version / repository
+- [x] App packages bumped to `1.0.0`.
+- [x] Remote set to `https://github.com/yiurhub/lucky.git`; branch `master` pushed to origin.
