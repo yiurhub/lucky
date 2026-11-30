@@ -344,13 +344,15 @@ export async function list(): Promise<InstalledSkill[]> {
       if (s) collected.push(s)
     }
     const entries = await readdir(root.dir, { withFileTypes: true })
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue
+    // One directory per skill: read them together instead of paying a
+    // filesystem round-trip per skill in series.
+    const children = await Promise.all(entries.map(async (entry): Promise<InstalledSkill | null> => {
+      if (!entry.isDirectory()) return null
       const childMd = join(root.dir, entry.name, 'SKILL.md')
-      if (!(await pathExists(childMd))) continue
-      const s = await parseOne(join(root.dir, entry.name), childMd, root.origin, entry.name)
-      if (s) collected.push(s)
-    }
+      if (!(await pathExists(childMd))) return null
+      return parseOne(join(root.dir, entry.name), childMd, root.origin, entry.name)
+    }))
+    for (const child of children) if (child) collected.push(child)
   }
   const seen = new Map<string, InstalledSkill>()
   for (const s of collected) if (!seen.has(s.name)) seen.set(s.name, s)
@@ -398,21 +400,65 @@ async function directoryMtime(path: string): Promise<number> {
 }
 
 let nativeSkillsCache: { at: number; rows: RegistrySkillRow[] } | null = null
-let nativeSkillsInflight: Promise<RegistrySkillRow[]> | null = null
+let nativeSkillsInflight: Promise<RegistrySkillRow[] | null> | null = null
+let nativeSkillsDiskLoaded = false
 const NATIVE_SKILLS_TTL_MS = 5 * 60_000
+const NATIVE_SKILLS_FILE = join(getLuckyDir(), 'cache', 'skills-native.json')
+
+async function readNativeSkillsDisk(): Promise<RegistrySkillRow[] | null> {
+  try {
+    return JSON.parse(await readFile(NATIVE_SKILLS_FILE, 'utf-8')) as RegistrySkillRow[]
+  } catch {
+    return null
+  }
+}
+
+async function writeNativeSkillsDisk(rows: RegistrySkillRow[]): Promise<void> {
+  try {
+    await mkdir(dirname(NATIVE_SKILLS_FILE), { recursive: true })
+    await writeFile(NATIVE_SKILLS_FILE, JSON.stringify(rows), 'utf-8')
+  } catch (e) {
+    log.debug({ err: errorMessage(e) }, 'native skill cache write failed')
+  }
+}
 
 /** The dsh-native share of the shared catalog, cached briefly: the registry
  *  list walks every contribution's directory for its mtime, and the Skills
- *  panel re-reads on every unrelated skill event. */
+ *  panel re-reads on every unrelated skill event. A disk snapshot makes the
+ *  first open after a restart answer immediately while the live walk refreshes
+ *  in the background. */
 export async function registrySkills(): Promise<RegistrySkillRow[]> {
   if (nativeSkillsCache !== null && Date.now() - nativeSkillsCache.at < NATIVE_SKILLS_TTL_MS) {
     return nativeSkillsCache.rows
   }
-  if (nativeSkillsInflight !== null) return nativeSkillsInflight
+  // Stale-while-revalidate: a cached row set (memory or the disk snapshot)
+  // answers immediately; the registry walk refreshes behind it.
+  if (nativeSkillsCache !== null) {
+    void refreshNativeSkills()
+    return nativeSkillsCache.rows
+  }
+  if (!nativeSkillsDiskLoaded) {
+    nativeSkillsDiskLoaded = true
+    const disk = await readNativeSkillsDisk()
+    if (disk !== null && nativeSkillsCache === null) {
+      nativeSkillsCache = { at: 0, rows: disk }
+      void refreshNativeSkills()
+      return disk
+    }
+  }
+  return refreshNativeSkills()
+}
+
+async function refreshNativeSkills(): Promise<RegistrySkillRow[]> {
+  if (nativeSkillsInflight !== null) {
+    return (await nativeSkillsInflight) ?? nativeSkillsCache?.rows ?? []
+  }
   nativeSkillsInflight = loadRegistrySkills()
   try {
     const rows = await nativeSkillsInflight
+    if (rows === null) return nativeSkillsCache?.rows ?? []
     nativeSkillsCache = { at: Date.now(), rows }
+    if (rows.length > 0 || nativeSkillsDiskLoaded) void writeNativeSkillsDisk(rows)
     return rows
   } finally {
     nativeSkillsInflight = null
@@ -423,9 +469,9 @@ export async function registrySkills(): Promise<RegistrySkillRow[]> {
  *  entry whose body is NOT owned by the lucky-skill bridge — ~/.agents/skills,
  *  project dirs, bundled/runtime contributions. Lucky-owned entries are
  *  served from the local scan; the local store wins name collisions. */
-async function loadRegistrySkills(): Promise<RegistrySkillRow[]> {
+async function loadRegistrySkills(): Promise<RegistrySkillRow[] | null> {
   const view = await dshRegistry()
-  if (!view) return []
+  if (!view) return null
   try {
     const luckyNames = new Set((await list()).map(s => s.name))
     const listed = await view.reg.list(viewOptions(view))
@@ -452,7 +498,7 @@ async function loadRegistrySkills(): Promise<RegistrySkillRow[]> {
     )
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'registry skill list failed — lucky store only')
-    return []
+    return null
   } finally {
     await view.lease?.[Symbol.asyncDispose]?.()
   }
