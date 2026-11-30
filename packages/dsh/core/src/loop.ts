@@ -423,6 +423,9 @@ interface HubState {
   usage: FinishUsage
   /** Epoch ms the open step was appended on — the model call's start. */
   stepStartedAt?: number
+  /** Visible characters streamed for this turn; a settled message is the
+   *  fallback when a provider/agent path never emitted live deltas. */
+  contentChars: number
   subscribers: Set<(f: IResponseMessage) => void>
 }
 
@@ -433,7 +436,7 @@ const hubs = new Map<string, HubState>()
 function hubFor(sid: string): HubState {
   let h = hubs.get(sid)
   if (!h) {
-    h = { turnId: '', msgId: '', open: false, usage: {}, subscribers: new Set() }
+    h = { turnId: '', msgId: '', open: false, usage: {}, contentChars: 0, subscribers: new Set() }
     hubs.set(sid, h)
   }
   return h
@@ -598,6 +601,7 @@ export function installFirehose(ctx: Context): void {
         h.turnId = randomUUID()
         h.msgId = randomUUID()
         h.usage = {}
+        h.contentChars = 0
         hubPush(sid, { type: 'start', data: {}, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
         return
       }
@@ -670,9 +674,22 @@ export function installFirehose(ctx: Context): void {
         // walks, so nothing is accumulated to know it. A turn a chat platform
         // owns is the exception: that surface holds the conversation, so the
         // window streams it without voicing it.
+        const blocks = (d.message as { content?: ContentBlock[] } | undefined)?.content
+        const text = blocks ? textOfBlocks(blocks) : ''
+        // Some agent paths settle the message without live stream deltas. The
+        // durable text is still the turn's reply — push it once so a gateway
+        // chat never ends with an empty reply.
+        if (h.contentChars === 0 && text.trim()) {
+          hubPush(sid, {
+            type: 'content',
+            data: text,
+            msg_id: h.msgId,
+            turn_id: h.turnId,
+            conversation_id: sid,
+          })
+          h.contentChars = text.length
+        }
         if (!chatDriven.has(sid) && !platformOwnsTurn(ctx, sid)) {
-          const blocks = (d.message as { content?: ContentBlock[] } | undefined)?.content
-          const text = blocks ? textOfBlocks(blocks) : ''
           if (text.trim()) dispatch(EVENTS.TTS_SPEAK, { sessionId: sid, text })
         }
         const u = d.usage as Record<string, number | undefined> | undefined
@@ -739,6 +756,7 @@ export function installFirehose(ctx: Context): void {
         const data: ThinkingData = { content: chunk.text, status: 'thinking' }
         hubPush(sid, { type: 'thinking', data, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
       } else if (chunk.type === 'text-delta' && chunk.text) {
+        h.contentChars += chunk.text.length
         hubPush(sid, { type: 'content', data: chunk.text, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
       }
     },
