@@ -2,6 +2,7 @@ import { bubble } from './bubble-api'
 import { AskAnyRequestSchema } from '@lucky/contracts/ask-config.js'
 import { bus } from './event-bus'
 import { shell } from '../host.js'
+import { approvalRequest } from './approval-channel.js'
 import { askRequest } from './ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
@@ -146,19 +147,19 @@ function defaultHandler(event: string, payload: unknown): void {
       return
     }
     // dsh-user-approval shape; `args` is the legacy QueryEngine key.
-    void shell?.approval
-      .open({
-        toolName: typeof first.toolName === 'string' ? first.toolName : 'tool',
-        arguments: first.arguments ?? first.args,
-        callId: typeof first.callId === 'string' ? first.callId : undefined,
-        sandbox: typeof first.sandbox === 'string' ? first.sandbox : undefined,
-        preset: typeof first.preset === 'string' ? first.preset : undefined,
-        reason: typeof first.reason === 'string' ? first.reason : '',
-        diff: typeof first.diff === 'string' ? first.diff : undefined,
-      })
-      .catch((e: unknown) => {
-        log.warn({ err: e }, 'open failed')
-      })
+    const approval = {
+      toolName: typeof first.toolName === 'string' ? first.toolName : 'tool',
+      arguments: first.arguments ?? first.args,
+      callId: typeof first.callId === 'string' ? first.callId : undefined,
+      sandbox: typeof first.sandbox === 'string' ? first.sandbox : undefined,
+      preset: typeof first.preset === 'string' ? first.preset : undefined,
+      reason: typeof first.reason === 'string' ? first.reason : '',
+      diff: typeof first.diff === 'string' ? first.diff : undefined,
+    }
+    const approvalToken = approvalRequest(approval)
+    void shell?.approval.open(approvalToken).catch((e: unknown) => {
+      log.warn({ err: e }, 'open failed')
+    })
     return
   }
 }

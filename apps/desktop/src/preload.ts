@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Settings, SessionStats } from '@lucky/contracts/types.js'
 
 import { AGENTS_TITLEBAR_CHANNEL } from '@lucky/contracts/dsh-host.js'
-import type { ApprovalRequest, ApprovalReply } from '@lucky/contracts/approval-config.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
 
 export interface SystemInfo {
@@ -78,19 +77,11 @@ const api = {
     },
   },
   approval: {
-    // Opener (pet chat or agents panel) → main: open the approval OS
-    // window with the paused tool call. Main parks the request, opens the
-    // window, and forwards it via 'approval:request'. The wire shape is
-    // shared with main (Zod-validated on both sides).
-    open: (req: ApprovalRequest): Promise<boolean> => invoke<boolean>('approval:open', req),
-    // Approval window → main: user picked. Main forwards the verdict to
-    // the opener as 'approval:verdict' so each surface resumes its own
-    // turn its own way (the pet resumes over the chat stream).
-    reply: (verdict: ApprovalReply): Promise<boolean> => invoke<boolean>('approval:reply', verdict),
-    // Approval window → main: pull the current pending request. Used on
-    // mount to recover from the did-finish-load race (the 'approval:
-    // request' push fires before React registers the listener).
-    getPending: (): Promise<ApprovalRequest | null> => invoke<ApprovalRequest | null>('approval:getPending'),
+    // Opener → main: open the approval OS window for a channel token. The
+    // request and verdict themselves travel over the same-origin channel.
+    open: (token: string): Promise<boolean> => invoke<boolean>('approval:open', token),
+    bind: (): Promise<string | null> => invoke<string | null>('approval:bind'),
+    close: (): Promise<boolean> => invoke<boolean>('approval:close'),
     // Approval window → main: auto-size to content. Mirrors flyout:resize.
     resize: (width: number, height: number): Promise<boolean> => invoke<boolean>('approval:resize', width, height),
   },

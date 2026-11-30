@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from '@lucky/client-runtime/utils/error-c
 import { getErrorCopy } from '@lucky/client-runtime/utils/error-titles.js'
 import { AskAnyRequestSchema, type AskAnyRequest, type AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
+import { approvalRequest } from '@lucky/client-runtime/events/approval-channel.js'
 import { askRequest } from '@lucky/client-runtime/events/ask-channel.js'
 import { SPEECH_INTERRUPTED_NOTE, takeSpeechInterrupted } from '@lucky/client-runtime/tts/queue.js'
 import createLog from '@lucky/client-runtime/logging.js'
@@ -368,17 +369,17 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
               description?: string
             }
             | undefined
-          void shell?.approval
-            .open({
-              toolName: conf?.toolName ?? conf?.title ?? conf?.call_id ?? 'tool',
-              arguments: conf?.arguments ?? (conf?.description ? { description: conf.description } : undefined),
-              callId: conf?.callId ?? conf?.call_id,
-              sandbox: conf?.sandbox,
-              preset: conf?.preset,
-              reason: conf?.reason ?? conf?.description ?? '',
-              diff: conf?.diff,
-            })
-            .catch((e: unknown) => { log.warn({ err: e }, 'open failed') })
+          const approval = {
+            toolName: conf?.toolName ?? conf?.title ?? conf?.call_id ?? 'tool',
+            arguments: conf?.arguments ?? (conf?.description ? { description: conf.description } : undefined),
+            callId: conf?.callId ?? conf?.call_id,
+            sandbox: conf?.sandbox,
+            preset: conf?.preset,
+            reason: conf?.reason ?? conf?.description ?? '',
+            diff: conf?.diff,
+          }
+          const approvalToken = approvalRequest(approval)
+          void shell?.approval.open(approvalToken).catch((e: unknown) => { log.warn({ err: e }, 'open failed') })
           return
         }
 

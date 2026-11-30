@@ -33,6 +33,7 @@ import { useDragWindow } from '@lucky/ui-primitives'
 const ApprovalDiff = lazy(() => import('./approval-diff'))
 import { ApprovalRequestSchema, type ApprovalRequest, type ApprovalOption } from '@lucky/contracts/approval-config.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { approvalReply, onApprovalRequest } from '@lucky/client-runtime/events/approval-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('approval')
@@ -184,6 +185,7 @@ function ArgsView({ args }: { args: unknown }): React.JSX.Element | null {
 
 export function ApprovalWindow(): React.JSX.Element {
   const [req, setReq] = useState<ApprovalRequest | null>(null)
+  const [approvalToken, setApprovalToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Entrance animation: flipped once on mount. Main shows the window at
   // open (no hidden-until-fit), so the pop-in plays visibly on every
@@ -226,19 +228,16 @@ export function ApprovalWindow(): React.JSX.Element {
   }, [req])
 
   useEffect(() => {
-    let cancelled = false
-    void shell?.approval.getPending().then((p) => {
-      if (cancelled || !p) return
-      const parsed = ApprovalRequestSchema.safeParse(p)
-      if (!parsed.success) {
-        log.warn({ message: parsed.error.issues[0]?.message }, 'getPending invalid')
-        return
-      }
-      setReq(parsed.data)
-      settled.current = false
-      setBusy(false)
+    void shell?.approval.bind().then((bound) => { if (bound) setApprovalToken(bound) })
+    const offBind = onShellEvent('approval:bind', (next) => {
+      if (typeof next === 'string') setApprovalToken(next)
     })
-    const off = onShellEvent('approval:request', (payload) => {
+    return offBind
+  }, [])
+
+  useEffect(() => {
+    if (!approvalToken) return
+    const off = onApprovalRequest(approvalToken, (payload) => {
       const parsed = ApprovalRequestSchema.safeParse(payload)
       if (!parsed.success) {
         log.warn({ message: parsed.error.issues[0]?.message }, 'request invalid')
@@ -248,11 +247,9 @@ export function ApprovalWindow(): React.JSX.Element {
       settled.current = false
       setBusy(false)
     })
-    return () => {
-      cancelled = true
-      off()
-    }
-  }, [])
+    const offCancel = onShellEvent('approval:cancel', () => { decide('deny') })
+    return () => { off(); offCancel() }
+  }, [approvalToken])
 
   // Fit once per popup. One rAF after the content is laid out we measure the
   // widest code line + body height and resize exactly once. No observer, no
@@ -326,7 +323,8 @@ export function ApprovalWindow(): React.JSX.Element {
     if (option) reply.option = option
     shellRef.current?.classList.add('is-closing')
     window.setTimeout(() => {
-      void shell?.approval.reply(reply).catch((e: unknown) => { log.warn({ err: e }, 'reply IPC failed') })
+      if (approvalToken) approvalReply(approvalToken, reply)
+      void shell?.approval.close()
     }, EXIT_MS)
   }
 

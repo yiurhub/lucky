@@ -10,28 +10,19 @@
 //     surface resumes its own turn its own way. ask hard-codes the pet;
 //     approval can't, so the opener's webContents is captured from the
 //     `approval:open` IPC sender.
-//   - Settled-once delivery: the window calls `approval:reply` on any close
-//     (pick OR dismiss), but the OS can also kill the window out of band.
-//     `deliverVerdict` sets a `delivered` flag on the first verdict, so a
-//     reply + the closed handler can't double-resume the agent.
-//   - pendingReq buffer + `approval:getPending` so the renderer recovers
-//     from the did-finish-load race (the IPC push fires before React mounts).
+//   - The request and verdict travel over the same-origin `lucky:approval`
+//     channel, keyed by a per-open token; main carries only window lifecycle.
+//     `approval:opened` / `approval:closed` keep the opener's input lock in sync.
 //
 // State lifecycle:
-//   - opener calls `approval:open` with { toolName, arguments, sandbox, preset, reason }
-//   - main opens (or reuses) the window, parks the request, forwards it via
-//     `approval:request`; `approval:opened` tells the opener to lock input
-//   - the window shows the call; user picks → `approval:reply`
-//   - main forwards the verdict to the opener as `approval:verdict`,
-//     `approval:closed` releases the input lock, window closes
+//   - opener publishes {token, request} on the channel, then calls
+//     `approval:open(token)`
+//   - main opens/reuses the window and binds the token to it
+//   - the window resolves the request from the channel; the verdict goes back
+//     on the same token
+//   - main hides the window and releases the input lock
 import { ipcMain, screen, type WebContents } from 'electron'
-import {
-  APPROVAL_DEFAULTS,
-  ApprovalReplySchema,
-  ApprovalRequestSchema,
-  type ApprovalReply,
-  type ApprovalRequest,
-} from '@lucky/contracts/approval-config.js'
+import { APPROVAL_DEFAULTS } from '@lucky/contracts/approval-config.js'
 import { buildStandardWindow, getWindow, openWindow, registerWindow, type WindowFactory } from './window-registry.js'
 import { scope } from './log.js'
 
@@ -40,16 +31,15 @@ import { scope } from './log.js'
 const log = scope('approval')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
-let pendingReq: ApprovalRequest | null = null
 // Verdict-delivered guard, decoupled from `pendingReq`: the renderer drains
 // `pendingReq` on mount (getPending, a did-finish-load race recovery), so
 // guarding delivery on it would drop the real verdict the moment the window
 // mounted. `delivered` tracks only the verdict lifecycle; reset per open.
-let delivered = false
 // Captured from the `approval:open` sender — the window whose turn is paused.
 // The approval window itself has a different webContents, so replies (which
 // come from the approval window) never overwrite this.
 let opener: WebContents | null = null
+let currentToken: string | null = null
 
 function approvalWindow() {
   return getWindow('approval')
@@ -68,13 +58,6 @@ function closeApproval(): void {
 /** Forward a verdict to the opener exactly once. The `delivered` flag (not
  *  `pendingReq`) makes the (reply → closed) sequence idempotent: the OS
  *  killing the window after a reply can't trigger a second resume. */
-function deliverVerdict(verdict: ApprovalReply): void {
-  if (delivered) return
-  delivered = true
-  if (opener && !opener.isDestroyed()) {
-    opener.send('approval:verdict', verdict)
-  }
-}
 
 export function registerApprovalIpc(): void {
   // Factory: standard chrome + load behaviour; the only approval-specific
@@ -85,7 +68,7 @@ export function registerApprovalIpc(): void {
     win.on('closed', () => {
       // Reject anything still pending so a window killed out of band (Esc,
       // X, OS force-quit) never leaves the agent hanging.
-      deliverVerdict({ behavior: 'deny' })
+      if (!win.isDestroyed()) win.webContents.send('approval:cancel')
       if (opener && !opener.isDestroyed()) {
         opener.send('approval:closed', { id: 'current' })
       }
@@ -94,19 +77,12 @@ export function registerApprovalIpc(): void {
   }
   registerWindow('approval', factory)
 
-  h('approval:open', (e, payload: unknown) => {
-    const parsed = ApprovalRequestSchema.safeParse(payload)
-    if (!parsed.success) {
-      throw new Error(`approval:open invalid: ${parsed.error.issues[0]?.message ?? 'bad shape'}`)
-    }
-    // Capture the opener BEFORE opening the window — openWindow creates a
-    // separate webContents for the approval window, and replies arrive from
-    // that one, so this must be set from the opening window's sender.
+  h('approval:open', (e, token: unknown) => {
+    // Capture the opener BEFORE opening the window; the approval window is a
+    // separate webContents and the verdict travels over the token channel.
     opener = e.sender
-    const req = parsed.data
-    pendingReq = req
-    delivered = false
-    log.info(`open: ${req.toolName}${req.preset ? ` (${req.sandbox ?? '-'} × ${req.preset})` : ''}`)
+    currentToken = typeof token === 'string' ? token : null
+    log.info(`open: opener=${opener.id}`)
 
     // The window opens at the ask geometry immediately (ready-to-show
     // reveals it); the renderer's fit later grows it for tall content.
@@ -119,37 +95,18 @@ export function registerApprovalIpc(): void {
     // A reused, still-open window just refocuses.
     if (win.isVisible()) win.focus()
 
-    const send = (): void => {
-      if (win.isDestroyed()) return
-      win.webContents.send('approval:request', req)
-    }
+    const send = (): void => { if (!win.isDestroyed()) win.webContents.send('approval:bind', currentToken) }
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
     else send()
     return true
   })
 
-  h('approval:reply', (_e, payload: unknown) => {
-    const parsed = ApprovalReplySchema.safeParse(payload)
-    if (!parsed.success) {
-      throw new Error(`approval:reply invalid: ${parsed.error.issues[0]?.message ?? 'bad shape'}`)
-    }
-    deliverVerdict(parsed.data)
-    // Release the opener's input lock. The prewarmed window hides (not
-    // closes) on reply, so the factory's `closed` handler — which would
-    // otherwise send this — never fires; emit it explicitly here.
+  h('approval:bind', () => currentToken)
+  h('approval:close', () => {
     if (opener && !opener.isDestroyed()) opener.send('approval:closed', { id: 'current' })
-    // Defer hide so the IPC verdict reaches the opener before the window
-    // is hidden.
     setImmediate(() => { closeApproval() })
+    currentToken = null
     return true
-  })
-
-  // Pull + clear the pending request. The approval renderer calls this on
-  // mount to recover from the did-finish-load race.
-  h('approval:getPending', () => {
-    const req = pendingReq
-    pendingReq = null
-    return req
   })
 
   // Renderer-driven auto-size (mirrors flyout:resize): the approval window

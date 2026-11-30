@@ -7,7 +7,6 @@
 import type {
   Settings,
 } from './types.js'
-import type { ApprovalRequest, ApprovalReply } from './approval-config.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from './update.js'
 import type { AskReply } from './ask-config.js'
 import type {
@@ -38,9 +37,9 @@ export interface LuckyAPI {
     openSession(sessionId: string): Promise<boolean>
   }
   approval: {
-    open(req: ApprovalRequest): Promise<boolean>
-    reply(verdict: ApprovalReply): Promise<boolean>
-    getPending(): Promise<ApprovalRequest | null>
+    open(token: string): Promise<boolean>
+    bind(): Promise<string | null>
+    close(): Promise<boolean>
     resize(width: number, height: number): Promise<boolean>
   }
   window: {

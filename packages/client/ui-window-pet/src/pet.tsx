@@ -9,6 +9,7 @@ import { getSessionId } from '@lucky/client-runtime/apis/base.js'
 import { getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
 import { connectEvents } from '@lucky/client-runtime/apis/index.js'
+import { onApprovalReply as subscribeApprovalReply } from '@lucky/client-runtime/events/approval-channel.js'
 import { onAskReply as subscribeAskReply } from '@lucky/client-runtime/events/ask-channel.js'
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
@@ -392,7 +393,7 @@ export default function App(): React.JSX.Element {
       }
       // Only resume the pet's own session when the pet's SSE stream was the
       // one that was interrupted. Without this guard the pet window would
-      // fire for every approval:verdict broadcast (the agents-panel's OS
+      // fire for every approval channel reply (the agents-panel's OS
       // approval window, ask replies, etc.), racing the real owner and
       // popping the parked turn from the suspended map so the rightful
       // consumer gets a stale-resume error and the session goes dead.
@@ -403,7 +404,7 @@ export default function App(): React.JSX.Element {
       // section (lucky-persona), never the user message.
       await sendMessage({ message: '', resume })
     }
-    const offVerdict = onShellEvent('approval:verdict', (payload) => { void onVerdict(payload) })
+    const offVerdict = subscribeApprovalReply((_token, payload) => { void onVerdict(payload) })
     return () => {
       offOpened()
       offClosed()
