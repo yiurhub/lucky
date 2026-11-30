@@ -268,10 +268,13 @@ async function bootDshRuntime(): Promise<void> {
   // set is the slow part, and every window's startup no longer waits for it
   // (the active id has its own cheap route).
   void (async () => {
-    const [{ listSessions, getActiveSessionId }, { computeSessionStats, sessionViews }] = await Promise.all([
+    const [{ listSessions, listSessionsLight, getActiveSessionId }, { computeSessionStats, sessionViews }] = await Promise.all([
       import('@lucky/session'),
       import('@lucky/session/stats.js'),
     ])
+    // The light list is what the Sessions page asks for; warm its header fold
+    // before the heavier stats/views warm-up below.
+    await listSessionsLight().catch(() => undefined)
     // The active row is what a window paints first; warm it before the rest.
     const active = getActiveSessionId()
     if (active !== null) {
