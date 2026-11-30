@@ -469,7 +469,7 @@ export async function registrySkills(): Promise<RegistrySkillRow[]> {
   if (!nativeSkillsDiskLoaded) {
     nativeSkillsDiskLoaded = true
     const disk = await readNativeSkillsDisk()
-    if (disk !== null && nativeSkillsCache === null) {
+    if (disk !== null) {
       nativeSkillsCache = { at: 0, rows: disk }
       void refreshNativeSkills()
       return disk
