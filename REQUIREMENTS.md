@@ -33,8 +33,8 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 
 ## 6. Installers (Windows/macOS/Linux, dsh style)
 - [x] Windows remote/local page exists (`apps/desktop/scripts/installer.nsh`); remote requires `http(s)://`, writes `~/.lucky/remote.*`, deletes local backend/runtime after install, and preserves remote mode across updates.
-- [ ] Port dsh's native NSIS UI (theme/pages/assets/locales/window-frame) rather than the current basic NSIS page.
-- [ ] macOS DMG and Linux AppImage/deb need the dsh-style presentation and equivalent remote-shell choice.
+- [x] Port dsh's native NSIS UI (theme/pages/assets/locales/window-frame) and keep the remote/local install choice; Lucky brand assets replace the dsh mark.
+- [ ] macOS DMG and Linux AppImage/deb still need the dsh-style presentation and equivalent remote-shell choice.
 - [ ] Installer should not merely delete a full payload post-install: build/choose a shell-only payload.
 
 ## 7. Cordis plugin shape
