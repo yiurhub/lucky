@@ -252,6 +252,9 @@ function hold<T>(
     }
     const timer = setTimeout(() => {
       log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — rejecting')
+      void getAdapter(instanceId)
+        ?.send(chatId, '⌛ 这个问题超时未回复，已放弃本次等待。')
+        .catch(() => undefined)
       finish({ delivered: true, timedOut: true })
     }, timeoutMs)
     timer.unref()
