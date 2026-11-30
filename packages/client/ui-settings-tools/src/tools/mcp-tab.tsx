@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, Button, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, Modal } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import css from '../tools-panel.module.css'
@@ -116,7 +116,7 @@ export function McpTab(): React.JSX.Element {
   // True while HubSearch is showing registry hit rows — the SERVERS list
   // below steps aside so the results replace it, and returns once the
   // query is cleared.
-  const [searchActive, setSearchActive] = useState(false)
+  const [installOpen, setInstallOpen] = useState(false)
   const [filter, setFilter] = useState('')
   const deferredFilter = useDeferredValue(filter)
   const firstLoad = servers === null
@@ -398,23 +398,16 @@ export function McpTab(): React.JSX.Element {
           <Button variant="ghost" onClick={() => void fetchFresh()} disabled={refreshing}>
             <Icon name="reset" size={12} /> 刷新
           </Button>
+          <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
+            <Icon name="plus" size={12} /> 安装
+          </Button>
           <Button variant="primary" onClick={() => { setMode({ kind: 'add' }) }}>
             <Icon name="plus" size={12} /> 手动添加
           </Button>
         </div>
       </header>
 
-      <HubSearch
-        kind="mcp"
-        installedKeys={installedKeys}
-        onInstalled={(key) => {
-          void reloadUntilFound(key)
-        }}
-        onActiveChange={setSearchActive}
-        placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
-      />
-
-      <div className="skills-installed" hidden={searchActive}>
+      <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">SERVERS</span>
           <input
@@ -487,6 +480,25 @@ export function McpTab(): React.JSX.Element {
         )}
       </div>
 
+      <Modal
+        open={installOpen}
+        title="安装 MCP Server"
+        size="md"
+        shellClassName={m('install-modal')}
+        hideConfirm
+        onClose={() => { setInstallOpen(false) }}
+        onConfirm={() => { setInstallOpen(false) }}
+      >
+        <HubSearch
+          kind="mcp"
+          installedKeys={installedKeys}
+          onInstalled={(key) => {
+            void reloadUntilFound(key)
+            setInstallOpen(false)
+          }}
+          placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
+        />
+      </Modal>
       <McpAddModal
         open={mode.kind !== 'closed'}
         editing={mode.kind === 'amend' || mode.kind === 'inspect' ? mode.payload : null}

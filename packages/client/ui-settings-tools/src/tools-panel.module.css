@@ -1013,3 +1013,5 @@ aside.manifest-aside {
   outline: none;
 }
 .skills-filter:focus { border-color: var(--dsw-alias-state-business-primary); background: var(--dsw-alias-bg-layer-1); }
+
+.install-modal { width: min(620px, calc(100vw - 32px)); max-height: min(820px, calc(100vh - 32px)); }

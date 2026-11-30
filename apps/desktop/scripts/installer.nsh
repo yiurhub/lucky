@@ -2,7 +2,6 @@
 ; staged, then a remote install deletes the backend/runtime trees so only the
 ; desktop shell remains; the shell loads the configured Lucky web origin.
 !include "MUI2.nsh"
-!include "common.nsh"
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"

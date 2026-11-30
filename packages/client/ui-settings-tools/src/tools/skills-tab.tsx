@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
+import { Button, EmptyState, AdaptiveGridSkeleton, Modal } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listSkills, toggleSkill, uninstallSkill } from '@lucky/client-runtime/apis/skills.js'
@@ -43,7 +43,7 @@ export function SkillsTab(): React.JSX.Element {
   // True while HubSearch is showing hit rows / the direct-install card —
   // the INSTALLED list below steps aside so the results replace it, and
   // returns once the query is cleared.
-  const [searchActive, setSearchActive] = useState(false)
+  const [installOpen, setInstallOpen] = useState(false)
   const [filter, setFilter] = useState('')
   const deferredFilter = useDeferredValue(filter)
 
@@ -180,25 +180,19 @@ export function SkillsTab(): React.JSX.Element {
           <h3>Skills</h3>
           <span className="panel-page-sub">搜索 hub · 一键安装 · 也支持多来源（齿轮里开关/添加）</span>
         </div>
-        <span className={m('skills-stat')}>
-          <span className={m('skills-stat-dot')} aria-hidden />
-          <span className={m('skills-stat-num')}>{(skills ?? []).length}</span>
-          <span className={m('skills-stat-label')}>installed</span>
-        </span>
+        <div className="panel-page-actions">
+          <span className={m('skills-stat')}>
+            <span className={m('skills-stat-dot')} aria-hidden />
+            <span className={m('skills-stat-num')}>{(skills ?? []).length}</span>
+            <span className={m('skills-stat-label')}>installed</span>
+          </span>
+          <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
+            <Icon name="plus" size={12} /> 安装
+          </Button>
+        </div>
       </header>
 
-      <HubSearch
-        kind="skill"
-        installedKeys={installedKeys}
-        onInstalled={(key) => {
-          void reloadUntilFound(key)
-        }}
-        onActiveChange={setSearchActive}
-        placeholder="搜索 hub — pdf, code review, github, sql   |   或直接粘贴 owner/repo/skill"
-        prompts={SKILL_PROMPTS}
-      />
-
-      <div className="skills-installed" hidden={searchActive}>
+      <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">INSTALLED</span>
           <input
@@ -256,6 +250,26 @@ export function SkillsTab(): React.JSX.Element {
           </div>
         )}
       </div>
+      <Modal
+        open={installOpen}
+        title="安装 Skill"
+        size="md"
+        shellClassName={m('install-modal')}
+        hideConfirm
+        onClose={() => { setInstallOpen(false) }}
+        onConfirm={() => { setInstallOpen(false) }}
+      >
+        <HubSearch
+          kind="skill"
+          installedKeys={installedKeys}
+          onInstalled={(key) => {
+            void reloadUntilFound(key)
+            setInstallOpen(false)
+          }}
+          placeholder="搜索 hub — pdf, code review, github, sql   |   或直接粘贴 owner/repo/skill"
+          prompts={SKILL_PROMPTS}
+        />
+      </Modal>
       <SkillDetailModal name={detailName} onClose={() => { setDetailName(null) }} />
     </section>
   )
