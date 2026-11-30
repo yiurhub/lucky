@@ -10,7 +10,7 @@ import * as skill from '@lucky/skill'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import * as registry from '@lucky/registry'
 import type { SkillBundle } from '@lucky/skill/sources/types.js'
-import { cachedByMtimes, invalidate } from '@lucky/bootstrap/cache.js'
+import { cachedByMtimes, cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 import { dispatch, EVENTS } from '@lucky/events'
 
@@ -22,19 +22,21 @@ app.get('/', async (c) => {
   // Lucky rows cache on the skills dir; the dsh-native registry rows merge
   // live (the registry keeps its own catalog cache, and its mtimes are
   // invisible to the lucky-dir cache keys).
-  const lucky = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () => {
-    // The skill's own frontmatter carries the invocation policy — dsh's
-    // `disable-model-invocation` key — so both flags mirror it, and a skill
-    // toggled here reads the same in dsh's own surfaces.
-    return (await skill.list()).map(s => ({
-      ...s,
-      invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
-      provider: 'lucky',
-      managed: true as const,
-    }))
+  const body = await cachedJsonString('skills:all', [skill.USER_SKILLS_DIR], async () => {
+    const lucky = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () => {
+      // The skill's own frontmatter carries the invocation policy — dsh's
+      // `disable-model-invocation` key — so both flags mirror it, and a skill
+      // toggled here reads the same in dsh's own surfaces.
+      return (await skill.list()).map(s => ({
+        ...s,
+        invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
+        provider: 'lucky',
+        managed: true as const,
+      }))
+    })
+    return { skills: [...lucky, ...(await skill.registrySkills())] }
   })
-  const native = await skill.registrySkills()
-  return c.json({ skills: [...lucky, ...native] })
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
 /** Local search across installed skills. The hub has its own /search
@@ -280,6 +282,7 @@ app.post('/:name/toggle', async (c) => {
   // pre-toggle state and flip the card back under the user.
   await skill.setDisabled(name, parsed.data.enabled)
   invalidate('skills:list')
+  invalidate('skills:all')
   log.info({ name, enabled: parsed.data.enabled }, 'skill toggled')
   dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled })
   return c.json({ ok: true })
