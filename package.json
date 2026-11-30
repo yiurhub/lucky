@@ -35,7 +35,8 @@
     "build:web": "pnpm --filter @lucky/web build",
     "docs:dev": "npm --prefix docs run dev",
     "docs:preview": "npm --prefix docs run preview",
-    "build:docs": "node scripts/build-docs.mjs"
+    "build:docs": "node scripts/build-docs.mjs",
+    "publish:npm": "pnpm build && pnpm -r --filter '!@lucky/ui-*' --filter '!@lucky/theme-sync' --filter '!@lucky/client-plugins-hmr' publish --access public --no-git-checks"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^5.10.0",
