@@ -425,6 +425,7 @@ export async function initGateway(): Promise<void> {
   stopping = false
   await registerBundledPlatforms()
   const cfg = await loadGatewayConfig()
+  sessionInstances.clear()
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
     if (!pcfg) continue
     if (pcfg.sessionId) sessionInstances.set(pcfg.sessionId, id)
@@ -464,6 +465,7 @@ export async function shutdownGateway(): Promise<void> {
   await Promise.allSettled([...adapters.values()].map(a => a.disconnect()))
   adapters.clear()
   status.clear()
+  sessionInstances.clear()
   log.info('gateway stopped')
 }
 
