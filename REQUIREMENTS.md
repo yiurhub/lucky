@@ -10,7 +10,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 2. Pages / visual
 - [x] Memory page: L1/L2/L3 tabs, neutral system-token graph, readable index, search, retry, L1 focus labels.
 - [x] About/Memory spacing, Personas tag row, TTS icon-only switch, Tools 2px grid, Sessions dead ribbon, Backend long-pill overflow.
-- [x] Skill toggle no scrollbar flash; persona Live2D preview fills below the window titlebar instead of covering it.
+- [x] Skill toggle no scrollbar flash; persona Live2D preview fills below the window titlebar; the persona hero clamps a long prompt behind one expand action; the stage loads the persona-bound `live2d_model` instead of the persona id.
 - [x] Console side nav: square 40×40 tile for hover/active; the profile row no longer paints a full-width selected capsule.
 - [x] Tools page (Skills/MCP/Tools): plugin-manager-style install search, a separate installed-list search, tab/icon spacing, header action order.
 - [x] Effort control: dsh-style segmented stops with animejs selection pop + label transition; the per-pixel field is gone.
@@ -56,7 +56,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 
 ## 10. Gateway upgrade (same direction as memory)
 - [x] L1 logs / L2 instances / L3 service search API and page search box.
-- [x] Tools source/install management: the adapter list is the backend's live catalog (plugin-registered adapters included), a custom adapter ID field is available, and unknown adapters fail loud instead of falling back to skills.sh.
+- [x] Tools source/install management: one source list with row-level BUILTIN/CUSTOM tags and the add action in the list header; the adapter list is the backend's live catalog (plugin-registered adapters included), a custom adapter ID field is available, and unknown adapters fail loud instead of falling back to skills.sh.
 - [~] Gateway/config/permissions/about headers share the 16px head rhythm, actions stay on the title row, refresh buttons are icon-only ghost; gateway tabs keep their original switch.
 
 ## 11. Version / repository
