@@ -25,7 +25,8 @@ import {
   type AskReply,
   type AskUserQuestionAnswerItem,
 } from '@lucky/contracts/ask-config.js'
-import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { shell } from '@lucky/client-runtime/host.js'
+import { onAskRequest } from '@lucky/client-runtime/events/ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('ask')
@@ -330,27 +331,8 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
   // case. Drop it with a console warn (same shape main uses) and keep the
   // window on the awaiting-question placeholder.
   useEffect(() => {
-    let cancelled = false
-    void shell?.ask.getPending().then((p) => {
-      if (cancelled) return
-      if (!p) {
-        log.debug('getPending returned null')
-        return
-      }
-      const parsed = AskAnyRequestSchema.safeParse(p)
-      if (!parsed.success) {
-        log.warn({ issues: parsed.error.issues, payload: p }, 'getPending invalid')
-        return
-      }
-      log.debug({ req: parsed.data }, 'getPending ok')
-      setReq(parsed.data)
-      setBusy(false)
-      setNow(new Date())
-      settled.current = false
-      setReqId(n => n + 1)
-    })
-    const off = onShellEvent('ask:request', (payload) => {
-      log.debug({ payload }, 'event received')
+    const off = onAskRequest((payload) => {
+      log.debug({ payload }, 'request received')
       const parsed = AskAnyRequestSchema.safeParse(payload)
       if (!parsed.success) {
         log.warn({ issues: parsed.error.issues, payload }, 'request invalid')
@@ -362,10 +344,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
       settled.current = false
       setReqId(n => n + 1)
     })
-    return () => {
-      cancelled = true
-      off()
-    }
+    return off
   }, [])
 
   useEffect(() => {

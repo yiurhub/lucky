@@ -109,9 +109,8 @@ export interface LuckyAPI {
     }
   }
   ask: {
-    open(req: AskAnyRequest): Promise<boolean>
+    open(): Promise<boolean>
     reply(choice: AskReply): Promise<boolean>
-    getPending(): Promise<AskAnyRequest | null>
   }
   updates: {
     status(): Promise<DesktopUpdateState>

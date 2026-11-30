@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Settings, SessionStats } from '@lucky/contracts/types.js'
-import type { AskAnyRequest, AskReply } from '@lucky/contracts/ask-config.js'
+import type { AskReply } from '@lucky/contracts/ask-config.js'
 import { AGENTS_TITLEBAR_CHANNEL } from '@lucky/contracts/dsh-host.js'
 import type { ApprovalRequest, ApprovalReply } from '@lucky/contracts/approval-config.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
@@ -192,7 +192,7 @@ const api = {
     // forwards the request via the 'ask:request' event. CC AskUserQuestion
     // parity: the wire shape is `{ questions: [{question, header,
     // options: [{label, description?, preview?}], multiSelect?}] }`.
-    open: (req: AskAnyRequest): Promise<boolean> => invoke<boolean>('ask:open', req),
+    open: (): Promise<boolean> => invoke<boolean>('ask:open'),
     // Ask window → main: user picked options. Main forwards to the
     // opener as 'ask:reply' so the renderer's chat handler can resume
     // the agent through the normal chat pipeline (which drives bubbles
@@ -200,12 +200,6 @@ const api = {
     // multi-select labels comma-joined to match the tool's
     // flatten-into-string contract.
     reply: (choice: AskReply): Promise<boolean> => invoke<boolean>('ask:reply', choice),
-    // Ask window → main: pull the current pending request. Used on
-    // mount to recover from the did-finish-load race (the IPC push
-    // `ask:request` fires before React registers the listener, so the
-    // first event on a fresh window is lost without this). Clears the
-    // pending slot on read so a stale question can't survive a reply.
-    getPending: (): Promise<AskAnyRequest | null> => invoke<AskAnyRequest | null>('ask:getPending'),
   },
   updates: {
     status: (): Promise<DesktopUpdateState> => invoke<DesktopUpdateState>('updates:status'),

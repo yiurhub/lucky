@@ -2,6 +2,7 @@ import { bubble } from './bubble-api'
 import { AskAnyRequestSchema } from '@lucky/contracts/ask-config.js'
 import { bus } from './event-bus'
 import { shell } from '../host.js'
+import { askRequest } from './ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
 
@@ -138,7 +139,8 @@ function defaultHandler(event: string, payload: unknown): void {
         return
       }
       const body = JSON.parse(JSON.stringify(parsed.data)) as AskAnyRequest
-      void shell?.ask.open(body).catch((e: unknown) => {
+      askRequest(body)
+      void shell?.ask.open().catch((e: unknown) => {
         log.warn({ err: e }, 'ask open failed')
       })
       return

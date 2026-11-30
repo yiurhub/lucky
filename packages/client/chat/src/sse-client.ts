@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from '@lucky/client-runtime/utils/error-c
 import { getErrorCopy } from '@lucky/client-runtime/utils/error-titles.js'
 import { AskAnyRequestSchema, type AskAnyRequest, type AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
+import { askRequest } from '@lucky/client-runtime/events/ask-channel.js'
 import { SPEECH_INTERRUPTED_NOTE, takeSpeechInterrupted } from '@lucky/client-runtime/tts/queue.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
@@ -41,7 +42,8 @@ export function wasLastStreamInterrupted(): boolean {
 function openAsk(req: AskAnyRequest): void {
   log.debug({ req }, 'open')
   const safe = JSON.parse(JSON.stringify(req)) as AskAnyRequest
-  if (shell !== null) void shell.ask.open(safe)
+  askRequest(safe)
+  if (shell !== null) void shell.ask.open()
 }
 
 /** Optional callback fired after the SSE stream terminates with the

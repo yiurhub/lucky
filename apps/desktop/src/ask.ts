@@ -25,7 +25,7 @@
 // lives in `@lucky/contracts/ask-config`; this module imports the Zod schemas for IPC
 // validation.
 import { BrowserWindow, ipcMain, screen } from 'electron'
-import { AskAnyRequestSchema, AskReplySchema, type AskAnyRequest } from '@lucky/contracts/ask-config.js'
+import { AskReplySchema } from '@lucky/contracts/ask-config.js'
 import { buildStandardWindow, getWindow, openWindow, registerWindow, type WindowFactory } from './window-registry.js'
 import { WINDOW_PRESETS } from './window-options.js'
 import { scope } from './log.js'
@@ -35,7 +35,6 @@ import { scope } from './log.js'
 const log = scope('ask')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
-let pendingReq: AskAnyRequest | null = null
 let petWindowGetter: (() => BrowserWindow | null) | null = null
 // Reply-delivered guard for the dismiss path. hideOnClose intercepts a
 // user close (Alt+F4, taskbar) into hide(), so `closed` - and the
@@ -135,25 +134,13 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
   // ask:open needs the IPC sender so we can route the verdict back to the
   // right window — the `h` helper discards `event`, so this handler is
   // registered with `ipcMain.handle` directly.
-  ipcMain.handle('ask:open', (event, payload: unknown) => {
-    // Zod validates the wire shape — dsh-user-questions parity:
-    // `questions: [{id?, question, detail?, header?, options?, multiSelect?}]`.
-    // Throws on bad input.
-    const parsed = AskAnyRequestSchema.safeParse(payload)
-    if (!parsed.success) {
-      const msg = `ask:open invalid: ${parsed.error.issues[0]?.message ?? 'bad shape'}`
-      log.error(msg)
-      throw new Error(msg)
-    }
-    const req = parsed.data
-    pendingReq = req
+  ipcMain.handle('ask:open', (event) => {
     replied = false
     // Capture the opener for ask:reply / ask:closed routing. The pet is the
     // default fallback if the sender can't be resolved to a live window.
     const senderWin = BrowserWindow.fromWebContents(event.sender)
     currentOpener = senderWin ?? petWindowGetter?.() ?? null
-    const optCount = req.questions.reduce((n, q) => n + (q.options?.length ?? 0), 0)
-    log.info(`open: ${req.questions.length} q, ${optCount} options, opener=${currentOpener?.id ?? 'none'}`)
+    log.info(`open: opener=${currentOpener?.id ?? 'none'}`)
 
     // Notify the opener so it can flip askPending BEFORE the window shows
     // (a racing double-click must not sneak a new message in). Pet path uses
@@ -176,18 +163,6 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
     if (!win.isVisible()) win.show()
     win.focus()
 
-    // Forward the request once the renderer is ready. For a fresh
-    // window we wait for did-finish-load; for a reused one the
-    // renderer is already mounted.
-    const send = (): void => {
-      if (win.isDestroyed()) return
-      win.webContents.send('ask:request', req)
-    }
-    if (win.webContents.isLoading()) {
-      win.webContents.once('did-finish-load', send)
-    } else {
-      send()
-    }
     return true
   })
 
@@ -223,15 +198,6 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
   // input lock). One generic close path instead of two ask-specific
   // IPCs that all do the same destroy().
 
-  // Pull the most recent pending request and clear it. The ask renderer
-  // calls this on mount to recover from the did-finish-load race (the
-  // IPC `send` fires before React registers the listener, so a push-only
-  // design loses the first event on every fresh window).
-  h('ask:getPending', () => {
-    const req = pendingReq
-    pendingReq = null
-    return req
-  })
 }
 
 // Thin handle wrapper — same pattern as in index.ts. Wraps every handler
