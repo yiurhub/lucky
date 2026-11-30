@@ -91,8 +91,12 @@ export function dshTokenSheets(): DshTokenSheets {
   const bundle = join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-theme/package.json')), 'lib', 'client.js')
   const source = readFileSync(bundle, 'utf8')
   const found = new Map<string, string>()
-  for (const match of source.matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)_css_default = ("(?:[^"\\]|\\.)*")/gu)) {
-    if (!found.has(match[1])) found.set(match[1], JSON.parse(match[2]) as string)
+  for (const match of source.matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)_css_default\s*=\s*(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/gu)) {
+    const raw = match[2] ?? match[3] ?? ''
+    const value = match[2] !== undefined
+      ? JSON.parse(`"${raw}"`) as string
+      : raw.replace(/\\`/g, '`').replace(/\\\\/g, '\\')
+    if (!found.has(match[1])) found.set(match[1], value)
   }
   if (!found.has('design_platform')) {
     throw new Error('dsh token sheets not found in the @deepseek-ai/dsh-client-ui-theme client bundle')

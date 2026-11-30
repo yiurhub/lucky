@@ -79,6 +79,8 @@ function mcpClientConfig(spec: MountSpec): import('@deepseek-ai/dsh-mcp-client')
       env: spec.env ?? {},
       cwd: spec.cwd ?? '',
       toolCallTimeoutMs: 60_000,
+      closeTimeoutMs: 5_000,
+      expandTemplates: false,
       failOnStartupError: false,
     }
     : {
@@ -87,6 +89,8 @@ function mcpClientConfig(spec: MountSpec): import('@deepseek-ai/dsh-mcp-client')
       url: spec.url ?? '',
       headers: spec.headers ?? {},
       toolCallTimeoutMs: 60_000,
+      closeTimeoutMs: 5_000,
+      expandTemplates: false,
       failOnStartupError: false,
     }
 }

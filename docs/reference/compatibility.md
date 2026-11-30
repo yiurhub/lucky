@@ -18,7 +18,7 @@
 
 ## dsh 版本
 
-Lucky 的 dsh 依赖固定在 server 的 rc 线（当前 0.2.1-rc.4）。`plugins/lucky-*` 的 dsh peer 范围也固定到该线，避免解析漂移。第三方插件不应依赖未发布的 dsh 版本。
+Lucky 的 dsh 依赖固定在 server 的 rc 线（当前 0.2.2-rc.5）。`plugins/lucky-*` 的 dsh peer 范围也固定到该线，避免解析漂移。第三方插件不应依赖未发布的 dsh 版本。
 
 ## API 稳定性
 
