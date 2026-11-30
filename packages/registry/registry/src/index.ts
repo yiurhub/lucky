@@ -10,7 +10,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { McpServerSpec } from '@lucky/settings'
-import type { SkillAdapter } from '@lucky/skill/sources/types.js'
+import type { SkillAdapter, SkillSourceAdapter } from '@lucky/skill/sources/types.js'
 import { PROVIDER_PRESETS, CURATED_MODELS } from '@lucky/providers/presets.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -155,6 +155,31 @@ export interface AdapterMeta {
 /** Static adapter directory — the source of truth the settings UI renders
  *  its adapter picker from, so the frontend list can't drift from what the
  *  adapters actually support. */
+export interface RegistryAdapterRegistration {
+  meta: AdapterMeta
+  /** Generic search for any kind; skill adapters may also supply the install
+   *  resolver through `skill`. */
+  search?: (src: RegistrySource, query: string) => Promise<RegistryHit[]>
+  skill?: SkillSourceAdapter
+}
+
+const registeredAdapters = new Map<string, RegistryAdapterRegistration>()
+
+/** Register a plugin-provided install adapter. The catalog the sources UI
+ *  reads is the code-defined set plus these rows, so a plugin can add a new
+ *  adapter without an entry in this file. Returns an unregister function. */
+export function registerRegistryAdapter(reg: RegistryAdapterRegistration): () => void {
+  if (ADAPTER_CATALOG.some(row => row.id === reg.meta.id)) {
+    throw new Error(`registry adapter "${reg.meta.id}" is built in`)
+  }
+  registeredAdapters.set(reg.meta.id, reg)
+  return () => { registeredAdapters.delete(reg.meta.id) }
+}
+
+export function registryAdapterCatalog(): readonly AdapterMeta[] {
+  return [...ADAPTER_CATALOG, ...[...registeredAdapters.values()].map(reg => reg.meta)]
+}
+
 export const ADAPTER_CATALOG: readonly AdapterMeta[] = [
   // ── Skill adapters ─────────────────────────────────────────────────
   {
@@ -678,9 +703,13 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
     try {
       const adapter = src.adapter ?? (src.kind === 'skill' ? 'skillsh' : src.kind === 'mcp' ? 'official' : 'modelsdev')
       let searchP: Promise<RegistryHit[]>
-      if (src.kind === 'skill') {
+      const custom = registeredAdapters.get(adapter)
+      if (custom?.search) {
+        searchP = custom.search(src, q)
+      } else if (src.kind === 'skill') {
         const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
-        const a = Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter as SkillAdapter] : SKILL_ADAPTERS.skillsh
+        const a = custom?.skill
+          ?? (Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter as SkillAdapter] : SKILL_ADAPTERS.skillsh)
         searchP = a.search(src, q)
       } else if (src.kind === 'mcp') {
         searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q)
@@ -732,7 +761,10 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
 export async function resolveSkillAdapter(
   src: Pick<RegistrySource, 'adapter' | 'id'>,
 ): Promise<import('@lucky/skill/sources/types.js').SkillSourceAdapter> {
-  const adapter = (src.adapter ?? 'skillsh') as SkillAdapter
+  const id = src.adapter ?? 'skillsh'
+  const custom = registeredAdapters.get(id)
+  if (custom?.skill) return custom.skill
+  const adapter = id as SkillAdapter
   const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
   return Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter] : SKILL_ADAPTERS.skillsh
 }

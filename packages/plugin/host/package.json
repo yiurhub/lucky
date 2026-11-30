@@ -1,7 +1,7 @@
 {
   "name": "@lucky/plugin-host",
   "version": "0.1.0",
-  "description": "@lucky/plugin-host \u2014 boots the lucky-agent host plugin tree from the default profile and reloads it after install/remove/update",
+  "description": "@lucky/plugin-host ¡ª boots the lucky-agent host plugin tree from the default profile and reloads it after install/remove/update",
   "type": "module",
   "exports": {
     ".": {
@@ -29,6 +29,7 @@
     "@lucky/home-paths": "workspace:*",
     "@lucky/persona": "workspace:*",
     "@lucky/plugin-manager": "workspace:*",
+    "@lucky/registry": "workspace:*",
     "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*"

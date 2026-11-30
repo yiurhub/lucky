@@ -18,6 +18,7 @@ import { bus } from '@lucky/events'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getPersona, listPersonas } from '@lucky/persona'
 import { listPlugins, pluginRoot } from '@lucky/plugin-manager'
+import { registerRegistryAdapter } from '@lucky/registry'
 import { listSessionIds } from '@lucky/session/config.js'
 import { loadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
@@ -49,6 +50,7 @@ const services: LuckyHost = {
   agent: () => getAgentContext(),
   sessions: () => listSessionIds(),
   personas: () => listPersonas(),
+  adapters: { register: registration => registerRegistryAdapter(registration) },
   persona: id => getPersona(id),
   tray: { register: registerTrayItem },
 }

@@ -1,28 +1,20 @@
 // Install sources management — unified across Skills + MCP.
 
-import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
-  ADAPTER_CATALOG,
+  registryAdapterCatalog,
   listManageableSources,
   setManageableSources,
   type RegistrySource,
 } from '@lucky/registry'
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
-import { getLuckyDir } from '@lucky/home-paths'
+import { invalidate } from '@lucky/bootstrap/cache.js'
 
 const app = new Hono()
-const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json')
 
 app.get('/', async (c) => {
-  const body = await cachedJsonString('registries:manageable', [REGISTRIES_FILE], async () => ({
-    sources: await listManageableSources(),
-    // Static directory — rides the same cache entry so the UI fetches both
-    // in one request.
-    adapters: ADAPTER_CATALOG,
-  }))
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  // Adapter rows are dynamic: a host plugin may register one at boot.
+  return c.json({ sources: await listManageableSources(), adapters: registryAdapterCatalog() })
 })
 
 const SourceSchema = z.object({
