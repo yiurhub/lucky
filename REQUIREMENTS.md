@@ -62,3 +62,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 11. Version / repository
 - [x] App packages bumped to `1.0.0`.
 - [x] Remote set to `https://github.com/yiurhub/lucky.git`; branch `master` pushed to origin.
+
+
+## 12. dsh upgrade blocker
+- [ ] dsh 0.2.1-rc.4 → 0.2.2-rc.5: catalog/lock resolve, but `pnpm install` aborts on the pacquet Windows staging swap (EPERM on package node_modules). A partial install was repaired in place and the tree is back on rc.4; upgrade needs a clean node_modules reinstall with IDE/Electron file locks gone.
