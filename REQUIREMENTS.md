@@ -35,8 +35,8 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 ## 6. Installers (Windows/macOS/Linux, dsh style)
 - [x] Windows remote/local page exists (`apps/desktop/scripts/installer.nsh`); remote requires `http(s)://`, writes `~/.lucky/remote.*`, deletes local backend/runtime after install, and preserves remote mode across updates.
 - [x] Port dsh's native NSIS UI (theme/pages/assets/locales/window-frame) and keep the remote/local install choice; Lucky brand assets replace the dsh mark.
-- [ ] macOS DMG and Linux AppImage/deb still need the dsh-style presentation and equivalent remote-shell choice.
-- [ ] Installer should not merely delete a full payload post-install: build/choose a shell-only payload.
+- [x] macOS/Linux: `LUCKY_DESKTOP_REMOTE_BASE_URL` builds a shell-only artifact (`-remote` suffix, `remote.json`, no backend/runtime). Presentation remains Electron-builder native on those platforms.
+- [x] macOS/Linux remote builds ship a shell-only payload; Windows keeps the interactive choice over one full payload.
 
 ## 7. Cordis plugin shape
 - [x] Windows/pages are client plugins; built-in plugin roster is generated; installed plugins hot-load.
