@@ -52,7 +52,7 @@ Status legend: `[x]` complete, `[~]` partially implemented, `[ ]` not started.
 - [x] `memory_search` agent tool over L1 atoms/L2 scenes/L3 USER profile with traceable source/scene.
 - [x] Memory page search uses `/api/v1/memory/search` and renders ranked L1/L2/L3 hits; graph-node filtering still drives canvas highlights.
 - [x] Memory page redesign, real layered graph, search, retry, animation, index.
-- [ ] LLM distill/consolidation (L1→L2→L3 promotion) is not implemented; current layers are derived from existing notes/knowledge/persona.
+- [x] LLM consolidation: the memory page calls the configured dsh model to produce L2 scene summaries and L3 profile lines; results live in `distilled.json` beside the source notes and the layer projection merges them. Manual only, not a scheduled job.
 
 ## 10. Gateway upgrade (same direction as memory)
 - [x] L1 logs / L2 instances / L3 service search API and page search box.
