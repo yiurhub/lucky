@@ -1,6 +1,6 @@
-// Reasoning-effort slider — dsh's per-model effort stops on the system range
-// control. The caller passes no stops when the model reports none, and the
-// row renders nothing rather than inventing a level.
+// Reasoning-effort rail — dsh's per-model effort stops on one quiet track.
+// The caller passes no stops when the model reports none, and the row renders
+// nothing rather than inventing a level.
 
 import { memo, useEffect, useRef, useState } from 'react'
 import { animate } from 'animejs'
@@ -39,6 +39,7 @@ export const EffortUltracode = memo(function EffortUltracode({
   const maxIdx = Math.max(0, stops.length - 1)
   const pct = maxIdx === 0 ? 100 : (idx / maxIdx) * 100
   const labelRef = useRef<HTMLSpanElement | null>(null)
+  const dotRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -47,6 +48,14 @@ export const EffortUltracode = memo(function EffortUltracode({
     const tween = animate(el, { opacity: [0.4, 1], translateY: [3, 0], duration: 180, ease: 'outQuad' })
     return () => { tween.pause() }
   }, [active.value])
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const el = dotRef.current
+    if (!el) return
+    const tween = animate(el, { scale: [0.82, 1], duration: 260, ease: 'outBack' })
+    return () => { tween.pause() }
+  }, [idx])
 
   if (stops.length === 0) return <></>
 
@@ -68,23 +77,40 @@ export const EffortUltracode = memo(function EffortUltracode({
         </button>
       </div>
 
-      <input
-        type="range"
-        className={m('effort-uc-slider')}
-        min={0}
-        max={maxIdx}
-        step={1}
-        value={idx}
+      <div
+        className={m('effort-uc-rail')}
         style={{ '--effort-pct': `${pct}%` } as React.CSSProperties}
+        role="radiogroup"
         aria-label="reasoning effort"
-        aria-valuetext={active.label}
-        onChange={(e) => {
-          onChange(stops[Number(e.currentTarget.value)].value)
-        }}
-      />
+      >
+        <span className={m('effort-uc-rail-line')} aria-hidden />
+        <span className={m('effort-uc-rail-fill')} aria-hidden />
+        {stops.map((stop, i) => (
+          <button
+            key={stop.value}
+            ref={i === idx ? dotRef : undefined}
+            type="button"
+            role="radio"
+            aria-checked={i === idx}
+            aria-label={stop.label}
+            title={stop.description}
+            className={m(`effort-uc-node${i === idx ? ' is-on' : ''}`)}
+            style={{ left: `${maxIdx === 0 ? 100 : (i / maxIdx) * 100}%` }}
+            onClick={() => { onChange(stop.value) }}
+          >
+            <span className={m('effort-uc-node-dot')} aria-hidden />
+          </button>
+        ))}
+      </div>
       <div className={m('effort-uc-labels')} aria-hidden>
         {stops.map((stop, i) => (
-          <span key={stop.value} className={m(`effort-uc-label${i === idx ? ' is-on' : ''}`)}>{stop.label}</span>
+          <span
+            key={stop.value}
+            className={m(`effort-uc-label${i === idx ? ' is-on' : ''}`)}
+            style={{ left: `${maxIdx === 0 ? 100 : (i / maxIdx) * 100}%` }}
+          >
+            {stop.label}
+          </span>
         ))}
       </div>
 
