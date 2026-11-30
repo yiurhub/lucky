@@ -13,29 +13,69 @@ import type { SkillBundle } from '@lucky/skill/sources/types.js'
 import { cachedByMtimes, cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 import { dispatch, EVENTS } from '@lucky/events'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { getLuckyDir } from '@lucky/home-paths'
 
 const log = logger('skills-route')
 
 const app = new Hono()
+const SKILLS_SNAPSHOT = join(getLuckyDir(), 'cache', 'skills-list.json')
+let skillsSnapshot: { mtimeMs: number; body: string } | null = null
+let skillsSnapshotLoaded = false
+let skillsRefresh: Promise<string> | null = null
+
+async function readSkillsSnapshot(): Promise<{ mtimeMs: number; body: string } | null> {
+  try {
+    return JSON.parse(await readFile(SKILLS_SNAPSHOT, 'utf-8')) as { mtimeMs: number; body: string }
+  } catch {
+    return null
+  }
+}
+
+async function refreshSkillsBody(mtimeMs: number): Promise<string> {
+  if (skillsRefresh !== null) return skillsRefresh
+  skillsRefresh = (async () => {
+    const body = await cachedJsonString('skills:all', [skill.USER_SKILLS_DIR], async () => {
+      const lucky = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () => {
+        return (await skill.list()).map(s => ({
+          ...s,
+          invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
+          provider: 'lucky',
+          managed: true as const,
+        }))
+      })
+      return { skills: [...lucky, ...(await skill.registrySkills())] }
+    })
+    skillsSnapshot = { mtimeMs, body }
+    void mkdir(dirname(SKILLS_SNAPSHOT), { recursive: true })
+      .then(() => writeFile(SKILLS_SNAPSHOT, JSON.stringify(skillsSnapshot), 'utf-8'))
+      .catch(() => undefined)
+    return body
+  })()
+  try {
+    return await skillsRefresh
+  } finally {
+    skillsRefresh = null
+  }
+}
+
 
 app.get('/', async (c) => {
-  // Lucky rows cache on the skills dir; the dsh-native registry rows merge
-  // live (the registry keeps its own catalog cache, and its mtimes are
-  // invisible to the lucky-dir cache keys).
-  const body = await cachedJsonString('skills:all', [skill.USER_SKILLS_DIR], async () => {
-    const lucky = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () => {
-      // The skill's own frontmatter carries the invocation policy — dsh's
-      // `disable-model-invocation` key — so both flags mirror it, and a skill
-      // toggled here reads the same in dsh's own surfaces.
-      return (await skill.list()).map(s => ({
-        ...s,
-        invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
-        provider: 'lucky',
-        managed: true as const,
-      }))
-    })
-    return { skills: [...lucky, ...(await skill.registrySkills())] }
-  })
+  const mtimeMs = await stat(skill.USER_SKILLS_DIR).then(s => s.mtimeMs).catch(() => 0)
+  if (!skillsSnapshotLoaded) {
+    skillsSnapshotLoaded = true
+    const disk = await readSkillsSnapshot()
+    if (disk !== null && mtimeMs > 0 && disk.mtimeMs === mtimeMs) {
+      skillsSnapshot = disk
+      void refreshSkillsBody(mtimeMs)
+      return c.body(disk.body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+    }
+  }
+  if (skillsSnapshot !== null && mtimeMs > 0 && skillsSnapshot.mtimeMs === mtimeMs) {
+    return c.body(skillsSnapshot.body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  }
+  const body = await refreshSkillsBody(mtimeMs)
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
@@ -283,6 +323,8 @@ app.post('/:name/toggle', async (c) => {
   await skill.setDisabled(name, parsed.data.enabled)
   invalidate('skills:list')
   invalidate('skills:all')
+  skillsSnapshot = null
+  void rm(SKILLS_SNAPSHOT, { force: true })
   log.info({ name, enabled: parsed.data.enabled }, 'skill toggled')
   dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled })
   return c.json({ ok: true })
