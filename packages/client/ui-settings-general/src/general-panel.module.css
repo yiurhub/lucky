@@ -75,8 +75,9 @@
 }
 .effort-uc-stop:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .effort-uc-stop.is-on {
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-00);
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 600;
 }
 .effort-uc-help-list {
   list-style: none;

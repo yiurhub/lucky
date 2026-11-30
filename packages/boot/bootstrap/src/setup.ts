@@ -289,6 +289,10 @@ async function bootDshRuntime(): Promise<void> {
   // turn can bind its tool catalog. A broken MCP server fails its boot,
   // never the agent. Never throws.
   await loadExternalMcpTools()
+  // Warm the dsh-native skill catalog in the background: its first registry
+  // walk costs seconds, and the Skills panel would otherwise pay for it on
+  // the first open.
+  void import('@lucky/skill').then(m => m.registrySkills()).catch(() => undefined)
   // The launch's own permission mode, if it named one.
   applyLaunchPermissionMode(bridgeCtx)
 }

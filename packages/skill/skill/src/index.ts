@@ -397,11 +397,33 @@ async function directoryMtime(path: string): Promise<number> {
   }
 }
 
+let nativeSkillsCache: { at: number; rows: RegistrySkillRow[] } | null = null
+let nativeSkillsInflight: Promise<RegistrySkillRow[]> | null = null
+const NATIVE_SKILLS_TTL_MS = 30_000
+
+/** The dsh-native share of the shared catalog, cached briefly: the registry
+ *  list walks every contribution's directory for its mtime, and the Skills
+ *  panel re-reads on every unrelated skill event. */
+export async function registrySkills(): Promise<RegistrySkillRow[]> {
+  if (nativeSkillsCache !== null && Date.now() - nativeSkillsCache.at < NATIVE_SKILLS_TTL_MS) {
+    return nativeSkillsCache.rows
+  }
+  if (nativeSkillsInflight !== null) return nativeSkillsInflight
+  nativeSkillsInflight = loadRegistrySkills()
+  try {
+    const rows = await nativeSkillsInflight
+    nativeSkillsCache = { at: Date.now(), rows }
+    return rows
+  } finally {
+    nativeSkillsInflight = null
+  }
+}
+
 /** The dsh-native share of the shared catalog (host up only): every registry
  *  entry whose body is NOT owned by the lucky-skill bridge — ~/.agents/skills,
  *  project dirs, bundled/runtime contributions. Lucky-owned entries are
  *  served from the local scan; the local store wins name collisions. */
-export async function registrySkills(): Promise<RegistrySkillRow[]> {
+async function loadRegistrySkills(): Promise<RegistrySkillRow[]> {
   const view = await dshRegistry()
   if (!view) return []
   try {

@@ -124,7 +124,7 @@
   gap: 7px;
   min-width: 0;
 }
-.memory-graph-search-field { width: 200px; }
+.memory-graph-search-field { width: 180px; }
 .memory-graph-search-count {
   color: var(--dsw-alias-label-tertiary);
   font-family: var(--ds-font-family-code);
