@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Hono } from 'hono'
-import { cachedJsonString } from '@lucky/bootstrap/cache.js'
+import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import { getActiveSessionId } from '@lucky/session/index.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getSessionPersona } from '@lucky/persona'
@@ -151,6 +151,7 @@ app.post('/distill', async (c) => {
     }
     const result = parseDistilled(text, selection)
     await writeDistilled(sid, result)
+    invalidate('memory:graph')
     return c.json(result)
   } catch (e) {
     return c.json({ error: `整理失败：${errorMessage(e)}` }, 502)
