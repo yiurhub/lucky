@@ -10,8 +10,6 @@ Var UnBody
 Var UnMode
 Var UnResult
 Var UnRegistered
-Var UnRegistrationArguments
-Var UnRegistrationEligible
 Var UnCleanupResult
 
 Function un.ShowCleanup
@@ -95,10 +93,6 @@ Function un.FinishCleanup
   ${EndIf}
   System::Call '$PLUGINSDIR\window-frame.dll::UninstallFinish(p $UnSession, w "$INSTDIR", w "${UNINSTALL_FILENAME}") i.r0 ?c'
   StrCpy $UnCleanupResult $0
-  ${If} $UnRegistrationEligible == 1
-    StrCpy $UnRegistrationArguments "-UnownedOnly"
-    Call un.RunRegistrationCleanup
-  ${EndIf}
   ${If} $UnCleanupResult != 0
     DetailPrint $UnReportPath
     StrCpy $UnMode 3
@@ -142,57 +136,4 @@ Function un.CleanData
 FunctionEnd
 
 ; Upgrade replacement retains integrations; KEEP_APP_DATA controls only user data.
-!define /ifndef DSH_COMMAND_ENVIRONMENT_KEY "Environment"
-!define /ifndef DSH_COMMAND_OWNER_KEY "Software\DeepSeekHarness\Command"
-!define /ifndef DSH_PROTOCOL_KEY "Software\Classes\dsh"
-!define /ifndef DSH_COMMAND_MUTEX "default"
-Function un.CleanRegistration
-  ${If} ${isUpdated}
-    Return
-  ${EndIf}
-  ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
-  ${If} $0 == ""
-    ; Preserve shared state and check each Windows entry against its own target.
-    StrCpy $UnDirectoryOnly 1
-  ${Else}
-    GetFullPathName $0 "$0\."
-    GetFullPathName $1 "$INSTDIR\."
-    ${If} $0 != $1
-      StrCpy $UnDirectoryOnly 1
-    ${EndIf}
-  ${EndIf}
-  Delete "$PLUGINSDIR\unowned-path"
-  StrCpy $UnRegistrationArguments ""
-  ${If} $UnDirectoryOnly == 1
-    StrCpy $UnRegistrationArguments '-DesktopLink "$oldDesktopLink" -StartMenuLink "$oldStartMenuLink" -UninstallKey "${UNINSTALL_REGISTRY_KEY}" -UninstallerName "${UNINSTALL_FILENAME}"'
-    !ifdef UNINSTALL_REGISTRY_KEY_2
-      StrCpy $UnRegistrationArguments '$UnRegistrationArguments -LegacyUninstallKey "${UNINSTALL_REGISTRY_KEY_2}"'
-    !endif
-  ${EndIf}
-  Call un.RunRegistrationCleanup
-  IfFileExists "$PLUGINSDIR\unowned-path" 0 +2
-    StrCpy $UnRegistrationEligible 1
-FunctionEnd
 
-Function un.RunRegistrationCleanup
-  InitPluginsDir
-  File /oname=$PLUGINSDIR\command-path.ps1 "${__FILEDIR__}\..\scripts\command-path.ps1"
-  File /oname=$PLUGINSDIR\uninstall-registration.ps1 "${__FILEDIR__}\..\scripts\uninstall-registration.ps1"
-  Delete "$PLUGINSDIR\registration-report.txt"
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall-registration.ps1" -Directory "$INSTDIR" -ExecutableName "${APP_EXECUTABLE_FILENAME}" -EnvironmentKey "${DSH_COMMAND_ENVIRONMENT_KEY}" -OwnerKey "${DSH_COMMAND_OWNER_KEY}" -ProtocolKey "${DSH_PROTOCOL_KEY}" -ReportPath "$PLUGINSDIR\registration-report.txt" -MutexName "${DSH_COMMAND_MUTEX}" -UnownedMarker "$PLUGINSDIR\unowned-path" $UnRegistrationArguments'
-  Pop $0
-  Pop $1
-  System::Call '$PLUGINSDIR\window-frame.dll::UninstallImport(p $UnSession, w "$PLUGINSDIR\registration-report.txt") ?c'
-  ${If} $0 != 0
-    StrCpy $UnCleanupResult 1
-    DetailPrint $1
-    ${If} $UnDirectoryOnly == 1
-    ${AndIf} $UnRegistrationArguments != "-UnownedOnly"
-      System::Call '$PLUGINSDIR\window-frame.dll::UninstallNote(p $UnSession, w "[unverified] Registration cleanup targets: HKCU\${UNINSTALL_REGISTRY_KEY}; $oldDesktopLink; $oldStartMenuLink") ?c'
-      !ifdef UNINSTALL_REGISTRY_KEY_2
-        System::Call '$PLUGINSDIR\window-frame.dll::UninstallNote(p $UnSession, w "[unverified] Registration cleanup target: HKCU\${UNINSTALL_REGISTRY_KEY_2}") ?c'
-      !endif
-    ${EndIf}
-    System::Call '$PLUGINSDIR\window-frame.dll::UninstallNote(p $UnSession, w "Registration cleanup failed or did not return a result. Exit: $0. Targets: HKCU\${DSH_COMMAND_ENVIRONMENT_KEY} [Path]; HKCU\${DSH_COMMAND_OWNER_KEY}; HKCU\${DSH_PROTOCOL_KEY}. Unverified registrations may remain.") ?c'
-  ${EndIf}
-FunctionEnd
