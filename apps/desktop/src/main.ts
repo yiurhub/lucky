@@ -314,6 +314,21 @@ function createWindow(): void {
 
   setAlwaysOnTop(mainWindow, settings.alwaysOnTop)
 
+  // An always-on-top transparent window can be demoted by Windows when a
+  // native menu or another floating window takes the foreground (the
+  // occasional right-click loss). Re-assert the bit whenever the pet loses
+  // focus or is shown again, so it comes back without a taskbar click.
+  const pet = mainWindow
+  pet.on('blur', () => {
+    if (!settings.alwaysOnTop) return
+    setTimeout(() => {
+      if (!pet.isDestroyed() && pet.isVisible()) keepTopmost(pet)
+    }, 50)
+  })
+  pet.on('show', () => {
+    if (settings.alwaysOnTop) keepTopmost(pet)
+  })
+
   // Whenever the pet window moves or resizes, the head's screen position
   // changes — re-translate the held client anchor and push the new screen
   // anchor to the bubble overlay so the stack follows the character.

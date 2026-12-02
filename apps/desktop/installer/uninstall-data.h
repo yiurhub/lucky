@@ -45,11 +45,11 @@ inline bool Normalize(LPCWSTR input, std::wstring& result) {
     return true;
 }
 
-// Lucky home accepts Node's tilde and separator spellings; relative roots remain
+// DSH_HOME accepts Node's tilde and separator spellings; relative roots remain
 // unverifiable because the application's working directory is not available here.
 inline bool NormalizeHome(LPCWSTR input, std::wstring& result) {
     std::wstring value = input ? input : L"";
-    if (value.find_first_not_of(L" \t\r\n") == std::wstring::npos) value = L"~/.lucky";
+    if (value.find_first_not_of(L" \t\r\n") == std::wstring::npos) value = L"~/.dsh";
     if (value == L"~" || value.compare(0, 2, L"~/") == 0 || value.compare(0, 2, L"~\\") == 0) {
         WCHAR buffer[32768];
         DWORD length = GetEnvironmentVariableW(L"USERPROFILE", buffer, ARRAYSIZE(buffer));
@@ -124,7 +124,7 @@ inline DWORD RemoveTree(const std::wstring& path, Failures* failures = nullptr) 
 
 // Never select a shell folder, its ancestor, Windows/Program Files descendants,
 // a path overlapping the installation, or a path overlapping the protected root
-// (the Lucky home). Linked descendants are unlinked only.
+// (the configured Harness home). Linked descendants are unlinked only.
 inline DWORD Remove(LPCWSTR input, LPCWSTR installation, LPCWSTR protectedRoot, Failures* failures = nullptr) {
     std::wstring path, install;
     if (!Normalize(input, path) || !Normalize(installation, install)) return ERROR_INVALID_NAME;
