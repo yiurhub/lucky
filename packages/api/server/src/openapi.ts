@@ -116,6 +116,32 @@ const components = {
       },
       required: ['toolName', 'behavior'],
     },
+    PermissionPreset: {
+      type: 'object',
+      description: 'One dsh permission preset: a sandbox mode bundled with an approval policy.',
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string' },
+        description: { type: 'string' },
+        sandbox: { type: 'string', enum: ['read-only', 'workspace-write', 'danger-full-access'] },
+        approval: { type: 'string', enum: ['ask', 'never'] },
+        removable: { type: 'boolean', description: 'True only for a preset the user settings section can remove.' },
+      },
+      required: ['id', 'sandbox', 'approval', 'removable'],
+    },
+    PermissionSnapshot: {
+      type: 'object',
+      properties: {
+        dshAvailable: { type: 'boolean' },
+        preset: { type: 'string', nullable: true },
+        session: { type: 'string' },
+        defaultPreset: { type: 'string', nullable: true },
+        presets: { type: 'array', items: { $ref: '#/components/schemas/PermissionPreset' } },
+        sandboxes: { type: 'array', items: { type: 'string' } },
+        approvals: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['dshAvailable', 'session', 'presets'],
+    },
     UsageResult: {
       type: 'object',
       description: 'One provider usage/balance answer. A provider that answered with a failure is still HTTP 200.',
@@ -268,6 +294,24 @@ export const openapiSpec = {
           '200': { description: 'JSON `{ response, sessionId }`, or an SSE stream when `stream` was set.' },
           '400': errorResponse,
           '500': errorResponse,
+        },
+      },
+    },
+    '/api/v1/chat/attach': {
+      get: {
+        tags: ['Chat'],
+        summary: 'Follow a session’s live wire frames',
+        description:
+          'SSE stream of the session’s `IResponseMessage` frames without starting a turn — a surface that ' +
+          'renders turns dsh itself owns. Each turn is delimited by its own start/finish frames; the stream ' +
+          'stays open across them until the client disconnects.',
+        operationId: 'chatAttach',
+        parameters: [
+          { name: 'sessionId', in: 'query', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': { description: 'SSE stream of wire frames.' },
+          '400': errorResponse,
         },
       },
     },
@@ -1553,6 +1597,15 @@ export const openapiSpec = {
         responses: { '200': jsonResponse('Deleted.', { type: 'object' }), '404': errorResponse },
       },
     },
+    '/api/v1/permissions/match': {
+      post: {
+        tags: ['Permissions'],
+        summary: 'Which rule a call would match',
+        operationId: 'matchPermission',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+        responses: { '200': jsonResponse('The match, if any.', { type: 'object' }) },
+      },
+    },
     '/api/v1/permissions/mode': {
       get: {
         tags: ['Permissions'],
@@ -1560,19 +1613,7 @@ export const openapiSpec = {
         description: 'The options and their copy come from dsh’s own preset table — never a lucky-side list.',
         operationId: 'getPermissionMode',
         responses: {
-          '200': jsonResponse('The select.', {
-            type: 'object',
-            properties: {
-              options: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: { value: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' } },
-                },
-              },
-              currentValue: { type: 'string' },
-            },
-          }),
+          '200': jsonResponse('The snapshot.', { $ref: '#/components/schemas/PermissionSnapshot' }),
         },
       },
       put: {
@@ -1588,16 +1629,7 @@ export const openapiSpec = {
             },
           },
         },
-        responses: { '200': jsonResponse('Switched.', { type: 'object' }), '400': errorResponse },
-      },
-    },
-    '/api/v1/permissions/match': {
-      post: {
-        tags: ['Permissions'],
-        summary: 'Which rule a call would match',
-        operationId: 'matchPermission',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { '200': jsonResponse('The match, if any.', { type: 'object' }) },
+        responses: { '200': jsonResponse('Switched.', { $ref: '#/components/schemas/PermissionSnapshot' }), '400': errorResponse },
       },
     },
 
@@ -1642,19 +1674,6 @@ export const openapiSpec = {
     },
 
     // ── Gateway ───────────────────────────────────────────────────────
-    '/api/v1/gateway/search': {
-      get: {
-        tags: ['Gateway'],
-        summary: 'Search gateway logs, instances and service state',
-        description: 'Same layered search the gateway agent surface reads.',
-        operationId: 'searchGateway',
-        parameters: [
-          { name: 'q', in: 'query', schema: { type: 'string' }, required: true },
-          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 30 } },
-        ],
-        responses: { '200': jsonResponse('Ranked hits.', { type: 'object' }), '503': jsonResponse('Host not up yet.', { type: 'object' }) },
-      },
-    },
     '/api/v1/gateway/status': {
       get: {
         tags: ['Gateway'],

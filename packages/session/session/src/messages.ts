@@ -6,18 +6,6 @@
 import type { SessionMessage } from './types.js'
 import { dshSurfaceMessages, dshTranscriptMessages, dshFirstUserPrompt } from '@lucky/dsh-core/read.js'
 
-/** CC LogOption.firstPrompt parity (utils/log.ts): first genuine user message's
- *  first line, truncated to 50 chars with an ellipsis when longer. Derived on
- *  read — never stored. Shared by the sessions-list route and the agents route
- *  (which derive the same display title from different readers) so the two lists
- *  never drift on the truncation rule. */
-export function deriveFirstPrompt(messages: { role: string; kind?: string; content: string }[]): string {
-  const first = messages.find(m => m.role === 'user' && !m.kind && m.content)
-  const text = first?.content ?? ''
-  const line = text.split('\n')[0]?.slice(0, 50) ?? ''
-  return line + (text.length > 50 ? '…' : '') || 'No prompt'
-}
-
 /** Read the full conversation (current surface — post-replacement view) for
  *  the given session. Source of truth for SessionDetail view. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
@@ -43,6 +31,29 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
  *  agent name). */
 export async function getFirstUserPrompt(sessionId: string): Promise<string | null> {
   return (await dshFirstUserPrompt(sessionId).catch(() => null)) ?? null
+}
+
+/** First prompt with the list's never-changes rule applied: a non-empty
+ *  answer is kept for the process lifetime because the first user message of
+ *  a session is immutable. The sessions list used this as a title fallback and
+ *  re-folded every untitled transcript on every refresh; a blank session stays
+ *  uncached so the prompt it gets later still shows. */
+const firstPromptMemo = new Map<string, string>()
+export async function cachedFirstPrompt(sessionId: string): Promise<string> {
+  const hit = firstPromptMemo.get(sessionId)
+  if (hit !== undefined) return hit
+  const prompt = await getFirstUserPrompt(sessionId)
+  if (prompt === null) return 'No prompt'
+  firstPromptMemo.set(sessionId, prompt)
+  return prompt
+}
+
+/** Drop a session's memoized first prompt. A deleted session id can be
+ *  re-created with a fresh log, and a stale title would outlive the
+ *  conversation it described; this is the invalidation the other per-session
+ *  caches already get. */
+export function forgetFirstPrompt(sessionId: string): void {
+  firstPromptMemo.delete(sessionId)
 }
 
 /** Shared cursor-page slicing over an ordered message array

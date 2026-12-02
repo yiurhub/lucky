@@ -5,7 +5,7 @@ import { usePersonas } from './context'
 export interface PersonasState {
   list: Persona[]
   current: Persona | null
-  hasModel: boolean
+  hasModel: boolean | null
   models: ModelInfo[]
   loading: boolean
 }
@@ -14,7 +14,7 @@ export type PersonasAction =
   | { type: 'set-loading'; loading: boolean }
   | { type: 'set-list'; list: Persona[] }
   | { type: 'set-models'; models: ModelInfo[] }
-  | { type: 'set-current'; persona: Persona; hasModel: boolean }
+  | { type: 'set-current'; persona: Persona; hasModel: boolean | null }
   | { type: 'set-has-model'; hasModel: boolean }
 
 export function personasReducer(state: PersonasState, action: PersonasAction): PersonasState {
@@ -37,7 +37,7 @@ export function personasReducer(state: PersonasState, action: PersonasAction): P
 export const initialPersonas: PersonasState = {
   list: [],
   current: null,
-  hasModel: false,
+  hasModel: null,
   models: [],
   // `loading` reads as "the first read has not settled", not "a read is in
   // flight" — starting at false made an unread store render as an empty
@@ -55,7 +55,7 @@ export function usePersonasActions() {
       setLoading: (l: boolean) => { dispatch({ type: 'set-loading', loading: l }) },
       setList: (l: Persona[]) => { dispatch({ type: 'set-list', list: l }) },
       setModels: (m: ModelInfo[]) => { dispatch({ type: 'set-models', models: m }) },
-      setCurrent: (p: Persona, has: boolean) => { dispatch({ type: 'set-current', persona: p, hasModel: has }) },
+      setCurrent: (p: Persona, has: boolean | null) => { dispatch({ type: 'set-current', persona: p, hasModel: has }) },
     }),
     [dispatch],
   )

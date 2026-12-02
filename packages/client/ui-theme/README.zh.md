@@ -43,7 +43,7 @@ const { mode, tokens } = useOptionalTheme();   // 窗口需要时，在 React �
 
 ### What `@lucky/ui-theme` gives you
 
-- **`dsh-theme.css`** —— token 表（base、corner-shape、design-platform、scrollbar、gradient-shadow-text、shiki）以及 Lucky 对 `--c-*`、`--ink-*`、`--mac-*` 和字体/动效别名的兼容映射。
+- **`dsh-theme.css`** —— token 表（base、corner-shape、design-platform、focus、onboarding、scrollbar、gradient-shadow-text、shiki）以及 Lucky 对 `--c-*`、`--ink-*`、`--mac-*` 和字体/动效别名的兼容映射。
 - **`applyDshTheme()`** —— 读取存储的模式（`system` 跟随 `prefers-color-scheme`），设置或清除 `body[data-ds-dark-theme]`，并设置 `color-scheme` 让表单控件跟随。
 - **`applyTheme(mode)`** —— 同上，但用显式模式而非存储值。
 - **`connectDshThemeBridge()`** —— 订阅主进程从 dsh 页面转发来的覆写，并内联重新应用到本窗口的 `body`。
@@ -77,7 +77,7 @@ const { mode, tokens } = useOptionalTheme();   // 窗口需要时，在 React �
 
 ### Why the sheets are prepended
 
-dsh 不发布 token 样式表 —— `ui-theme/src/client/styles.ts` 用 `?inline` 导入每一张表，因此发布包里它们只作为字符串存在于其 client bundle 中。`dsh-tokens.js`（`src/dsh-tokens.ts`）为两条构建链从该 bundle 里把它们读回来：Web 应用的 vite 配置把文本前置到 `dsh-theme.css`，桌面外壳的 `tsdown` 产物则把它内联进主进程，由主进程注入它托管的 dsh 页面。已安装 bundle 版本落后于 dsh 源码的那张表，由该模块自带的 `OVERRIDES` 表按表名覆写。
+dsh 不发布可供链接的 token 样式表 —— `ui-theme/src/client/styles.ts` 导入每一张表，client 构建把它们编译成 bundle 模块资源注册表里的 CSS 文本。`dsh-tokens.js`（`src/dsh-tokens.ts`）为两条构建链从该 bundle 里把它们读回来：Web 应用的 vite 配置把文本前置到 `dsh-theme.css`，桌面外壳的 `tsdown` 产物则把它内联进主进程，由主进程注入它托管的 dsh 页面。已安装 bundle 版本落后于 dsh 源码的那张表，由该模块自带的 `OVERRIDES` 表按表名覆写。
 
 </details>
 

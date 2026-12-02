@@ -1,6 +1,6 @@
 /** One-time init (CC `entrypoints/init.ts` parity). Called by `lucky init`
  *  and the first-run path of `initCoreServices`. Runs the synchronous
- *  bring-up steps — config, permissions store, mode hydrate — then returns.
+ *  bring-up steps — config and the permissions store — then returns.
  *  The default agent ("main") / default session / default persona are
  *  NOT created here; `setup()` registers main + creates the "main" session
  *  at boot, and `getPersona("lucky")` self-seeds the persona file.
@@ -12,9 +12,8 @@
  *  dir and registers any def not already live), so a fresh boot still shows
  *  the saved agents without a boot-time scan. */
 import { loadConfig } from '@lucky/settings/store.js'
-import { loadDotenv } from '@lucky/settings/env.js'
 import { initPermissionStore } from '@lucky/permissions'
-import { hydrateMode } from '@lucky/agent/mode-store.js'
+import { loadDotenv } from '@lucky/settings/env.js'
 import { markLoaded } from './agent-store.js'
 import { tryClaimCore } from './state.js'
 
@@ -28,10 +27,10 @@ export function initOnce(): Promise<boolean> {
   //    and seed default config.json.
   loadDotenv()
   loadConfig()
-  // 2. Permission store — separate ~/.lucky/permissions.json so runtime-added
-  //    "don't ask again" rules never pollute config.json.
+  // 2. Permission rule store — the only writer is the approval window's
+  //    "allow always" verdict (dsh has no allow-always outcome yet), so the
+  //    store backs that persistence and nothing else.
   initPermissionStore()
-  hydrateMode()
   // Persisted agent defs are pre-registered at boot by `setup()`'s
   // `loadPersistedAgents()` (so the registry and HTTP both list saved agents
   // at start); GET /agents keeps a same idempotent reattach as a fallback.

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-每次工具调用，`@lucky/permissions` 只回答一个问题：这次调用能否不经人工确认就执行？它在 `~/.lucky/permissions.json` 中保存五个优先级层次的 allow/deny 规则，把调用与规则匹配，由 `evaluateToolApproval` 返回裁决——`allow`、`deny` 或 `prompt`。同一个包还携带该判断所需的 bash 分析：把安全命令自动放行的只读分类器、注入与 zsh 危险命令的拒绝清单，以及防止 `FOO=bar rm -rf /` 藏在环境变量前缀之后的包装器剥离。它是规则引擎和决策函数，不是闸门：它从不弹窗，从不向 dsh 索要预设，也不拥有任何 UI。授予权限是 dsh 的事；本包只能拒绝、按规则放行，或把问题交出去。
+每次工具调用，`@lucky/permissions` 只回答一个问题：这次调用能否不经人工确认就执行？它在 `~/.lucky/permissions.json` 中保存五个优先级层次的 allow/deny 规则，把调用与规则匹配，由 `evaluateToolApproval` 返回裁决——`allow`、`deny` 或 `prompt`。同一个包还携带该判断所需的 bash 分析：把安全命令自动放行的只读分类器、注入与 zsh 危险命令的拒绝清单，以及防止 `FOO=bar rm -rf /` 藏在环境变量前缀之后的包装器剥离。它是规则引擎和决策函数，不是闸门：它从不弹窗，从不向 dsh 索要预设，也不拥有任何 UI。规则按 shell 家族处理：`bash`/`pwsh`/`powershell`/`shell` 记录并匹配命令前缀，其它工具的允许始终才是整工具规则。授予权限是 dsh 的事；本包只能拒绝、按规则放行，或把问题交出去。
 
 ## 目录
 

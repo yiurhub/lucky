@@ -7,6 +7,7 @@ import {
   getThemeSnapshot, initTheme, setThemeMode, subscribeTheme,
   type ThemeMode, type ThemeSnapshot,
 } from './theme.js'
+import { installIconSprite } from '@lucky/ui-primitives/icon-sprite.js'
 
 /** Plugin identity for boot diagnostics. */
 export const name = '@lucky/ui-theme'
@@ -34,6 +35,7 @@ declare module '@deepseek-ai/cordis' {
  */
 export function apply(ctx: Context): void {
   ctx.effect(() => initTheme(), 'theme: document listeners')
+  ctx.effect(() => installIconSprite(), 'theme: icon sprite')
   ctx.effect(() => ctx.provide('theme', {
     get: getThemeSnapshot,
     set: setThemeMode,

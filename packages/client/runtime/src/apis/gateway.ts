@@ -220,6 +220,8 @@ export async function gatewayCredential(instanceId: string, slot: string): Promi
   return body.value ?? null
 }
 
+
+
 /** Clear the instance's session binding, so its next inbound message creates a
  *  session and binds that. Nothing is archived: dsh's log is append-only, so
  *  the conversation started over from stays listed. */
@@ -231,22 +233,4 @@ export async function resetGatewaySession(instanceId: string): Promise<{ ok: boo
     body: JSON.stringify({ platform: instanceId }),
   })
   return (await res.json()) as { ok: boolean; error?: string }
-}
-
-
-export interface GatewaySearchHit {
-  kind: 'log' | 'instance' | 'service'
-  id: string
-  text: string
-  source: string
-  score: number
-}
-
-/** Search gateway logs, instances and service state. */
-export async function searchGateway(query: string, limit = 10): Promise<{ query: string; total: number; hits: GatewaySearchHit[] }> {
-  const base = await getApiBaseUrl()
-  const res = await fetch(`${base}/api/v1/gateway/search?q=${encodeURIComponent(query)}&limit=${limit}`)
-  if (res.status === 503) return { query, total: 0, hits: [] }
-  if (!res.ok) throw new Error(`gateway/search ${res.status}`)
-  return (await res.json()) as { query: string; total: number; hits: GatewaySearchHit[] }
 }

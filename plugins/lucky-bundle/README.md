@@ -40,7 +40,6 @@ Add the package to a profile whenever that profile should run lucky's dsh surfac
 | Row id | Package | Surface it opens |
 |---|---|---|
 | `lucky-tools` | `@lucky/dsh-tools` | Lucky's builtin tools, registered into `ctx.tools` |
-| `lucky-permissions` | `@lucky/dsh-permissions` | Lucky's allow/deny rules, as an extra answerer in front of dsh's approval waterfall; the modes stay dsh-native |
 | `lucky-knowledge` | `@lucky/dsh-knowledge` | The knowledge base (facts and doc listing) as a system-prompt section |
 | `lucky-persona` | `@lucky/dsh-persona` | The session's character card as a prompt section, re-assembled every turn |
 | `lucky-mcp` | `@lucky/dsh-mcp` | External MCP servers, one `dsh-mcp-client` row each |

@@ -11,17 +11,19 @@
 // own load state machine — the backend binds its port after init, so a
 // status-0 read backs off and re-probes before surfacing as an error.
 
-import { useEffect, useState } from 'react'
-import type { BackendEnvelope } from '@lucky/contracts/types.js'
+import { useEffect, useRef, useState } from 'react'
+import type { BackendEnvelope, Settings } from '@lucky/contracts/types.js'
 import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { ConfigViewer } from '@lucky/ui-primitives/config-viewer.js'
+import { FrontendSettings, FormSection, FormRow } from './frontend-settings.js'
 import { useUIActions } from '@lucky/client-runtime/stores/index.js'
 import css from './backend-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { getSettings } from '@lucky/client-runtime/stores/index.js'
 import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
 import { exportConfig } from '@lucky/client-runtime/apis/config.js'
+import { animate, stagger } from 'animejs'
+import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 
 const m = makeScoped(css)
 
@@ -63,6 +65,23 @@ export function BackendPanel(): React.JSX.Element {
   useEffect(() => {
     void getApiBaseUrl().then(setApiBase).catch(() => undefined)
   }, [])
+  // One entrance motion for the body, replayed when the source flips: the
+  // path chip, summary, section head and viewer rise in sequence instead of
+  // snapping in as a block. Reduced-motion users get the final state directly.
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const stateForMotion =
+    source === 'frontend' ? frontend.phase : backend.phase
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el || prefersReducedMotion()) return
+    animate(Array.from(el.children), {
+      opacity: [0, 1],
+      translateY: [10, 0],
+      duration: 300,
+      delay: stagger(55),
+      easing: 'outQuad',
+    })
+  }, [source, stateForMotion])
 
   // Frontend config — the renderer's own Settings (live2d-config.json);
   // a rejected IPC lands in the error state like any other failure.
@@ -199,7 +218,7 @@ export function BackendPanel(): React.JSX.Element {
           </Button>
         </div>
       </header>
-      <div className={m(`backend-config is-${source}`)}>
+      <div ref={bodyRef} className={m(`backend-config is-${source}`)}>
         <div className={m('backend-file-path')}>
           <span className={m('backend-file-path-icon')} aria-hidden />
           <span className={m('backend-file-path-text')}>{meta.path}</span>
@@ -237,17 +256,13 @@ export function BackendPanel(): React.JSX.Element {
             }
             action={{ label: '重试', onClick: refetch }}
           />
+        ) : source === 'frontend' ? (
+          <FrontendSettings
+            settings={state.data as Settings}
+            onSaved={() => { setFrontendTick(n => n + 1) }}
+          />
         ) : (
-          <>
-            {source === 'backend' ? <SummaryCard config={state.data as BackendConfig} /> : null}
-            <div className={m('backend-source-head')}>
-              <span className={m('backend-source-eyebrow')}>{meta.title}</span>
-              <span className={m('backend-source-hint')}>{meta.hint}</span>
-            </div>
-            <div className={m('backend-source-body')}>
-              <ConfigViewer value={state.data} collapsed={1} />
-            </div>
-          </>
+          <BackendSettings config={state.data as BackendConfig} />
         )}
       </div>
     </section>
@@ -291,72 +306,59 @@ interface BackendConfig {
   personas?: Record<string, string>
 }
 
-function SummaryCard({ config }: { config: BackendConfig }): React.JSX.Element {
+/** The backend config as the same structured surface, read-only: defaults,
+ *  service rows, providers/MCP pills and the session→persona bindings first;
+ *  the raw document stays available under 高级. */
+function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Element {
   const providers = Object.keys(config.models?.providers ?? {})
   const mcpIds = Object.keys(config.mcpServers ?? {})
   const personaRows = Object.entries(config.personas ?? {})
-
   return (
-    <div className={m('config-summary')}>
-      <div className={m('config-summary-grid')}>
-        <SummaryRow label="Primary Model" value={config.defaults?.model?.primary ?? '—'} mono />
-        <SummaryRow label="TTS Engine" value={config.defaults?.tts?.primary ?? '—'} mono />
-        <SummaryRow label="API Port" value={String(config.api?.port ?? '—')} mono />
-        <SummaryRow
-          label="Providers"
-          value={
-            providers.length === 0 ? (
-              '—'
-            ) : (
-              <span className={m('summary-pills')}>
-                {providers.map(p => (
-                  <span key={p} className={m('summary-pill')}>
-                    {p}
-                  </span>
-                ))}
-              </span>
-            )
-          }
-        />
-        <SummaryRow label="MCP Servers" value={mcpIds.length === 0 ? '—' : String(mcpIds.length)} mono />
-        <SummaryRow
-          label="Persona Bindings"
-          value={
-            personaRows.length === 0 ? (
-              '—'
-            ) : (
-              <span className={m('summary-pills')}>
-                {personaRows.map(([sessionId, personaId]) => (
-                  <span key={sessionId} className={m('summary-pill')}>
-                    <span className={m('summary-pill-key')}>{sessionId}</span>
-                    <span className={m('summary-pill-arrow')} aria-hidden>
-                      →
-                    </span>
-                    <span className={m('summary-pill-name')}>{personaId}</span>
-                  </span>
-                ))}
-              </span>
-            )
-          }
-        />
-      </div>
-    </div>
-  )
-}
+    <div className={m('config-form')}>
+      <FormSection title="默认" hint="新会话沿用">
+        <FormRow label="Primary Model">
+          <code className={m('config-form-code')}>{config.defaults?.model?.primary ?? '—'}</code>
+        </FormRow>
+        <FormRow label="TTS Engine">
+          <code className={m('config-form-code')}>{config.defaults?.tts?.primary ?? '—'}</code>
+        </FormRow>
+      </FormSection>
 
-function SummaryRow({
-  label,
-  value,
-  mono,
-}: {
-  label: string
-  value: React.ReactNode
-  mono?: boolean
-}): React.JSX.Element {
-  return (
-    <div className={m('config-summary-row')}>
-      <div className={m('config-summary-label')}>{label}</div>
-      <div className={m(`config-summary-val${mono ? ' is-mono' : ''}`)}>{value}</div>
+      <FormSection title="服务" hint="进程与能力">
+        <FormRow label="API 端口">
+          <code className={m('config-form-code')}>{String(config.api?.port ?? '—')}</code>
+        </FormRow>
+        <FormRow label="Providers">
+          {providers.length === 0 ? (
+            <span className={m('config-form-code')}>—</span>
+          ) : (
+            <span className={m('config-form-pills')}>
+              {providers.map(p => <span key={p} className={m('config-form-pill')}>{p}</span>)}
+            </span>
+          )}
+        </FormRow>
+        <FormRow label="MCP Servers">
+          {mcpIds.length === 0 ? (
+            <span className={m('config-form-code')}>—</span>
+          ) : (
+            <span className={m('config-form-pills')}>
+              {mcpIds.map(id => <span key={id} className={m('config-form-pill')}>{id}</span>)}
+            </span>
+          )}
+        </FormRow>
+      </FormSection>
+
+      <FormSection title="角色绑定" hint="会话 → persona">
+        {personaRows.length === 0 ? (
+          <FormRow label="绑定"><span className={m('config-form-code')}>—</span></FormRow>
+        ) : (
+          personaRows.map(([sessionId, personaId]) => (
+            <FormRow key={sessionId} label={sessionId}>
+              <code className={m('config-form-code')}>{personaId}</code>
+            </FormRow>
+          ))
+        )}
+      </FormSection>
     </div>
   )
 }

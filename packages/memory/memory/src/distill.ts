@@ -41,9 +41,12 @@ export async function writeDistilled(sessionId: string, value: DistilledMemory):
 }
 
 /** One message for the consolidator: every atom is labelled with its source
- *  scene so the model can group rather than invent. */
+ *  scene so the model can group rather than invent. A previous distillation's
+ *  scenes are excluded — consolidating summaries again compounds drift and
+ *  keeps stale lines alive; only the source notes/knowledge go in. */
 export function distillPrompt(layers: MemoryLayers): string {
   const scenes = layers.scenes
+    .filter(scene => scene.source !== 'distilled.json')
     .map((scene) => {
       const atoms = layers.atoms.filter(atom => atom.sceneId === scene.id).map(atom => `- ${atom.text}`)
       return `## ${scene.title} (${scene.source})\n${atoms.join('\n')}`

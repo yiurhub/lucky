@@ -57,7 +57,8 @@
       name: '@lucky/dsh-tools'
 
     # Lucky permission rules (allow/deny gates) as an extra answerer in front
-    # of the dsh-native approval waterfall. Modes stay dsh-native.
+    # of the dsh-native approval waterfall. Modes stay dsh-native; the rule
+    # store survives because dsh has no allow-always outcome yet.
     - id: lucky-permissions
       name: '@lucky/dsh-permissions'
 

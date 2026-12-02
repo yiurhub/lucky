@@ -1,19 +1,19 @@
 /** The dsh design tokens, as one stylesheet.
  *
- *  dsh ships them as strings build-inlined into the theme package's client
- *  bundle (`ui-theme/src/client/styles.ts` imports every sheet with `?inline`),
- *  so no stylesheet ever reaches disk and the published package carries none.
- *  Both consumers are builds, not runtime: `apps/web`'s vite pass prepends the
- *  text to `dsh-theme.css`, and the desktop shell's tsdown pass inlines it into
- *  the main process, which injects it into the dsh page it hosts. One reader
- *  serves both. */
+ *  dsh ships them as CSS text build-inlined into the theme package's client
+ *  bundle's page resource registry (`ui-theme/src/client/styles.ts` imports
+ *  every sheet, which the client build compiles into module resources), so no
+ *  stylesheet reaches a path a consumer could link. Both consumers are builds,
+ *  not runtime: `apps/web`'s vite pass prepends the text to `dsh-theme.css`,
+ *  and the desktop shell's tsdown pass inlines it into the main process, which
+ *  injects it into the dsh page it hosts. One reader serves both. */
 
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
-/** dsh's own `styles.ts` order — base first, so later sheets cascade over it. */
-const SHEETS = ['base', 'corner_shape', 'design_platform', 'scrollbar', 'gradient_shadow_text', 'shiki']
+/** dsh's own `styles.ts` import order — base first, so later sheets cascade over it. */
+const SHEETS = ['base', 'corner-shape', 'design-platform', 'focus', 'onboarding', 'scrollbar', 'gradient-shadow-text', 'shiki']
 
 /** A shipped sheet this package overrides, because the installed client bundle
  *  lags dsh's source. Inlined rather than read from a file: this package has no
@@ -90,16 +90,14 @@ export function dshTokenSheets(): DshTokenSheets {
   const require = createRequire(import.meta.url)
   const bundle = join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-theme/package.json')), 'lib', 'client.js')
   const source = readFileSync(bundle, 'utf8')
+  // Build-inlined sheets live in the page resource registry the module loader
+  // installs: one `"src/styles/<name>.css": { text: context => `...` }` entry
+  // per imported sheet, in import order. No sheet interpolates its context.
   const found = new Map<string, string>()
-  for (const match of source.matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)_css_default\s*=\s*(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/gu)) {
-    const quoted = match[2]
-    const raw = quoted || match[3] || ''
-    const value = quoted
-      ? JSON.parse(`"${raw}"`) as string
-      : raw.replace(/\\`/g, '`').replace(/\\\\/g, '\\')
-    if (!found.has(match[1])) found.set(match[1], value)
+  for (const match of source.matchAll(/"src\/styles\/([a-z-]+)\.css":\{text:context=>`((?:[^`\\]|\\.)*)`\}/gu)) {
+    found.set(match[1], match[2].replace(/\\`/g, '`').replace(/\\\\/g, '\\'))
   }
-  if (!found.has('design_platform')) {
+  if (!found.has('design-platform')) {
     throw new Error('dsh token sheets not found in the @deepseek-ai/dsh-client-ui-theme client bundle')
   }
   // Known sheets first, then any the package grows — a dependency bump must not

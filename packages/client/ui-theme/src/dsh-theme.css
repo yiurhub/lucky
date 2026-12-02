@@ -63,10 +63,8 @@ html[data-window='approval'] body {
   --c-role-tool:      var(--dsw-static-green-500);
   --c-role-system:    var(--dsw-static-neutral-500);
 
-  /* — Bubble — */
-  --c-bubble-fill: var(--dsw-specific-bubble);
-  --c-bubble-text: var(--dsw-alias-label-primary);
-  --c-bubble-shadow: var(--dsw-shadow-lv2);
+  /* Bubble fill/text/shadow keep the legacy system.css values — the dsh
+     specific-bubble tint changed the pet bubble's background color. */
 
   /* — Icon — */
   --c-icon: var(--dsw-alias-label-primary);

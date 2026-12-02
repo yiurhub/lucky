@@ -4,7 +4,7 @@ import { personasReducer, initialPersonas } from './personas-store'
 import { uiReducer, initialUI } from './ui-store'
 import { healthReducer, initialHealth } from './health-store'
 import { publishChatState } from './chat-selector'
-import { ChatCtx, PersonasCtx, UICtx, HealthCtx } from './context'
+import { ChatCtx, ChatDispatchCtx, PersonasCtx, UICtx, HealthCtx } from './context'
 
 export function StoresProvider({ children }: { children: ReactNode }): ReactNode {
   const chat = useReducer(chatReducer, initialChat)
@@ -45,7 +45,9 @@ export function StoresProvider({ children }: { children: ReactNode }): ReactNode
     <HealthCtx.Provider value={healthValue}>
       <UICtx.Provider value={uiValue}>
         <PersonasCtx.Provider value={personasValue}>
-          <ChatCtx.Provider value={chatValue}>{children}</ChatCtx.Provider>
+          <ChatCtx.Provider value={chatValue}>
+            <ChatDispatchCtx.Provider value={chat[1]}>{children}</ChatDispatchCtx.Provider>
+          </ChatCtx.Provider>
         </PersonasCtx.Provider>
       </UICtx.Provider>
     </HealthCtx.Provider>

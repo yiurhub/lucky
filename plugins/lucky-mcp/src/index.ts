@@ -82,6 +82,10 @@ function mcpClientConfig(spec: MountSpec): import('@deepseek-ai/dsh-mcp-client')
       closeTimeoutMs: 5_000,
       expandTemplates: false,
       failOnStartupError: false,
+      // Eager registration is the contract lucky's catalog reads: every tool
+      // lands on ctx.tools at connect instead of a per-agent loader row.
+      toolLoading: 'eager',
+      catalogDescriptionMaxLength: 160,
     }
     : {
       transport: 'streamable-http',
@@ -92,6 +96,8 @@ function mcpClientConfig(spec: MountSpec): import('@deepseek-ai/dsh-mcp-client')
       closeTimeoutMs: 5_000,
       expandTemplates: false,
       failOnStartupError: false,
+      toolLoading: 'eager',
+      catalogDescriptionMaxLength: 160,
     }
 }
 
@@ -200,10 +206,16 @@ class LuckyMcp extends Service {
   /** Tool names registered by one server — the mcp__<serverName>__ namespace. */
   private collect(serverName: string): string[] {
     const prefix = `mcp__${serverName}__`
-    return this.ctx.tools
-      .schemas()
-      .filter(s => s.name.startsWith(prefix))
-      .map(s => s.name)
+    try {
+      return this.ctx.tools
+        .getAll()
+        .filter(s => s.name.startsWith(prefix))
+        .map(s => s.name)
+    } catch {
+      // A root that reads the registry mid-call fails the listing, never the
+      // mount: the panel shows no names, the tools still work.
+      return []
+    }
   }
 }
 

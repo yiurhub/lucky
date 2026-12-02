@@ -10,6 +10,9 @@ import type { HealthSnapshot, HealthAction } from './health-store'
 // health poll / chat token.
 
 export const ChatCtx = createContext<[ChatState, React.Dispatch<ChatAction>] | null>(null)
+/** Dispatch-only slice: reading the actions must not subscribe the caller to
+ *  the stream. The dispatch identity is stable, so this value never changes. */
+export const ChatDispatchCtx = createContext<React.Dispatch<ChatAction> | null>(null)
 export const PersonasCtx = createContext<[PersonasState, React.Dispatch<PersonasAction>] | null>(null)
 export const UICtx = createContext<[UIState, React.Dispatch<UIAction>] | null>(null)
 export const HealthCtx = createContext<[HealthSnapshot, React.Dispatch<HealthAction>] | null>(null)
@@ -22,6 +25,9 @@ function useSlice<T>(Ctx: React.Context<T | null>, name: string): T {
 
 export function useChat(): [ChatState, React.Dispatch<ChatAction>] {
   return useSlice(ChatCtx, 'Chat')
+}
+export function useChatDispatch(): React.Dispatch<ChatAction> {
+  return useSlice(ChatDispatchCtx, 'ChatDispatch')
 }
 export function usePersonas(): [PersonasState, React.Dispatch<PersonasAction>] {
   return useSlice(PersonasCtx, 'Personas')

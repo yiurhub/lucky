@@ -33,8 +33,9 @@ export {
   deleteSessionMessage,
   truncateSessionFromMessage,
   replaceSessionMessage,
-  deriveFirstPrompt,
   getFirstUserPrompt,
+  cachedFirstPrompt,
+  forgetFirstPrompt,
 } from './messages.js'
 export { computeSessionStats, sessionReasoning, sessionViews } from './stats.js'
 export { setActiveSession, getActiveSession, getActiveSessionId } from './active.js'

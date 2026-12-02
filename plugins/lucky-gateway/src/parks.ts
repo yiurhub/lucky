@@ -75,9 +75,21 @@ async function parkTimeoutOf(instanceId: string): Promise<number> {
  *  message back to the ordinary path (no park, or a different chat of the same
  *  instance) — a normal message is never eaten by a park it does not answer. */
 export function takeVerdict(instanceId: string, chatId: string, text: string): Promise<boolean> {
-  const park = pending.get(instanceId)
-  if (!park || park.chatId !== chatId) return Promise.resolve(false)
-  return park.take(text)
+  // The chat the question was shown in is the verdict's home. Match it by the
+  // chat id as well as the instance: a relay whose turn was reclaimed names the
+  // bound instance, while the reply may arrive tagged with another instance key.
+  let park = pending.get(instanceId)
+  if (park && park.chatId !== chatId) park = undefined
+  if (!park) {
+    for (const candidate of pending.values()) {
+      if (candidate.chatId === chatId) { park = candidate; break }
+    }
+  }
+  if (!park) return Promise.resolve(false)
+  return park.take(text).then((consumed) => {
+    if (consumed) log.info({ instance: instanceId, chatId }, 'park verdict consumed')
+    return consumed
+  })
 }
 
 /** The instance and chat a park on this agent's session belongs to — absent
@@ -91,10 +103,10 @@ function targetOf(
   const session = typeof agent?.id === 'string' ? agent.id : ''
   const turn = activeTurn.get(session)
   if (!turn) {
-    // The in-memory claim is the turn's own chat; a bound session driven from
-    // the dsh window, or one whose turn was disposed by a host restart, still
-    // belongs to its gateway instance. Ask that instance's last chat rather
-    // than parking on a surface that cannot answer.
+    // A bound session whose turn ended before the park (a parked turn's bridge
+    // can resolve at a finish frame) still belongs to its gateway instance:
+    // ask that instance's last chat instead of parking on a window nobody is
+    // watching.
     const instanceId = instanceForSession(session)
     const chatId = instanceId ? lastChatOf(instanceId) : undefined
     if (instanceId && chatId && getAdapter(instanceId)) {
@@ -350,7 +362,18 @@ export function installParkRelay(ctx: Context): void {
     'approval/request',
     async (req, next) => {
       const target = targetOf(req.agent)
-      if (!target) return next()
+      if (!target) {
+        // A gateway-owned turn whose transport is down must not fall through
+        // to the dsh card: nobody is looking at that window, the turn hangs,
+        // and the chat's reply is later read as ordinary text. Fail closed.
+        const sessionId = String(req.agent.id)
+        const instance = activeTurn.get(sessionId)?.instanceId ?? instanceForSession(sessionId)
+        if (instance && !getAdapter(instance)) {
+          log.warn({ instance, session: sessionId }, 'gateway instance offline — rejecting the park')
+          return 'rejected'
+        }
+        return next()
+      }
       const args = argsOf(req.agent, req.callId)
       // The rule layer is registered behind this answerer, so its verdict is
       // taken here — the same two branches lucky's own surface applies, from

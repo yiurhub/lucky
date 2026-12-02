@@ -138,7 +138,9 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
   const applyBounds = (): void => {
     if (view === null || win.isDestroyed()) return
     const [width, height] = win.getContentSize()
-    view.setBounds({ x: 0, y: titlebarHeight, width, height: Math.max(0, height - titlebarHeight) })
+    const viewHeight = Math.max(0, height - titlebarHeight)
+    if (viewHeight === 0) log.warn(`agents view has zero height (content ${height}, titlebar ${titlebarHeight})`)
+    view.setBounds({ x: 0, y: titlebarHeight, width, height: viewHeight })
   }
 
   ipcMain.handle(AGENTS_TITLEBAR_CHANNEL, (event, height: unknown) => {
@@ -166,6 +168,15 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
         webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
       })
       win.contentView.addChildView(view)
+      // A blank agents window has no DevTools shortcut; pipe the foreign
+      // document's failures and console errors into the main log so a 401 or a
+      // client-boot error names itself instead of showing white.
+      view.webContents.on('did-fail-load', (_e, code, description, url) => {
+        log.warn(`agents view load failed ${code} ${description} ${url}`)
+      })
+      view.webContents.on('console-message', (_e, level, message, line, source) => {
+        if (level >= 2) log.warn(`[agents view] ${message} (${source}:${String(line)})`)
+      })
       void injectDshThemeSheets(view.webContents, () => port)
       startTokenBridge(view.webContents)
       agentsView = view.webContents

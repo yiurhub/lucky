@@ -29,10 +29,12 @@ const EMPTY =
 export async function transcribeInbound(
   attachments: InboundAttachment[] | undefined,
   echo: boolean,
-): Promise<{ prefix: string; rest: InboundAttachment[]; echo: string[] }> {
+  isDuplicate?: (text: string) => boolean,
+): Promise<{ prefix: string; rest: InboundAttachment[]; echo: string[]; dropped: number }> {
   const rest: InboundAttachment[] = []
   const notes: string[] = []
   const transcripts: string[] = []
+  let dropped = 0
   for (const a of attachments ?? []) {
     if (a.kind !== 'voice' || !a.data) {
       rest.push(a)
@@ -53,6 +55,13 @@ export async function transcribeInbound(
       rest.push(a)
       continue
     }
+    // Hermes suppresses a repeated STT output for the same recent utterance
+    // (run.py `_is_duplicate_voice_transcript`): the clip is not echoed and
+    // does not open a second turn.
+    if (isDuplicate?.(text)) {
+      dropped += 1
+      continue
+    }
     // A plain quoted line, never a "the user sent a voice message…" wrapper:
     // hermes found the wrapper read as a meta-instruction and had the model
     // comment on voice mode instead (run_inbound.py:2037). The block it lands
@@ -64,5 +73,6 @@ export async function transcribeInbound(
     prefix: notes.length ? `${notes.join('\n\n')}\n\n` : '',
     rest,
     echo: echo ? transcripts.map(t => `🎙️ "${t}"`) : [],
+    dropped,
   }
 }

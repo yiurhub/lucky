@@ -30,10 +30,18 @@ import { MAX_MEDIA_BYTES, silkToWav } from '../media.js'
 import logger from '../logger.js'
 
 const log = logger('gateway:qqbot')
+/** Delivery id → arrival time, shared by every adapter instance: a reconnect
+ *  can leave an older socket alive, and each of them receives the same QQ
+ *  dispatch. A repeated id is the same message, whichever instance saw it. */
+const seenMessages = new Map<string, number>()
 const REST_BASE = 'https://api.sgroup.qq.com'
 const TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken'
 const INTENTS = (1 << 25) | (1 << 30) | (1 << 12) | (1 << 26)
 const MAX_CONTENT_LENGTH = 4000
+/** Hermes qqbot/constants.py: an id stays suppressed for 5 minutes, and the
+ *  map is pruned only once it outgrows 1000 entries. */
+const DEDUP_WINDOW_MS = 300_000
+const DEDUP_MAX_SIZE = 1000
 /** QQ's markdown message type — same endpoint as text, different payload key
  *  (`markdown.content` instead of `content`). */
 const MSG_TYPE_MARKDOWN = 2
@@ -225,7 +233,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
       const res = await fetch(`${REST_BASE}/gateway/bot`, { headers: { Authorization: `QQBot ${this.accessToken}` } })
       const json = (await res.json()) as { url?: string }
       if (!json.url) {
-        log.error('no gateway URL')
+        log.error({ status: res.status, body: JSON.stringify(json).slice(0, 300) }, 'no gateway URL')
         return false
       }
       gatewayUrl = json.url
@@ -363,6 +371,22 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  media-only message carries no synthetic text — admitted images become
    *  the turn's content blocks, exactly like a dsh-native image prompt. */
   private async handleInbound(eventType: string, d: QQDispatch): Promise<void> {
+    if (d.id) {
+      // Hermes adapter `_is_duplicate`: suppress a message id seen inside the
+      // window. Reconnects and replacement sockets can deliver one dispatch on
+      // more than one connection, which otherwise opens a turn per delivery.
+      if (seenMessages.size > DEDUP_MAX_SIZE) {
+        const cutoff = Date.now() - DEDUP_WINDOW_MS
+        for (const [id, at] of seenMessages) {
+          if (at <= cutoff) seenMessages.delete(id)
+        }
+      }
+      if (seenMessages.has(d.id)) {
+        log.info({ messageId: d.id }, 'duplicate inbound dispatch ignored')
+        return
+      }
+      seenMessages.set(d.id, Date.now())
+    }
     const isGuild = eventType === 'AT_MESSAGE_CREATE'
     const isC2C = eventType === 'C2C_MESSAGE_CREATE' || eventType === 'DIRECT_MESSAGE_CREATE'
     const chatId = isC2C ? (d.author?.id ?? d.user_openid) : (d.channel_id ?? d.group_openid)
@@ -389,7 +413,8 @@ export class QQBotAdapter implements BasePlatformAdapter {
       if (this.typingEnabled) await this.sendTyping(route.id).catch(() => undefined)
       const sink = streamSink(inbound)
       const reply = await dispatchInbound(inbound, sink.onDelta)
-      if (reply) await deliverReply(inbound, reply, sink)
+      if (!reply) log.warn({ chatId: route.id }, 'agent turn produced no reply')
+      else await deliverReply(inbound, reply, sink)
     } catch (e) {
       log.error({ err: errorMessage(e), chatId: route.id }, 'inbound handling failed')
     }

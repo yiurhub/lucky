@@ -10,10 +10,10 @@
 // a write with a long diff renders a taller one. The diff itself is the
 // session detail's own DiffCard (Shiki + jsdiff), not a local copy.
 //
-// Verdict surface: "拒绝" / "允许一次" (allowed-once) / "允许始终"
-// (allowed-always — the backend persists an allow rule the answerer claims on
-// the next matching call, so the window never shows again). Close discipline:
-// the window NEVER calls window.close() itself.
+// Verdict surface: "拒绝" / "允许一次" / "允许始终". dsh has no allow-always
+// outcome yet, so the always choice persists lucky's allow rule (the rule
+// store the approval answerer claims on the next matching call). Close
+// discipline: the window NEVER calls window.close() itself.
 // `decide` sends the verdict via IPC; main closes the window after the
 // reply lands, so the closed-handler reject fallback can't race a genuine
 // approve.

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { CHAT_LIMITS, TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import type { ChatMessage } from '@lucky/client-runtime/core/types.js'
 import { toolBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
-import { useChat } from './context'
+import { useChatDispatch } from './context'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 
 export interface ChatState {
@@ -463,8 +463,7 @@ export const initialChat: ChatState = {
  *  effects with `[chatActions]` as a dep don't re-fire on every
  *  streaming token. */
 export function useChatActions() {
-  const chat = useChat()
-  const dispatch = chat[1]
+  const dispatch = useChatDispatch()
   return useMemo(
     () => ({
       pushUser: (text: string) => { dispatch({ type: 'push-user', text }) },

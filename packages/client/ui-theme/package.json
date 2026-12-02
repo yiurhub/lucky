@@ -11,6 +11,7 @@
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-client-ui-theme": "catalog:",
+    "@lucky/ui-primitives": "workspace:*",
     "react": "^18.3.1"
   },
   "lucky": {

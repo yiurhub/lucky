@@ -40,7 +40,6 @@ kind: "package-reference"
 | 行 id | 包 | 打开的面 |
 |---|---|---|
 | `lucky-tools` | `@lucky/dsh-tools` | lucky 的内置工具，注册进 `ctx.tools` |
-| `lucky-permissions` | `@lucky/dsh-permissions` | lucky 的允许/拒绝规则，作为 dsh 审批瀑布之前的一个额外应答器；模式保持 dsh 原生 |
 | `lucky-knowledge` | `@lucky/dsh-knowledge` | 知识库（事实与文档列表）作为一个系统提示词段 |
 | `lucky-persona` | `@lucky/dsh-persona` | 会话的角色卡作为提示词段，每回合重新组装 |
 | `lucky-mcp` | `@lucky/dsh-mcp` | 外部 MCP 服务器，每个一行 `dsh-mcp-client` |

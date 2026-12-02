@@ -493,7 +493,14 @@
    centre their icons. Width animates via .settings-side above. ---- */
 .settings-side.is-collapsed .settings-id { justify-content: center; padding: 0; }
 .settings-side.is-collapsed .settings-id-meta { display: none; }
-.settings-side.is-collapsed .settings-item { justify-content: center; gap: 0; padding: 8px 0; }
+.settings-side.is-collapsed .settings-item {
+  width: 48px;
+  height: 48px;
+  margin-inline: auto;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
 .settings-side.is-collapsed .settings-item-label {
   max-width: 0;
   opacity: 0;

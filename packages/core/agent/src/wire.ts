@@ -153,3 +153,31 @@ export type ContentData =
     senderAgentType?: string
     senderConversationId?: string
   }
+
+/** Prose of one `content` frame's data. A settled dsh assistant message is a
+ *  block list (`kind`/`type` text | reasoning | image | tool-call | other) and
+ *  a part-shaped frame may hand that list through verbatim: only a text block
+ *  is reply text, so reasoning never leaks into a chat's visible answer. */
+export function frameText(data: unknown): string {
+  if (typeof data === 'string') return data
+  if (!data || typeof data !== 'object') return ''
+  const o = data as { content?: unknown; parts?: unknown; text?: unknown; kind?: unknown; type?: unknown }
+  if (typeof o.content === 'string') return o.content
+  if (typeof o.text === 'string') return (o.kind ?? o.type) === 'reasoning' ? '' : o.text
+  const blocks = Array.isArray(o.parts) ? o.parts : Array.isArray(o.content) ? o.content : null
+  if (blocks === null) return ''
+  let text = ''
+  for (const block of blocks) {
+    if (typeof block === 'string') {
+      text += block
+      continue
+    }
+    if (!block || typeof block !== 'object') continue
+    const b = block as { kind?: unknown; type?: unknown; text?: unknown; content?: unknown }
+    const kind = typeof b.kind === 'string' ? b.kind : typeof b.type === 'string' ? b.type : ''
+    if (kind !== '' && kind !== 'text') continue
+    if (typeof b.text === 'string') text += b.text
+    else if (typeof b.content === 'string') text += b.content
+  }
+  return text
+}

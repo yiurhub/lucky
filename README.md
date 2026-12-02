@@ -9,7 +9,7 @@ The application is `apps/web` — the pet window, the settings console, the ask/
 ## Requirements
 
 - Windows-first: the backend assumes it in several places (console code page, Git Bash for the model unzip, CRLF-safe editing)
-- Node `^22.19.0 || >=24.0.0`
+- Node `^24.22.3 || >=26.13.1`
 - pnpm
 
 ## Plugin development docs

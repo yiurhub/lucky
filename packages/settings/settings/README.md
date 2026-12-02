@@ -36,7 +36,7 @@ writeConfig(cfg);                  // stripped, env-ref-preserving, atomic
 
 ### When to choose it
 
-Reach for this package whenever a module needs the user's configuration, the path it lives at, or a type for one of its rows — a route, a plugin, the desktop main process. Do not reach for it as a general store: approval rules have their own store in `@lucky/permissions`, and per-session runtime state belongs to dsh's session log, not to `config.json`. The module that owns a *service* over these values (the provider store, the persona loader, the knowledge base) lives in its own package and imports this one for the schema, the defaults and the path.
+Reach for this package whenever a module needs the user's configuration, the path it lives at, or a type for one of its rows — a route, a plugin, the desktop main process. Do not reach for it as a general store: permission state is dsh's own (`permission-presets` + its `permission` settings namespace), and per-session runtime state belongs to dsh's session log, not to `config.json`. The module that owns a *service* over these values (the provider store, the persona loader, the knowledge base) lives in its own package and imports this one for the schema, the defaults and the path.
 
 ### Mount and configure
 

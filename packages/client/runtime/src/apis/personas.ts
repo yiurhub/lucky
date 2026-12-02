@@ -19,9 +19,19 @@ export async function listPersonas(): Promise<Persona[]> {
  *  re-pull rather than falling back to a default nothing would correct. */
 export async function currentPersona(): Promise<Persona | null> {
   const sid = await windowSessionId()
-  const session = await restGet<{ persona?: string; boundPersona?: string }>(
+  let session = await restGet<{ persona?: string; boundPersona?: string }>(
     `/api/v1/sessions/${encodeURIComponent(sid)}`,
-  )
+  ).catch(() => null)
+  // A window that opened after the active-session event missed the client
+  // update; the backend's active flag is the authority every window follows.
+  if (session === null) {
+    const active = await restGet<{ id?: string | null }>('/api/v1/sessions/active').catch(() => null)
+    if (active?.id && active.id !== sid) {
+      session = await restGet<{ persona?: string; boundPersona?: string }>(
+        `/api/v1/sessions/${encodeURIComponent(active.id)}`,
+      ).catch(() => null)
+    }
+  }
   const pid = session?.boundPersona ?? session?.persona
   if (!pid) return null
   const all = await listPersonas()

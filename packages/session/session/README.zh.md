@@ -34,7 +34,7 @@ kind: "package-reference"
 ### session 给你什么
 
 - **生命周期。** `createSession`（幂等 —— 重复创建返回既有配置、不覆盖 `createdAt`）、`getSession`、`getOrCreateSession`、`listSessions`、`patchSession`、`deleteSession(id, caller)`、`resetSession`、`setSessionTitle`、`setSessionModel`、`setSessionEffort`、`setSessionCwd` / `getSessionCwd` / `clearSessionCwd`、`isDeleted`，以及 `invalidateCacheFor`。`config.js` 上的 `splitModelId` 与 `resolveSessionCwd` 是消费方直接引入的两个辅助函数——dsh 驱动拆分模型 id，配置路由解析工作目录。
-- **会话记录。** `loadFullMessages`（当前表面 —— 替换之后的视图）、`loadAllHistoricalMessages`（追加来源的转录，其用量挂在 assistant 行上，因此跨压缩保持不变）、`loadArchivedMessages` 与 `loadArchivedMessagePage`（按游标或锚点分页的窗口）、`sliceMessagePage`（共用的分页规则）、`getFirstUserPrompt`，以及纯函数 `deriveFirstPrompt`。
+- **会话记录。** `loadFullMessages`（当前表面 —— 替换之后的视图）、`loadAllHistoricalMessages`（追加来源的转录，其用量挂在 assistant 行上，因此跨压缩保持不变）、`loadArchivedMessages` 与 `loadArchivedMessagePage`（按游标或锚点分页的窗口）、`sliceMessagePage`（共用的分页规则）、`getFirstUserPrompt`（一次转录读取），以及 `cachedFirstPrompt` —— 列表与启动预热共用的标题兜底，非空的 first prompt 在进程生命周期内只读一次，并由 `invalidateCacheFor`（`forgetFirstPrompt`）失效。
 - **统计。** `computeSessionStats`（dsh 自己的投影 —— 提供方上报的累计 token 用量、上下文压力与轨迹种类计数 —— 外加由模型价格表推导的成本）、`sessionReasoning`（绑定模型的 dsh effort id 及其解析后的默认值），以及 `stats.js` 上的 `aggregateUsage`（汇总每一行 assistant 的用量字段）。
 - **契约。** `SessionConfigSchema` / `SessionConfig`、`SessionMessage`、`SessionAttachment`、`SessionStats`、`TrajectoryKind`、`MessagePage`、`SessionListItem` 与 `estimateTokens`；`token.js` 上的 `countTokens`、`countTokensAll` 与 gpt-tokenizer 自带的 `gptCountTokens`。
 - **活动会话指针。** `setActiveSession`、`getActiveSession`、`getActiveSessionId` —— 一个模块级单例，路由翻转它，好让可选的会话 id 默认落到用户最后所在的会话。

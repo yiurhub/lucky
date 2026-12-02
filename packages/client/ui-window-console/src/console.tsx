@@ -263,7 +263,7 @@ export function Settings(): React.JSX.Element {
               <span className="settings-id-meta">
                 <span className="settings-id-name">
                   {personaName}
-                  {!hasModel && isLive ? (
+                  {personasState.current !== null && hasModel === false && isLive ? (
                     <span className="settings-id-warn" title="该角色未找到 Live2D 模型">
                       !
                     </span>

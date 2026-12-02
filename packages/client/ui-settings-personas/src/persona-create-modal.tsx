@@ -115,7 +115,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         ttsEngine: ttsEngine.trim(),
         ttsVoice: ttsVoice.trim(),
         traits,
-        live2d_model: live2d || undefined,
+        live2d_model: live2d,
         emotionVector: emotionVector.length > 0 ? emotionVector : undefined,
         live2d_config: Object.keys(live2dConfig).length > 0 ? live2dConfig : undefined,
       }

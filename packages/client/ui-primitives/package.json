@@ -16,7 +16,11 @@
       "types": "./src/config-viewer.tsx",
       "default": "./src/config-viewer.tsx"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon-sprite.js": {
+      "types": "./src/icon-sprite.ts",
+      "default": "./src/icon-sprite.ts"
+    }
   },
   "files": [
     "src/**",
@@ -28,7 +32,7 @@
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.0",
     "@deepseek-ai/dsh-client-store": "catalog:",
-    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+    "@deepseek-ai/dsh-client-ui-primitives": "npm:@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5",
     "@icon-park/react": "^1.4.2",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",

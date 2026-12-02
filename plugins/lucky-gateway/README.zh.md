@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/dsh-gateway` 是 lucky 所有消息平台背后的引擎。每个配置好的**实例**就是一台机器人 —— 一个适配器类型（`telegram`、`discord`、`feishu`、`wecom`、`dingtalk`、`weixin`、`qqbot`、`webhook`）加上这台机器人自己的行为方式 —— 而每个实例驱动一个 dsh 会话。本包拥有适配器注册表及其生命周期、入站路径（被放行的消息经后端的 `luckyAgentBridge` 变成一个回合，与聊天路由同一条接缝）、出站路径（一个被包装过的 `send`，统一的重试策略、媒体抽取与按平台切分）、dsh 审批与提问两类停泊在聊天侧的中继，以及控制台读取的 `luckyGateway` 服务。Discord 也是唯一带语音频道的适配器：`/voice channel` 让机器人进入调用者所在的频道，此后朗读的回复直接播进频道而不再作为语音消息发出；`/voice leave` 或配置的空闲超时把它请出来。实例来自 `~/.lucky/gateway.json`；密钥值从不落在那里 —— 实例只声明凭据引用，适配器在连接时通过 dsh 凭据接缝解析它们。
+`@lucky/dsh-gateway` 是 lucky 所有消息平台背后的引擎。每个配置好的**实例**就是一台机器人 —— 一个适配器类型（`telegram`、`discord`、`feishu`、`wecom`、`dingtalk`、`weixin`、`qqbot`、`webhook`）加上这台机器人自己的行为方式 —— 而每个实例驱动一个 dsh 会话。本包拥有适配器注册表及其生命周期、入站路径（被放行的消息经后端的 `luckyAgentBridge` 变成一个回合，与聊天路由同一条接缝）、出站路径（一个被包装过的 `send`，统一的重试策略、媒体抽取与按平台切分）、dsh 审批与提问两类停泊在聊天侧的中继，以及控制台读取的 `luckyGateway` 服务。Discord 也是唯一带语音频道的适配器：`/voice channel` 让机器人进入调用者所在的频道，此后朗读的回复直接播进频道而不再作为语音消息发出；`/voice leave` 或配置的空闲超时把它请出来。入站按 hermes 适配器的方式去重：消息 id 抑制 5 分钟（1000 条上限），同一 chat/发送者的重复语音转写按 12 秒窗口抑制，每个实例只保留一条活连接。只有 gateway 消息真正发起的回合，其审批/ask 才中继到该聊天；问题在哪个 chat 展示，回复就在哪里被认作裁决。实例来自 `~/.lucky/gateway.json`；密钥值从不落在那里 —— 实例只声明凭据引用，适配器在连接时通过 dsh 凭据接缝解析它们。
 
 ## Table of Contents
 

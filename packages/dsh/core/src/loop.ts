@@ -21,10 +21,11 @@ import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers
 import { dispatch, EVENTS } from '@lucky/events'
 import { writeUsageRow } from '@lucky/usage/store.js'
 import { computeCallCost } from '@lucky/usage/cost.js'
-import type { IResponseMessage, FinishUsage, ThinkingData } from '@lucky/agent/wire.js'
+import { frameText } from '@lucky/agent/wire.js'
 import type { PermissionUpdateDestination } from '@lucky/permissions'
+import type { IResponseMessage, FinishUsage, ThinkingData } from '@lucky/agent/wire.js'
 import { getDshContext, isDshHostReady } from './host.js'
-import { textOfBlocks } from './read.js'
+import { reasoningOfBlocks, textOfBlocks } from './read.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { isSelfPick, markSelfPick } from './selection-source.js'
 
@@ -423,9 +424,17 @@ interface HubState {
   usage: FinishUsage
   /** Epoch ms the open step was appended on — the model call's start. */
   stepStartedAt?: number
-  /** Visible characters streamed for this turn; a settled message is the
-   *  fallback when a provider/agent path never emitted live deltas. */
-  contentChars: number
+  /** Visible characters streamed in the CURRENT step. A settled message is
+   *  the fallback when its step never emitted live deltas; per-step, because
+   *  a turn has one assistant message per model call. */
+  stepTextChars: number
+  /** Reasoning characters streamed in the current step — the same fallback
+   *  for the Think row. */
+  stepReasoningChars: number
+  /** Live surfaces attached to this session's frames (the Live2D chat view
+   *  behind dsh's own composer). A turn that starts while one is attached
+   *  claims its parks for lucky's windows. */
+  attached: number
   subscribers: Set<(f: IResponseMessage) => void>
 }
 
@@ -436,7 +445,7 @@ const hubs = new Map<string, HubState>()
 function hubFor(sid: string): HubState {
   let h = hubs.get(sid)
   if (!h) {
-    h = { turnId: '', msgId: '', open: false, usage: {}, contentChars: 0, subscribers: new Set() }
+    h = { turnId: '', msgId: '', open: false, usage: {}, stepTextChars: 0, stepReasoningChars: 0, attached: 0, subscribers: new Set() }
     hubs.set(sid, h)
   }
   return h
@@ -601,7 +610,12 @@ export function installFirehose(ctx: Context): void {
         h.turnId = randomUUID()
         h.msgId = randomUUID()
         h.usage = {}
-        h.contentChars = 0
+        h.stepTextChars = 0
+        h.stepReasoningChars = 0
+        // A turn dsh's own composer starts while a Live2D chat view is attached
+        // has that view as its surface: claim the turn's parks for lucky's
+        // windows. A gateway chat keeps owning its own turn.
+        if (h.attached > 0 && !platformOwnsTurn(ctx, sid)) chatDriven.add(sid)
         hubPush(sid, { type: 'start', data: {}, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
         return
       }
@@ -612,6 +626,9 @@ export function installFirehose(ctx: Context): void {
         // latency the log offers; a step whose message never arrives leaves
         // the usage row's latency null.
         h.stepStartedAt = event.time
+        // The step's settled message is its own fallback boundary.
+        h.stepTextChars = 0
+        h.stepReasoningChars = 0
         return
       }
       case 'tool/call': {
@@ -635,21 +652,17 @@ export function installFirehose(ctx: Context): void {
         const msg = d.message as
           | {
             source?: { callId?: string }
-            content?: Array<{
-              toolCallId?: string
-              isError?: boolean
-              content?: Array<{ type?: string; text?: string }>
-            }>
+            isError?: boolean
+            content?: ContentBlock[]
           }
           | undefined
         // The result event has no callId of its own — the paired ToolResultMessage
-        // carries it (source.callId, restated on the tool-result block); the tool
-        // name comes from the logged `tool/call`.
-        const callId = (msg?.source?.callId ?? msg?.content?.[0]?.toolCallId)
-        const text = (msg?.content?.[0]?.content ?? [])
-          .map(b => (typeof b.text === 'string' ? b.text : ''))
-          .join('')
-        const failed = !!err || msg?.content?.[0]?.isError === true
+        // carries it (source.callId); the tool name comes from the logged
+        // `tool/call`. The message's content is the flat model-facing block
+        // list, the same blocks the transcript reader walks.
+        const callId = msg?.source?.callId
+        const text = msg?.content ? textOfBlocks(msg.content) : ''
+        const failed = !!err || msg?.isError === true
         hubPush(sid, {
           type: 'tool_call',
           data: {
@@ -676,10 +689,24 @@ export function installFirehose(ctx: Context): void {
         // window streams it without voicing it.
         const blocks = (d.message as { content?: ContentBlock[] } | undefined)?.content
         const text = blocks ? textOfBlocks(blocks) : ''
-        // Some agent paths settle the message without live stream deltas. The
-        // durable text is still the turn's reply — push it once so a gateway
-        // chat never ends with an empty reply.
-        if (h.contentChars === 0 && text.trim()) {
+        const reasoning = blocks ? reasoningOfBlocks(blocks) : ''
+        // Some agent paths settle a message without live stream deltas. The
+        // durable blocks are still the step's reply and its reasoning — push
+        // each once so a chat never ends empty and the Think row survives a
+        // provider that only settles. Reasoning is pushed FIRST: it is the
+        // message's leading part, and a Think row that landed after the prose
+        // would reopen a finished phase under the reply.
+        if (h.stepReasoningChars === 0 && reasoning.trim()) {
+          hubPush(sid, {
+            type: 'thinking',
+            data: { content: reasoning, status: 'thinking' } satisfies ThinkingData,
+            msg_id: h.msgId,
+            turn_id: h.turnId,
+            conversation_id: sid,
+          })
+          h.stepReasoningChars = reasoning.length
+        }
+        if (h.stepTextChars === 0 && text.trim()) {
           hubPush(sid, {
             type: 'content',
             data: text,
@@ -687,7 +714,7 @@ export function installFirehose(ctx: Context): void {
             turn_id: h.turnId,
             conversation_id: sid,
           })
-          h.contentChars = text.length
+          h.stepTextChars = text.length
         }
         if (!chatDriven.has(sid) && !platformOwnsTurn(ctx, sid)) {
           if (text.trim()) dispatch(EVENTS.TTS_SPEAK, { sessionId: sid, text })
@@ -753,10 +780,11 @@ export function installFirehose(ctx: Context): void {
       if (!h) return
       const { chunk } = frame
       if (chunk.type === 'reasoning-delta') {
+        h.stepReasoningChars += chunk.text.length
         const data: ThinkingData = { content: chunk.text, status: 'thinking' }
         hubPush(sid, { type: 'thinking', data, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
       } else if (chunk.type === 'text-delta' && chunk.text) {
-        h.contentChars += chunk.text.length
+        h.stepTextChars += chunk.text.length
         hubPush(sid, { type: 'content', data: chunk.text, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid })
       }
     },
@@ -775,18 +803,16 @@ export function installFirehose(ctx: Context): void {
  *  is handed, so a host reboot installs it again on the new one. */
 export function installAnswerers(ctx: Context): void {
   // Approval: the frame carries the dsh ApprovalRequest facts, the resume POST
-  // verdict maps onto the dsh outcome vocabulary. Lucky RULES gate both ways:
-  // a deny rule rejects without showing the window, and an allow rule (written
-  // by a prior 允许始终 verdict) grants without showing it. Everything else
-  // parks on the window, so an unruled grant always comes from an explicit
-  // human verdict. Both rule checks sit BELOW the chatDriven guard: they own
-  // only the turns lucky drives, so a dsh-window conversation keeps its native
-  // answerer chain untouched.
+  // verdict maps onto the dsh outcome vocabulary. Permissions are dsh's alone —
+  // no lucky-side rule gates here; every grant comes from an explicit human
+  // verdict.
   ctx.on(
     'approval/request',
     async (req, next) => {
       const sid = String(req.agent.id)
-      if (!chatDriven.has(sid)) return next()
+      // A gateway turn's only surface is its chat — even when a Live2D view
+      // follows the same session, the park belongs to the gateway relay.
+      if (!chatDriven.has(sid) || platformOwnsTurn(ctx, sid)) return next()
       const session = liveSessions.get(sid)
       if (!session) return next()
       const callId = (req.callId as string | undefined) ?? ''
@@ -795,6 +821,8 @@ export function installAnswerers(ctx: Context): void {
         call !== undefined && call.args !== null && typeof call.args === 'object'
           ? (call.args as Record<string, unknown>)
           : {}
+      // The always-allow rules are lucky's (dsh has no allow-always outcome
+      // yet): a denied call never asks, an allowed one never asks again.
       const { matchPermissionPattern, rememberApproval } = await import('@lucky/permissions')
       const rule = matchPermissionPattern(req.toolName, args)
       if (rule?.behavior === 'deny') return 'rejected'
@@ -806,8 +834,6 @@ export function installAnswerers(ctx: Context): void {
         req.signal,
       )) as { behavior?: string; option?: string; destination?: PermissionUpdateDestination } | undefined
       if (verdict === undefined || verdict.behavior !== 'allow') return 'rejected'
-      // allowed-once leaves no trace; allowed-always persists the rule the
-      // check above claims on the next matching call.
       if (verdict.option === 'allowed-always') rememberApproval(req.toolName, args, verdict.destination)
       return 'allowed-once'
     },
@@ -819,7 +845,9 @@ export function installAnswerers(ctx: Context): void {
     'user-questions/request',
     async (request, next) => {
       const sid = String(request.agent?.id ?? '')
-      if (!chatDriven.has(sid)) return next()
+      // Same rule as approval: a gateway turn's question goes to its chat,
+      // not to a Live2D window that merely follows the session.
+      if (!chatDriven.has(sid) || platformOwnsTurn(ctx, sid)) return next()
       const verdict = (await holdPark(sid, 'ask', { questions: request.questions }, request.signal)) as
         | { answers?: unknown }
         | undefined
@@ -1001,10 +1029,7 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
   if (opts.streaming) return pump
   let out = ''
   for await (const f of pump) {
-    if (f.type === 'content') {
-      const d = f.data as string | { content?: string }
-      out += typeof d === 'string' ? d : (d.content ?? '')
-    }
+    if (f.type === 'content') out += frameText(f.data)
   }
   return out
 }
@@ -1091,6 +1116,52 @@ function commandStream(sid: string, text: string): AsyncGenerator<IResponseMessa
 /** Subscribe to the session's derived frames until the turn ends (finish
  *  frame), a park ends the response (permission/ask), or the caller aborts
  *  (the agent's turn is cancelled with it). */
+/** Every live wire frame for one session, until the signal aborts. Unlike
+ *  {@link framePump} this stream never ends on a turn boundary: a surface that
+ *  follows turns it did not start (the Live2D chat behind dsh's own composer)
+ *  keeps one subscription for its whole lifetime, and each turn's start/finish
+ *  frames delimit the parts it renders. An attached stream also makes the
+ *  session's turns park on lucky's windows (see the turn/start tap). */
+export function attachSessionFrames(sid: string, signal?: AbortSignal): AsyncGenerator<IResponseMessage> {
+  const h = hubFor(sid)
+  h.attached += 1
+  const queue: IResponseMessage[] = []
+  let wake: (() => void) | null = null
+  let done = false
+  const sub = (f: IResponseMessage): void => {
+    queue.push(f)
+    wake?.()
+  }
+  h.subscribers.add(sub)
+  const finish = (): void => {
+    if (done) return
+    done = true
+    h.subscribers.delete(sub)
+    h.attached = Math.max(0, h.attached - 1)
+    wake?.()
+  }
+  /** Opaque read — `finish` flips the flag outside this flow. */
+  const isDone = (): boolean => done
+  signal?.addEventListener('abort', finish, { once: true })
+  if (signal?.aborted) finish()
+  return (async function* () {
+    try {
+      while (true) {
+        if (queue.length === 0) {
+          if (isDone()) return
+          await new Promise<void>((resolve) => { wake = resolve })
+          wake = null
+          continue
+        }
+        const frame = queue.shift()
+        if (frame !== undefined) yield frame
+      }
+    } finally {
+      finish()
+    }
+  })()
+}
+
 function framePump(sid: string, opts: InvokeOptions): AsyncGenerator<IResponseMessage> {
   const queue: IResponseMessage[] = []
   let wake: (() => void) | null = null
@@ -1100,7 +1171,11 @@ function framePump(sid: string, opts: InvokeOptions): AsyncGenerator<IResponseMe
   const sub = (f: IResponseMessage): void => {
     queue.push(f)
     wake?.()
-    if ((f.type === 'finish' || f.type === 'permission' || f.type === 'ask') && !opts.awaitParks) {
+    // `finish` always ends the pump; a park only ends it when the caller is
+    // not answering in-band. Without the first arm an awaitParks turn (the
+    // gateway bridge) waits forever after the assistant message: the reply is
+    // in the log but the caller never resolves, so nothing is pushed.
+    if (f.type === 'finish' || ((f.type === 'permission' || f.type === 'ask') && !opts.awaitParks)) {
       done = true
       wake?.()
     }

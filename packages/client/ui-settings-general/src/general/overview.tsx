@@ -34,7 +34,7 @@ export function OverviewHero({
   apiBase: string
   apiLive: boolean
   /** Missing-model warning badge on the name. */
-  hasModel: boolean
+  hasModel: boolean | null
 }): React.JSX.Element {
   const shownTraits = Array.isArray(traits) ? traits.slice(0, 3) : []
   return (
@@ -59,7 +59,7 @@ export function OverviewHero({
       <div className={m('home-hero-identity')}>
         <span className={m('home-hero-name')}>
           {persona}
-          {!hasModel && persona !== '—' ? (
+          {hasModel === false && persona !== '—' ? (
             <span className={m('home-hero-warn')} title="该角色未找到 Live2D 模型">
               !
             </span>

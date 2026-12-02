@@ -115,7 +115,7 @@ function presetItemsOf(pm: PermissionModeState | null): Array<{ value: string; l
   const items = (pm?.presets ?? []).map(p => ({
     value: p.id,
     label: presetLabel(p),
-    sub: p.description ?? `${p.sandbox} × ${p.approval}`,
+    sub: `${p.sandbox} × ${p.approval}`,
   }))
   const current = pm?.preset ?? ''
   // The in-force combination may match no table entry (dsh calls it

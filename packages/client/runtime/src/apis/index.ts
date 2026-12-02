@@ -23,15 +23,15 @@ export {
   listPermissionRules,
   addPermissionRule,
   deletePermissionRule,
-  matchPermission,
   getPermissionMode,
   setPermissionMode,
   type PermissionLayer,
   type PermissionBehavior,
   type DshPreset,
+  type DshPresetSpec,
   type PermissionRule,
   type PermissionRulesByLayer,
-  type PermissionMatch,
+  type PermissionModeState,
 } from './permissions'
 export {
   getSessionHistory,

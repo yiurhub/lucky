@@ -251,9 +251,10 @@ export function Dropdown<V extends string = string>({
                 bottom: window.innerHeight - pos.top,
                 left: pos.left,
                 width: pos.width,
+                minWidth: 240,
                 position: 'fixed',
               })
-              : ({ top: pos.top, left: pos.left, width: pos.width, position: 'fixed' })
+              : ({ top: pos.top, left: pos.left, width: pos.width, minWidth: 240, position: 'fixed' })
           }
         >
           {filtered.length === 0 ? (

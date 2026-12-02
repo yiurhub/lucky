@@ -56,7 +56,7 @@ function cwdRowStatus(
 export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) => void }): React.JSX.Element {
   const [uiState, dispatchUI] = useUI()
   const [personasState] = usePersonas()
-  const { navMode, setNavMode, collapsed, setCollapsed } = useAppearance()
+  const { navMode, setNavMode } = useAppearance()
   const { theme, setTheme } = useOptionalTheme()
   const s = uiState.settings
 
@@ -462,11 +462,6 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             ]}
           />
         </GroupRow>
-        {navMode === 'side' ? (
-          <GroupRow label="收起侧边栏" hint="折叠为图标条，右键头像展开。">
-            <Toggle checked={collapsed} onChange={setCollapsed} label="收起侧边栏" />
-          </GroupRow>
-        ) : null}
       </GroupCard>
 
       <GroupCard icon="nav-general" title="外观" hint="跟随 dsh 的亮色/暗色主题；选跟随系统时由操作系统决定。">

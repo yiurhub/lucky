@@ -14,6 +14,9 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import { loadLayeredEnv, loadProfile } from '@deepseek-ai/dsh-app-boot'
+// Type-only, load-bearing: merges the `webserver/entry-url` event (and the
+// webServer service) into cordis's Context/Events maps.
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import { appAsset, appPackageJson } from '@lucky/util-core/app-paths.js'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
@@ -221,13 +224,18 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
 
       const version = readDshVersion()
       // dsh web enforces browser-session auth: an embedder must load the
-      // tokened root URL (exchange mints the 30-day authority cookie). A tree
-      // mints its own token, so this is per boot — a rebooted host answers a
-      // new URL, and the frame that follows `generation` picks it up.
+      // tokened root URL (exchange mints the authority cookie). The token
+      // provider publishes that URL through dsh's own entry-url event — the
+      // same one the launcher prints — so a tree that composes no token
+      // provider yields the plain origin and the page's own gate decides. Per
+      // boot, because a rebooted tree mints a new token.
       let authUrl: string | null = null
       try {
-        const connection = ctx.get('connection') as { authenticatedUrl?: (base: string) => string } | undefined
-        authUrl = connection?.authenticatedUrl?.(`http://127.0.0.1:${port}`) ?? null
+        const webServer = ctx.webServer
+        const entries: WebEntryUrl[] = []
+        ctx.emit(webServer, 'webserver/entry-url', webServer.getOrigin(), entries)
+        const entry = entries.find(e => e.open) ?? entries.at(0)
+        authUrl = entry?.url ?? null
       } catch {
         authUrl = null
       }

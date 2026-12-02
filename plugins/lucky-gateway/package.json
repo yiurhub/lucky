@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-gateway",
   "version": "0.1.0",
-  "description": "Messaging gateway plugin \u2014 platform adapters (telegram/discord/feishu/\u2026), inbound dispatch, delivery and the visualization data service",
+  "description": "Messaging gateway plugin — platform adapters (telegram/discord/feishu/…), inbound dispatch, delivery and the visualization data service",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -16,9 +16,9 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.5",
-    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-session-query": "0.2.2-rc.5",
+    "@deepseek-ai/cordis": "~4.2.0-alpha.2",
+    "@deepseek-ai/dsh-session": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-session-query": "0.2.3-alpha.3",
     "hono": "*",
     "ws": "*"
   },

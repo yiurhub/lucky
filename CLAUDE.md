@@ -10,7 +10,7 @@ lucky/
   apps/web/       ← the web application (package name "@lucky/web"): the vite build over packages/client/* — one index.html booting the cordis plugin kernel (each window is a built-in plugin; installed lucky-agent plugins load beside it) plus the ask/approval MPA entries. The backend serves its dist/, and the desktop shell serves that same built tree to its windows over the `lucky-app://` scheme it owns
   apps/desktop/   ← Live2D Electron shell (package name "lucky-live2d"; dsh desktop's shape — a flat src/ (main + preload), scripts/ build + packaging, tsdown.config.ts, electron-builder.config.mjs). It holds no UI and opens no port: it spawns the **web head** (so the backend it talks to is the very instance a browser reaches at the web app's URL), serves that application's built tree to its windows over its own `lucky-app://` scheme, and owns the OS-level capabilities (window control, native dialogs, the local recognizer, the bubble overlay)
   packages/       ← every capability, dsh-shaped as packages/<domain>/<name> (`packages/*/*` is a workspace glob; a flat `packages/<name>` also works):
-                    core/{agent,tools}   session/session   settings/settings   permissions/permissions
+                    core/{agent,tools}   session/session   settings/settings
                     memory/memory  persona/persona  skill/skill  mcp/mcp  providers/providers  tts/tts
                     usage/usage  live2d/live2d  registry/registry  plugin/{manager,agent-sdk,host}  util/{core,events,home-paths}
                     boot/{bootstrap,cli}  api/{server,types}  client/{contracts,runtime,theme-sync,client-plugins-hmr,ui-theme,ui-primitives,ui-components,chat,live2d-stage,ui-settings,ui-settings-*,ui-window,ui-window-*}  dsh/core  agent/{contract,runtime}  assets
@@ -65,7 +65,7 @@ Imports: sources are `.ts` but every specifier carries `.js` — NodeNext everyw
 
 ### Agent pipeline
 
-Turns run on the native dsh agent driver — `packages/dsh/core/src/loop.ts` drives `ctx.agents` through followup/steer, and lucky has no loop of its own. `packages/core/agent/src/` is the compatibility surface around it: `state.ts` (agent state + `AgentMode`), `registry.ts` (the live agent registry every agent-facing route reads — one module identity, import it through the package barrel), `mode-store.ts` (the persisted mode preference — dsh owns the permission presets that actually gate a turn), `wire.ts` (the `IResponseMessage` frame contract `/api/v1/chat` streams), `query/types.ts` (park-verdict vocabulary). There is no LangChain and no agent graph — those were removed with the dsh integration; the loop, the model call and the agent runtime are dsh's. `packages/core/agent/src/index.ts` is the barrel routes import (`invoke`, `ensureDshAgent`, `resolvePark`, registry, mode).
+Turns run on the native dsh agent driver — `packages/dsh/core/src/loop.ts` drives `ctx.agents` through followup/steer, and lucky has no loop of its own. `packages/core/agent/src/` is the compatibility surface around it: `state.ts` (`DEFAULT_SESSION`), `registry.ts` (the live agent registry every agent-facing route reads — one module identity, import it through the package barrel), `wire.ts` (the `IResponseMessage` frame contract `/api/v1/chat` streams, plus `frameText` — the prose drain of a content frame — and the payload types), `query/types.ts` (park-verdict vocabulary). There is no LangChain and no agent graph — those were removed with the dsh integration; the loop, the model call and the agent runtime are dsh's, and permission modes are dsh's session presets (there is no lucky-side mode store). `packages/core/agent/src/index.ts` is the barrel routes import (`invoke`, `ensureDshAgent`, `resolvePark`, registry).
 
 - Wire frames are derived, not emitted by a lucky loop: `installFirehose` taps `session/event` (`turn/start`, `tool/call`, `tool/result`, `assistant/message`, `turn/end`) for the settled frames and `agent/assistant-stream` for live content/thinking deltas.
 - `invoke` (`packages/dsh/core/src/loop.ts`) is the turn entry: a session's model is its own bound `"provider/modelId"` when it has one, and dsh's global default otherwise (`ctx.agentDefaultModel`, read through `getGlobalDefaultModel()` — lucky keeps no copy of it), both resolved through the provider store. Returns `string` or `AsyncGenerator<IResponseMessage>`; a line the dsh command registry resolves executes off-model and never opens a turn. `InvokeOptions.unattended: true` sets the session's approval policy to `never`, so gateway/skill-learner/subagent turns never park on a prompt nobody can answer.
@@ -128,7 +128,7 @@ Chat streams over the SSE API (`POST /api/v1/chat`); the request carries no tool
 ```
 config.json  (config.json.corrupt.<ts>.bak only when a load fails)   .env
                                  characters/<id>/persona.json
-permissions.json (+ .bak)        knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
+knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
 mcp.json   mcp-tokens/           memory/{USER.md,<sid>/MEMORY.md}   profiles/default/  (lucky-agent plugin profile: package.json + cordis.patch.yml + pnpm-workspace.yaml + node_modules)
 skills/<name>/SKILL.md  agents/<name>.json
 live2d/  voice-models/   (desktop-owned: model tree + STT models)

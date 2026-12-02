@@ -78,43 +78,46 @@ function ensureDir(): void {
   if (!existsSync(SETTINGS_DIR)) mkdirSync(SETTINGS_DIR, { recursive: true })
 }
 
+/** Overlay the installer-owned origin on the raw settings. The remote file is
+ *  authoritative when present (Windows NSIS writes it), otherwise a packaged
+ *  shell reads the copy bundled beside the app (macOS/Linux shell-only). */
+function applyRemoteOverride(raw: Record<string, unknown>): void {
+  const files = [REMOTE_FILE]
+  // A macOS/Linux shell-only artifact carries its origin beside the app;
+  // there is no NSIS page on those platforms to ask for it.
+  if (process.resourcesPath) files.push(join(process.resourcesPath, 'remote.json'))
+  for (const file of files) {
+    if (!existsSync(file)) continue
+    try {
+      const remote = JSON.parse(readFileSync(file, 'utf-8')) as { remoteBaseUrl?: unknown }
+      if (typeof remote.remoteBaseUrl === 'string') raw.remoteBaseUrl = remote.remoteBaseUrl
+      return
+    } catch {
+      /* unreadable file — keep looking, then keep the local configuration */
+    }
+  }
+}
+
 export function loadSettings(): Settings {
   ensureDir()
-  if (!existsSync(SETTINGS_FILE)) {
-    const def = SettingsSchema.parse({})
-    saveSettings(def)
-    return def
-  }
-  try {
-    const raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8')) as Record<string, unknown>
-    if (existsSync(REMOTE_FILE)) {
-      try {
-        const remote = JSON.parse(readFileSync(REMOTE_FILE, 'utf-8')) as { remoteBaseUrl?: unknown }
-        if (typeof remote.remoteBaseUrl === 'string') raw.remoteBaseUrl = remote.remoteBaseUrl
-      } catch {
-        /* installer file unreadable — keep the local configuration */
-      }
-    } else if (process.resourcesPath) {
-      // A macOS/Linux shell-only artifact carries its origin beside the app;
-      // there is no NSIS page on those platforms to ask for it.
-      const bundled = join(process.resourcesPath, 'remote.json')
-      if (existsSync(bundled)) {
-        try {
-          const remote = JSON.parse(readFileSync(bundled, 'utf-8')) as { remoteBaseUrl?: unknown }
-          if (typeof remote.remoteBaseUrl === 'string') raw.remoteBaseUrl = remote.remoteBaseUrl
-        } catch {
-          /* malformed artifact — keep the local configuration */
-        }
-      }
+  let raw: Record<string, unknown> = {}
+  let invalid = false
+  if (existsSync(SETTINGS_FILE)) {
+    try {
+      raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8')) as Record<string, unknown>
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? errorMessage(e) : String(e)
+      log.warn(`live2d-config.json 解析失败，用默认: ${msg}`)
+      invalid = true
     }
-    return SettingsSchema.parse(raw)
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? errorMessage(e) : String(e)
-    log.warn(`live2d-config.json 解析失败，用默认: ${msg}`)
-    const def = SettingsSchema.parse({})
-    saveSettings(def)
-    return def
   }
+  // Before the parse and on BOTH paths: a fresh remote install has no
+  // live2d-config.json yet, and the first launch is exactly the one that must
+  // not spawn a local backend or point at localhost.
+  applyRemoteOverride(raw)
+  const settings = SettingsSchema.parse(raw)
+  if (invalid || !existsSync(SETTINGS_FILE)) saveSettings(settings)
+  return settings
 }
 
 export function saveSettings(s: Settings): void {

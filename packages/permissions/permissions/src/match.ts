@@ -20,6 +20,11 @@ import { checkBashInjection, isZshDangerousCommand } from './bash/security.js'
 // allow match is used. Order matches the schema comment in config/schemas.ts.
 const LAYERS = ['policy', 'user', 'project', 'local', 'session'] as const
 
+/** The shell-family tool names dsh exposes (Windows ships `pwsh`). A rule on
+ *  one of these scopes to the command prefix; the bare tool name would allow
+ *  every command. */
+const SHELL_TOOLS = new Set(['bash', 'pwsh', 'powershell', 'shell'])
+
 /** CC PermissionRule matching: toolName must match exactly; a rule with no
  *  ruleContent is a whole-tool rule (CC's bare `{toolName}`). For bash the
  *  ruleContent is a command prefix — CC writes it as `prefix` or `prefix:*`,
@@ -30,7 +35,7 @@ function ruleMatches(rule: PermissionRule, toolName: string, args: Record<string
   if (rule.toolName !== toolName) return false
   const content = rule.ruleContent
   if (!content) return true
-  if (toolName === 'bash') {
+  if (SHELL_TOOLS.has(toolName)) {
     const cmd = typeof args.command === 'string' ? args.command.trimStart() : ''
     const prefix = content.replace(/:\s*\*$/, '').trim()
     return prefix.length > 0 && cmd.startsWith(prefix)
@@ -102,7 +107,7 @@ export function rememberApproval(
   args: Record<string, unknown>,
   destination: PermissionUpdateDestination = 'localSettings',
 ): void {
-  if (toolName === 'bash') {
+  if (SHELL_TOOLS.has(toolName)) {
     const prefix = typeof args.command === 'string' ? extractBashPrefix(args.command) : ''
     if (!prefix) return
     applyPermissionUpdates([

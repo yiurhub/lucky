@@ -5,16 +5,15 @@
 // keyed by gateway instance id, so one platform can run several instances.
 // The plugin's status/logs are boot-scoped memory — 503 while the dsh host
 // boots renders the offline state, never an error page.
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Button, EmptyState, Skeleton, TextInput } from '@lucky/ui-primitives'
+import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import {
   gatewayConfig,
   gatewayLogs,
   gatewayStatus,
   saveGatewayConfig,
-  searchGateway,
   type GatewayConfig,
   type GatewayPlatformStatus,
 } from '@lucky/client-runtime/apis/gateway.js'
@@ -70,8 +69,6 @@ export function GatewayPanel(): React.JSX.Element {
   const queryClient = useQueryClient()
   const [uiState] = useUI()
   const [tab, setTab] = useState('config')
-  const [search, setSearch] = useState('')
-  const deferredSearch = useDeferredValue(search)
   const [draft, setDraft] = useState<GatewayConfig | null>(null)
   /** Re-pull the gateway data — the session picker's rows read the backend's
    *  session list, so they go with it (the only remedy while the event socket
@@ -89,11 +86,6 @@ export function GatewayPanel(): React.JSX.Element {
     queryFn: gatewayStatus,
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
-  })
-  const { data: searchResult } = useQuery({
-    queryKey: ['gateway', 'search', deferredSearch],
-    queryFn: () => searchGateway(deferredSearch),
-    enabled: deferredSearch.trim().length > 0,
   })
   const { data: logs } = useQuery({
     queryKey: ['gateway', 'logs'],
@@ -229,13 +221,6 @@ export function GatewayPanel(): React.JSX.Element {
           <span className="panel-page-sub">多平台消息网关 · 连接 · 统计 · 配置 · 日志（数据来自 gateway 插件）</span>
         </div>
         <div className="panel-page-actions">
-          <TextInput
-            className={m('gw-search-input')}
-            clearable
-            value={search}
-            onChange={setSearch}
-            placeholder="搜索实例 / 日志 / 服务…"
-          />
           <Button
             variant="ghost"
             iconOnly
@@ -247,18 +232,6 @@ export function GatewayPanel(): React.JSX.Element {
           </Button>
         </div>
       </header>
-
-      {deferredSearch.trim() !== '' ? (
-        <div className={m('gw-search-results')} role="status">
-          {searchResult?.hits.length ? searchResult.hits.map(hit => (
-            <div key={`${hit.kind}:${hit.id}:${hit.text}`} className={m('gw-search-hit')}>
-              <span className={m(`gw-search-layer is-${hit.kind}`)}>{hit.kind === 'log' ? '日志' : hit.kind === 'instance' ? '实例' : '服务'}</span>
-              <span className={m('gw-search-text')}>{hit.text}</span>
-              <span className={m('gw-search-source')}>{hit.source}</span>
-            </div>
-          )) : <div className={m('gw-search-empty')}>没有匹配的实例或日志。</div>}
-        </div>
-      ) : null}
 
       {/* Service hero — plugin availability + boot-scoped counters. */}
       <div

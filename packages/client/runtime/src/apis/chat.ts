@@ -68,6 +68,30 @@ export async function askSideQuestion(question: string, scratchSessionId: string
   return body.response ?? ''
 }
 
+/** Follow a session's live wire frames (turns dsh itself starts) until the
+ *  signal aborts. Long-lived: each turn is delimited by its own start/finish
+ *  frames, and the client's own backoff reconnects after a dropped
+ *  connection. */
+export async function streamAttachedFrames(
+  sessionId: string,
+  onFrame: (chunk: unknown) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const base = await getApiBaseUrl()
+  await fetchEventSource(`${base}/api/v1/chat/attach?sessionId=${encodeURIComponent(sessionId)}`, {
+    method: 'GET',
+    signal,
+    onmessage(ev) {
+      if (ev.data === '[DONE]') return
+      try {
+        onFrame(JSON.parse(ev.data) as unknown)
+      } catch {
+        /* malformed frame — the stream keeps going */
+      }
+    },
+  })
+}
+
 export async function streamChat(
   req: ChatRequest,
   onToken: (t: string) => void,

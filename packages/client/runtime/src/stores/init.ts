@@ -59,9 +59,13 @@ export function useInit() {
         // a second /model round-trip.
         dispatchPersonas({ type: 'set-list', list })
         dispatchPersonas({ type: 'set-models', models })
-        if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel: false })
+        if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel: null })
         if (current) {
-          void live2dModelUrl(current.id).then((url) => {
+          // The stage resolves `live2d_model` first; probing the persona id
+          // instead reported "no model" for every persona bound to a model
+          // stored under another directory.
+          const modelId = current.live2d_model || current.id
+          void live2dModelUrl(modelId).then((url) => {
             if (!isCancelled()) dispatchPersonas({ type: 'set-has-model', hasModel: url !== null })
           }).catch(() => {
             if (!isCancelled()) dispatchPersonas({ type: 'set-has-model', hasModel: false })

@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+    "@deepseek-ai/dsh-client-ui-primitives": "npm:@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/ui-components": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",

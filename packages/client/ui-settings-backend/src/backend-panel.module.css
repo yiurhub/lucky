@@ -193,3 +193,43 @@
   flex-direction: column;
   gap: 2px;
 }
+
+/* Structured backend tab — the same row anatomy the frontend form uses. */
+.config-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.config-form-code {
+  display: inline-flex;
+  align-items: center;
+  max-width: 320px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.config-form-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 100%;
+}
+.config-form-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}

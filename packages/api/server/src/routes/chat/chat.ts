@@ -1,7 +1,7 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { invoke, initAgent, isAgentInitialized } from '@lucky/agent/index.js'
+import { attachSessionFrames, invoke, initAgent, isAgentInitialized } from '@lucky/agent/index.js'
 import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers'
 import { setSessionCwd } from '@lucky/session/sessions.js'
 import { ChatRequestSchema } from '../../schemas.js'
@@ -124,6 +124,39 @@ app.post('/', async (c) => {
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 500)
   }
+})
+
+// GET /attach?sessionId= — follow a session's live wire frames without
+// starting a turn. A surface that renders turns dsh itself owns (dsh's own
+// composer hosted beside the Live2D window) reads this; each turn is
+// delimited by its own start/finish frames, and the stream stays open across
+// them until the client disconnects.
+app.get('/attach', async (c) => {
+  const sessionId = c.req.query('sessionId') ?? ''
+  if (!sessionId) return c.json({ error: 'sessionId required' }, 400)
+  if (!isAgentInitialized()) await initAgent()
+  return streamSSE(c, async (sse) => {
+    const controller = new AbortController()
+    let closed = false
+    /** Opaque read — the abort callback flips the flag outside this flow. */
+    const isClosed = (): boolean => closed
+    sse.onAbort(() => {
+      closed = true
+      controller.abort()
+    })
+    try {
+      for await (const frame of attachSessionFrames(sessionId, controller.signal)) {
+        if (isClosed()) break
+        try {
+          await sse.writeSSE({ data: JSON.stringify(frame) })
+        } catch {
+          break
+        }
+      }
+    } finally {
+      controller.abort()
+    }
+  })
 })
 
 // GET /api/v1/chat/health — agent + model + db status

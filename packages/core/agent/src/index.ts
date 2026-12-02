@@ -34,6 +34,15 @@ export function isChatDrivenSession(sessionId: string): boolean {
   return getAgentTurnsSync()?.isChatDriven(sessionId) ?? false
 }
 
+/** Follow a session's live wire frames without starting a turn — a surface
+ *  rendering turns dsh itself owns (its own composer). Empty until the
+ *  runtime is up; each turn is delimited by its start/finish frames. */
+export function attachSessionFrames(sessionId: string, signal?: AbortSignal): AsyncIterable<IResponseMessage> {
+  const turns = getAgentTurnsSync()
+  if (turns === undefined) return (async function* () {})()
+  return turns.attach(sessionId, signal) as AsyncIterable<IResponseMessage>
+}
+
 /** Kept as an awaitable no-op: callers init the agent before first turn and
  *  the configured runtime boots in the `dsh` phase. */
 export async function initAgent(): Promise<void> {}
@@ -42,11 +51,10 @@ export function agentReady(): boolean {
   return isAgentRuntimeReady()
 }
 
-// Core surface — state, registry, mode.
+// Core surface — state, registry, and the always-allow rule check.
 export { evaluateToolApproval } from '@lucky/permissions'
 
 export * from './registry.js'
 export * from './state.js'
-export * from './mode-store.js'
 export * from './wire.js'
 export * from './query/types.js'

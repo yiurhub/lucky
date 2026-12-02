@@ -1,7 +1,7 @@
 {
   "name": "@lucky/agent",
   "version": "0.1.0",
-  "description": "@lucky/agent \u2014 a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "description": "@lucky/agent — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

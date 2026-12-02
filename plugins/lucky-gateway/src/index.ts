@@ -147,6 +147,58 @@ async function voiceModeOf(instanceId: string, chatId: string): Promise<VoiceMod
   return (await loadGatewayConfig()).platforms[instanceId]?.voiceModes?.[chatId]
 }
 
+/** Hermes run.py `_is_duplicate_voice_transcript`: the STT pipeline can emit
+ *  the same utterance more than once, which otherwise opens a second turn and
+ *  a second reply. Recent transcripts are compared per (chat, sender) over a
+ *  12-second window; exact repeats and ≥0.95-similar texts are suppressed. */
+const VOICE_DEDUP_WINDOW_MS = 12_000
+const recentVoiceTranscripts = new Map<string, Array<{ at: number; text: string }>>()
+
+function normalizeTranscript(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim().toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '')
+}
+
+/** Levenshtein ratio, the closest JS stand-in for difflib's SequenceMatcher
+ *  ratio the reference uses. */
+function transcriptRatio(a: string, b: string): number {
+  const rows = a.length + 1
+  const cols = b.length + 1
+  let prev = new Uint32Array(cols)
+  let cur = new Uint32Array(cols)
+  for (let j = 0; j < cols; j++) prev[j] = j
+  for (let i = 1; i < rows; i++) {
+    cur[0] = i
+    for (let j = 1; j < cols; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+    }
+    const swap = prev
+    prev = cur
+    cur = swap
+  }
+  return 1 - prev[cols - 1] / Math.max(a.length, b.length)
+}
+
+function isDuplicateVoiceTranscript(key: string, transcript: string): boolean {
+  const normalized = normalizeTranscript(transcript)
+  if (!normalized) return false
+  const now = Date.now()
+  const recent = (recentVoiceTranscripts.get(key) ?? []).filter(row => now - row.at <= VOICE_DEDUP_WINDOW_MS)
+  for (const prior of recent) {
+    if (prior.text === normalized) {
+      recentVoiceTranscripts.set(key, recent)
+      return true
+    }
+    if (prior.text.length >= 16 && normalized.length >= 16 && transcriptRatio(prior.text, normalized) >= 0.95) {
+      recentVoiceTranscripts.set(key, recent)
+      return true
+    }
+  }
+  recent.push({ at: now, text: normalized })
+  recentVoiceTranscripts.set(key, recent.slice(-5))
+  return false
+}
+
 /** Persist one chat's `/voice` mode. A field write on the raw document, like
  *  the session binding, so a command and a hand edit never clobber each
  *  other's key. False for an instance the file lacks. */
@@ -394,6 +446,14 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
     )
     return
   }
+  // One live transport per instance: a reconnect replaces the adapter, and an
+  // old socket left open keeps dispatching the same events — every reply then
+  // goes out twice. Drop the previous adapter before the new one connects.
+  const previous = adapters.get(instanceId)
+  if (previous) {
+    adapters.delete(instanceId)
+    await previous.disconnect().catch(() => undefined)
+  }
   const adapter = factory(resolved, instanceId)
   instrumentOutbound(adapter)
   adapter.onTransportLost = (reason) => { handleTransportLost(instanceId, adapter, reason) }
@@ -560,7 +620,10 @@ async function deliverMedia(
  *  the reply's segments as their own messages leaves nothing to send here. */
 export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
   const adapter = adapters.get(msg.source.platform)
-  if (!adapter) return
+  if (!adapter) {
+    log.warn({ platform: msg.source.platform, chatId: msg.source.chatId, chars: reply.length }, 'reply dropped: platform not connected')
+    return
+  }
   const chatId = msg.source.chatId
   const { media, remainder } = extractMedia(adapter, reply)
   const live = (await sink?.finalize()) ?? false
@@ -575,7 +638,12 @@ export async function deliverReply(msg: InboundMessage, reply: string, sink?: St
     media,
     adapter.kind === 'telegram' ? TELEGRAM_CAPTION_LIMIT : DEFAULT_CAPTION_LIMIT,
   )
-  if (!live && text.trim() && !voiceCaption) await adapter.send(chatId, text, msg.replyToMessageId)
+  if (!live && text.trim() && !voiceCaption) {
+    // Hermes logs a failed final send instead of dropping it silently; the
+    // instrumented adapter already counted it, this names the reply path.
+    const sent = await adapter.send(chatId, text, msg.replyToMessageId)
+    if (!sent.success) log.warn({ platform: adapter.platform, chatId, err: sent.error }, 'reply send failed')
+  }
   // A media send that carried the caption IS the whole reply; one that failed
   // hands the text back inside, so nothing is sent twice and nothing is lost.
   await deliverMedia(adapter, chatId, media, msg.replyToMessageId, caption)
@@ -1291,10 +1359,21 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         // message carries no text of its own: a platform that transcribes for us
         // (DingTalk's `recognition`) already delivered the words as text, and
         // running the recognizer over the same audio would say it twice.
+        const transcriptKey = `${instanceId} ${msg.source.chatId} ${msg.source.userId ?? ''}`
         const voice =
           instanceConfig?.sttEnabled && !msg.text.trim()
-            ? await transcribeInbound(msg.attachments, instanceConfig.sttEchoTranscripts)
-            : { prefix: '', rest: msg.attachments ?? [], echo: [] }
+            ? await transcribeInbound(
+              msg.attachments,
+              instanceConfig.sttEchoTranscripts,
+              text => isDuplicateVoiceTranscript(transcriptKey, text),
+            )
+            : { prefix: '', rest: msg.attachments ?? [], echo: [], dropped: 0 }
+        // Hermes drops a voice-only turn whose every transcript was a repeat:
+        // no echo, no second agent run.
+        if (!msg.text.trim() && voice.dropped > 0 && voice.prefix === '' && voice.echo.length === 0) {
+          log.info({ instanceId, chatId: msg.source.chatId }, 'duplicate voice transcript suppressed')
+          return ''
+        }
         for (const line of voice.echo) {
           await adapters.get(instanceId)?.send(msg.source.chatId, line).catch(() => undefined)
         }

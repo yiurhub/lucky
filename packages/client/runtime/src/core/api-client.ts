@@ -6,7 +6,7 @@
 export { probeHealth, type HealthState, type HealthProbeResult } from '../apis/health'
 export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from '../apis/base'
 export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from '../apis/config'
-export { streamChat, type ChatRequest } from '../apis/chat'
+export { streamAttachedFrames, streamChat, type ChatRequest } from '../apis/chat'
 export { tts, readTTSStream, type TtsOptions, type TTSStream } from '../apis/tts'
 export {
   getFileReferences,
@@ -32,7 +32,6 @@ export {
   listPermissionRules,
   addPermissionRule,
   deletePermissionRule,
-  matchPermission,
   getPermissionMode,
   setPermissionMode,
   type PermissionLayer,
@@ -41,7 +40,6 @@ export {
   type DshPresetSpec,
   type PermissionRule,
   type PermissionRulesByLayer,
-  type PermissionMatch,
   type PermissionModeState,
 } from '../apis/permissions'
 export {

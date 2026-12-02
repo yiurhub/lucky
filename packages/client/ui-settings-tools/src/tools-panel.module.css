@@ -140,7 +140,9 @@
   cursor: pointer;
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out), transform var(--ds-transition-duration) var(--ease-spring);
 }
-.skills-search-gear:hover { background: var(--dsw-alias-state-business-tertiary); color: var(--dsw-alias-state-business-primary); transform: rotate(45deg); }
+.skills-search-gear:hover { background: var(--dsw-alias-state-business-tertiary); color: var(--dsw-alias-state-business-primary); }
+.skills-search-gear svg { transition: transform var(--ds-transition-duration) var(--ease-spring); }
+.skills-search-gear:hover svg { transform: rotate(45deg); }
 .skills-search-pulse {
   position: relative;
   width: 6px;

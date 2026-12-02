@@ -318,10 +318,8 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       // bounds, then report its horizontal center + a point near the crown.
       // Cap at 300 frames (~5s @ 60fps) instead of the old 30 — large
       // models on slow disks can take seconds before PIXI computes their
-      // mesh bounds; if we give up earlier the bubble overlay falls back
-      // to its default center position, which is fine, but staying alive
-      // a bit longer means a real anchor wins whenever it's available.
-      let anchorFrames = 0
+      // mesh bounds. Poll until the bounds exist: giving up drops the anchor
+      // and the overlay parks the stack at the screen center.
       const reportAnchor = (): void => {
         // Abort if a newer load started (persona switch) — don't paint a
         // stale anchor over the incoming model.
@@ -329,7 +327,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         const m = ctrl.getCurrentModel()
         const canvas = canvasRef.current
         if (!m || !canvas) {
-          if (++anchorFrames < 300) requestAnimationFrame(reportAnchor)
+          requestAnimationFrame(reportAnchor)
           return
         }
         let b: { x: number; y: number; width: number; height: number }
@@ -343,7 +341,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           onAnchor?.({ x: r.left + b.x + b.width / 2, y: r.top + b.y + b.height * 0.06 })
           return
         }
-        if (++anchorFrames < 300) requestAnimationFrame(reportAnchor)
+        requestAnimationFrame(reportAnchor)
       }
       requestAnimationFrame(reportAnchor)
     } catch (e) {

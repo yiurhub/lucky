@@ -16,7 +16,7 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.5"
+    "@deepseek-ai/cordis": "~4.2.0-alpha.2"
   },
   "dependencies": {
     "@deepseek-ai/dsh-skill-filesystem": "catalog:",

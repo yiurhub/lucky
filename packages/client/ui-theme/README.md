@@ -43,7 +43,7 @@ Every Lucky window loads it — pet, console, ask, approval, flyout, bubbles. Th
 
 ### What `@lucky/ui-theme` gives you
 
-- **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--c-*`, `--ink-*`, `--mac-*` and the typography/motion aliases.
+- **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, focus, onboarding, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--c-*`, `--ink-*`, `--mac-*` and the typography/motion aliases.
 - **`applyDshTheme()`** — read the stored mode (`system` follows `prefers-color-scheme`), set or clear `body[data-ds-dark-theme]`, set `color-scheme` so form controls follow, and publish `html[data-ds-theme-source]` for Electron's native theme mirror.
 - **`applyTheme(mode)`** — the same, for an explicit mode rather than the stored one.
 - **`plugin.ts`** — the built-in client plugin behind `ctx.theme`: `get()`, `set(mode)`, `subscribe(fn)`. It starts the OS-preference and cross-window listeners as fiber effects; `@lucky/theme-sync` installs the backend read/write face.
@@ -78,7 +78,7 @@ The package separates *declaration* from *application*. `dsh-theme.css` only dec
 
 ### Why the sheets are prepended
 
-dsh ships no token stylesheets — `ui-theme/src/client/styles.ts` imports each sheet with `?inline`, so the published package carries them only as strings inside its client bundle. `dsh-tokens.js` (`src/dsh-tokens.ts`) reads them back out of that bundle for both builds: the web app's vite config prepends the text to `dsh-theme.css`, and the desktop shell's `tsdown` pass inlines it into the main process, which injects it into the dsh page it hosts. A sheet whose installed bundle revision lags dsh's source is overridden by an entry in that module's own `OVERRIDES` table, keyed by sheet name.
+dsh ships no token stylesheets a consumer could link — `ui-theme/src/client/styles.ts` imports each sheet, and the client build compiles them into its bundle's module-resource registry as CSS text. `dsh-tokens.js` (`src/dsh-tokens.ts`) reads them back out of that bundle for both builds: the web app's vite config prepends the text to `dsh-theme.css`, and the desktop shell's `tsdown` pass inlines it into the main process, which injects it into the dsh page it hosts. A sheet whose installed bundle revision lags dsh's source is overridden by an entry in that module's own `OVERRIDES` table, keyed by sheet name.
 
 </details>
 

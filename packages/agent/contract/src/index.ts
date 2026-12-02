@@ -43,6 +43,10 @@ export interface AgentTurnsService {
   resolvePark(sessionId: string, verdict: unknown): boolean
   isChatDriven(sessionId: string): boolean
   dispose(sessionId: string): void
+  /** Every live wire frame for one session, until the signal aborts. A surface
+   *  that follows turns it did not start (the Live2D chat behind dsh's own
+   *  composer) reads this; an engine without a frame tap yields nothing. */
+  attach(sessionId: string, signal?: AbortSignal): AsyncIterable<unknown>
 }
 
 /** Provider protocol: one engine adapter's lifecycle. */
@@ -315,11 +319,6 @@ export interface AgentJobsService {
   list(agentId?: string): Array<{ id?: string; status: string }>
 }
 
-export interface AgentConnectionService {
-  authenticatedUrl?(base: string): string
-  requestRejection?(request: unknown): number | undefined
-}
-
 export interface AgentWebServerService {
   readonly port?: number
   register?(route: { kind: 'exact'; path: string; handler: (req: unknown, res: unknown) => Promise<void> | void }): () => void
@@ -391,7 +390,6 @@ export interface AgentContext {
   readonly credentials?: AgentCredentialsService
   readonly settings?: AgentSettingsService
   readonly jobs?: AgentJobsService
-  readonly connection?: AgentConnectionService
   readonly webServer?: AgentWebServerService
   readonly profileContext?: AgentProfileContext
   readonly fs?: AgentFsService

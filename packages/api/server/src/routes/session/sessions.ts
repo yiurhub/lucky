@@ -27,8 +27,8 @@ import {
   computeSessionStats,
   sessionReasoning,
   sessionViews,
-  deriveFirstPrompt,
 } from '@lucky/session/sessions.js'
+import { cachedFirstPrompt } from '@lucky/session'
 import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session'
 import { forgetSessionNotes } from '@lucky/memory'
 import * as persona from '@lucky/persona'
@@ -83,15 +83,15 @@ app.get('/', async (c) => {
       ),
     ),
     // The first prompt is the title fallback only: a titled row cannot show
-    // it, so its transcript is never loaded for one.
+    // it, and an untitled row's first user message never changes, so it is
+    // read once per process instead of re-folding the transcript per poll.
     Promise.allSettled(
-      sessions.map(s => (s.title ? Promise.resolve<SessionMessage[]>([]) : loadArchivedMessages(s.id))),
+      sessions.map(s => (s.title ? Promise.resolve('') : cachedFirstPrompt(s.id))),
     ),
   ])
   const data: SessionListItem[] = await Promise.all(
     sessions.map(async (s, i): Promise<SessionListItem> => {
-      const firstPrompt =
-        promptResults[i].status === 'fulfilled' ? deriveFirstPrompt(promptResults[i].value) : 'No prompt'
+      const firstPrompt = promptResults[i].status === 'fulfilled' ? promptResults[i].value : 'No prompt'
       const dshBits = dshResults[i].status === 'fulfilled' ? dshResults[i].value : null
       return {
         ...s,

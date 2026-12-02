@@ -15,6 +15,7 @@ import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/mem
 import { initDefaultSkills } from '@lucky/skill'
 import { loadExternalMcpTools } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
+import { frameText } from '@lucky/agent/wire.js'
 import { createSession, forgetMissingSessions, isDeleted, listSessionIds } from '@lucky/session/sessions.js'
 import logger from '@lucky/util-core/logger.js'
 import {
@@ -52,8 +53,13 @@ interface BridgeTurnOptions {
  *  (parks.ts). `chat: false` keeps the session off lucky's window surface. */
 async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOptions): Promise<string> {
   const { invoke } = await import('@lucky/dsh-core/loop.js')
+  const startedAt = Date.now()
   try {
     const prompt = await rewriteSessionMentions(sessionId, text)
+    // The settled assistant row BEFORE this turn. A command executes off-model
+    // and appends no assistant message, so without this snapshot the settled
+    // read below would push the PREVIOUS turn's answer as the command's reply.
+    const priorSettled = await settledReply(sessionId)
     const gen = (await invoke(prompt, {
       sessionId,
       streaming: true,
@@ -67,10 +73,13 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
     let out = ''
     let error = ''
     let needsBreak = false
+    // A command stream has content + finish and no start frame; a model turn
+    // opens with start. Only a model turn may take the settled assistant row.
+    let openedTurn = false
     for await (const f of gen) {
+      if (f.type === 'start') openedTurn = true
       if (f.type === 'content') {
-        const d = f.data as string | { content?: string }
-        const delta = typeof d === 'string' ? d : (d.content ?? '')
+        const delta = frameText(f.data)
         if (delta) {
           // Hermes `_stream_needs_break`: the separator is charged to the next
           // real text only, so back-to-back tool steps never stack blank lines.
@@ -95,11 +104,49 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
       log.warn({ err: error, sessionId }, 'gateway agent turn failed')
       return error
     }
+    // Hermes delivers the agent's settled final_response, not the stream it
+    // previewed. The durable assistant message is that answer; the frames are
+    // only the live preview (and can be partial when a turn parks or the delta
+    // tap misses a step). Only a model turn may use it: a command turn's reply
+    // is the command's own text and its log still ends with the PREVIOUS
+    // assistant row.
+    let settled = ''
+    if (openedTurn) {
+      settled = await settledReply(sessionId)
+      if (settled.trim() && settled !== priorSettled) out = settled
+    }
+    if (!out) {
+      log.warn({ sessionId }, 'gateway agent turn produced no visible reply')
+      return '⚠️ 本轮没有生成可推送的回复，请重试或换个说法。'
+    }
+    // Hermes' "response ready" line: the reply exists before delivery, so a
+    // silent chat can be traced to send vs. generation.
+    log.info({ sessionId, chars: out.length, settled: settled.length, ms: Date.now() - startedAt }, 'gateway turn reply ready')
     return out
   } catch (e: unknown) {
     log.warn({ err: errorMessage(e), sessionId }, 'gateway agent turn failed')
     throw e
   }
+}
+
+/** The last settled assistant prose of a session — the fallback a chat gets
+ *  when the live stream produced no content frame. Surface events first (the
+ *  post-replacement view), append-origin transcript second. */
+async function settledReply(sessionId: string): Promise<string> {
+  const { dshSurfaceMessages, dshTranscriptMessages } = await import('@lucky/dsh-core/read.js')
+  for (const read of [dshSurfaceMessages, dshTranscriptMessages]) {
+    try {
+      const rows = await read(sessionId)
+      if (rows === null) continue
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i]
+        if (row.role === 'assistant' && row.content.trim()) return row.content
+      }
+    } catch {
+      /* host down — the other reader still decides */
+    }
+  }
+  return ''
 }
 
 /** Create the session a gateway conversation runs in — the dsh-native way.
@@ -268,7 +315,10 @@ async function bootDshRuntime(): Promise<void> {
   // set is the slow part, and every window's startup no longer waits for it
   // (the active id has its own cheap route).
   void (async () => {
-    const [{ listSessions, listSessionsLight, getActiveSessionId }, { computeSessionStats, sessionViews }] = await Promise.all([
+    const [
+      { listSessions, listSessionsLight, getActiveSessionId },
+      { computeSessionStats, sessionViews },
+    ] = await Promise.all([
       import('@lucky/session'),
       import('@lucky/session/stats.js'),
     ])

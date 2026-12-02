@@ -127,25 +127,11 @@ export function apply(ctx: Context): void {
         kind: 'exact',
         path: ROUTE,
         handler: async (req: IncomingMessage, res: ServerResponse) => {
-          // This route writes a PERSISTENT allow rule, and it sits on the same
-          // server dsh's API does — so it takes dsh's own fence: the connection
-          // gate 403s a foreign Host/Origin and 401s a caller without the
-          // browser session cookie. Ungated, any page the user merely visits
-          // could POST here with a text/plain body (no preflight) and grant
-          // every later `write`/`run_code` call a free pass. Fail closed: no
-          // gate service, no write.
-          const gate = (scoped.get('connection') as
-            | { requestRejection(request: IncomingMessage): number | undefined }
-            | undefined)
-          if (gate === undefined) {
-            reply(res, 503, { error: 'connection gate unavailable' })
-            return
-          }
-          const rejection = gate.requestRejection(req)
-          if (rejection !== undefined) {
-            reply(res, rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' })
-            return
-          }
+          // This route writes a PERSISTENT allow rule. dsh's web server fences
+          // it: an unset route auth defaults to `required`, and its authorize
+          // bail (the authentication-token plugin) rejects a foreign
+          // Host/Origin or a caller without the browser session cookie. The
+          // retired `connection.requestRejection` gate is gone in dsh 0.2.3.
           if (req.method !== 'POST') {
             reply(res, 405, { error: 'method not allowed' })
             return

@@ -15,6 +15,7 @@ import { createMessage } from '@deepseek-ai/dsh-llm'
 import { getAgent } from './registry.js'
 import { DEFAULT_SESSION } from './state.js'
 import { invoke } from '@lucky/dsh-core/loop.js'
+import { frameText } from './wire.js'
 import type { IResponseMessage } from './wire.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -60,9 +61,7 @@ async function runTurn(
   let text = ''
   for await (const frame of stream) {
     if (frame.type === 'content') {
-      const d = frame.data as string | { content?: string }
-      const delta = typeof d === 'string' ? d : (d.content ?? '')
-      text += delta
+      text += frameText(frame.data)
       if (opts.onChunk) opts.onChunk({ ...frame, agent: opts.agentName })
     }
   }

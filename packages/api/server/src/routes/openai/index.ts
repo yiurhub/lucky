@@ -14,7 +14,8 @@ import { join } from 'path'
 import { createHash } from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { invoke, initAgent, isAgentInitialized, type ContentData, type IResponseMessage } from '@lucky/agent/index.js'
+import { invoke, initAgent, isAgentInitialized, type IResponseMessage } from '@lucky/agent/index.js'
+import { frameText } from '@lucky/agent/wire.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import logger from '@lucky/util-core/logger.js'
 
@@ -40,12 +41,10 @@ function contentText(content: unknown): string {
   return ''
 }
 
-/** Drain text from one stream frame — the `content` frame's data is a bare
- *  string or `{content}`. */
+/** Drain prose from one stream frame — the `content` frame's data is a bare
+ *  string, `{content}` or a dsh part list (only its text blocks are prose). */
 function chunkText(chunk: IResponseMessage): string {
-  if (chunk.type !== 'content') return ''
-  const data = chunk.data as ContentData
-  return typeof data === 'string' ? data : data.content
+  return chunk.type === 'content' ? frameText(chunk.data) : ''
 }
 
 /** `invoke` is typed as a string-or-generator union that a `streaming: true`

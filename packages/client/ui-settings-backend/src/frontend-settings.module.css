@@ -1,0 +1,88 @@
+/* Frontend settings form — dsh row anatomy: hairline separators, right-aligned
+   controls, quiet labels. Values that are not editable here render as code
+   chips. */
+.config-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.config-form-section {
+  display: flex;
+  flex-direction: column;
+}
+.config-form-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px 6px;
+}
+.config-form-section-title {
+  font-family: var(--dsw-font-family);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 700;
+}
+.config-form-section-hint {
+  font-family: var(--dsw-font-family);
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.config-form-rows {
+  display: flex;
+  flex-direction: column;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.config-form-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 8px 2px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+.config-form-row:last-child { border-bottom: none; }
+.config-form-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.config-form-label-text {
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+.config-form-label-hint {
+  font-family: var(--dsw-font-family);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.config-form-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.config-form-control :global(.ui-text-input) { width: 108px; }
+.config-form-code {
+  display: inline-flex;
+  align-items: center;
+  max-width: 320px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

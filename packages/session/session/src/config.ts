@@ -24,6 +24,7 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { getDefaultCwd, loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from '@lucky/dsh-core/read.js'
 import { foldSelection, nextSelection, routeOf, type Route } from './selection.js'
+import { forgetFirstPrompt } from './messages.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -282,11 +283,11 @@ async function selectDshModel(sessionId: string, route: Route): Promise<boolean>
  *  (`ensureDshAgent`). */
 async function createDshSession(sid: string, cwd?: string): Promise<void> {
   try {
-    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
-    if (!isAgentRuntimeReady()) {
-      log.warn({ sessionId: sid }, 'dsh session create skipped: host not ready')
-      return
-    }
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    // The host boot hook runs while the runtime's `ready` latch is still
+    // false, so awaiting the published tree is the readiness test: it
+    // resolves once the host's services exist, which is exactly what this
+    // write needs.
     const ctx = await getAgentContext()
     // Already established: nothing to create. Asking anyway is not harmless —
     // a session whose header carries a DIFFERENT cwd is refused
@@ -302,8 +303,8 @@ async function createDshSession(sid: string, cwd?: string): Promise<void> {
     // workspace attach below then refuses the mismatch in silence. Same policy
     // the twin applies (`ensureDshAgent`): the caller's pin, else the
     // configured default workspace, else this process's directory.
-    const workspaceCwd = cwd ?? getDefaultCwd()
-    const created = await ctx.sessionController.create({ sessionId: sid, cwd: workspaceCwd ?? process.cwd() })
+    const workspaceCwd = cwd ?? getDefaultCwd() ?? process.cwd()
+    const created = await ctx.sessionController.create({ sessionId: sid, cwd: workspaceCwd })
     // dsh reuses the named id only while it is an unarchived blank session;
     // any other match mints a different one. Continuing with `sid` would point
     // the workspace attach and the model select at a session dsh never made.
@@ -316,10 +317,8 @@ async function createDshSession(sid: string, cwd?: string): Promise<void> {
       return
     }
     // The workspace membership is the create's second half (dsh's own
-    // workspaceId route writes both), and the twin attaches for the same
-    // `opts.cwd ?? getDefaultCwd()` it resolved. Without it a session whose
-    // header points into the default workspace is grouped nowhere in dsh's
-    // sidebar.
+    // workspaceId route writes both), for the same cwd the header carries —
+    // without it the session is grouped nowhere in dsh's sidebar.
     const { attachWorkspace } = await import('@lucky/dsh-core/loop.js')
     await attachWorkspace(ctx, sid, workspaceCwd)
   } catch (e) {
@@ -795,5 +794,6 @@ export function invalidateCacheFor(id: string): void {
   invalidate(`archive:${id}:i`)
   invalidate(`archive:${id}:n`)
   metaMemo.delete(id)
+  forgetFirstPrompt(id)
   invalidateDshReads(id)
 }

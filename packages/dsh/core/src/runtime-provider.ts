@@ -25,6 +25,7 @@ const TURNS: AgentTurnsService = {
   resolvePark: (sessionId, verdict) => loop.resolvePark(sessionId, verdict),
   isChatDriven: sessionId => loop.isChatDrivenSession(sessionId),
   dispose: (sessionId) => { loop.disposeDshTwin(sessionId) },
+  attach: (sessionId, signal) => loop.attachSessionFrames(sessionId, signal),
 }
 
 /** Create the dsh provider. The boot hook is re-run by the host supervisor on

@@ -160,7 +160,7 @@ export function textOfBlocks(blocks: readonly ContentBlock[]): string {
 }
 
 /** Reasoning text of a message's content blocks. */
-function reasoningOfBlocks(blocks: readonly ContentBlock[]): string {
+export function reasoningOfBlocks(blocks: readonly ContentBlock[]): string {
   return blocks
     .filter((b): b is Extract<ContentBlock, { type: 'reasoning' }> => b.type === 'reasoning')
     .map(b => b.text)
