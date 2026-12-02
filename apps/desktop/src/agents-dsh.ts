@@ -183,6 +183,12 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
     }
     applyBounds()
     void view.webContents.loadURL(url)
+    // dsh's client can restore a session whose controller reference was
+    // released (a host restart or a gateway-driven session), which cascades
+    // into `sessions service unavailable` and empty file previews. Re-open the
+    // backend's active session through dsh's own workspace bridge — the same
+    // `__luckyOpenSession` seam the console uses for session clicks.
+    void openActiveSessionInView(view.webContents, apiBaseUrl)
   })
   port = host.port()
 }
@@ -475,4 +481,29 @@ function hashTokens(tokens: Record<string, string>): string {
     }
   }
   return String(h)
+}
+
+
+/** Open the backend's active session in the agents view through dsh's own
+ *  workspace-open bridge once the page has booted it. */
+async function openActiveSessionInView(wc: WebContents, apiBaseUrl: string): Promise<void> {
+  let sessionId = ''
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/v1/sessions/active`)
+    const body = res.ok ? (await res.json()) as { id?: unknown } : null
+    if (typeof body?.id === 'string') sessionId = body.id
+  } catch {
+    return
+  }
+  if (!sessionId) return
+  const script = `typeof window.__luckyOpenSession === 'function' && (window.__luckyOpenSession(${JSON.stringify(sessionId)}), true)`
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (wc.isDestroyed()) return
+    try {
+      if (await wc.executeJavaScript(script, true) === true) return
+    } catch {
+      /* the page is still booting */
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 500) })
+  }
 }
