@@ -516,6 +516,58 @@ function rebindSession(newSessionId: string): void {
   }
 }
 
+/** Restore this desktop's remembered session as the backend's active one.
+ *  Bind is the one move that sets the pointer, and it runs at boot and after
+ *  every supervised respawn. A remembered id deleted from another surface
+ *  revives to the most recently used row, and that choice is written back. */
+async function restoreRememberedSession(): Promise<void> {
+  if (!settings.sessionId) return
+  const bind = async (id: string): Promise<boolean> => {
+    try {
+      const res = await fetch(
+        `${settings.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(id)}/bind`,
+        { method: 'POST' },
+      )
+      if (res.ok) return true
+      // A 404 is the store not answering yet — the log read is file-based, so
+      // a retry rides out the boot race.
+      log.warn(`restoring session ${id}: HTTP ${res.status}`)
+      return false
+    } catch (e) {
+      log.warn(`restoring session ${id}: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    }
+  }
+  let restored = false
+  for (let attempt = 0; !restored; attempt++) {
+    restored = await bind(settings.sessionId)
+    if (restored || attempt >= 4) break
+    await new Promise((resolve) => { setTimeout(resolve, 2000) })
+  }
+  if (restored) return
+  const stale = settings.sessionId
+  try {
+    const res = await fetch(`${settings.apiBaseUrl}/api/v1/sessions`)
+    const body = res.ok ? (await res.json()) as { data?: Array<{ id?: unknown; updatedAt?: unknown }> } : null
+    const rows = (body?.data ?? []).filter(
+      (row): row is { id: string; updatedAt?: number } => typeof row.id === 'string' && row.id !== '',
+    )
+    // The most recently used row is the better revival target; the list's own
+    // order is not recency.
+    const first = rows.reduce<{ id: string; updatedAt?: number } | undefined>(
+      (best, row) => (best === undefined || (row.updatedAt ?? 0) > (best.updatedAt ?? 0) ? row : best),
+      undefined,
+    )?.id
+    if (first && await bind(first)) {
+      settings = { ...settings, sessionId: first }
+      saveSettings(settings)
+      log.info(`revived stale session ${stale} -> ${first}`)
+    }
+  } catch (e) {
+    log.warn(`session fallback failed: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
 function registerIpc(): void {
   // Wrap every handler with error logging only — success traffic is too
   // noisy on every mouse-move during dragging.
@@ -961,63 +1013,11 @@ app
     // is adopted rather than duplicated. A spawned backend reports readiness
     // over its IPC channel; an adopted or external one is polled.
     if (!settings.remoteBaseUrl) await startBundledBackend(settings.apiBaseUrl)
+    // The backend's active-session pointer is in-memory and starts empty; this
+    // file's copy is what survives, so a supervised respawn is re-bound too.
+    backendHost()?.onRespawnReady(() => { void restoreRememberedSession() })
     await registerPluginWindows()
-    // The desktop's remembered session is restored as the backend's active
-    // one. That flag is the single authority every window follows, but it is
-    // in-memory and starts empty — nothing replayed this file's copy, so a
-    // fresh boot left every window on the session list's first row instead of
-    // the one the operator bound. Bind is the one move that sets it.
-    if (settings.sessionId) {
-      const bind = async (id: string): Promise<boolean> => {
-        try {
-          const res = await fetch(
-            `${settings.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(id)}/bind`,
-            { method: 'POST' },
-          )
-          if (res.ok) return true
-          // A 404 is the store not answering yet — the log read is
-          // file-based, so a retry rides out the boot race.
-          log.warn(`restoring session ${id}: HTTP ${res.status}`)
-          return false
-        } catch (e) {
-          log.warn(`restoring session ${id}: ${e instanceof Error ? e.message : String(e)}`)
-          return false
-        }
-      }
-      let restored = false
-      for (let attempt = 0; !restored; attempt++) {
-        restored = await bind(settings.sessionId)
-        if (restored || attempt >= 4) break
-        await new Promise((resolve) => { setTimeout(resolve, 2000) })
-      }
-      // A remembered session can be deleted from another surface; staying on
-      // its id would leave every window on a 404 (no persona, no model). Fall
-      // back to the session list's first row — what a fresh boot always did —
-      // and remember that instead.
-      if (!restored) {
-        const stale = settings.sessionId
-        try {
-          const res = await fetch(`${settings.apiBaseUrl}/api/v1/sessions`)
-          const body = res.ok ? (await res.json()) as { data?: Array<{ id?: unknown; updatedAt?: unknown }> } : null
-          const rows = (body?.data ?? []).filter(
-            (row): row is { id: string; updatedAt?: number } => typeof row.id === 'string' && row.id !== '',
-          )
-          // The most recently used row is the better revival target; the list's
-          // own order is not recency. Fall back to the first row.
-          const first = rows.reduce<{ id: string; updatedAt?: number } | undefined>(
-            (best, row) => (best === undefined || (row.updatedAt ?? 0) > (best.updatedAt ?? 0) ? row : best),
-            undefined,
-          )?.id
-          if (first && await bind(first)) {
-            settings = { ...settings, sessionId: first }
-            saveSettings(settings)
-            log.info(`revived stale session ${stale} -> ${first}`)
-          }
-        } catch (e) {
-          log.warn(`session fallback failed: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
-    }
+    await restoreRememberedSession()
     // Hide the OS-drawn application menu — Electron's default on Windows puts
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.

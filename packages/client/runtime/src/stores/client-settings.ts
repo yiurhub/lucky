@@ -134,16 +134,19 @@ let inFlight: Promise<string> | null = null
 let generation = 0
 
 async function readActiveSession(base: string): Promise<string> {
+  // No explicit bind: the desktop already records the window's session in its
+  // own settings; a browser starts on the default seat. The same record is the
+  // fallback while the backend is unreachable — a window opened mid-restart
+  // must not pin itself to the default seat.
+  const fallback = async (): Promise<string> => (await hostSettings()).sessionId || 'main'
   try {
     const res = await fetch(`${base}/api/v1/sessions/active`)
-    if (!res.ok) return 'main'
+    if (!res.ok) return fallback()
     const body = (await res.json()) as { id?: unknown }
     if (typeof body.id === 'string' && body.id !== '') return body.id
-    // No explicit bind: the desktop already records the window's session in
-    // its own settings; a browser starts on the default seat.
-    return (await hostSettings()).sessionId || 'main'
+    return fallback()
   } catch {
-    return 'main'
+    return fallback()
   }
 }
 

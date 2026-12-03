@@ -206,8 +206,15 @@ class BackendHost {
   }>()
   private respawns = 0
   private respawnTimer: NodeJS.Timeout | undefined
+  private respawnReady: (() => void) | undefined
 
   constructor(private readonly plan: { entry: string; cwd: string; nodeFlags: string[] }) {}
+
+  /** Restart hook: a supervised respawn that reports ready again. The first
+   *  readiness belongs to {@link start} and does not fire it. */
+  onRespawnReady(listener: () => void): void {
+    this.respawnReady = listener
+  }
 
   /**
    * Spawn and await the first readiness report; a timeout proceeds (the
@@ -359,6 +366,8 @@ class BackendHost {
       if (!this.readySettled) {
         this.readySettled = true
         this.readyResolve(message.url)
+      } else {
+        this.respawnReady?.()
       }
       return
     }
