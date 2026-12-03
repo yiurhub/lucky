@@ -21,18 +21,10 @@ import {
 
 const m = makeScoped(css)
 
-/** Browser-callback window for the OAuth flow. The panel polls the server
- *  list until the park clears — either it connected, or the flow gave up and
- *  the card stays actionable for a retry. */
-const AUTH_POLL_MS = 2500
-const AUTH_POLL_ATTEMPTS = 120
-
-// `source` discriminates IPC-managed entries (added/edited via this tab,
-// toggleable, removable) from config-sourced seeds (the agent's runtime
-// defaults from `config.json`'s `mcpServers`). Config-sourced seeds are
-// read-only in the UI: their toggle / test / remove affordances are
-// hidden so the user doesn't think a flip in the panel will persist
-// (the backend's POST /:id/toggle and DELETE refuse them with 403).
+// `source` discriminates entries configured through this tab (toggleable,
+// removable) from servers an installed agent plugin registered. Plugin rows
+// are read-only in the UI: their toggle / remove affordances are hidden and
+// the card body stays inert.
 interface McpServer {
   id: string
   name: string
@@ -48,8 +40,10 @@ interface McpServer {
   /** The endpoint answered 401/403, or the entry is parked on OAuth — the
    *  card offers the authorization flow instead of a dead end. */
   needsAuth?: boolean
+  /** Engine-reported OAuth attempt phase while one exists. */
+  authPhase?: string
   enabled: boolean
-  source?: 'ipc' | 'config'
+  source?: 'settings' | 'plugin'
 }
 interface McpTestFlash {
   ok: boolean
@@ -76,28 +70,23 @@ export function McpTab(): React.JSX.Element {
   const [mode, setMode] = useState<McpModalState>({ kind: 'closed' })
   const [refreshing, setRefreshing] = useState(false)
   // Per-id locks, never one shared slot: a single hung row must not disable
-  // the same affordance on every other row. `authorizing` outlives the click
-  // (the OAuth flow waits on a browser round-trip).
+  // the same affordance on every other row. `authorizing` lasts until the
+  // engine reports the attempt's outcome on the event stream.
   const [testing, setTesting] = useState<Set<string>>(new Set())
   const [authorizing, setAuthorizing] = useState<Set<string>>(new Set())
-  // Rows whose re-enable handshake is running. The probe spawns the server /
-  // runs the remote initialize, which takes seconds — this is what the card
-  // shows during them, so a click is never a wait with no answer.
-  const [connecting, setConnecting] = useState<Set<string>>(new Set())
+  // Mirrors `authorizing` for the event handler, which reads it without a
+  // render-time closure.
+  const authorizingRef = useRef(new Set<string>())
   const [flash, setFlash] = useState<Record<string, McpTestFlash | undefined>>({})
   const [removing, setRemoving] = useState<Set<string>>(new Set())
   const [toggling, setToggling] = useState<Set<string>>(new Set())
-  // Set on unmount so the authorization poll stops touching state.
-  const gone = useRef(false)
-  useEffect(
-    () => () => {
-      gone.current = true
-    },
-    [],
-  )
-  // Ids whose authorization wait the user waved off. The browser flow keeps
-  // running server-side; the panel just stops watching it.
-  const authStopped = useRef(new Set<string>())
+
+  /** Add/remove one row from the authorization wait set (state + ref). */
+  function markAuthorizing(id: string, on: boolean): void {
+    if (on) authorizingRef.current.add(id)
+    else authorizingRef.current.delete(id)
+    setAuthorizing(new Set(authorizingRef.current))
+  }
 
   /** Transient verdict painted over a card. The pill fades itself out ~1.5s
    *  after `at`, and a newer flash for the same row takes the slot over. */
@@ -127,23 +116,23 @@ export function McpTab(): React.JSX.Element {
       const mapped: McpServer[] = Array.isArray(list) ? list : []
       setServers(mapped)
       setLoadError(null)
+      // The engine's rows are the authority on an authorization attempt: the
+      // park clearing means it succeeded, an engine-reported failure ends the
+      // wait too. No timers — every transition arrives on mcp.status-changed.
+      for (const s of mapped) {
+        if (!authorizingRef.current.has(s.id)) continue
+        if (!s.needsAuth) {
+          markAuthorizing(s.id, false)
+          flashFor(s.id, { ok: true })
+        } else if (s.authPhase === 'failed' || s.authPhase === 'cancelled') {
+          markAuthorizing(s.id, false)
+          flashFor(s.id, { ok: false })
+        }
+      }
       return mapped
     } catch (e) {
       if (servers === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
       return []
-    }
-  }
-  // Poll the server list until the just-installed entry appears. mcp.add
-  // connects before returning, but the list refetch can still race the
-  // backend's async write - backoff retries close the "list didn't refresh"
-  // gap. `key` is the installed server's name.
-  async function reloadUntilFound(key?: string): Promise<void> {
-    const want = key?.trim().toLowerCase()
-    const found = (list: McpServer[]): boolean => !want || list.some(s => s.name.toLowerCase() === want)
-    if (found(await fetchFast())) return
-    for (const d of [400, 900, 1500, 2200]) {
-      await new Promise(resolve => window.setTimeout(resolve, d))
-      if (found(await fetchFast())) return
     }
   }
   const fetchFresh = async (): Promise<void> => {
@@ -158,19 +147,20 @@ export function McpTab(): React.JSX.Element {
       setRefreshing(false)
     }
   }
+  // Live status comes from the agent layer's manager, so the first paint
+  // reads it directly; the refresh button is the explicit rebuild action.
   useEffect(() => {
     void fetchFast()
-    void fetchFresh()
   }, [])
-  // Remote toggle (another window) → refetch so the status pill + the
-  // Tools tab reconcile. The backend relays toggles over the events WS as
-  // `mcp.enabled-changed`; the panel only mounts while its page is active,
-  // so the socket lives exactly as long as the list does.
+  // The backend relays the agent manager's own status stream as
+  // `mcp.status-changed` (every status flip, authorization phase and entry
+  // change) plus `mcp.enabled-changed` on a toggle. One push, one refetch —
+  // the panel never polls for a connection or an authorization outcome.
   useEffect(
     () =>
       connectEvents(
         (event) => {
-          if (event === 'mcp.enabled-changed') void fetchFast()
+          if (event === 'mcp.enabled-changed' || event === 'mcp.status-changed') void fetchFast()
         },
         () => {},
       ),
@@ -180,28 +170,10 @@ export function McpTab(): React.JSX.Element {
     if (toggling.has(id)) return
     setToggling(prev => new Set(prev).add(id))
     try {
-      // Re-enable: probe first via the test endpoint. If the probe fails
-      // (无法连接) or throws, abort the re-enable — the optimistic
-      // enabled flip hasn't happened yet, so no revert is needed. The
-      // probe result lands in the shared `flash` state so the user sees
-      // the same 可连接 / 无法连接 overlay they'd see from the test
-      // button. A 401/403 counts as reachable: the server answers, it
-      // just needs authorization — enabling it is what parks it so the
-      // 授权 affordance appears.
-      if (enabled) {
-        // The sweep is the wait's own feedback — without it the card sits
-        // still through the handshake and the click reads as dead.
-        setConnecting(prev => new Set(prev).add(id))
-        let probeOk = false
-        try {
-          const r = await testMcpServer(id)
-          probeOk = r.ok || !!r.needsAuth
-          flashFor(id, { ok: probeOk, needsAuth: !!r.needsAuth, backendDown: !!r.backendDown })
-        } catch {
-          flashFor(id, { ok: false, backendDown: true })
-        }
-        if (!probeOk) return
-      }
+      // No pre-flight probe: enabling an entry only flips the agent layer's
+      // switch, and a probe here would open a second client connection for a
+      // server the manager is already mounting. Its status stream reports the
+      // outcome.
       // Optimistic flip + toggle, then re-read the list so the new live
       // status (connected / error) lands. Without this fetchFast the
       // optimistic enabled flip reads as IDLE-status-while-ON (cached
@@ -215,11 +187,6 @@ export function McpTab(): React.JSX.Element {
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled: !enabled } : s)))
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
     } finally {
-      setConnecting((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
       window.setTimeout(() => {
         setToggling((prev) => {
           const next = new Set(prev)
@@ -315,49 +282,34 @@ export function McpTab(): React.JSX.Element {
       })
     }
   }
-  /** Start the backend's OAuth flow for a parked server, then watch the list
-   *  until the park clears. The backend's own flow has a five-minute
-   *  browser-callback budget, so this is a background wait rather than a
-   *  lock: only this row's button changes, and a second click on it stops the
-   *  watch (the flow itself keeps running server-side). */
+  /** Start the agent layer's OAuth flow for a parked server. The attempt's
+   *  progress arrives on `mcp.status-changed`; a second click stops watching
+   *  (the browser flow itself keeps running on the host). */
   async function authorize(id: string): Promise<void> {
-    // Second click = stop waiting. The row goes back to whatever the next
-    // list paint reports, so a flow finished in the browser in the meantime
-    // still shows up as connected.
-    if (authorizing.has(id)) {
-      authStopped.current.add(id)
+    if (authorizingRef.current.has(id)) {
+      markAuthorizing(id, false)
       return
     }
-    authStopped.current.delete(id)
-    setAuthorizing(prev => new Set(prev).add(id))
+    markAuthorizing(id, true)
     try {
       const r = await authenticateMcpServer(id)
       if (!r.ok && r.status === 0) {
+        markAuthorizing(id, false)
         setLoadError('后端不可达 — 检查 lucky 是否在运行')
         return
       }
       if (!r.ok) {
+        markAuthorizing(id, false)
         setLoadError(r.error ?? '授权未能启动')
         return
       }
-      for (let i = 0; i < AUTH_POLL_ATTEMPTS && !gone.current; i++) {
-        await new Promise(resolve => window.setTimeout(resolve, AUTH_POLL_MS))
-        if (authStopped.current.has(id)) return
-        const list = await fetchFast()
-        if (!list.some(s => s.id === id && s.needsAuth)) {
-          // Park cleared — the row is authorized. The flash carries the
-          // payoff instead of leaving a silent card swap.
-          flashFor(id, { ok: true })
-          return
-        }
-      }
-    } finally {
-      authStopped.current.delete(id)
-      setAuthorizing((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
+      // The backend opens the authorization page on the host as soon as the
+      // engine publishes its URL (same event stream, no polling) — the panel
+      // only watches the attempt's outcome.
+      void fetchFast()
+    } catch (e) {
+      markAuthorizing(id, false)
+      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
     }
   }
 
@@ -384,6 +336,7 @@ export function McpTab(): React.JSX.Element {
       : { name: s.name, command: s.command, args: s.args, env: s.env }
   }
 
+
   return (
     // No wrapping Card — flat page: header row + search + list on canvas.
     <section className="panel-page panel-page--list">
@@ -391,7 +344,7 @@ export function McpTab(): React.JSX.Element {
         <div className="panel-page-title">
           <h3>MCP Servers</h3>
           <span className="panel-page-sub">
-            {refreshing ? '正在重新探测每个 server…' : '搜索官方 MCP Registry · 一键安装 · 或手动添加'}
+            {refreshing ? '正在重启每个 server…' : '搜索官方 MCP Registry · 一键安装 · 或手动添加'}
           </span>
         </div>
         <div className="panel-page-actions">
@@ -460,7 +413,6 @@ export function McpTab(): React.JSX.Element {
                 delay={i}
                 testing={testing.has(s.id)}
                 authorizing={authorizing.has(s.id)}
-                connecting={connecting.has(s.id)}
                 flash={flash[s.id] ?? null}
                 removing={removing.has(s.id)}
                 toggling={toggling.has(s.id)}
@@ -498,8 +450,8 @@ export function McpTab(): React.JSX.Element {
         <HubSearch
           kind="mcp"
           installedKeys={installedKeys}
-          onInstalled={(key) => {
-            void reloadUntilFound(key)
+          onInstalled={() => {
+            void fetchFast()
             setInstallOpen(false)
           }}
           placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
@@ -524,9 +476,6 @@ interface McpCardProps {
   /** The OAuth flow for this row is running — its start round-trip plus the
    *  browser callback. */
   authorizing: boolean
-  /** This row's re-enable handshake is in flight — it is still off, but the
-   *  card must not read as idle through it. */
-  connecting: boolean
   flash: McpTestFlash | null
   removing: boolean
   toggling: boolean
@@ -546,7 +495,6 @@ function McpCard({
   delay,
   testing,
   authorizing,
-  connecting,
   flash,
   removing,
   toggling,
@@ -560,27 +508,23 @@ function McpCard({
   // Status pill tint: green when connected, red on error, neutral
   // otherwise. Disabled wins over the live status — a freshly-disabled
   // server reads OFF (muted card) even if the cached status is still
-  // CONNECTED. A connecting row is not muted: it is the one the user is
-  // waiting on, so the sweep has to be able to carry the wait.
+  // CONNECTED.
   const enabledAndOk = server.enabled && server.status === 'connected'
   const enabledAndErr = server.enabled && server.status === 'error'
-  const stateLabel = connecting
-    ? '连接中'
-    : !server.enabled
-      ? 'OFF'
-      : server.status === 'connected'
-        ? 'CONNECTED'
-        : server.status === 'error'
-          ? 'ERROR'
-          : server.status === 'pending'
-            ? 'PENDING'
-            : server.status.toUpperCase()
+  const stateLabel = !server.enabled
+    ? 'OFF'
+    : server.status === 'connected'
+      ? 'CONNECTED'
+      : server.status === 'error'
+        ? 'ERROR'
+        : server.status === 'pending'
+          ? 'PENDING'
+          : server.status.toUpperCase()
   const cardClass = [
     'hit-card',
-    server.source === 'config' ? '' : 'is-clickable',
-    !server.enabled && !connecting ? 'is-off' : enabledAndErr ? 'is-error' : '',
+    server.source === 'plugin' ? '' : 'is-clickable',
+    !server.enabled ? 'is-off' : enabledAndErr ? 'is-error' : '',
     testing ? 'is-testing' : '',
-    connecting ? 'is-connecting' : '',
     authorizing ? 'is-authorizing' : '',
     toggling ? 'is-toggling' : '',
     flash ? (flash.ok ? 'is-flash-ok' : 'is-flash-err') : '',
@@ -592,14 +536,12 @@ function McpCard({
   // toggle (POST /:id/toggle refuses with 403), but the right-click
   // affordance stays: it opens the inspect modal so the user can
   // still see the manifest. Click + keyboard remain inert.
-  const readOnly = server.source === 'config'
-  const statusTagClass = connecting
-    ? ' hit-tag--accent'
-    : enabledAndOk
-      ? ' hit-tag--ok'
-      : enabledAndErr
-        ? ' hit-tag--danger'
-        : ''
+  const readOnly = server.source === 'plugin'
+  const statusTagClass = enabledAndOk
+    ? ' hit-tag--ok'
+    : enabledAndErr
+      ? ' hit-tag--danger'
+      : ''
   return (
     <div
       role={readOnly ? undefined : 'button'}
@@ -630,7 +572,7 @@ function McpCard({
       }
       aria-label={
         readOnly
-          ? `${server.name}（来源 config.json，只读 · 右键查看）`
+          ? `${server.name}（由已安装插件注册，只读 · 右键查看）`
           : `${server.enabled ? '关闭' : '开启'} ${server.name}（右键编辑 manifest）`
       }
     >
@@ -651,6 +593,8 @@ function McpCard({
         <div className="hit-card-desc hit-card-desc--id">
           {server.url ? (
             <>↗ {server.url}</>
+          ) : readOnly && !server.command ? (
+            <>由已安装插件注册 · 配置由其插件管理</>
           ) : (
             <>
               $ {server.command} {server.args.join(' ')}
@@ -665,8 +609,8 @@ function McpCard({
             </span>
           ) : null}
           {readOnly ? (
-            <span className="hit-tag" title="来源：config.json（只读）">
-              config.json
+            <span className="hit-tag" title="由已安装的 agent 插件注册（只读）">
+              插件注册
             </span>
           ) : null}
           {server.lastError ? (
@@ -729,7 +673,7 @@ function McpCard({
                 </span>
               </button>
             ) : null}
-            {server.source !== 'config' ? (
+            {server.source !== 'plugin' ? (
               <button
                 type="button"
                 className="reg-card-mini-btn is-danger"

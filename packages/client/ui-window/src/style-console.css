@@ -335,11 +335,12 @@
   border-radius: 12px;
   text-align: left;
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out),
-              transform var(--ds-transition-duration) var(--ease-spring);
+              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 .settings-id:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.settings-id:active { transform: scale(0.98); }
+/* No press transform: the spring scale made the avatar/identity row wobble
+   horizontally on click AND on right-click (Chromium sets :active for the
+   secondary button too), which reads as a layout bug, not feedback. */
 .settings-id.is-active {
   background: var(--dsw-alias-button-elevated-fill);
   box-shadow: var(--dsw-shadow-lv1), 0 0 0 1px var(--dsw-alias-border-l1);

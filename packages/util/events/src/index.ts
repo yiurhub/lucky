@@ -97,6 +97,10 @@ export const EVENTS = {
   TOOL_ENABLED_CHANGED: 'tool:enabled-changed',
   SKILL_ENABLED_CHANGED: 'skill:enabled-changed',
   MCP_ENABLED_CHANGED: 'mcp:enabled-changed',
+  /** The agent layer's MCP server list moved (status flip, authorization
+   *  phase, entry add/removal). No payload — a trigger for the MCP/tools
+   *  panels to re-read over HTTP, so credentials never ride the broadcast. */
+  MCP_STATUS_CHANGED: 'mcp:status-changed',
   /** The session's model/effort binding changed. Payload: { sessionId }. The
    *  WS bridge relays it so open panels re-resolve derived controls (effort
    *  slider) against the new route. */

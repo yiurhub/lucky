@@ -17,6 +17,9 @@ interface ToolEntry {
   enabled: boolean
   source: ToolSource
   mcpServer?: string
+  /** A registration bridge honors the persisted switch; engine-registered
+   *  tools without one are read-only rows. */
+  toggleable?: boolean
 }
 
 /** Per-tool SVG glyph — mapped off the shared Icon registry. Fallback
@@ -28,7 +31,7 @@ function toolIconName(name: string, source: ToolSource): IconName {
   if (name === 'find') return 'search'
   if (name === 'ask') return 'message-square'
   if (name === 'skill') return 'nav-skills'
-  if (name.startsWith('memory_')) return 'database'
+  if (name === 'memory' || name.startsWith('memory_')) return 'database'
   if (name === 'play_motion') return 'play'
   if (name === 'live2d_expression') return 'sparkles'
   if (name === 'live2d_expression_stack_control') return 'palette'
@@ -62,14 +65,16 @@ export function ToolsTab(): React.JSX.Element {
   useEffect(() => {
     void reload()
   }, [])
-  // Remote toggle (another window) → refetch the tools list. Both a plain
-  // tool flip and an MCP server enable/disable (drops or re-adds tools in
-  // the live pool) arrive over the events WS with dotted types.
+  // Remote toggle / MCP status change → refetch the tools list. A plain tool
+  // flip, an MCP server enable/disable, and a server's connection settling
+  // (its tools land or leave the registry) all arrive over the events WS.
   useEffect(
     () =>
       connectEvents(
         (event) => {
-          if (event === 'tool.enabled-changed' || event === 'mcp.enabled-changed') void reload()
+          if (event === 'tool.enabled-changed' || event === 'mcp.enabled-changed' || event === 'mcp.status-changed') {
+            void reload()
+          }
         },
         () => {},
       ),
@@ -143,7 +148,7 @@ export function ToolsTab(): React.JSX.Element {
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Tools</h3>
-          <span className="panel-page-sub">LLM function-calling · 按来源分组 · builtin / live2d 可开关</span>
+          <span className="panel-page-sub">LLM function-calling · 按来源分组 · 有注册桥接的工具可开关</span>
         </div>
         <div className="panel-page-actions">
           <TextInput
@@ -189,7 +194,7 @@ export function ToolsTab(): React.JSX.Element {
                   <ToolCard
                     key={`${g.key}:${t.name}`}
                     tool={t}
-                    readonly={g.key === 'mcp'}
+                    readonly={g.key === 'mcp' || t.toggleable === false}
                     onToggle={() => {
                       void toggle(t.name, !t.enabled)
                     }}

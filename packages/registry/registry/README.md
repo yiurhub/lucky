@@ -62,7 +62,7 @@ Built-in definitions are never persisted, so a source shipped in code always kee
 - **Source management** — `listManageableSources()` and `setManageableSources(rows)` for the settings window.
 - **The catalogs** — `BUILTIN_SOURCES` (seven skill, two MCP and two provider sources), `BUILTIN_MCP_ENTRIES` (the curated MCP servers shipped inline), and `ADAPTER_CATALOG`, the static adapter directory the UI renders its adapter picker from so the frontend list cannot drift from what the code supports.
 - **The contracts** — `RegistrySource`, `RegistryHit`, `AdapterMeta`, `McpServerDetail`, `SearchOutcome`, `RegistryKind`, `McpAdapter`, `AnyAdapter`, and `TRUST_RANK`.
-- **MCP detail and install** — `mcpOfficialDetail(src, id)` and `mcpCatalogDetail(id)` map a server onto the preview face, and `installMcpCatalogEntry(name)` writes a curated entry's spec into `config.json`'s `mcpServers`.
+- **MCP detail** — `mcpOfficialDetail(src, id)` and `mcpCatalogDetail(id)` map a server onto the preview face; install writes through the MCP route into the agent layer, never into lucky's own config.
 
 ### Observable success and failures
 

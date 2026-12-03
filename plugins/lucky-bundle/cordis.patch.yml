@@ -72,8 +72,9 @@
     - id: lucky-persona
       name: '@lucky/dsh-persona'
 
-    # External MCP servers — each mounts a dsh-mcp-client row (independent
-    # fiber, mcp__<server>__<tool> names on ctx.tools).
+    # MCP seam: publishes dsh's own mcp-manager fleet (its profile row is
+    # mounted by the web-app bundle) as the engine-neutral ctx.mcp service
+    # lucky's console reads and writes. Owns no connection and no config store.
     - id: lucky-mcp
       name: '@lucky/dsh-mcp'
 

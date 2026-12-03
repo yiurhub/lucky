@@ -21,7 +21,6 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
     "@lucky/live2d": "workspace:*",
-    "@lucky/mcp": "workspace:*",
     "@lucky/persona": "workspace:*",
     "@lucky/tools": "workspace:*",
     "lucky": "workspace:*"

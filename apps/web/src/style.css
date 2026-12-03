@@ -298,7 +298,7 @@ html[data-window='ask'] {
   align-items: center;
   justify-content: center;
   width: 44px;
-  height: 36px;
+  height: 44px;
   border: 0;
   background: transparent;
   border-radius: 8px;
@@ -320,8 +320,6 @@ html[data-window='ask'] {
   transform: translateY(-1px);
 }
 .action-icon:active { transform: translateY(0) scale(0.94); }
-.action-icon.active { background: var(--c-accent-soft); }
-.action-icon.open { background: rgba(255, 255, 255, 0.22); }
 
 /* Hover label — frosted bubble to the LEFT of the icon, appears
    after a 200ms hover delay so accidental mouse-overs don't

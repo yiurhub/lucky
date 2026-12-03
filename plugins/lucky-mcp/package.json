@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-mcp",
   "version": "0.1.0",
-  "description": "Owns lucky's external-MCP pool on the dsh tree: mounts one @deepseek-ai/dsh-mcp-client row per configured server (ctx.tools registration, reconnect, teardown)",
+  "description": "dsh adapter for the engine-neutral MCP seam: exposes dsh-mcp-manager's server fleet (list, write, probe, restart, authorize) as AgentMcpService",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -16,12 +16,11 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0-alpha.2",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3"
+    "@deepseek-ai/cordis": "~4.2.0-alpha.2"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-mcp-client": "catalog:",
     "@deepseek-ai/schemastery": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "isLuckyPlugin": true,

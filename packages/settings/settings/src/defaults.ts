@@ -43,6 +43,5 @@ export function createDefaultConfig(): LuckyConfig {
       // Anti-thrash: consecutive truncation-fallback compactions before block.
       fallbackStreakTripThreshold: 2,
     },
-    mcpServers: {},
   }
 }

@@ -34,6 +34,7 @@
     "@deepseek-ai/dsh-util-crypto": "catalog:",
     "@lucky/agent": "workspace:*",
     "@lucky/api-server": "workspace:*",
+    "@lucky/api-types": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@lucky/permissions": "workspace:*",
     "@lucky/session": "workspace:*",

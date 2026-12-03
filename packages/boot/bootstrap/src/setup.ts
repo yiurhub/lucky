@@ -13,7 +13,7 @@ import { getDefaultCwd } from '@lucky/settings/store.js'
 import { initDefaultLive2DModel } from '@lucky/live2d'
 import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
-import { loadExternalMcpTools } from '@lucky/mcp/index.js'
+import { migrateLegacyMcpServers } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
 import { frameText } from '@lucky/agent/wire.js'
 import { createSession, forgetMissingSessions, isDeleted, listSessionIds } from '@lucky/session/sessions.js'
@@ -340,11 +340,11 @@ async function bootDshRuntime(): Promise<void> {
     await Promise.allSettled(rows.slice(0, 3).map(row => computeSessionStats(row.id)))
   })().catch((e: unknown) => { log.warn(`session prewarm failed: ${errorMessage(e)}`) })
 
-  // External MCP pool — the mounts live on the host's ctx.tools, so this
-  // runs here (the host IS the dependency) and settles before the first
-  // turn can bind its tool catalog. A broken MCP server fails its boot,
-  // never the agent. Never throws.
-  await loadExternalMcpTools()
+  // MCP servers live in the agent layer's own manager (mounted by the dsh
+  // profile). One boot imports the retired lucky-side store into it; a broken
+  // legacy file fails nothing. The manager's status relay lives in the dsh
+  // adapter plugin, one listener per host tree.
+  await migrateLegacyMcpServers()
   // Warm the dsh-native skill catalog in the background: its first registry
   // walk costs seconds, and the Skills panel would otherwise pay for it on
   // the first open.

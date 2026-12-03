@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/agent-contract` 是 lucky 与它运行的 agent 引擎之间的边界。它用结构化类型（不 import 任何引擎）声明 lucky 模块读取的服务树（`sessions`、`sessionController`、`sessionProjections`、`agents`、`workspaceRegistry`、`llm`、`tools`、`commands`、`fs` 等）、订阅的树事件，以及适配器要实现的 provider 生命周期。dsh 是默认适配器；另一个 agent 项目就是一个实现同一契约的包。
+`@lucky/agent-contract` 是 lucky 与它运行的 agent 引擎之间的边界。它用结构化类型（不 import 任何引擎）声明 lucky 模块读取的服务树（`sessions`、`sessionController`、`sessionProjections`、`agents`、`workspaceRegistry`、`llm`、`tools`、`commands`、`fs`、`mcp` 等）、订阅的树事件，以及适配器要实现的 provider 生命周期。dsh 是默认适配器；另一个 agent 项目就是一个实现同一契约的包。
 
 ## 使用本包
 

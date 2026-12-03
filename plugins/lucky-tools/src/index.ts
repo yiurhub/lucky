@@ -16,7 +16,6 @@
  */
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import * as toolMcp from './mcp.js'
 import * as toolPersona from './persona.js'
 import * as toolLive2d from './live2d.js'
 
@@ -30,7 +29,7 @@ export const inject = ['tools'] as const
 export const Config = z.object({})
 
 /** Every per-tool plugin this aggregate mounts (mount = register order). */
-const TOOL_PLUGINS: Plugin[] = [toolMcp, toolPersona, toolLive2d]
+const TOOL_PLUGINS: Plugin[] = [toolPersona, toolLive2d]
 
 /** Mount one child plugin; a failure is contained and logged, never fatal. */
 function mount(ctx: Context, plugin: Plugin): void {

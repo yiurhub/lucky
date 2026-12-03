@@ -1,9 +1,9 @@
-// MCP API — the configured servers, their probe state, and CRUD over
-// /api/v1/mcp. `needsAuth` rides both branches of a write: a 401/403 verdict
-// on a failed write, or a parked (auth: oauth) entry that saved and awaits the
+// MCP API — the connected agent's MCP servers, their probe state, and CRUD
+// over /api/v1/mcp. `needsAuth` rides both branches of a write: a 401/403
+// verdict on a failed write, or an OAuth entry that saved and awaits the
 // authorization flow.
 import type { BackendEnvelope, McpPreview, RegistryHit, RegistrySource } from '@lucky/contracts/types.js'
-import { restEnvelope, restGet, restVerdict, restWrite } from './rest'
+import { restEnvelope, restGet, restWrite } from './rest'
 
 /** One MCP server row. */
 export interface McpServer {
@@ -13,6 +13,7 @@ export interface McpServer {
   command: string
   args: string[]
   env?: Record<string, string>
+  cwd?: string
   url?: string
   headers?: Record<string, string>
   auth?: string
@@ -20,8 +21,12 @@ export interface McpServer {
   toolCount: number
   lastError?: string
   needsAuth?: boolean
+  /** Engine-reported OAuth attempt phase while one exists. */
+  authPhase?: string
   enabled: boolean
-  source?: 'ipc' | 'config'
+  /** `settings` = configured through this console; `plugin` = registered by
+   *  an installed agent plugin (read-only). */
+  source?: 'settings' | 'plugin'
 }
 
 /** Add and update share one body: a stdio command or a remote endpoint. */
@@ -92,30 +97,17 @@ export async function testMcpServer(id: string): Promise<{
   return r.data
 }
 
-/** Start the backend's OAuth flow for a parked server. Answers as soon as the
- *  flow is launched; the panel re-polls until the server stops reporting needsAuth. */
+/** Start the agent layer's OAuth flow for a parked server. The response
+ *  carries the attempt's browser URL when it is ready (the backend waits on
+ *  the engine's own event stream), so the first click can open the page. */
 export function authenticateMcpServer(id: string) {
-  return restWrite<{ ok: boolean; status?: string }>('POST', `/api/v1/mcp/${encodeURIComponent(id)}/auth`, {})
-}
-
-/** Probe a remote endpoint before it is saved. The verdict IS the payload —
- *  the route answers 502 exactly when the verdict is interesting — so this
- *  reads the body whatever the status. */
-export async function testMcpUrl(body: { url: string; headers?: Record<string, string> }): Promise<{
-  ok: boolean
-  latencyMs?: number
-  serverInfo?: { name?: string; version?: string }
-  needsAuth?: boolean
-  error?: string
-}> {
-  const verdict = await restVerdict<{
+  return restWrite<{
     ok: boolean
-    latencyMs?: number
-    serverInfo?: { name?: string; version?: string }
-    needsAuth?: boolean
-    error?: string
-  }>('POST', '/api/v1/mcp/test', body)
-  return verdict ?? { ok: false, error: '后端不可达' }
+    status?: string
+    phase?: string
+    authorizationUrl?: string
+    lastError?: string
+  }>('POST', `/api/v1/mcp/${encodeURIComponent(id)}/auth`, {})
 }
 
 export async function searchMcp(q: string): Promise<{ results: RegistryHit[]; error?: string } | null> {

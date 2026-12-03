@@ -41,7 +41,7 @@ Use it when the invocation is a dsh launcher one — `web`, `plugin`, `--profile
   - `lucky --dump-config` / `--dump-default-config` — print the composed tree (with or without the user layer and `--patch` overlays) and exit without booting. Mutually exclusive, and neither takes app arguments.
   - `lucky plugin --profile <name> <pnpm args…>` — forward to pnpm inside the profile directory.
 
-Launcher flags come first and end at the first token the parser does not recognise, so `lucky --profile tui --resume abc` boots the `tui` profile with `--resume abc` and `lucky --profile web -h` prints the web app's help. `--patch` is repeatable and deliberately not variadic — a variadic flag would swallow the inner arguments.
+Launcher flags come first and end at the first token the parser does not recognise, so `lucky --profile web --resume abc` boots the `web` profile with `--resume abc` and `lucky --profile web -h` prints the web app's help. `--patch` is repeatable and deliberately not variadic — a variadic flag would swallow the inner arguments.
 
 ### Observable success and failures
 

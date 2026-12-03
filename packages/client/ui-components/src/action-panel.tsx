@@ -63,12 +63,11 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
           const action = entry.value
           const label = typeof action.label === 'function' ? action.label(context) : action.label
           const icon = typeof action.icon === 'function' ? action.icon(context) : action.icon
-          const active = action.active?.(context) ?? false
           return (
             <div key={entry.id} className="action-slot">
               <button
                 type="button"
-                className={`action-icon${active ? ' active' : ''}`}
+                className="action-icon"
                 title={label}
                 aria-label={label}
                 onClick={() => {

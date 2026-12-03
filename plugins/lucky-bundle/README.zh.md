@@ -42,7 +42,7 @@ kind: "package-reference"
 | `lucky-tools` | `@lucky/dsh-tools` | lucky 的内置工具，注册进 `ctx.tools` |
 | `lucky-knowledge` | `@lucky/dsh-knowledge` | 知识库（事实与文档列表）作为一个系统提示词段 |
 | `lucky-persona` | `@lucky/dsh-persona` | 会话的角色卡作为提示词段，每回合重新组装 |
-| `lucky-mcp` | `@lucky/dsh-mcp` | 外部 MCP 服务器，每个一行 `dsh-mcp-client` |
+| `lucky-mcp` | `@lucky/dsh-mcp` | 把 dsh 自己的 `mcp-manager` 机队发布为引擎中立的 `ctx.mcp` seam |
 | `lucky-memory` | `@lucky/dsh-memory` | 笔记层（`MEMORY.md` / `USER.md`）作为提示词段加一个管理工具 |
 | `lucky-skill` | `@lucky/dsh-skill` | 技能目录，挂在 dsh 自己的文件系统技能提供方上 |
 | `lucky-gateway` | `@lucky/dsh-gateway` | 消息网关引擎与 `luckyGateway` 服务 |

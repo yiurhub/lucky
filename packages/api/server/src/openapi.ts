@@ -1166,7 +1166,7 @@ export const openapiSpec = {
     '/api/v1/mcp/{id}/auth': {
       post: {
         tags: ['MCP'],
-        summary: 'Start an OAuth authorization',
+        summary: 'Start an OAuth authorization; the host opens the browser once the attempt publishes its URL',
         operationId: 'authMcp',
         parameters: [{ name: 'id', in: 'path', schema: { type: 'string' }, required: true }],
         responses: { '200': jsonResponse('Authorization URL or status.', { type: 'object' }) },
@@ -1206,16 +1206,6 @@ export const openapiSpec = {
         responses: { '200': jsonResponse('Preview.', { type: 'object' }) },
       },
     },
-    '/api/v1/mcp/test': {
-      post: {
-        tags: ['MCP'],
-        summary: 'Probe a server that is not saved yet',
-        operationId: 'testMcpDraft',
-        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
-        responses: { '200': jsonResponse('The verdict.', { type: 'object' }) },
-      },
-    },
-
     // ── TTS ───────────────────────────────────────────────────────────
     '/api/v1/tts': {
       post: {

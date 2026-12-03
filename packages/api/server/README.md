@@ -54,7 +54,7 @@ Use it when you are the backend entry point, or when you need one of the wire co
 
 The socket binds before any background phase settles, and only then does the process print its ready lines: `[Lucky:prot] <port>`, `[Lucky:listening] http://127.0.0.1:<port>`, and — on the web head — `[Lucky:web] <url>`, which is the address the default browser is handed unless `--no-open` suppressed it. Those lines are for a human or a launcher; a client learns the address from its own settings and polls `/health`. An `EADDRINUSE` on either port is fatal and prints the `netstat` / `taskkill` recipe rather than retrying, because the other holder is probably another `lucky serve`.
 
-Slot overflow answers `503 { error: "Server busy, retry shortly" }`; the chat path is exempt so a long stream can never 503 a read-only poll. Any request that takes more than 50 ms or returns ≥ 400 logs one `slow/err` warning. `SIGINT` / `SIGTERM` remove Node's own handlers first (so the exit code stays 0), drain up to 500 ms racing the server close, clean up MCP clients, and stop the dsh host.
+Slot overflow answers `503 { error: "Server busy, retry shortly" }`; the chat path is exempt so a long stream can never 503 a read-only poll. Any request that takes more than 50 ms or returns ≥ 400 logs one `slow/err` warning. `SIGINT` / `SIGTERM` remove Node's own handlers first (so the exit code stays 0), drain up to 500 ms racing the server close, and stop the dsh host (which owns the MCP connections).
 
 -----
 
@@ -103,7 +103,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/routes/capability/index.ts`](src/routes/capability/index.ts) | The capability mounts |
 | [`src/routes/capability/tools.ts`](src/routes/capability/tools.ts) | The embedded host's root tool registry, with per-tool enable toggles |
 | [`src/routes/capability/skills.ts`](src/routes/capability/skills.ts) | Installed skills: list, install, uninstall, search |
-| [`src/routes/capability/mcp.ts`](src/routes/capability/mcp.ts) | MCP servers: list, add, remove, test |
+| [`src/routes/capability/mcp.ts`](src/routes/capability/mcp.ts) | MCP servers: list, add, edit, remove, toggle, test, auth — over the agent's MCP layer |
 | [`src/routes/capability/tts.ts`](src/routes/capability/tts.ts) | Synthesis with the JSON envelope decoded to raw audio, plus the engine and voice registries it writes: `GET/POST /api/v1/tts/engines`, `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId`, `GET/POST /api/v1/tts/voices`, `PUT/DELETE /api/v1/tts/voices/:providerId/:voiceId` |
 | [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | The Live2D model tree the persona modal (`@lucky/ui-settings`) populates from |
 | [`src/routes/capability/references.ts`](src/routes/capability/references.ts) | The `@` file / session and `/` command candidates for the input trigger |

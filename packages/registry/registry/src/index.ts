@@ -340,18 +340,6 @@ export const BUILTIN_MCP_ENTRIES: readonly RegistryHit[] = [
   },
 ]
 
-/** Install a built-in MCP catalog entry into config.json's mcpServers. */
-export async function installMcpCatalogEntry(name: string): Promise<RegistryHit> {
-  const hit = BUILTIN_MCP_ENTRIES.find(e => e.id === name)
-  if (!hit) throw new Error(`MCP catalog entry "${name}" not found`)
-  if (!hit.spec) throw new Error(`no spec for "${name}"`)
-  const { loadConfig, writeConfig } = await import('@lucky/settings/store.js')
-  const cfg = loadConfig()
-  cfg.mcpServers[name] = hit.spec
-  writeConfig(cfg)
-  return hit
-}
-
 /** Preview face of one MCP server (official-registry entry or catalog row) —
  *  the route wraps it with kind/id/registryId into the desktop contract. */
 export interface McpServerDetail {

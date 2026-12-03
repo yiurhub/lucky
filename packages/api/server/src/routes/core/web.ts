@@ -3,7 +3,6 @@
  *  after every API router: an unmatched path is the SPA's, not the API's. */
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { spawn } from 'node:child_process'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { Hono } from 'hono'
 
@@ -36,24 +35,6 @@ const RESERVED = ['/api/', '/docs', '/openapi.json', '/favicon.ico']
 export function webDistRoot(): string {
   const require = createRequire(import.meta.url)
   return join(dirname(require.resolve('@lucky/web/package.json')), 'dist')
-}
-
-/** Hand a URL to the operating system's default browser. Detached and silent —
- *  a machine with no browser must not take the server down with it. */
-export function openDefaultBrowser(url: string): void {
-  const [command, args] =
-    process.platform === 'win32'
-      ? ['cmd', ['/c', 'start', '', url]]
-      : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]]
-  try {
-    // A missing launcher surfaces as an async `'error'` event, not a throw —
-    // unlistened that is an uncaught exception and takes the process down.
-    spawn(command, args, { detached: true, stdio: 'ignore' })
-      .on('error', () => { /* the printed URL is the fallback */ })
-      .unref()
-  } catch {
-    /* no launcher — the printed URL is the fallback */
-  }
 }
 
 const app = new Hono()

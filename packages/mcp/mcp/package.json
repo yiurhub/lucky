@@ -1,7 +1,7 @@
 {
   "name": "@lucky/mcp",
   "version": "0.1.0",
-  "description": "@lucky/mcp — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "description": "Engine-neutral MCP console surface: lists and edits the connected agent's MCP servers through the AgentMcpService seam",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -26,11 +26,11 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@lucky/bootstrap": "workspace:*",
-    "@lucky/dsh-core": "workspace:*",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/agent-runtime": "workspace:*",
+    "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/settings": "workspace:*",
-    "@lucky/tools": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "publishConfig": {

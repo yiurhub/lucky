@@ -301,7 +301,6 @@ interface BackendConfig {
   models?: { providers?: Record<string, unknown> }
   defaults?: { model?: { primary?: string }; tts?: { primary?: string } }
   api?: { port?: number }
-  mcpServers?: Record<string, unknown>
   /** Session → persona-id bindings (config schema: z.record(string, string)). */
   personas?: Record<string, string>
 }
@@ -311,7 +310,6 @@ interface BackendConfig {
  *  the raw document stays available under 高级. */
 function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Element {
   const providers = Object.keys(config.models?.providers ?? {})
-  const mcpIds = Object.keys(config.mcpServers ?? {})
   const personaRows = Object.entries(config.personas ?? {})
   return (
     <div className={m('config-form')}>
@@ -334,15 +332,6 @@ function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Eleme
           ) : (
             <span className={m('config-form-pills')}>
               {providers.map(p => <span key={p} className={m('config-form-pill')}>{p}</span>)}
-            </span>
-          )}
-        </FormRow>
-        <FormRow label="MCP Servers">
-          {mcpIds.length === 0 ? (
-            <span className={m('config-form-code')}>—</span>
-          ) : (
-            <span className={m('config-form-pills')}>
-              {mcpIds.map(id => <span key={id} className={m('config-form-pill')}>{id}</span>)}
             </span>
           )}
         </FormRow>

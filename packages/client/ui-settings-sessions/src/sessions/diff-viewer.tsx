@@ -27,7 +27,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { html } from 'diff2html'
 import hljs from 'highlight.js'
 import 'highlight.js/styles/github.css'
-import { closeTags, getLanguage, mergeStreams, nodeStream } from 'diff2html/lib/ui/js/highlight.js-helpers.js'
+import { getLanguage, isHighlightMarkup, mergeStreams, nodeStream } from 'diff2html/lib/ui/js/highlight.js-helpers.js'
 import classNames from 'classnames'
 import { useOptionalTheme } from '@lucky/ui-theme/theme.js'
 import 'diff2html/bundles/css/diff2html.min.css'
@@ -69,25 +69,25 @@ function diff2htmlOpts(sideBySide: boolean): Parameters<typeof html>[1] {
 }
 
 /** Highlight one diff line — the diff2html-ui-base.js `highlightCode` core
- *  (closeTags + nodeStream/mergeStreams preserve the word-diff <del>/<ins>
- *  spans over the hljs output). Shared by the synchronous and deferred
- *  highlight passes. */
-function highlightLine(line: Element, hljsLanguage: string): void {
+ *  (nodeStream/mergeStreams preserve the word-diff <del>/<ins> spans over
+ *  the hljs output). Shared by the synchronous and deferred highlight
+ *  passes; `emitted` is the component's shared syntax-node set, as in
+ *  Diff2HtmlUI. */
+function highlightLine(line: Element, hljsLanguage: string, emitted: WeakSet<Node>): void {
   const text = line.textContent
-  // `parentElement` is the "there is an element parent" the old nodeType
-  // check was reaching for, and it needs no cast to read.
-  const lineParent = line.parentElement
-  if (lineParent === null) return
-  const result = closeTags(hljs.highlight(text, { language: hljsLanguage, ignoreIllegals: true }))
-  const originalStream = nodeStream(line)
-  if (originalStream.length) {
-    const resultNode = document.createElementNS('http://www.w3.org/1999/xhtml', 'div')
-    resultNode.innerHTML = result.value
-    result.value = mergeStreams(originalStream, nodeStream(resultNode), text)
-  }
+  const first = line.firstChild
+  const plain = first !== null && first.nodeType === 3 && first === line.lastChild
+  const result = hljs.highlight(text, { language: hljsLanguage, ignoreIllegals: true })
+  if (result.language && /[\t\n\f\r ]/.test(result.language)) return
+  const { value } = result
+  if (typeof value !== 'string' || !isHighlightMarkup(value)) return
+  const template = document.createElement('template')
+  template.innerHTML = value
+  if (template.content.textContent !== text) return
+  if (plain) line.replaceChildren(template.content)
+  else line.replaceChildren(mergeStreams(line, nodeStream(template.content), text, emitted))
   line.classList.add('hljs')
   if (result.language) line.classList.add(result.language)
-  line.innerHTML = result.value
 }
 
 export function DiffCard({
@@ -104,6 +104,9 @@ export function DiffCard({
   const theme = luckyTheme.theme
 
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  // hljs spans this pass authored — Diff2HtmlUI's `syntaxNodes`, so a later
+  // merge on the same line never treats them as word-diff markup.
+  const syntaxNodes = useRef(new WeakSet<Node>())
   // html() is the expensive part (word-diff + line matching). Cached per diff
   // so both modes compute it once per request, never per render.
   const htmlCache = useRef<{ key: string; html: string } | null>(null)
@@ -140,7 +143,7 @@ export function DiffCard({
       const language = file.getAttribute('data-lang')
       let hljsLanguage = language ? getLanguage(language) : 'plaintext'
       if (hljs.getLanguage(hljsLanguage) === undefined) hljsLanguage = 'plaintext'
-      file.querySelectorAll('.d2h-code-line-ctn').forEach((line) => { highlightLine(line, hljsLanguage) })
+      file.querySelectorAll('.d2h-code-line-ctn').forEach((line) => { highlightLine(line, hljsLanguage, syntaxNodes.current) })
     })
   }, [defer, diffHtml])
 
@@ -164,7 +167,7 @@ export function DiffCard({
       if (!root.isConnected) return // unmounted mid-stream — stop
       const deadline = performance.now() + 8
       while (i < jobs.length && performance.now() < deadline) {
-        highlightLine(jobs[i].line, jobs[i].lang)
+        highlightLine(jobs[i].line, jobs[i].lang, syntaxNodes.current)
         i++
       }
       if (i < jobs.length) pending = requestIdleCallback(slice, { timeout: 250 })

@@ -15,7 +15,7 @@
  * hand-edit reaches the next turn) and rewritten on every tool write.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
@@ -32,6 +32,24 @@ export const inject = ['systemPrompt', 'tools'] as const
 /** Plugin configuration schema (no options — the notes are lucky's own). */
 export const Config = z.object({})
 export interface ResolvedConfig extends Record<string, unknown> {}
+
+/** Catalog face for the console: the tools this plugin owns, whether or not
+ *  they are currently registered. The plugin registers them itself (hand-
+ *  written dsh definitions), so `sync` is a no-op — lucky's tool store does
+ *  not gate memory. The tools route reads this to list only lucky's tools. */
+class MemoryToolCatalog extends Service {
+  constructor(ctx: Context, private readonly owned: ReadonlyArray<{ name: string; description: string }>) {
+    super(ctx, 'luckyMemoryTools')
+  }
+
+  list(): Array<{ name: string; description: string }> {
+    return [...this.owned]
+  }
+
+  sync(): Promise<void> {
+    return Promise.resolve()
+  }
+}
 
 /** lucky's notes store — the layout, parser and budgets live lucky-side, so
  *  the plugin and the backend API read and write the same files the same way. */
@@ -559,6 +577,10 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         return JSON.stringify(searchMemoryLayers(layers, query, limit, a.scope ?? 'all'))
       },
     }
+    new MemoryToolCatalog(ctx, [
+      { name: definition.name, description: definition.description },
+      { name: searchDefinition.name, description: searchDefinition.description },
+    ])
     const disposeSearch = ctx.tools.register(searchDefinition)
     const disposeTool = ctx.tools.register(definition)
     return () => {

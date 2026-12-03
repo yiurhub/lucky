@@ -1,231 +1,284 @@
-import { errorMessage } from '@lucky/util-core/errors.js'
 /**
- * Lucky-mcp plugin — owns the external-MCP pool on the dsh side. Lucky's MCP
- * config module (~/.lucky/mcp.json + config.json mcpServers) pushes one mount
- * spec per server through the `luckyMcp` service; this side mounts a Cordis
- * plugin row per server — an `@deepseek-ai/dsh-mcp-client` instance that owns
- * the connection, reconnect loop, tool registration and teardown for exactly
- * that server. Tools land on ctx.tools under the dsh-native
- * `mcp__<serverName>__<rawName>` names, so dsh loops consume them with no
- * mirror.
+ * dsh adapter for the engine-neutral MCP seam (`ctx.mcp`).
  *
- * The bridge stays one-way from lucky (which owns the config files) to dsh;
- * snapshot queries return the live per-server state for lucky's read model.
- * A static per-server package is this same shape promoted to a row in
- * cordis.patch.yml with a fixed config — the dynamic mount is what keeps
- * mcp.json edits live without a restart.
+ * dsh owns MCP: the web profile's `@deepseek-ai/dsh-mcp-manager` row mounts one
+ * dsh-mcp-client per configured server, registers their tools on ctx.tools as
+ * `mcp__<serverName>__<tool>`, persists entries through the settings service
+ * (the profile patch), and runs OAuth through authorization/credentials. This
+ * plugin publishes that fleet as `AgentMcpService` so lucky's console (and any
+ * other agent adapter) talks to one shape instead of dsh internals.
  */
 
-import type { Context, Fiber } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-// Side-effect type import: declaration-merges `ctx.tools` onto Context.
-import type {} from '@deepseek-ai/dsh-tools'
+import type {
+  AgentMcpAuthorization,
+  AgentMcpEntry,
+  AgentMcpProbe,
+  AgentMcpServer,
+  AgentMcpService,
+} from '@lucky/agent-contract'
+import { errorMessage } from '@lucky/util-core/errors.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-mcp'
 
-/** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['tools'] as const
+/** Waits for the manager and the config services it reads and writes. */
+export const inject = ['mcpManager', 'configEditor', 'settings'] as const
 
-/** Plugin configuration schema (no options — lucky's push cadence drives it). */
+/** Plugin configuration schema (no options — the manager owns its config). */
 export const Config = z.object({})
+
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** One server's resolved connection config, translated by lucky's MCP module
- *  into the dsh mcp-client config shape (transport-discriminated). */
-export interface MountSpec {
-  /** Stable lucky-side key (route/status identity); the mcp.json entry id. */
-  id: string
-  /** mcp-client namespace `[A-Za-z0-9_-]{1,32}`, unique across live rows. */
-  serverName: string
-  transport: 'stdio' | 'streamable-http'
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
-  cwd?: string
-  url?: string
-  headers?: Record<string, string>
+interface DshStatus {
+  state: string
+  lastError?: string
+  reason?: string
+  result?: { cleanupError?: string }
+  toolCount?: number
 }
 
-/** One server's last-known state for lucky's read model. */
-export interface ServerState {
-  id: string
-  serverName: string
-  transport: string
-  status: 'connected' | 'error' | 'mounting'
-  error?: string
-  /** Filled by the snapshot read (never cached — see {@link LuckyMcp.snapshot}). */
-  toolNames: string[]
+interface DshView {
+  name: string
+  configured: boolean
+  status: DshStatus
+  authorization?: { phase: string; authorizationUrl?: string; lastError?: string }
 }
 
-/** Stable identity of a mount — the fields whose change forces a reconnect. */
-function specKey(s: MountSpec): string {
-  return JSON.stringify(
-    s.transport === 'stdio' ? [s.serverName, s.command, s.args, s.env, s.cwd] : [s.serverName, s.url, s.headers],
-  )
+interface DshManager {
+  list(): DshView[]
+  probe(name: string, options?: { timeoutMs?: number }): Promise<{
+    ok: boolean
+    durationMs?: number
+    serverInfo?: { name: string; version: string }
+    toolNames?: string[]
+    message?: string
+  }>
+  restart(name: string): Promise<void>
+  startAuthorization(name: string): Promise<{ phase: string; authorizationUrl?: string; lastError?: string }>
+  config: { servers: { get(): Record<string, Record<string, unknown>> } }
 }
 
-/** Translate one mount spec into the dsh mcp-client config. All fields are
- *  filled explicitly — a direct ctx.plugin bypasses the Schemastery Config
- *  defaults the loader would otherwise apply. */
-function mcpClientConfig(spec: MountSpec): import('@deepseek-ai/dsh-mcp-client').Config {
-  return spec.transport === 'stdio'
-    ? {
-      transport: 'stdio',
-      serverName: spec.serverName,
-      command: spec.command ?? '',
-      args: spec.args ?? [],
-      env: spec.env ?? {},
-      cwd: spec.cwd ?? '',
-      toolCallTimeoutMs: 60_000,
-      closeTimeoutMs: 5_000,
-      expandTemplates: false,
-      failOnStartupError: false,
-      // Eager registration is the contract lucky's catalog reads: every tool
-      // lands on ctx.tools at connect instead of a per-agent loader row.
-      toolLoading: 'eager',
-      catalogDescriptionMaxLength: 160,
+interface DshSettings {
+  mutate(namespace: string, operations: Array<{ op: 'set' | 'unset'; path: string[]; value?: unknown }>): Promise<void>
+}
+
+interface DshConfigEditor {
+  configuration(): Array<{ entry: { options: { id: string; name: string } } }>
+}
+
+/** Map dsh's connection-status union onto the contract's stable words. */
+function statusOf(view: DshView): Pick<AgentMcpServer, 'status' | 'lastError' | 'needsAuth' | 'toolCount'> {
+  const s = view.status
+  switch (s.state) {
+    case 'connected':
+      return { status: 'connected', toolCount: s.toolCount ?? 0 }
+    case 'connecting':
+      return { status: 'connecting', toolCount: 0 }
+    case 'reconnecting':
+      return { status: 'reconnecting', toolCount: 0, ...(s.lastError ? { lastError: s.lastError } : {}) }
+    case 'waiting-authorization':
+      return { status: 'error', toolCount: 0, needsAuth: true, ...(s.lastError ? { lastError: s.lastError } : {}) }
+    case 'waiting-credentials':
+      return { status: 'error', toolCount: 0, ...(s.lastError ? { lastError: s.lastError } : {}) }
+    case 'disabled':
+      return { status: 'disabled', toolCount: 0 }
+    case 'failed': {
+      const detail = s.lastError ?? (s.reason === 'cleanup' ? s.result?.cleanupError : undefined)
+      return { status: 'error', toolCount: 0, ...(detail ? { lastError: detail } : {}) }
     }
-    : {
-      transport: 'streamable-http',
-      serverName: spec.serverName,
-      url: spec.url ?? '',
-      headers: spec.headers ?? {},
-      toolCallTimeoutMs: 60_000,
-      closeTimeoutMs: 5_000,
-      expandTemplates: false,
-      failOnStartupError: false,
-      toolLoading: 'eager',
-      catalogDescriptionMaxLength: 160,
-    }
+    default:
+      return { status: 'idle', toolCount: 0 }
+  }
 }
 
-/** Registry bridge service — the push/pull target lucky's MCP module
- *  resolves through `ctx.get("luckyMcp")`. */
-class LuckyMcp extends Service {
-  private readonly mounts = new Map<string, { spec: MountSpec; fiber?: Fiber }>()
-  private readonly states = new Map<string, ServerState>()
-  private chain: Promise<unknown> = Promise.resolve()
+/** Non-empty string map, or undefined. */
+function mapOf(value: unknown): Record<string, string> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const entries = Object.entries(value)
+  return entries.length ? Object.fromEntries(entries.map(([key, item]) => [key, String(item)])) : undefined
+}
 
+/** Read one dsh server entry as the contract's entry shape. */
+function entryOf(raw: Record<string, unknown> | undefined): AgentMcpEntry | undefined {
+  if (!raw) return undefined
+  const args = Array.isArray(raw['args']) ? raw['args'].map(String) : []
+  const env = mapOf(raw['env'])
+  const headers = mapOf(raw['headers'])
+  return {
+    transport: raw['transport'] === 'streamable-http' ? 'streamable-http' : 'stdio',
+    ...(typeof raw['command'] === 'string' && raw['command'] ? { command: raw['command'] } : {}),
+    ...(args.length ? { args } : {}),
+    ...(env ? { env } : {}),
+    ...(typeof raw['cwd'] === 'string' && raw['cwd'] ? { cwd: raw['cwd'] } : {}),
+    ...(typeof raw['url'] === 'string' && raw['url'] ? { url: raw['url'] } : {}),
+    ...(headers ? { headers } : {}),
+    ...(raw['enabled'] === false ? { enabled: false } : {}),
+    ...(raw['oauth'] !== undefined ? { oauth: raw['oauth'] as Record<string, unknown> } : {}),
+  }
+}
+
+class DshMcp extends Service implements AgentMcpService {
   constructor(ctx: Context) {
-    super(ctx, 'luckyMcp')
+    super(ctx, 'mcp')
   }
 
-  /** Replace the mounted set with the given specs (diffed per server).
-   *  Serialised through a chain so a later push never races an in-flight
-   *  swap — mcp-client rejects a duplicate serverName at load, and dispose
-   *  must fully unwind before the replacement row starts. Force restarts
-   *  every row regardless of spec identity (route refresh / re-auth). */
-  mount(specs: MountSpec[], force = false): void {
-    this.chain = this.chain
-      .then(() => this.reconcile(specs, force))
-      .catch((e: unknown) => {
-        this.ctx.logger.warn(`lucky-mcp: reconcile failed: ${String(e)}`)
-      })
+  private manager(): DshManager {
+    return this.ctx.get('mcpManager') as DshManager
   }
 
-  /** Resolves when every mount queued so far has settled (connected or failed). */
-  waitIdle(): Promise<void> {
-    return this.chain.then(() => undefined)
+  private settings(): DshSettings {
+    return this.ctx.get('settings') as DshSettings
   }
 
-  /** Snapshot of every mounted server's last-known state. Tool names are read
-   *  live off ctx.tools — they are the registration's own truth and change on
-   *  reconnect and on the server's tool-list notifications, so the snapshot
-   *  never carries a cached count. A row with registered tools is connected
-   *  regardless of what a previous attempt left on the state. */
-  snapshot(): ServerState[] {
-    return [...this.states.entries()].map(([id, s]) => {
-      const toolNames = this.collect(s.serverName)
-      return { ...s, id, toolNames, status: toolNames.length > 0 ? 'connected' : s.status }
-    })
+  /** The profile entry id that owns the manager row — its settings namespace. */
+  private namespace(): string {
+    const editor = this.ctx.get('configEditor') as DshConfigEditor
+    const row = editor.configuration().find(({ entry }) => entry.options.name === '@deepseek-ai/dsh-mcp-manager')
+    if (!row) throw new Error('agent MCP manager row is missing from the profile')
+    return row.entry.options.id
   }
 
-  private async reconcile(specs: MountSpec[], force: boolean): Promise<void> {
-    const byId = new Map(specs.map(s => [s.id, s]))
-    for (const [id, mount] of this.mounts) {
-      const next = byId.get(id)
-      if (force || !next || specKey(next) !== specKey(mount.spec)) await this.stop(id)
-    }
-    for (const spec of specs) {
-      const current = this.mounts.get(spec.id)
-      const retry = current && this.states.get(spec.id)?.status === 'error'
-      if (!force && !retry && current && specKey(spec) === specKey(current.spec)) continue
-      await this.start(spec)
+  /** The dsh-shaped value of one entry; OAuth gets the stable credential key
+   *  dsh requires, inherited across a rename so the saved grant survives. */
+  private dshEntry(entry: AgentMcpEntry, serverName: string, previous?: AgentMcpEntry): Record<string, unknown> {
+    const credentialKey = (entry.oauth?.['credentialKey'] as string | undefined) ??
+      (previous?.oauth?.['credentialKey'] as string | undefined) ?? `mcp-client/${serverName}`
+    return {
+      transport: entry.transport,
+      command: entry.command ?? '',
+      args: entry.args ?? [],
+      env: entry.env ?? {},
+      cwd: entry.cwd ?? '',
+      url: entry.url ?? '',
+      headers: entry.headers ?? {},
+      enabled: entry.enabled !== false,
+      ...(entry.oauth !== undefined ? { oauth: { credentialKey } } : {}),
     }
   }
 
-  private async stop(id: string): Promise<void> {
-    const mount = this.mounts.get(id)
-    this.mounts.delete(id)
-    this.states.delete(id)
-    await mount?.fiber?.dispose()
+  private async write(serverName: string, entry: AgentMcpEntry, previousName?: string): Promise<void> {
+    const previous = this.manager().config.servers.get()[previousName ?? serverName]
+    const value = this.dshEntry(entry, serverName, entryOf(previous))
+    await this.settings().mutate(this.namespace(), [
+      { op: 'set', path: ['servers', serverName], value },
+    ])
+    if (previousName !== undefined && previousName !== serverName) {
+      await this.settings().mutate(this.namespace(), [
+        { op: 'unset', path: ['servers', previousName] },
+      ])
+    }
   }
 
-  private async start(spec: MountSpec): Promise<void> {
-    const state: ServerState = {
-      id: spec.id,
-      serverName: spec.serverName,
-      transport: spec.transport,
-      status: 'mounting',
-      toolNames: [],
-    }
-    this.states.set(spec.id, state)
-    const mount: { spec: MountSpec; fiber?: Fiber } = { spec }
-    this.mounts.set(spec.id, mount)
-    try {
-      const mod = await import('@deepseek-ai/dsh-mcp-client')
-      const fiber = this.ctx.plugin(
-        { name: mod.name, apply: mod.apply, inject: mod.inject, Config: mod.Config },
-        mcpClientConfig(spec),
-      )
-      mount.fiber = fiber
-      // dsh's apply resolves after the connection AND the initial tool
-      // discovery settle (`connection.ready`); a failed first attempt still
-      // resolves under failOnStartupError:false, so the row reads connected
-      // and lucky's own initialize probe is what trims it.
-      await fiber.await()
-      state.status = 'connected'
-    } catch (e) {
-      // A rejected row keeps its namespace reservation until disposed —
-      // unwind it so a later retry can claim the name again.
-      const failed = mount.fiber
-      mount.fiber = undefined
-      try {
-        await failed?.dispose()
-      } catch {
-        /* already unwound */
+  list(): Promise<AgentMcpServer[]> {
+    const manager = this.manager()
+    const entries = manager.config.servers.get()
+    const views = new Map(manager.list().map(v => [v.name, v]))
+    const rows: AgentMcpServer[] = Object.keys(entries).map((serverName) => {
+      const view = views.get(serverName)
+      return {
+        name: serverName,
+        entry: entryOf(entries[serverName]),
+        ...(view ? statusOf(view) : { status: 'idle', toolCount: 0 }),
+        ...(view?.authorization ? { authorization: view.authorization } : {}),
       }
-      state.status = 'error'
-      state.error = errorMessage(e)
-      this.ctx.logger.warn(`lucky-mcp(${spec.serverName}): ${state.error}`)
+    })
+    // Servers an installed plugin registered: the manager lists them but no
+    // config entry owns them.
+    for (const view of views.values()) {
+      if (Object.hasOwn(entries, view.name)) continue
+      rows.push({
+        name: view.name,
+        ...statusOf(view),
+        ...(view.authorization ? { authorization: view.authorization } : {}),
+      })
+    }
+    return Promise.resolve(rows)
+  }
+
+  async add(serverName: string, entry: AgentMcpEntry): Promise<void> {
+    if (Object.hasOwn(this.manager().config.servers.get(), serverName)) {
+      throw new Error(`MCP server "${serverName}" already exists`)
+    }
+    await this.write(serverName, entry)
+  }
+
+  async update(serverName: string, entry: AgentMcpEntry, previousName?: string): Promise<void> {
+    if (!Object.hasOwn(this.manager().config.servers.get(), previousName ?? serverName)) {
+      throw new Error(`MCP server "${previousName ?? serverName}" not found`)
+    }
+    await this.write(serverName, entry, previousName)
+  }
+
+  async remove(serverName: string): Promise<void> {
+    if (!Object.hasOwn(this.manager().config.servers.get(), serverName)) {
+      throw new Error(`MCP server "${serverName}" not found`)
+    }
+    await this.settings().mutate(this.namespace(), [
+      { op: 'unset', path: ['servers', serverName] },
+    ])
+  }
+
+  async setEnabled(serverName: string, enabled: boolean): Promise<void> {
+    if (!Object.hasOwn(this.manager().config.servers.get(), serverName)) {
+      throw new Error(`MCP server "${serverName}" not found`)
+    }
+    await this.settings().mutate(this.namespace(), [
+      { op: 'set', path: ['servers', serverName, 'enabled'], value: enabled },
+    ])
+  }
+
+  async probe(serverName: string): Promise<AgentMcpProbe> {
+    try {
+      const r = await this.manager().probe(serverName, { timeoutMs: 30_000 })
+      return r.ok
+        ? {
+          ok: true,
+          durationMs: r.durationMs,
+          toolCount: r.toolNames?.length ?? 0,
+          ...(r.serverInfo ? { serverInfo: r.serverInfo } : {}),
+        }
+        : { ok: false, durationMs: r.durationMs, error: r.message ?? 'probe failed' }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   }
 
-  /** Tool names registered by one server — the mcp__<serverName>__ namespace. */
-  private collect(serverName: string): string[] {
-    const prefix = `mcp__${serverName}__`
-    try {
-      return this.ctx.tools
-        .getAll()
-        .filter(s => s.name.startsWith(prefix))
-        .map(s => s.name)
-    } catch {
-      // A root that reads the registry mid-call fails the listing, never the
-      // mount: the panel shows no names, the tools still work.
-      return []
+  async restart(serverName?: string): Promise<void> {
+    const manager = this.manager()
+    if (serverName !== undefined) {
+      await manager.restart(serverName)
+      return
     }
+    await Promise.allSettled(Object.keys(manager.config.servers.get()).map(n => manager.restart(n)))
+  }
+
+  async authorize(serverName: string): Promise<AgentMcpAuthorization> {
+    return this.manager().startAuthorization(serverName)
+  }
+
+  /** Subscribe to the manager's own status event; every flip re-reads the
+   *  list, so the listener receives the engine's live view. */
+  watch(listener: (servers: AgentMcpServer[]) => void): () => void {
+    const events = this.ctx as unknown as {
+      on(event: string, callback: (name: string, status: unknown) => void): () => void
+    }
+    return events.on('mcp-manager/status', () => {
+      void this.list().then(listener).catch((e: unknown) => {
+        this.ctx.logger.warn(`lucky-mcp: watch list failed: ${errorMessage(e)}`)
+      })
+    })
   }
 }
 
 /**
- * Plugin apply function — publishes the bridge service on the dsh tree.
+ * Plugin apply function — publishes the dsh-backed MCP service on the tree.
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    new LuckyMcp(ctx)
-    // Service disposal unwinds the registry with the fiber.
+    new DshMcp(ctx)
     return () => {}
   }, 'lucky-mcp.apply()')
 }

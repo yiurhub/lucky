@@ -48,8 +48,9 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 | `api.port` | 后端 HTTP 端口 |
 | `defaults` | TTS 那一块（`primary`，加上音色注册表、每个引擎的音色与请求体模板）与新会话的起始工作目录。没有 model 键 —— 全局默认模型是 dsh 自己的（`ctx.agentDefaultModel`），lucky 不保留副本 |
 | `compaction` | token 预算、摘要上限、触发阈值、blob 外置大小、冷却期与防抖阈值 |
-| `mcpServers` | 要连接的外部 MCP server，采用 Claude Code `.mcp.json` 的形状 |
 | `personas`、`sessionMeta`、`providerUsage` | 会话日志无法承载的按会话绑定：persona id、会话列表 UI 状态，以及某 provider 的编码套餐用量查询 |
+
+外部 MCP server **不属于** lucky 配置：它们存放在已接入 agent 自己的设置里（dsh 的 `mcp-manager` profile 条目）。`McpServerSchema`/`McpServerSpec` 仍留在这里，作为 registry 预览的形状。
 
 ### @lucky/settings 提供什么
 

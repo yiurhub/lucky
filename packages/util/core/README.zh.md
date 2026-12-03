@@ -1,5 +1,5 @@
 ---
-description: "lucky 后端与其 dsh 插件共同引用的跨领域辅助函数：进程日志器、提示词注入扫描、缓冲解码、中止截止时间、应用包定位器，以及一个小型原语。"
+description: "lucky 后端与其 dsh 插件共同引用的跨领域辅助函数：进程日志器、提示词注入扫描、缓冲解码、中止截止时间、应用包定位器、系统浏览器交接，以及一个小型原语。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@lucky/util-core` 收纳那些被不止一棵树需要、且没有别的归属的小型辅助函数：基于 pino 的进程日志器、守护 memory 笔记与技能安装的提示词注入模式扫描、兼容 GBK 的缓冲解码器、中止截止时间组合器、应用包定位器，以及一个单函数原语（数组比较）。路由、包或插件按名字 import 它，同一份日志器、路径或模式在各处生效。它刻意是打包体而不是服务：不在 `ctx` 上注册任何东西，除日志器的文件目标外不持有单例，也不携带任何领域语义。
+`@lucky/util-core` 收纳那些被不止一棵树需要、且没有别的归属的小型辅助函数：基于 pino 的进程日志器、守护 memory 笔记与技能安装的提示词注入模式扫描、兼容 GBK 的缓冲解码器、中止截止时间组合器、应用包定位器、系统浏览器交接，以及一个单函数原语（数组比较）。路由、包或插件按名字 import 它，同一份日志器、路径或模式在各处生效。它刻意是打包体而不是服务：不在 `ctx` 上注册任何东西，除日志器的文件目标外不持有单例，也不携带任何领域语义。
 
 ## 目录
 
@@ -81,12 +81,13 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 汇总出口——日志器默认导出，随后是 logger、scan、abort、decode 与 token 模块 |
+| [`src/index.ts`](src/index.ts) | 汇总出口——日志器默认导出，随后是 logger、scan、abort、browser、decode 与 token 模块 |
 | [`src/logger.ts`](src/logger.ts) | 日志器工厂、它的文件目标与轮转、`fileLogger`、`installProcessLog`、`onceProcessOn`、`ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | 提示词注入模式清单与 `hasInjectionPattern` |
 | [`src/bash/decode.ts`](src/bash/decode.ts) | 带回退到 GBK 的 UTF-8 解码 |
 | [`src/abort.ts`](src/abort.ts) | `withTimeout` 与 `TimeoutError` |
 | [`src/app-paths.ts`](src/app-paths.ts) | `appPackageJson`——`lucky` 包锚点，从进程入口向上查找 |
+| [`src/browser.ts`](src/browser.ts) | `openDefaultBrowser`——`open` 包的系统浏览器交接（dsh 自己用的 opener），查询串不会被截断 |
 | [`src/token/compare.ts`](src/token/compare.ts) | `arraysEqual` |
 
 ### 日志器机制

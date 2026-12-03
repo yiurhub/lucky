@@ -42,7 +42,7 @@ Add the package to a profile whenever that profile should run lucky's dsh surfac
 | `lucky-tools` | `@lucky/dsh-tools` | Lucky's builtin tools, registered into `ctx.tools` |
 | `lucky-knowledge` | `@lucky/dsh-knowledge` | The knowledge base (facts and doc listing) as a system-prompt section |
 | `lucky-persona` | `@lucky/dsh-persona` | The session's character card as a prompt section, re-assembled every turn |
-| `lucky-mcp` | `@lucky/dsh-mcp` | External MCP servers, one `dsh-mcp-client` row each |
+| `lucky-mcp` | `@lucky/dsh-mcp` | Publishes dsh's own `mcp-manager` fleet as the engine-neutral `ctx.mcp` seam |
 | `lucky-memory` | `@lucky/dsh-memory` | The notes layer (`MEMORY.md` / `USER.md`) as a prompt section plus a management tool |
 | `lucky-skill` | `@lucky/dsh-skill` | The skill catalog mounted on dsh's own filesystem skill provider |
 | `lucky-gateway` | `@lucky/dsh-gateway` | The messaging gateway engine and the `luckyGateway` service |

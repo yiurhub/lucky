@@ -35,6 +35,8 @@
     "@deepseek-ai/dsh-workspace": "catalog:",
     "@hono/node-server": "^2.0.4",
     "@lucky/agent": "workspace:*",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/agent-runtime": "workspace:*",
     "@lucky/api-types": "workspace:*",
     "@lucky/assets": "workspace:*",
     "@lucky/bootstrap": "workspace:*",

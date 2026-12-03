@@ -177,6 +177,12 @@ const bubbleVis = makeOverlayVisibility(() => bubbleOverlayWin)
 const PET_REASSERT_MS = 10_000
 let petTimer: NodeJS.Timeout | null = null
 
+/** A transient surface owns the topmost band while it is on screen — the pet
+ *  must not re-raise above its own flyout/dialog and bury it. */
+function surfaceOwnsTopmost(): boolean {
+  return !!getWindow('ask')?.isVisible() || !!getWindow('approval')?.isVisible() || isFlyoutOpen()
+}
+
 function reassertPet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed() || isAppQuitting()) return
@@ -186,7 +192,7 @@ function reassertPet(): void {
     log.info('pet window was hidden — re-shown')
     return
   }
-  if (getWindow('ask')?.isVisible() || getWindow('approval')?.isVisible() || isFlyoutOpen()) {
+  if (surfaceOwnsTopmost()) {
     w.webContents.invalidate()
     return
   }
@@ -322,11 +328,21 @@ function createWindow(): void {
   pet.on('blur', () => {
     if (!settings.alwaysOnTop) return
     setTimeout(() => {
-      if (!pet.isDestroyed() && pet.isVisible()) keepTopmost(pet)
+      // Opening the pet's own flyout/dialog blurs the pet by design; raising
+      // it back would put the pet over the very surface the user just opened
+      // (the flyout then looks invisible and cannot be clicked).
+      if (pet.isDestroyed() || !pet.isVisible() || surfaceOwnsTopmost()) return
+      keepTopmost(pet)
     }, 50)
   })
   pet.on('show', () => {
-    if (settings.alwaysOnTop) keepTopmost(pet)
+    if (settings.alwaysOnTop && !surfaceOwnsTopmost()) keepTopmost(pet)
+  })
+  // The flyout closes on blur; clicking the pet afterwards gives it focus,
+  // which is the natural moment to restore its band without waiting for the
+  // watchdog tick.
+  pet.on('focus', () => {
+    if (settings.alwaysOnTop && !surfaceOwnsTopmost()) keepTopmost(pet)
   })
 
   // Whenever the pet window moves or resizes, the head's screen position

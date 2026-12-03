@@ -1,5 +1,5 @@
 ---
-description: "The shared cross-cutting helpers lucky's backend and its dsh plugins both import: the process logger, the prompt-injection scan, buffer decoding, abort deadlines, the app-package locator, and one small primitive."
+description: "The shared cross-cutting helpers lucky's backend and its dsh plugins both import: the process logger, the prompt-injection scan, buffer decoding, abort deadlines, the app-package locator, the OS browser handoff, and one small primitive."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/util-core` holds the small helpers that more than one tree needs and that nothing else owns: the pino-based process logger, the prompt-injection pattern scan that guards memory notes and skill installs, the GBK-aware buffer decoder, the abort-deadline combinator, the app-package locator, and one one-function primitive (array comparison). Import it by name from a route, a package or a plugin and the same logger, path or pattern applies everywhere. It is deliberately a bundle rather than a service: it registers nothing on `ctx`, holds no singleton beyond the logger's file destination, and carries no domain semantics.
+`@lucky/util-core` holds the small helpers that more than one tree needs and that nothing else owns: the pino-based process logger, the prompt-injection pattern scan that guards memory notes and skill installs, the GBK-aware buffer decoder, the abort-deadline combinator, the app-package locator, the OS browser handoff, and one one-function primitive (array comparison). Import it by name from a route, a package or a plugin and the same logger, path or pattern applies everywhere. It is deliberately a bundle rather than a service: it registers nothing on `ctx`, holds no singleton beyond the logger's file destination, and carries no domain semantics.
 
 ## Table of Contents
 
@@ -81,12 +81,13 @@ Every module here is a pure function or a lazily-created singleton, with no cros
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Barrel — the logger default export, then the logger, scan, abort, decode and token modules |
+| [`src/index.ts`](src/index.ts) | Barrel — the logger default export, then the logger, scan, abort, browser, decode and token modules |
 | [`src/logger.ts`](src/logger.ts) | The logger factory, its file destination and rotation, `fileLogger`, `installProcessLog`, `onceProcessOn`, `ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | The prompt-injection pattern list and `hasInjectionPattern` |
 | [`src/bash/decode.ts`](src/bash/decode.ts) | UTF-8 decode with a GBK fallback |
 | [`src/abort.ts`](src/abort.ts) | `withTimeout` and `TimeoutError` |
 | [`src/app-paths.ts`](src/app-paths.ts) | `appPackageJson` — the `lucky` package anchor, walking up from the process entry |
+| [`src/browser.ts`](src/browser.ts) | `openDefaultBrowser` — the `open` package handoff (dsh's own opener), so query strings survive |
 | [`src/token/compare.ts`](src/token/compare.ts) | `arraysEqual` |
 
 ### Logger mechanics

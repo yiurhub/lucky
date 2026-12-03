@@ -216,9 +216,14 @@
   color: var(--dsw-alias-label-primary);
   margin-right: auto;
 }
-.provider-preset-search-input {
+/* The header's controls are 28px; the shared field spec is 32px, so pin this
+   one to the toolbar height or the input sits 4px prouder than its buttons. */
+.provider-preset-head .provider-preset-search-input {
   flex: 0 1 180px;
   min-width: 0;
+  height: 28px;
+  max-height: 28px;
+  font-size: 12.5px;
 }
 .provider-preset-tool {
   display: inline-flex;

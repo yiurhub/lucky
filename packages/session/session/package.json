@@ -32,6 +32,7 @@
     "@deepseek-ai/dsh-storage-domain": "catalog:",
     "@deepseek-ai/dsh-token-meter": "catalog:",
     "@deepseek-ai/dsh-util-crypto": "catalog:",
+    "@lucky/agent-runtime": "workspace:*",
     "@lucky/bootstrap": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
     "@lucky/events": "workspace:*",

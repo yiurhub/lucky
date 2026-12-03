@@ -50,7 +50,6 @@ export interface PetAction {
   /** Lower values render first; the action panel uses this as its menu order. */
   order?: number
   visible?: (context: PetActionContext) => boolean
-  active?: (context: PetActionContext) => boolean
   /** Keep the panel open after the action runs (toggles). */
   keepOpen?: boolean
   run: (context: PetActionContext) => void | Promise<void>

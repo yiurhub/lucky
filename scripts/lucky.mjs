@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -14,16 +15,38 @@ const restArgs = args.slice(1);
  *  （cmd.exe 的规则）。 */
 const quoteArg = (arg) => (/^[\w@./:=-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '""')}"`);
 
+/** pnpm 的 Node 入口。直接跑 JS 而不是 pnpm.cmd：cmd.exe 里的批处理在 Ctrl+C
+ *  时会追问 "Terminate batch job (Y/N)?"，整条进程链都是批处理时就会连问几次。
+ *  corepack / npm 全局安装各有一个候选。 */
+function pnpmEntry() {
+  const exec = process.env.npm_execpath;
+  if (exec && /\.(?:c|m)?js$/.test(exec) && existsSync(exec)) return exec;
+  const nodeDir = dirname(process.execPath);
+  return [
+    join(nodeDir, 'node_modules', 'corepack', 'dist', 'pnpm.js'),
+    join(nodeDir, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs'),
+  ].find((candidate) => existsSync(candidate));
+}
+
 if (command === 'desktop') {
-  // Windows 上要找得到 pnpm.cmd 就得带 shell，因此命令拼成一整条字符串（每个参数单独转义）：
-  // spawn 的 shell + args 数组会把参数原样拼接、既不转义也触发 DEP0190。
-  const line = ['pnpm', '--filter', 'lucky-live2d', 'dev', ...restArgs].map(quoteArg).join(' ');
-  const p = spawn(line, {
-    stdio: 'inherit',
-    cwd: rootDir,
-    env: process.env,
-    shell: true,
-  });
+  // 直接跑 apps/desktop 的 dev launcher（node + tsx），不经 pnpm 脚本：运行期
+  // 进程链里没有 .cmd 批处理，Ctrl+C 就是干净的退出，不再弹 "Terminate batch
+  // job". dev.ts 自己的 shell 构建仍通过 pnpm 的 JS 入口执行。
+  const entry = pnpmEntry();
+  const env = entry ? { ...process.env, npm_execpath: entry } : process.env;
+  const p = entry
+    ? spawn(process.execPath, ['--import', 'tsx', join(rootDir, 'apps/desktop', 'scripts', 'dev.ts'), ...restArgs], {
+      stdio: 'inherit',
+      cwd: rootDir,
+      env,
+    })
+    // 找不到 pnpm 的 JS 入口时退回带 shell 的旧路径（会出现批处理提示）。
+    : spawn(['pnpm', '--filter', 'lucky-live2d', 'dev', ...restArgs].map(quoteArg).join(' '), {
+      stdio: 'inherit',
+      cwd: rootDir,
+      env,
+      shell: true,
+    });
   p.on('error', (err) => {
     console.error('Failed to start desktop:', err);
     process.exit(1);

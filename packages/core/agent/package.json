@@ -27,6 +27,8 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-llm": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/agent-runtime": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
     "@lucky/permissions": "workspace:*",
     "@lucky/session": "workspace:*",

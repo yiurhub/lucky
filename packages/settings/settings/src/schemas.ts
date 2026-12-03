@@ -512,10 +512,6 @@ export const LuckyConfigSchema = z.object({
      *  `_fallback_compression_streak >= N` parity. */
     fallbackStreakTripThreshold: z.number().int().positive(),
   }),
-  /** External MCP servers to connect to as a client (Claude Code-style).
-   *  Tools from these servers are injected into the agent at startup.
-   *  Empty by default — no servers connected unless user opts in. */
-  mcpServers: z.record(z.string(), McpServerSchema),
 })
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>

@@ -30,6 +30,7 @@
     "@lucky/settings": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "iconv-lite": "^0.7.2",
+    "open": "^11.0.2",
     "pino": "^10.3.1"
   },
   "publishConfig": {

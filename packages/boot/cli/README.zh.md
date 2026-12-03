@@ -41,7 +41,7 @@ kind: "package-reference"
   - `lucky --dump-config` / `--dump-default-config`——打印组合后的树（是否包含用户层与 `--patch` 覆盖层两种），不启动即退出。两者互斥，且都不接受 app 参数。
   - `lucky plugin --profile <name> <pnpm args…>`——在 profile 目录内转发给 pnpm。
 
-启动器 flag 位于最前，并在解析器遇到的第一个未知 token 处结束，因此 `lucky --profile tui --resume abc` 会带着 `--resume abc` 启动 `tui` profile，而 `lucky --profile web -h` 打印 web app 的帮助。`--patch` 可重复，且刻意不做 variadic——variadic 会把内层参数一并吞掉。
+启动器 flag 位于最前，并在解析器遇到的第一个未知 token 处结束，因此 `lucky --profile web --resume abc` 会带着 `--resume abc` 启动 `web` profile，而 `lucky --profile web -h` 打印 web app 的帮助。`--patch` 可重复，且刻意不做 variadic——variadic 会把内层参数一并吞掉。
 
 ### 可观察的成功与失败
 

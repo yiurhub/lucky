@@ -100,7 +100,8 @@ interface Validation {
 
 function validate(state: FormState, existing: readonly string[]): Validation {
   const name = state.name.trim()
-  const nameValid = /^[a-zA-Z0-9._-]+$/.test(name)
+  // The agent's serverName charset: [A-Za-z0-9_-]{1,32}.
+  const nameValid = /^[A-Za-z0-9_-]{1,32}$/.test(name)
   // In edit mode the original name is allowed to stay (so the user
   // can change command/args without renaming); any OTHER existing
   // name still collides. Caller passes `existing` already filtered.
@@ -369,7 +370,7 @@ export function McpAddModal({
           </span>
           <span className="manifest-status-line" key={phase}>
             {readOnly ? (
-              <span className="manifest-status-hint">来源 config.json · 只读查看 · 编辑请改 config.json</span>
+              <span className="manifest-status-hint">由已安装插件注册 · 只读查看 · 配置由其插件管理</span>
             ) : (
               <>
                 {phase === 'saving' && (
@@ -421,7 +422,7 @@ export function McpAddModal({
           <Row
             index={1}
             label="Name"
-            hint="unique slug · letters / digits / . _ - only"
+            hint="unique slug · 1-32 chars · letters / digits / _ - only"
             complete={!!state.name.trim() && validation.nameAvailable}
             invalid={!!state.name.trim() && !validation.nameAvailable}
           >

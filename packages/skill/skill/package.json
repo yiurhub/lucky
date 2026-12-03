@@ -28,6 +28,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-skill": "catalog:",
     "@lucky/agent": "workspace:*",
+    "@lucky/agent-runtime": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/registry": "workspace:*",

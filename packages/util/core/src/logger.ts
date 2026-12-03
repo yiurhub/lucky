@@ -86,7 +86,7 @@ export function scoped(instance: Logger, scope: string): Logger {
 
 export default function logger(name: string) {
   // Default level: warn — Hermes/CC parity. info/debug are chatty and fill
-  // disk on long-running serve/tui; only warn+error are persisted by default.
+  // disk on the long-running server; only warn+error are persisted by default.
   // LUCKY_LOG_LEVEL=info or =debug opts back in for diagnostics.
   const level = process.env.LUCKY_LOG_LEVEL ?? 'warn'
   const options = logOptions(level)

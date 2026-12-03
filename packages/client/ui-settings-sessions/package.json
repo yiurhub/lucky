@@ -34,6 +34,7 @@
     "@lucky/session": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-settings": "workspace:*",
+    "@lucky/ui-theme": "workspace:*",
     "react": "^18.3.1"
   },
   "scripts": {

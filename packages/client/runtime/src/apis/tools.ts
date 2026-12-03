@@ -9,6 +9,9 @@ export interface Tool {
   enabled: boolean
   source: 'builtin' | 'skill' | 'mcp' | 'live2d'
   mcpServer?: string
+  /** A registration bridge honors the persisted switch. Engine-registered
+   *  tools without one (dsh builtins, the memory tool) are read-only rows. */
+  toggleable?: boolean
 }
 
 /** The catalog plus the `enabled` map. Both are returned: the map is the source

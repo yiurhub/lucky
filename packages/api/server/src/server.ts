@@ -17,12 +17,12 @@ import { sessionRouter } from './routes/session/index.js'
 import { capabilityRouter } from './routes/capability/index.js'
 import { orgRouter } from './routes/org/index.js'
 import { openaiRouter } from './routes/openai/index.js'
-import webRouter, { openDefaultBrowser } from './routes/core/web.js'
+import webRouter from './routes/core/web.js'
+import { openDefaultBrowser } from '@lucky/util-core'
 import { attachEventsWebSocket } from './ws-events.js'
 import { watchWebBuild } from './web-build-watch.js'
 import { installDesktopChannel, sendShutdownComplete } from './desktop-channel.js'
 import { initTTS } from '@lucky/tts'
-import { cleanupMcpClients } from '@lucky/mcp/index.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): Promise<void> {
@@ -100,7 +100,6 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     logger('serve').info({ signal }, 'shutting down')
     const drain = new Promise<void>(resolve => setTimeout(resolve, 500))
     await Promise.race([drain, live.api?.close() ?? drain])
-    await cleanupMcpClients()
     // Stop dsh host and dispose cordis fiber
     try {
       const { stopAgentRuntime } = await import('@lucky/agent-runtime')
@@ -198,7 +197,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   if (options.web) {
     const url = `http://127.0.0.1:${WEB_PORT}`
     process.stdout.write(`[Lucky:web] ${url}\n`)
-    if (!options.noOpen) openDefaultBrowser(url)
+    if (!options.noOpen) void openDefaultBrowser(url)
   }
 
   void prewarmHotCaches(sessions.map(s => s.id))

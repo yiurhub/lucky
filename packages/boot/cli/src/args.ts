@@ -8,7 +8,7 @@
  * injected app plugins parse their own flag families and print their own
  * `--help` (see `@deepseek-ai/dsh-cmdline`). Launcher flags therefore come
  * first: the first token this parser does not recognize starts the inner
- * arguments, so `lucky --profile tui --resume abc` boots the tui profile with
+ * arguments, so `lucky --profile web --resume abc` boots the web profile with
  * `--resume abc`, and `lucky --profile web -h` prints the web app's help, not
  * this one's.
  *
@@ -69,10 +69,10 @@ const HELP_EXAMPLES = `
 Examples:
   lucky --profile web                          boot the web profile (same as: lucky web)
   lucky --profile headless "run the tests"     answer one task, print the result, and exit
-  lucky --profile tui --patch ./extra.yml      boot a custom profile with one extra overlay
-  lucky --profile tui --resume <session>       arguments after the launcher flags reach the app
+  lucky --profile web --patch ./extra.yml      boot a custom profile with one extra overlay
+  lucky --profile web --resume <session>       arguments after the launcher flags reach the app
   lucky --profile web --help                   the web app's own flags and help
-  lucky plugin --profile tui add <package>     install a plugin into the tui profile
+  lucky plugin --profile web add <package>     install a plugin into the web profile
 `
 
 /** Lucky's version — printed by -V/--version, read from the app package's

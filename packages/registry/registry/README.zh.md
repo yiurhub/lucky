@@ -62,7 +62,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 - **来源管理**—— 供设置窗口使用的 `listManageableSources()` 与 `setManageableSources(rows)`。
 - **目录**—— `BUILTIN_SOURCES`（七个技能来源、两个 MCP 来源与两个 provider 来源）、`BUILTIN_MCP_ENTRIES`（随包内置的精选 MCP server），以及 `ADAPTER_CATALOG`——UI 渲染适配器选择器所用的静态目录，使前端清单不会与代码实际支持的能力脱节。
 - **契约**—— `RegistrySource`、`RegistryHit`、`AdapterMeta`、`McpServerDetail`、`SearchOutcome`、`RegistryKind`、`McpAdapter`、`AnyAdapter` 与 `TRUST_RANK`。
-- **MCP 详情与安装**—— `mcpOfficialDetail(src, id)` 与 `mcpCatalogDetail(id)` 把 server 映射为预览界面，`installMcpCatalogEntry(name)` 把精选条目的 spec 写入 `config.json` 的 `mcpServers`。
+- **MCP 详情**—— `mcpOfficialDetail(src, id)` 与 `mcpCatalogDetail(id)` 把 server 映射为预览界面；安装经 MCP 路由写入 agent 层，不写 lucky 自己的配置。
 
 ### 可观察的成功与失败
 

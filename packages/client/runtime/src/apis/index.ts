@@ -107,7 +107,6 @@ export {
   removeMcpServer,
   testMcpServer,
   authenticateMcpServer,
-  testMcpUrl,
   searchMcp,
   mcpSources,
   previewMcp,

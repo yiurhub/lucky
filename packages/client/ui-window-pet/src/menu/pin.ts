@@ -10,7 +10,6 @@ export function apply(ctx: Context): void {
     order: 40,
     label: '置顶',
     icon: context => context.alwaysOnTop ? 'pin' : 'pin-off',
-    active: context => context.alwaysOnTop,
     keepOpen: true,
     run: (context) => { void updateSettings({ alwaysOnTop: !context.alwaysOnTop }) },
   }))

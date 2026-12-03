@@ -235,7 +235,7 @@ export interface AgentCommandsService {
 export interface AgentToolsService {
   get(name: string): unknown
   register(definition: unknown): () => void
-  schemas(): Array<{ name: string; description?: string }>
+  getAll(): ReadonlyArray<{ name: string; description: string }>
 }
 
 export interface AgentSkillsService {
@@ -306,6 +306,73 @@ export interface AgentCredentialsService {
 export interface AgentSettingsService {
   mutate(namespace: string, operations: unknown[]): Promise<void>
   read?(namespace: string): Promise<unknown>
+}
+
+/** One MCP server entry in engine-neutral terms. `oauth` stays an opaque
+ *  engine-owned record: lucky only round-trips it. */
+export interface AgentMcpEntry {
+  transport: 'stdio' | 'streamable-http'
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  cwd?: string
+  url?: string
+  headers?: Record<string, string>
+  enabled?: boolean
+  oauth?: Record<string, unknown>
+}
+
+/** One MCP server as the engine reports it. `entry` is absent for servers an
+ *  engine plugin registered on its own (read-only from lucky's side). */
+export interface AgentMcpServer {
+  name: string
+  entry?: AgentMcpEntry
+  status: string
+  lastError?: string
+  needsAuth?: boolean
+  toolCount: number
+  authorization?: { phase: string; authorizationUrl?: string; lastError?: string }
+}
+
+export interface AgentMcpProbe {
+  ok: boolean
+  durationMs?: number
+  toolCount?: number
+  serverInfo?: { name?: string; version?: string }
+  needsAuth?: boolean
+  error?: string
+}
+
+export interface AgentMcpAuthorization {
+  /** The engine's attempt identity; stable across joins of the same attempt. */
+  id?: string
+  phase: string
+  authorizationUrl?: string
+  lastError?: string
+}
+
+/** The engine's runtime MCP layer. dsh implements it over `dsh-mcp-manager`;
+ *  another agent adapter implements it over whatever MCP surface it owns.
+ *  lucky's console reads and writes only through this seam. */
+export interface AgentMcpService {
+  /** Every server the engine knows: configured entries plus plugin
+   *  registrations. No probe, no reconnect. */
+  list(): Promise<AgentMcpServer[]>
+  /** Persist one new entry. Rejects on validation or a name collision. */
+  add(name: string, entry: AgentMcpEntry): Promise<void>
+  /** Replace one entry; `previousName` renames it. */
+  update(name: string, entry: AgentMcpEntry, previousName?: string): Promise<void>
+  remove(name: string): Promise<void>
+  setEnabled(name: string, enabled: boolean): Promise<void>
+  /** Connect once, list tools, close — never touches the live instance. */
+  probe(name: string): Promise<AgentMcpProbe>
+  /** Rebuild one server, or every server. */
+  restart(name?: string): Promise<void>
+  /** Start or join the engine's OAuth attempt. */
+  authorize(name: string): Promise<AgentMcpAuthorization>
+  /** Observe server-list changes as the engine reports them — status flips,
+   *  authorization phases, entry adds/removals. Returns the disposer. */
+  watch?(listener: (servers: AgentMcpServer[]) => void): () => void
 }
 
 export interface AgentStorageDomainFacility {
@@ -389,6 +456,8 @@ export interface AgentContext {
   readonly storageDomain?: AgentStorageDomainFacility
   readonly credentials?: AgentCredentialsService
   readonly settings?: AgentSettingsService
+  /** The engine's MCP server layer; absent engines expose no MCP. */
+  readonly mcp?: AgentMcpService
   readonly jobs?: AgentJobsService
   readonly webServer?: AgentWebServerService
   readonly profileContext?: AgentProfileContext
