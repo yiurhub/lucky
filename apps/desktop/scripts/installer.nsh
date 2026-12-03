@@ -257,6 +257,31 @@ ManifestDPIAware true
     System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
     StrCpy $RestartStatusJob 0
   ${EndIf}
+  ; Remote mode: the shell loads the configured Lucky web origin, so its local
+  ; backend and runtime are removed from the freshly staged payload. An update
+  ; keeps the mode the previous install wrote.
+  StrCpy $InstallerRemotePreserve 0
+  ${If} ${isUpdated}
+  ${AndIf} ${FileExists} "$PROFILE\.lucky\remote.mode"
+    StrCpy $InstallerRemote 1
+    StrCpy $InstallerRemotePreserve 1
+  ${EndIf}
+  ${If} $InstallerRemote == 1
+    CreateDirectory "$PROFILE\.lucky"
+    FileOpen $1 "$PROFILE\.lucky\remote.mode" w
+    FileWrite $1 "remote$\r$\n"
+    FileClose $1
+    ${If} $InstallerRemotePreserve == 0
+      FileOpen $1 "$PROFILE\.lucky\remote.json" w
+      FileWrite $1 '{"remoteBaseUrl":"$InstallerRemoteUrl"}$\r$\n'
+      FileClose $1
+    ${EndIf}
+    RMDir /r "$INSTDIR\resources\backend"
+    RMDir /r "$INSTDIR\resources\runtime"
+  ${Else}
+    Delete "$PROFILE\.lucky\remote.mode"
+    Delete "$PROFILE\.lucky\remote.json"
+  ${EndIf}
   ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
   ${If} $0 == 1

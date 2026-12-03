@@ -44,7 +44,10 @@
     "INSTALLER_UNINSTALL_UNSAFE": "Der Löschbereich konnte nicht bestätigt werden. Es wurde nichts gelöscht.",
     "INSTALLER_UNINSTALL_UNKNOWN": "Ein Bereinigungsvorgang lieferte kein vollständiges Ergebnis. Weitere Schritte wurden gestoppt.",
     "INSTALLER_UNINSTALL_BLOCKED": "Diese Datei konnte nicht gelöscht werden. Schließen Sie Programme, die sie möglicherweise verwenden, prüfen Sie die Zugriffsrechte und versuchen Sie es erneut.",
-    "INSTALLER_UNINSTALL_COMPLETE": "Deinstallation abgeschlossen"
+    "INSTALLER_UNINSTALL_COMPLETE": "Deinstallation abgeschlossen",
+    "INSTALLER_REMOTE_CHOOSE": "Remote-Server verwenden",
+    "INSTALLER_REMOTE_HINT": "Adresse des Remote-Servers (muss mit http:// oder https:// beginnen):",
+    "INSTALLER_REMOTE_INVALID": "Geben Sie die Adresse des Remote-Servers beginnend mit http:// oder https:// ein."
   },
   "uninstaller": {
     "welcome": "Willkommen",

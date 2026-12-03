@@ -44,7 +44,10 @@
     "INSTALLER_UNINSTALL_UNSAFE": "无法确认删除范围，本次操作未开始删除。",
     "INSTALLER_UNINSTALL_UNKNOWN": "清理操作未返回完整结果，后续清理已停止。",
     "INSTALLER_UNINSTALL_BLOCKED": "无法删除以下文件。请关闭可能使用该文件的程序，检查访问权限后重试。",
-    "INSTALLER_UNINSTALL_COMPLETE": "卸载已完成"
+    "INSTALLER_UNINSTALL_COMPLETE": "卸载已完成",
+    "INSTALLER_REMOTE_CHOOSE": "使用远程服务器",
+    "INSTALLER_REMOTE_HINT": "远程服务器地址（必须以 http:// 或 https:// 开头）：",
+    "INSTALLER_REMOTE_INVALID": "请填写远程服务器地址，并以 http:// 或 https:// 开头。"
   },
   "uninstaller": {
     "welcome": "欢迎",

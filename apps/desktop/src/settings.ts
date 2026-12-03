@@ -70,18 +70,21 @@ export const SettingsPatchSchema = z.object({
 
 const SETTINGS_DIR = join(homedir(), '.lucky')
 const SETTINGS_FILE = join(SETTINGS_DIR, 'live2d-config.json')
-/** Installer-owned remote mode. A shell-only build carries its origin beside
- *  the app; the user copy an older installer wrote stays authoritative. */
+/** Installer-owned remote mode. A shell-only install writes this file; the
+ *  normal config stays untouched. */
 const REMOTE_FILE = join(SETTINGS_DIR, 'remote.json')
 
 function ensureDir(): void {
   if (!existsSync(SETTINGS_DIR)) mkdirSync(SETTINGS_DIR, { recursive: true })
 }
 
-/** Overlay the shell-only origin on the raw settings: the user copy wins when
- *  present, otherwise the packaged shell reads the copy bundled beside it. */
+/** Overlay the installer-owned origin on the raw settings. The remote file is
+ *  authoritative when present (Windows NSIS writes it), otherwise a packaged
+ *  shell reads the copy bundled beside the app (macOS/Linux shell-only). */
 function applyRemoteOverride(raw: Record<string, unknown>): void {
   const files = [REMOTE_FILE]
+  // A macOS/Linux shell-only artifact carries its origin beside the app;
+  // there is no NSIS page on those platforms to ask for it.
   if (process.resourcesPath) files.push(join(process.resourcesPath, 'remote.json'))
   for (const file of files) {
     if (!existsSync(file)) continue

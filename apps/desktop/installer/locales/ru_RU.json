@@ -44,7 +44,10 @@
     "INSTALLER_UNINSTALL_UNSAFE": "Не удалось проверить область удаления. Удаление не начато.",
     "INSTALLER_UNINSTALL_UNKNOWN": "Операция очистки не вернула полный результат. Дальнейшая очистка остановлена.",
     "INSTALLER_UNINSTALL_BLOCKED": "Не удалось удалить этот файл. Закройте программы, которые могут его использовать, проверьте права доступа и повторите попытку.",
-    "INSTALLER_UNINSTALL_COMPLETE": "Удаление завершено"
+    "INSTALLER_UNINSTALL_COMPLETE": "Удаление завершено",
+    "INSTALLER_REMOTE_CHOOSE": "Использовать удалённый сервер",
+    "INSTALLER_REMOTE_HINT": "Адрес удалённого сервера (должен начинаться с http:// или https://):",
+    "INSTALLER_REMOTE_INVALID": "Укажите адрес удалённого сервера, начиная с http:// или https://."
   },
   "uninstaller": {
     "welcome": "Вас приветствует мастер удаления",

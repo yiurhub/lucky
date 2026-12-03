@@ -44,7 +44,10 @@
     "INSTALLER_UNINSTALL_UNSAFE": "No se pudo verificar el alcance de la eliminación. No se inició la eliminación.",
     "INSTALLER_UNINSTALL_UNKNOWN": "Una operación de limpieza no devolvió un resultado completo. Se detuvo la limpieza posterior.",
     "INSTALLER_UNINSTALL_BLOCKED": "No se pudo eliminar este archivo. Cierra los programas que puedan estar usándolo, comprueba los permisos y vuelve a intentarlo.",
-    "INSTALLER_UNINSTALL_COMPLETE": "Desinstalación completada"
+    "INSTALLER_UNINSTALL_COMPLETE": "Desinstalación completada",
+    "INSTALLER_REMOTE_CHOOSE": "Usar un servidor remoto",
+    "INSTALLER_REMOTE_HINT": "Dirección del servidor remoto (debe empezar por http:// o https://):",
+    "INSTALLER_REMOTE_INVALID": "Introduce la dirección del servidor remoto, empezando por http:// o https://."
   },
   "uninstaller": {
     "welcome": "Bienvenido",

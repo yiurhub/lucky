@@ -44,7 +44,10 @@
     "INSTALLER_UNINSTALL_UNSAFE": "Le périmètre de suppression n’a pas pu être vérifié. Aucune suppression n’a commencé.",
     "INSTALLER_UNINSTALL_UNKNOWN": "Une opération de nettoyage n’a pas renvoyé de résultat complet. Les opérations suivantes ont été arrêtées.",
     "INSTALLER_UNINSTALL_BLOCKED": "Ce fichier n’a pas pu être supprimé. Fermez les programmes susceptibles de l’utiliser, vérifiez les droits d’accès et réessayez.",
-    "INSTALLER_UNINSTALL_COMPLETE": "Désinstallation terminée"
+    "INSTALLER_UNINSTALL_COMPLETE": "Désinstallation terminée",
+    "INSTALLER_REMOTE_CHOOSE": "Utiliser un serveur distant",
+    "INSTALLER_REMOTE_HINT": "Adresse du serveur distant (doit commencer par http:// ou https://) :",
+    "INSTALLER_REMOTE_INVALID": "Saisissez l’adresse du serveur distant, en commençant par http:// ou https://."
   },
   "uninstaller": {
     "welcome": "Bienvenue",
