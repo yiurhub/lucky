@@ -714,10 +714,10 @@
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary, #b45309) 35%, var(--dsw-alias-border-l1));
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-secondary);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
   box-shadow: var(--dsw-shadow-lv1);
 }
