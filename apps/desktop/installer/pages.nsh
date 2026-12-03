@@ -13,10 +13,6 @@ Var InstallerStatus
 Var InstallerFont
 Var InstallerSmallFont
 Var InstallerChoose
-Var InstallerRemoteChoose
-Var InstallerRemote
-Var InstallerRemoteUrl
-Var InstallerRemotePreserve
 Var InstallerEdit
 Var InstallerEditFrame
 Var InstallerBrowse
@@ -97,14 +93,9 @@ Function InstallerCreate
 
     ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_CHOOSE_PATH)"
     Pop $InstallerChoose
-    !insertmacro InstallerPlace $InstallerChoose 158 438 136 28
+    !insertmacro InstallerPlace $InstallerChoose 232 438 136 28
     ${NSD_OnClick} $InstallerChoose InstallerExpandPath
     ${NSD_OnNotify} $InstallerChoose InstallerPaintButton
-    ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_REMOTE_CHOOSE)"
-    Pop $InstallerRemoteChoose
-    !insertmacro InstallerPlace $InstallerRemoteChoose 306 438 136 28
-    ${NSD_OnClick} $InstallerRemoteChoose InstallerExpandRemote
-    ${NSD_OnNotify} $InstallerRemoteChoose InstallerPaintButton
     ${NSD_CreateBitmap} 0 0 0 0 ""
     Pop $InstallerEditFrame
     !insertmacro InstallerPlace $InstallerEditFrame 64 434 384 34
@@ -169,7 +160,6 @@ FunctionEnd
 
 Function InstallerRender
     ShowWindow $InstallerChoose 0
-    ShowWindow $InstallerRemoteChoose 0
     ShowWindow $InstallerEdit 0
     ShowWindow $InstallerEditFrame 0
     ShowWindow $InstallerBrowse 0
@@ -177,14 +167,9 @@ Function InstallerRender
     ${If} $InstallerExpanded == 1
         ShowWindow $InstallerEditFrame 5
         ShowWindow $InstallerEdit 5
-        ${If} $InstallerRemote == 1
-            ShowWindow $InstallerBrowse 0
-        ${Else}
-            ShowWindow $InstallerBrowse 5
-        ${EndIf}
+        ShowWindow $InstallerBrowse 5
     ${Else}
         ShowWindow $InstallerChoose 5
-        ShowWindow $InstallerRemoteChoose 5
     ${EndIf}
 FunctionEnd
 
@@ -195,24 +180,7 @@ FunctionEnd
 
 ; Page leave callbacks also run when Enter activates NSIS's hidden default button.
 Function InstallerWelcomeLeave
-    ${If} $InstallerRemote == 1
-        ${NSD_GetText} $InstallerEdit $InstallerRemoteUrl
-        StrLen $1 $InstallerRemoteUrl
-        ${If} $1 < 8
-            MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_REMOTE_INVALID)"
-            Abort
-        ${EndIf}
-        StrCpy $2 $InstallerRemoteUrl 8
-        ${If} $2 != "https://"
-            StrCpy $2 $InstallerRemoteUrl 7
-            ${If} $2 != "http://"
-                MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_REMOTE_INVALID)"
-                Abort
-            ${EndIf}
-        ${EndIf}
-    ${Else}
-        ${NSD_GetText} $InstallerEdit $InstallerPath
-    ${EndIf}
+    ${NSD_GetText} $InstallerEdit $InstallerPath
     Call InstallerPreflight
     ${If} $InstallerError != ""
         MessageBox MB_OK|MB_ICONEXCLAMATION "$InstallerError"
@@ -250,25 +218,8 @@ FunctionEnd
 
 Function InstallerExpandPath
     Pop $0
-    StrCpy $InstallerRemote 0
     StrCpy $InstallerExpanded 1
     Call InstallerRender
-    SendMessage $InstallerEdit ${EM_SETSEL} 0 0
-    System::Call 'user32::SetFocus(p $InstallerEdit)'
-FunctionEnd
-
-; Remote mode reuses the welcome page's edit row: the same frame and control
-; hold the origin instead of the install path, and the hint takes the status
-; line the path validator uses.
-Function InstallerExpandRemote
-    Pop $0
-    StrCpy $InstallerRemote 1
-    StrCpy $InstallerExpanded 1
-    ${NSD_SetText} $InstallerEdit "$InstallerRemoteUrl"
-    Call InstallerRender
-    ${NSD_SetText} $InstallerStatus "$(INSTALLER_REMOTE_HINT)"
-    !insertmacro InstallerPlace $InstallerStatus 48 542 504 42
-    ShowWindow $InstallerStatus 5
     SendMessage $InstallerEdit ${EM_SETSEL} 0 0
     System::Call 'user32::SetFocus(p $InstallerEdit)'
 FunctionEnd
@@ -280,9 +231,6 @@ FunctionEnd
 
 Function InstallerValidateEditedPath
     ${NSD_KillTimer} InstallerValidateEditedPath
-    ${If} $InstallerRemote == 1
-        Return
-    ${EndIf}
     ${If} $InstallerPhase != "welcome"
         Return
     ${EndIf}
@@ -379,7 +327,6 @@ Function InstallerPaintButton
     ${EndIf}
     System::Call 'gdi32::SelectObject(p R4, p $InstallerFont)'
     ${If} $R0 == $InstallerChoose
-    ${OrIf} $R0 == $InstallerRemoteChoose
     ${OrIf} $R0 == $InstallerBrowse
         System::Call 'gdi32::SelectObject(p R4, p $InstallerSmallFont)'
     ${EndIf}

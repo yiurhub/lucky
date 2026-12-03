@@ -45,9 +45,12 @@
     "INSTALLER_UNINSTALL_UNKNOWN": "Ein Bereinigungsvorgang lieferte kein vollständiges Ergebnis. Weitere Schritte wurden gestoppt.",
     "INSTALLER_UNINSTALL_BLOCKED": "Diese Datei konnte nicht gelöscht werden. Schließen Sie Programme, die sie möglicherweise verwenden, prüfen Sie die Zugriffsrechte und versuchen Sie es erneut.",
     "INSTALLER_UNINSTALL_COMPLETE": "Deinstallation abgeschlossen",
-    "INSTALLER_REMOTE_CHOOSE": "Remote-Server verwenden",
-    "INSTALLER_REMOTE_HINT": "Adresse des Remote-Servers (muss mit http:// oder https:// beginnen):",
-    "INSTALLER_REMOTE_INVALID": "Geben Sie die Adresse des Remote-Servers beginnend mit http:// oder https:// ein."
+    "INSTALLER_MODE_TITLE": "Installationsart",
+    "INSTALLER_MODE_LOCAL": "Vollständige Installation (Backend, Web und Plugins auf diesem Computer)",
+    "INSTALLER_MODE_REMOTE": "Nur Desktop-Hülle (lädt Web, Plugins und Funktionen von einem Remote-Server)",
+    "INSTALLER_MODE_URL": "Adresse des Remote-Servers (muss mit http:// oder https:// beginnen):",
+    "INSTALLER_MODE_CONTINUE": "Weiter",
+    "INSTALLER_MODE_URL_INVALID": "Geben Sie die Adresse des Remote-Servers ein; sie muss mit http:// oder https:// beginnen."
   },
   "uninstaller": {
     "welcome": "Willkommen",

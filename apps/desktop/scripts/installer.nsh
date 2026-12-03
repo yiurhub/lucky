@@ -23,6 +23,7 @@ ManifestDPIAware true
   !ifndef BUILD_UNINSTALLER
     !include "${INSTALLER_SOURCE_DIR}\theme.nsh"
     !include "${INSTALLER_SOURCE_DIR}\pages.nsh"
+    !include "${INSTALLER_SOURCE_DIR}\remote.nsh"
     !include "${INSTALLER_SOURCE_DIR}\lifecycle.nsh"
     Function InstallerCheckAppRunning
       !insertmacro customCheckAppRunning
@@ -90,6 +91,9 @@ ManifestDPIAware true
 !macroend
 
 !macro customWelcomePage
+  ; Mode first: a remote install still chooses the shell's own install folder
+  ; on the welcome page that follows.
+  Page custom LuckyRemotePageCreate LuckyRemotePageLeave
   Page custom InstallerWelcome InstallerWelcomeLeave
 !macroend
 
@@ -258,22 +262,21 @@ ManifestDPIAware true
     StrCpy $RestartStatusJob 0
   ${EndIf}
   ; Remote mode: the shell loads the configured Lucky web origin, so its local
-  ; backend and runtime are removed from the freshly staged payload. An update
-  ; keeps the mode the previous install wrote.
-  StrCpy $InstallerRemotePreserve 0
+  ; backend and runtime are removed from the freshly staged payload.
+  StrCpy $RemotePreserve 0
   ${If} ${isUpdated}
   ${AndIf} ${FileExists} "$PROFILE\.lucky\remote.mode"
-    StrCpy $InstallerRemote 1
-    StrCpy $InstallerRemotePreserve 1
+    StrCpy $RemoteMode 1
+    StrCpy $RemotePreserve 1
   ${EndIf}
-  ${If} $InstallerRemote == 1
+  ${If} $RemoteMode == 1
     CreateDirectory "$PROFILE\.lucky"
     FileOpen $1 "$PROFILE\.lucky\remote.mode" w
     FileWrite $1 "remote$\r$\n"
     FileClose $1
-    ${If} $InstallerRemotePreserve == 0
+    ${If} $RemotePreserve == 0
       FileOpen $1 "$PROFILE\.lucky\remote.json" w
-      FileWrite $1 '{"remoteBaseUrl":"$InstallerRemoteUrl"}$\r$\n'
+      FileWrite $1 '{"remoteBaseUrl":"$RemoteUrl"}$\r$\n'
       FileClose $1
     ${EndIf}
     RMDir /r "$INSTDIR\resources\backend"

@@ -45,9 +45,12 @@
     "INSTALLER_UNINSTALL_UNKNOWN": "Une opération de nettoyage n’a pas renvoyé de résultat complet. Les opérations suivantes ont été arrêtées.",
     "INSTALLER_UNINSTALL_BLOCKED": "Ce fichier n’a pas pu être supprimé. Fermez les programmes susceptibles de l’utiliser, vérifiez les droits d’accès et réessayez.",
     "INSTALLER_UNINSTALL_COMPLETE": "Désinstallation terminée",
-    "INSTALLER_REMOTE_CHOOSE": "Utiliser un serveur distant",
-    "INSTALLER_REMOTE_HINT": "Adresse du serveur distant (doit commencer par http:// ou https://) :",
-    "INSTALLER_REMOTE_INVALID": "Saisissez l’adresse du serveur distant, en commençant par http:// ou https://."
+    "INSTALLER_MODE_TITLE": "Type d'installation",
+    "INSTALLER_MODE_LOCAL": "Installation complète (backend, web et plugins sur cette machine)",
+    "INSTALLER_MODE_REMOTE": "Interface de bureau uniquement (charge le web, les plugins et les fonctionnalités depuis un serveur distant)",
+    "INSTALLER_MODE_URL": "Adresse du serveur distant (doit commencer par http:// ou https://) :",
+    "INSTALLER_MODE_CONTINUE": "Continuer",
+    "INSTALLER_MODE_URL_INVALID": "Saisissez l'adresse du serveur distant, en commençant par http:// ou https://."
   },
   "uninstaller": {
     "welcome": "Bienvenue",

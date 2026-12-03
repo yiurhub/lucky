@@ -45,9 +45,12 @@
     "INSTALLER_UNINSTALL_UNKNOWN": "A cleanup operation did not return a complete result. Further cleanup was stopped.",
     "INSTALLER_UNINSTALL_BLOCKED": "This file could not be deleted. Close programs that may be using it, check access permissions, and retry.",
     "INSTALLER_UNINSTALL_COMPLETE": "Uninstall completed",
-    "INSTALLER_REMOTE_CHOOSE": "Use a remote server",
-    "INSTALLER_REMOTE_HINT": "Remote server address (must start with http:// or https://):",
-    "INSTALLER_REMOTE_INVALID": "Enter the remote server address, starting with http:// or https://."
+    "INSTALLER_MODE_TITLE": "Installation type",
+    "INSTALLER_MODE_LOCAL": "Full installation (backend, web and plugins on this machine)",
+    "INSTALLER_MODE_REMOTE": "Desktop shell only (loads web, plugins and features from a remote server)",
+    "INSTALLER_MODE_URL": "Remote server address (must start with http:// or https://):",
+    "INSTALLER_MODE_CONTINUE": "Continue",
+    "INSTALLER_MODE_URL_INVALID": "Enter the remote server address, starting with http:// or https://."
   },
   "uninstaller": {
     "welcome": "Welcome",
