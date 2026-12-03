@@ -69,8 +69,9 @@ for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targ
 
     build: {
       outDir: 'lib',
-      // tsdown `clean: true`
-      emptyOutDir: true,
+      // tsdown `clean: true`; a watch rebuild must not delete a lib the web
+      // watcher is resolving at the same moment (UNLOADABLE_DEPENDENCY).
+      emptyOutDir: !watch,
       target: 'node22',
       minify: false,
       sourcemap: false,
