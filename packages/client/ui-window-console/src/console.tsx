@@ -12,7 +12,7 @@
 // Panels + nav items are registry-driven (../settings/panels); adding a
 // panel is one entry there, not an edit here.
 
-import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useHealth, useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
@@ -21,7 +21,7 @@ import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import { EmptyState, type IconName } from '@lucky/ui-primitives'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import { Icon } from '@lucky/ui-primitives'
-import { IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ConnectionIndicator, IconPanelLeftOutlineRegular, type ConnectionIndicatorState } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ToastItem } from '@lucky/ui-components/toast.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { pages } from '@lucky/client-runtime/plugins/host.js'
@@ -29,6 +29,11 @@ import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 import { HOME_PAGE, prefetchPanel, renderPanel, type Page } from '@lucky/ui-settings/panels.js'
 import { prefetchConsoleVendors } from '@lucky/ui-settings/prefetch-vendors.js'
 import { useAppearance } from '@lucky/ui-settings/appearance.js'
+
+/** dsh's connection pill: a retry attempt stays visible for a beat, and a
+ *  recovery confirms for two seconds before the pill fades out. */
+const CONNECTING_MIN_VISIBLE_MS = 800
+const RECOVERY_CONFIRMATION_MS = 2000
 
 // Per-panel error boundary — one panel's runtime error renders an inline
 // retry card instead of unmounting the whole settings window (previously any
@@ -77,6 +82,59 @@ export function Settings(): React.JSX.Element {
   const [personasState] = usePersonas()
   const [uiState, dispatchUI] = useUI()
   const [healthState] = useHealth()
+  // dsh's connection pill contract. The health probe is lucky's connection
+  // loop: a probe from offline is the retry attempt; a probe while live is
+  // routine and stays silent.
+  const settledConnection = useRef<'connected' | 'disconnected'>('disconnected')
+  if (healthState.state === 'live' || healthState.state === 'degraded') settledConnection.current = 'connected'
+  else if (healthState.state === 'offline' && healthState.lastCheckedAt !== null) settledConnection.current = 'disconnected'
+  const connectionState = healthState.state === 'probing' && settledConnection.current === 'disconnected'
+    ? 'connecting'
+    : settledConnection.current
+  const previousConnection = useRef(connectionState)
+  const connectingShownAt = useRef<number | undefined>(undefined)
+  const [holdConnecting, setHoldConnecting] = useState(false)
+  const [showRecovery, setShowRecovery] = useState(false)
+  useLayoutEffect(() => {
+    const previous = previousConnection.current
+    previousConnection.current = connectionState
+    if (connectionState !== 'connected') {
+      setShowRecovery(false)
+      return
+    }
+    if (previous !== 'disconnected' && previous !== 'connecting') return
+    setShowRecovery(true)
+  }, [connectionState])
+  useLayoutEffect(() => {
+    // The confirmation window starts when the recovered pill becomes visible,
+    // which the connecting hold can delay past the transition.
+    if (!showRecovery || holdConnecting) return
+    const timeout = window.setTimeout(() => { setShowRecovery(false) }, RECOVERY_CONFIRMATION_MS)
+    return () => { window.clearTimeout(timeout) }
+  }, [showRecovery, holdConnecting])
+  useLayoutEffect(() => {
+    if (connectionState === 'connecting') {
+      connectingShownAt.current = Date.now()
+      return
+    }
+    const shownAt = connectingShownAt.current
+    if (shownAt === undefined) return
+    connectingShownAt.current = undefined
+    const remaining = CONNECTING_MIN_VISIBLE_MS - (Date.now() - shownAt)
+    if (remaining <= 0) return
+    setHoldConnecting(true)
+    const timeout = window.setTimeout(() => { setHoldConnecting(false) }, remaining)
+    return () => {
+      window.clearTimeout(timeout)
+      setHoldConnecting(false)
+    }
+  }, [connectionState])
+  let connectionIndicator: ConnectionIndicatorState | undefined
+  if (healthState.lastCheckedAt !== null) {
+    if (connectionState === 'connecting' || holdConnecting) connectionIndicator = 'connecting'
+    else if (connectionState === 'disconnected') connectionIndicator = 'disconnected'
+    else if (showRecovery) connectionIndicator = 'recovered'
+  }
   const [page, setPage] = useState<Page>(HOME_PAGE)
   // Nav order is the page registry's; a plugin page slots in at its `order`.
   const rows = useRegistry(pages)
@@ -296,6 +354,19 @@ export function Settings(): React.JSX.Element {
               {bottomItems.map(sideNavItem)}
             </div>
           )}
+          {!collapsed && connectionIndicator !== undefined ? (
+            <div className="settings-side-health">
+              <ConnectionIndicator
+                state={connectionIndicator}
+                disconnectedLabel="连接异常，刷新重试"
+                connectingLabel="重新连接中"
+                recoveredLabel="连接成功"
+                reconnectActionLabel="连接异常，点击立即重连"
+                restartActionLabel="连接中断，正在重试，点击立即重连"
+                onReconnect={() => { location.reload() }}
+              />
+            </div>
+          ) : null}
         </aside>
       ) : (
         <header className="settings-top">
@@ -331,15 +402,6 @@ export function Settings(): React.JSX.Element {
       )}
 
       <div className="settings-main">
-        {healthState.state === 'offline' && healthState.lastCheckedAt !== null ? (
-          <div className="settings-health" role="alert">
-            <span>
-              无法连接服务{healthState.baseUrl ? ` · ${healthState.baseUrl}` : ''}
-            </span>
-            <button type="button" onClick={() => { location.reload() }}>重试</button>
-            <button type="button" onClick={() => { setPage(HOME_PAGE) }}>连接设置</button>
-          </div>
-        ) : null}
         {rows.map((p) => {
           const isActive = active === p.id
           if (!visited.has(p.id)) return null
