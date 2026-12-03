@@ -1,4 +1,4 @@
-// MCP API — the connected agent's MCP servers, their probe state, and CRUD
+// MCP API — the connected agent's MCP servers, their live state, and CRUD
 // over /api/v1/mcp. `needsAuth` rides both branches of a write: a 401/403
 // verdict on a failed write, or an OAuth entry that saved and awaits the
 // authorization flow.
@@ -41,8 +41,7 @@ async function serverList(path: string): Promise<McpServer[]> {
 
 export const listMcpServers = (): Promise<McpServer[]> => serverList('/api/v1/mcp')
 
-/** Force a re-probe of every server and refresh the backend's status cache.
- *  Slow; the panel triggers it on first mount and after add/remove. */
+/** Rebuild every server from its current entry (engine restart). */
 export const refreshMcpServers = (): Promise<McpServer[]> => serverList('/api/v1/mcp/refresh')
 
 export function toggleMcpServer(id: string, enabled: boolean) {
@@ -71,35 +70,8 @@ export function removeMcpServer(id: string) {
   return restWrite<{ ok: boolean }>('DELETE', `/api/v1/mcp/${id}`)
 }
 
-/** Probe one server. A fetch-layer failure (status 0) is this app not reaching
- *  its own backend — a different story from the probe's verdict about the MCP
- *  endpoint, so the two are reported apart. */
-export async function testMcpServer(id: string): Promise<{
-  ok: boolean
-  backendDown?: boolean
-  needsAuth?: boolean
-  error?: string
-  latencyMs?: number
-}> {
-  const r = await restWrite<{ ok: boolean; error?: string; latencyMs?: number; needsAuth?: boolean }>(
-    'POST',
-    `/api/v1/mcp/${id}/test`,
-    {},
-  )
-  if (!r.ok) {
-    return {
-      ok: false,
-      backendDown: r.status === 0,
-      needsAuth: r.needsAuth,
-      error: r.error ?? (r.status === 0 ? '后端不可达' : '连接失败'),
-    }
-  }
-  return r.data
-}
-
-/** Start the agent layer's OAuth flow for a parked server. The response
- *  carries the attempt's browser URL when it is ready (the backend waits on
- *  the engine's own event stream), so the first click can open the page. */
+/** Start the agent layer's OAuth flow for a parked server; the host opens the
+ *  attempt's browser page as soon as the engine publishes its URL. */
 export function authenticateMcpServer(id: string) {
   return restWrite<{
     ok: boolean

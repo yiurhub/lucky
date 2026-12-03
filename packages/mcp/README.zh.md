@@ -24,8 +24,8 @@ MCP 家族把 lucky 的控制台接到外部 Model Context Protocol 服务器，
 
 | 包 | 职责 | ctx key |
 |---|---|---|
-| [`mcp/`](mcp/README.zh.md) | `AgentMcpService` 之上的控制台 seam：行映射、带探测/回滚的写入编排、重启、授权启动、引擎事件转接，以及一次性的旧 `mcp.json` 导入 | ——（纯模块，读 `ctx.mcp`） |
-| [`@lucky/dsh-mcp`](../../plugins/lucky-mcp/src/index.ts) | dsh 适配器：基于 `dsh-mcp-manager` 实现 `AgentMcpService`（list/write/probe/restart/authorize），dsh 的 MCP 层就是默认引擎实现 | 提供 `mcp` |
+| [`mcp/`](mcp/README.zh.md) | `AgentMcpService` 之上的控制台 seam：行映射、写入编排、重启、授权启动、引擎事件转接，以及一次性的旧 `mcp.json` 导入 | ——（纯模块，读 `ctx.mcp`） |
+| [`@lucky/dsh-mcp`](../../plugins/lucky-mcp/src/index.ts) | dsh 适配器：基于 `dsh-mcp-manager` 实现 `AgentMcpService`（list/write/restart/authorize），dsh 的 MCP 层就是默认引擎实现 | 提供 `mcp` |
 
 -----
 

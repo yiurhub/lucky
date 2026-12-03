@@ -1,5 +1,5 @@
 ---
-description: "Lucky's console surface over the connected agent's MCP layer — list, add, edit, probe, restart and authorize through the engine-neutral AgentMcpService seam."
+description: "Lucky's console surface over the connected agent's MCP layer — list, add, edit, restart and authorize through the engine-neutral AgentMcpService seam."
 kind: "package-reference"
 ---
 
@@ -39,13 +39,12 @@ Use it whenever the console should show and edit whatever MCP servers the connec
 | `agentMcpServerNames()` | Names only — the tools route attributes `mcp__<server>__<tool>` tools with it |
 | `addAgentMcpServer(body)` / `updateAgentMcpServer(id, body)` | Persist one entry through the engine; the manager mounts it and reports the outcome on its status stream (OAuth entries park for the authorization flow) |
 | `removeAgentMcpServer(id)` / `setAgentMcpServerEnabled(id, enabled)` | Delete / durable enable switch |
-| `probeAgentMcpServer(id)` | One connect + tool listing, without touching the live instance (disabled entries included) |
 | `restartAgentMcpServers()` | Rebuild every configured server with a fresh reconnect budget |
 | `startAgentMcpAuthorization(id)` | Start or join the engine's OAuth attempt; when the engine publishes its browser URL on the watch stream, the host opens the system browser — no polling, no client popup race |
 
 ### Writes
 
-Add and amend only persist the entry through the engine. The engine's manager mounts the server and reports the connection on its own status stream, which the panel follows (`mcp.status-changed`). lucky never opens a verification connection of its own: a probe per save made the MCP server see two clients for one entry. The panel's explicit test button is the only probe, because a human asked for one.
+Add and amend only persist the entry through the engine. The engine's manager mounts the server and reports the connection on its own status stream, which the panel follows (`mcp.status-changed`). lucky never opens a connection of its own — no save-time probe and no test probe: a probe connection made the MCP server see two clients (`dsh-mcp-client` + `dsh-mcp-probe`) for one entry. Only the live manager connection exists.
 
 ### Legacy import
 
@@ -70,7 +69,7 @@ One boot calls `migrateLegacyMcpServers()`. The retired `~/.lucky/mcp.json` (and
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The whole console seam: rows, write orchestration, probe mapping, restart, authorization start, engine-event relay, legacy import |
+| [`src/index.ts`](src/index.ts) | The whole console seam: rows, write orchestration, restart, authorization start, engine-event relay, legacy import |
 
 </details>
 
@@ -105,6 +104,6 @@ Each connected server's tools appear as native tools named `mcp__<serverName>__<
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The seam is deliberately narrow (list/add/update/remove/enable/probe/restart/authorize). Anything that needs a new engine capability should extend `AgentMcpService` in the contract and be implemented by each adapter, not bolted onto this facade.
+The seam is deliberately narrow (list/add/update/remove/enable/restart/authorize). Anything that needs a new engine capability should extend `AgentMcpService` in the contract and be implemented by each adapter, not bolted onto this facade.
 
 </details>

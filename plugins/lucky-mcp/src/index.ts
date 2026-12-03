@@ -15,7 +15,6 @@ import z from '@deepseek-ai/schemastery'
 import type {
   AgentMcpAuthorization,
   AgentMcpEntry,
-  AgentMcpProbe,
   AgentMcpServer,
   AgentMcpService,
 } from '@lucky/agent-contract'
@@ -49,13 +48,6 @@ interface DshView {
 
 interface DshManager {
   list(): DshView[]
-  probe(name: string, options?: { timeoutMs?: number }): Promise<{
-    ok: boolean
-    durationMs?: number
-    serverInfo?: { name: string; version: string }
-    toolNames?: string[]
-    message?: string
-  }>
   restart(name: string): Promise<void>
   startAuthorization(name: string): Promise<{ phase: string; authorizationUrl?: string; lastError?: string }>
   config: { servers: { get(): Record<string, Record<string, unknown>> } }
@@ -228,22 +220,6 @@ class DshMcp extends Service implements AgentMcpService {
     await this.settings().mutate(this.namespace(), [
       { op: 'set', path: ['servers', serverName, 'enabled'], value: enabled },
     ])
-  }
-
-  async probe(serverName: string): Promise<AgentMcpProbe> {
-    try {
-      const r = await this.manager().probe(serverName, { timeoutMs: 30_000 })
-      return r.ok
-        ? {
-          ok: true,
-          durationMs: r.durationMs,
-          toolCount: r.toolNames?.length ?? 0,
-          ...(r.serverInfo ? { serverInfo: r.serverInfo } : {}),
-        }
-        : { ok: false, durationMs: r.durationMs, error: r.message ?? 'probe failed' }
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) }
-    }
   }
 
   async restart(serverName?: string): Promise<void> {

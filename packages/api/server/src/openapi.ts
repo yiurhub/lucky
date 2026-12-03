@@ -1154,15 +1154,6 @@ export const openapiSpec = {
         responses: { '200': jsonResponse('Toggled.', { type: 'object' }), '404': errorResponse },
       },
     },
-    '/api/v1/mcp/{id}/test': {
-      post: {
-        tags: ['MCP'],
-        summary: 'Probe one server’s connection',
-        operationId: 'testMcp',
-        parameters: [{ name: 'id', in: 'path', schema: { type: 'string' }, required: true }],
-        responses: { '200': jsonResponse('The verdict.', { type: 'object' }) },
-      },
-    },
     '/api/v1/mcp/{id}/auth': {
       post: {
         tags: ['MCP'],

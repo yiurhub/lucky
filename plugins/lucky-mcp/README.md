@@ -32,7 +32,6 @@ The bundle patch mounts it as the `lucky-mcp` row; nothing else is required. It 
 | `list()` | `ctx.mcpManager.list()` + the manager's live `config.servers`; dsh's status union mapped to stable words |
 | `add(name, entry)` / `update(name, entry, previousName?)` | writes `servers.<name>` through `ctx.settings.mutate` on the manager row's namespace; a rename unsets the old key |
 | `remove(name)` / `setEnabled(name, enabled)` | settings `unset` / `set` at `servers.<name>` |
-| `probe(name)` | `ctx.mcpManager.probe(name)` — one connect + tool listing, live instance untouched |
 | `restart(name?)` | `ctx.mcpManager.restart` for one or all configured servers |
 | `authorize(name)` | `ctx.mcpManager.startAuthorization(name)` |
 

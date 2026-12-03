@@ -76,12 +76,4 @@ async function errorBody(res: Response): Promise<{ error?: string; needsAuth?: b
   }
 }
 
-/** A route whose non-2xx body IS the payload — a probe verdict (401/403/502
- *  are the interesting answers, not failures). The envelope would flatten the
- *  verdict's own fields, so this returns the parsed body whatever the status. */
-export async function restVerdict<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T | null> {
-  const res = await send(method, path, body)
-  if ('error' in res) return null
-  return (await res.json().catch(() => null)) as T | null
-}
 

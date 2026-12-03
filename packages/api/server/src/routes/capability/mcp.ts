@@ -13,7 +13,6 @@ import { z } from 'zod'
 import {
   addAgentMcpServer,
   listAgentMcpServers,
-  probeAgentMcpServer,
   removeAgentMcpServer,
   restartAgentMcpServers,
   setAgentMcpServerEnabled,
@@ -167,14 +166,6 @@ app.put('/:id', async (c) => {
   } catch (e) {
     return writeError(c, e)
   }
-})
-
-// Probe one configured server through the agent layer. A fetch-layer failure
-// (status 0) is this app not reaching its own backend — a different story from
-// the probe's verdict about the MCP endpoint.
-app.post('/:id/test', async (c) => {
-  const r = await probeAgentMcpServer(c.req.param('id'))
-  return c.json(r, r.ok ? 200 : 502)
 })
 
 const McpToggleSchema = z.object({

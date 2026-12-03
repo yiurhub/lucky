@@ -1,5 +1,5 @@
 ---
-description: "Lucky 在已接入 agent 的 MCP 层之上的控制台接口 —— 通过引擎中立的 AgentMcpService（ctx.mcp）列出、添加、编辑、探测、重启与授权 MCP server。"
+description: "Lucky 在已接入 agent 的 MCP 层之上的控制台接口 —— 通过引擎中立的 AgentMcpService（ctx.mcp）列出、添加、编辑、重启与授权 MCP server。"
 kind: "package-reference"
 ---
 
@@ -39,13 +39,12 @@ kind: "package-reference"
 | `agentMcpServerNames()` | 仅名称 —— tools 路由用它归属 `mcp__<server>__<tool>` |
 | `addAgentMcpServer(body)` / `updateAgentMcpServer(id, body)` | 通过引擎持久化一个条目；由 manager 挂载并在自己的状态流上报告结果（OAuth 条目停在授权流程） |
 | `removeAgentMcpServer(id)` / `setAgentMcpServerEnabled(id, enabled)` | 删除 / durable 开关 |
-| `probeAgentMcpServer(id)` | 一次连接 + 工具列举，不碰在线实例（disabled 条目也可探测） |
 | `restartAgentMcpServers()` | 用全新的重连预算重建所有已配置 server |
 | `startAgentMcpAuthorization(id)` | 启动或加入引擎 OAuth 尝试；引擎在 watch 流上发布浏览器 URL 后由宿主直接打开系统浏览器 —— 不轮询，也没有客户端弹窗竞态 |
 
 ### 写入
 
-新增与修改只通过引擎持久化条目。引擎的 manager 负责挂载并用它自己的状态流报告连接结果，面板跟随 `mcp.status-changed` 刷新。lucky 绝不自己再开一条校验连接：每次保存都 probe 会让 MCP server 看到一个条目两条客户端连接。面板的“测试”按钮是唯一的探测入口，因为那是用户明确要求的。
+新增与修改只通过引擎持久化条目。引擎的 manager 负责挂载并用它自己的状态流报告连接结果，面板跟随 `mcp.status-changed` 刷新。lucky 绝不自己再开任何连接：没有保存时探测，也没有测试探测——探测连接会让 MCP server 对一个条目看到两条客户端（`dsh-mcp-client` + `dsh-mcp-probe`）。只存在 manager 的在线连接。
 
 ### 旧配置导入
 
@@ -70,7 +69,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 整个控制台 seam：行映射、写入编排、探测映射、重启、授权启动、引擎事件转接、旧配置导入 |
+| [`src/index.ts`](src/index.ts) | 整个控制台 seam：行映射、写入编排、重启、授权启动、引擎事件转接、旧配置导入 |
 
 </details>
 
@@ -105,6 +104,6 @@ kind: "package-reference"
 <details>
 <summary>维护上下文 —— 点击展开</summary>
 
-seam 刻意保持窄（list/add/update/remove/enable/probe/restart/authorize）。需要新的引擎能力时，扩展 contract 里的 `AgentMcpService` 并由各适配器实现，而不是往这个 facade 上打补丁。
+seam 刻意保持窄（list/add/update/remove/enable/restart/authorize）。需要新的引擎能力时，扩展 contract 里的 `AgentMcpService` 并由各适配器实现，而不是往这个 facade 上打补丁。
 
 </details>

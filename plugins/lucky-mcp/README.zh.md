@@ -32,7 +32,6 @@ bundle patch 把它挂成 `lucky-mcp` 行，无需其它配置。它等待 manag
 | `list()` | `ctx.mcpManager.list()` + manager 的实时 `config.servers`；dsh 状态联合映射为稳定词 |
 | `add(name, entry)` / `update(name, entry, previousName?)` | 通过 `ctx.settings.mutate` 写 manager 行命名空间的 `servers.<name>`；改名时 unset 旧键 |
 | `remove(name)` / `setEnabled(name, enabled)` | settings 在 `servers.<name>` 上 `unset` / `set` |
-| `probe(name)` | `ctx.mcpManager.probe(name)` —— 一次连接 + 工具列举，不碰在线实例 |
 | `restart(name?)` | 对单个或全部已配置 server 调 `ctx.mcpManager.restart` |
 | `authorize(name)` | `ctx.mcpManager.startAuthorization(name)` |
 

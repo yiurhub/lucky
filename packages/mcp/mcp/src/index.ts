@@ -5,7 +5,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 // (`ctx.mcp`) in its own terms — for dsh that is its mcp-manager row, which
 // mounts servers, persists entries, registers tools on ctx.tools as
 // `mcp__<server>__<tool>` and runs OAuth. This module is only the console's
-// side of that seam: list rows, write entries, probe, restart, authorize.
+// side of that seam: list rows, write entries, restart, authorize.
 // A legacy ~/.lucky/mcp.json (and config.json's retired `mcpServers` seed) is
 // imported once through the same service and then retired.
 
@@ -160,13 +160,6 @@ function entryOf(payload: AddBody): AgentMcpEntry {
   }
 }
 
-/** A probe answer meaning "alive but unauthenticated" — the panel offers the
- *  authorization affordance instead of a dead end. */
-function looksUnauthorized(probe: { needsAuth?: boolean; error?: string }): boolean {
-  return probe.needsAuth === true ||
-    !!probe.error && /401|403|unauthori[sz]ed|authorization required/i.test(probe.error)
-}
-
 export interface AgentMcpWriteResult {
   status: string
   toolCount: number
@@ -212,37 +205,6 @@ export async function removeAgentMcpServer(id: string): Promise<void> {
 
 export async function setAgentMcpServerEnabled(id: string, enabled: boolean): Promise<void> {
   await (await requireMcpService()).setEnabled(id, enabled)
-}
-
-export interface AgentMcpProbe {
-  ok: boolean
-  latencyMs?: number
-  toolCount?: number
-  serverInfo?: { name?: string; version?: string }
-  needsAuth?: boolean
-  error?: string
-}
-
-/** Probe one configured server (disabled entries included). */
-export async function probeAgentMcpServer(id: string): Promise<AgentMcpProbe> {
-  const svc = await mcpService()
-  if (!svc) return { ok: false, error: 'agent runtime is not ready' }
-  if (!(await svc.list()).some(s => s.name === id)) return { ok: false, error: 'MCP server not found' }
-  const probe = await svc.probe(id)
-  const needsAuth = looksUnauthorized(probe)
-  return probe.ok
-    ? {
-      ok: true,
-      latencyMs: probe.durationMs,
-      toolCount: probe.toolCount ?? 0,
-      ...(probe.serverInfo ? { serverInfo: probe.serverInfo } : {}),
-    }
-    : {
-      ok: false,
-      latencyMs: probe.durationMs,
-      needsAuth,
-      error: probe.error ?? '连接失败',
-    }
 }
 
 /** Rebuild every configured server from its current entry (fresh reconnect

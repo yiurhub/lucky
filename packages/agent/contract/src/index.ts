@@ -334,15 +334,6 @@ export interface AgentMcpServer {
   authorization?: { phase: string; authorizationUrl?: string; lastError?: string }
 }
 
-export interface AgentMcpProbe {
-  ok: boolean
-  durationMs?: number
-  toolCount?: number
-  serverInfo?: { name?: string; version?: string }
-  needsAuth?: boolean
-  error?: string
-}
-
 export interface AgentMcpAuthorization {
   /** The engine's attempt identity; stable across joins of the same attempt. */
   id?: string
@@ -364,8 +355,6 @@ export interface AgentMcpService {
   update(name: string, entry: AgentMcpEntry, previousName?: string): Promise<void>
   remove(name: string): Promise<void>
   setEnabled(name: string, enabled: boolean): Promise<void>
-  /** Connect once, list tools, close — never touches the live instance. */
-  probe(name: string): Promise<AgentMcpProbe>
   /** Rebuild one server, or every server. */
   restart(name?: string): Promise<void>
   /** Start or join the engine's OAuth attempt. */

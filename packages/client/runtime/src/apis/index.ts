@@ -67,7 +67,7 @@ export {
   type SessionHistoryPage,
 } from './dsh'
 export { listLive2dModels, live2dModel, getLive2dPrompt, setLive2dPrompt } from './live2d'
-export { restGet, restEnvelope, restWrite, restVerdict } from './rest'
+export { restGet, restEnvelope, restWrite } from './rest'
 export {
   listProviders,
   providerCatalog,
@@ -105,7 +105,6 @@ export {
   addMcpServer,
   updateMcpServer,
   removeMcpServer,
-  testMcpServer,
   authenticateMcpServer,
   searchMcp,
   mcpSources,

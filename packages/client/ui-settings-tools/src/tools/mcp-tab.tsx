@@ -14,7 +14,6 @@ import {
   listMcpServers,
   refreshMcpServers,
   removeMcpServer,
-  testMcpServer,
   toggleMcpServer,
   updateMcpServer,
 } from '@lucky/client-runtime/apis/mcp.js'
@@ -72,7 +71,6 @@ export function McpTab(): React.JSX.Element {
   // Per-id locks, never one shared slot: a single hung row must not disable
   // the same affordance on every other row. `authorizing` lasts until the
   // engine reports the attempt's outcome on the event stream.
-  const [testing, setTesting] = useState<Set<string>>(new Set())
   const [authorizing, setAuthorizing] = useState<Set<string>>(new Set())
   // Mirrors `authorizing` for the event handler, which reads it without a
   // render-time closure.
@@ -265,23 +263,6 @@ export function McpTab(): React.JSX.Element {
         })
     }, 280)
   }
-  async function test(id: string): Promise<void> {
-    if (testing.has(id)) return
-    setTesting(prev => new Set(prev).add(id))
-    try {
-      const r = await testMcpServer(id)
-      flashFor(id, { ok: r.ok, needsAuth: !!r.needsAuth, backendDown: !!r.backendDown })
-      await fetchFast()
-    } catch {
-      flashFor(id, { ok: false, backendDown: true })
-    } finally {
-      setTesting((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
-    }
-  }
   /** Start the agent layer's OAuth flow for a parked server. The attempt's
    *  progress arrives on `mcp.status-changed`; a second click stops watching
    *  (the browser flow itself keeps running on the host). */
@@ -411,13 +392,11 @@ export function McpTab(): React.JSX.Element {
                 key={s.id}
                 server={s}
                 delay={i}
-                testing={testing.has(s.id)}
                 authorizing={authorizing.has(s.id)}
                 flash={flash[s.id] ?? null}
                 removing={removing.has(s.id)}
                 toggling={toggling.has(s.id)}
                 onRemove={() => { remove(s.id) }}
-                onTest={() => void test(s.id)}
                 onAuthorize={() => void authorize(s.id)}
                 onEdit={() => {
                   setMode({
@@ -472,7 +451,6 @@ export function McpTab(): React.JSX.Element {
 interface McpCardProps {
   server: McpServer
   delay: number
-  testing: boolean
   /** The OAuth flow for this row is running — its start round-trip plus the
    *  browser callback. */
   authorizing: boolean
@@ -480,7 +458,6 @@ interface McpCardProps {
   removing: boolean
   toggling: boolean
   onRemove: () => void
-  onTest: () => void
   /** Starts the OAuth flow (rows reporting needsAuth only). */
   onAuthorize: () => void
   onEdit: () => void
@@ -493,13 +470,11 @@ interface McpCardProps {
 function McpCard({
   server,
   delay,
-  testing,
   authorizing,
   flash,
   removing,
   toggling,
   onRemove,
-  onTest,
   onAuthorize,
   onEdit,
   onView,
@@ -524,7 +499,6 @@ function McpCard({
     'hit-card',
     server.source === 'plugin' ? '' : 'is-clickable',
     !server.enabled ? 'is-off' : enabledAndErr ? 'is-error' : '',
-    testing ? 'is-testing' : '',
     authorizing ? 'is-authorizing' : '',
     toggling ? 'is-toggling' : '',
     flash ? (flash.ok ? 'is-flash-ok' : 'is-flash-err') : '',
@@ -654,23 +628,6 @@ function McpCard({
                 ) : (
                   <Icon name="globe" size={11} />
                 )}
-              </button>
-            ) : null}
-            {server.command || server.url ? (
-              <button
-                type="button"
-                className={`reg-card-mini-btn${testing ? ' is-testing' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onTest()
-                }}
-                disabled={testing}
-                title="测试连通性"
-                aria-label={`测试 ${server.name} 连通性`}
-              >
-                <span className={testing ? m('reg-card-spinner') : ''} aria-hidden>
-                  {testing ? null : <Icon name="send" size={11} />}
-                </span>
               </button>
             ) : null}
             {server.source !== 'plugin' ? (
