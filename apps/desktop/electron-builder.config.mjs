@@ -34,14 +34,14 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   }
   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch))
   const targetName = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
-  // macOS/Linux have no NSIS page to ask for a remote server, so a
-  // shell-only artifact is built with the origin baked in. Windows keeps its
-  // interactive remote/local page and always carries the local payload.
+  // A shell-only artifact carries its origin baked in; every platform builds
+  // one from LUCKY_DESKTOP_REMOTE_BASE_URL. The interactive installer keeps
+  // the upstream page set and always carries the local payload.
   const remoteBaseUrl = env.LUCKY_DESKTOP_REMOTE_BASE_URL?.trim() ?? ''
   if (remoteBaseUrl !== '' && !/^https?:\/\//u.test(remoteBaseUrl)) {
     throw new Error('desktop package: LUCKY_DESKTOP_REMOTE_BASE_URL must be an http(s) URL')
   }
-  const remoteShell = resolvedPlatform !== 'win32' && remoteBaseUrl !== ''
+  const remoteShell = remoteBaseUrl !== ''
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.

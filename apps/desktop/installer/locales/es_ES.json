@@ -44,13 +44,7 @@
     "INSTALLER_UNINSTALL_UNSAFE": "No se pudo verificar el alcance de la eliminación. No se inició la eliminación.",
     "INSTALLER_UNINSTALL_UNKNOWN": "Una operación de limpieza no devolvió un resultado completo. Se detuvo la limpieza posterior.",
     "INSTALLER_UNINSTALL_BLOCKED": "No se pudo eliminar este archivo. Cierra los programas que puedan estar usándolo, comprueba los permisos y vuelve a intentarlo.",
-    "INSTALLER_UNINSTALL_COMPLETE": "Desinstalación completada",
-    "INSTALLER_MODE_TITLE": "Tipo de instalación",
-    "INSTALLER_MODE_LOCAL": "Instalación completa (backend, web y complementos en este equipo)",
-    "INSTALLER_MODE_REMOTE": "Solo la interfaz de escritorio (carga la web, los complementos y las funciones desde un servidor remoto)",
-    "INSTALLER_MODE_URL": "Dirección del servidor remoto (debe empezar por http:// o https://):",
-    "INSTALLER_MODE_CONTINUE": "Continuar",
-    "INSTALLER_MODE_URL_INVALID": "Introduce la dirección del servidor remoto; debe empezar por http:// o https://."
+    "INSTALLER_UNINSTALL_COMPLETE": "Desinstalación completada"
   },
   "uninstaller": {
     "welcome": "Bienvenido",
