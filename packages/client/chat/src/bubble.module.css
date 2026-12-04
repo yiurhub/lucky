@@ -371,23 +371,26 @@
 }
 
 /* ---- TTS-synced prose ---------------------------------------------------- */
-/* Only the segment sounding now carries the Think row's sweep. A text-clipped
-   moving highlight keeps it to those glyphs alone — no block overlay, no
-   layout or line-box change, and no tint beyond the row's own neutral sweep. */
+/* Only the sounding sentence is wrapped in this span. The gradient is clipped
+   to its glyphs — there is no block overlay, so already-played text cannot be
+   swept along and the line box does not change. */
 .ttsLiveText {
-  background: linear-gradient(
+  background-image: linear-gradient(
     90deg,
-    var(--lucky-alias-label-secondary) 0%,
-    color-mix(in srgb, var(--lucky-alias-bg-base) 60%, var(--lucky-alias-label-secondary)) 50%,
-    var(--lucky-alias-label-secondary) 100%
+    var(--dsw-static-blue-600, #2563eb) 0%,
+    var(--dsw-static-blue-400, #60a5fa) 30%,
+    var(--dsw-static-blue-100, #dbeafe) 50%,
+    var(--dsw-static-blue-400, #60a5fa) 70%,
+    var(--dsw-static-blue-600, #2563eb) 100%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
+  -webkit-text-fill-color: transparent;
   color: transparent;
-  animation: 2.6s ease-out infinite think-sweep-text;
+  animation: 2.6s linear infinite tts-text-sweep;
 }
-@keyframes think-sweep-text {
+@keyframes tts-text-sweep {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
 }
@@ -395,7 +398,7 @@
   .ttsLiveText {
     animation: none;
     background: none;
-    color: inherit;
     -webkit-text-fill-color: currentColor;
+    color: var(--dsw-static-blue-500, #3b82f6);
   }
 }

@@ -68,16 +68,17 @@ export function takeSpeechInterrupted(): boolean {
 export interface TtsSpeechState {
   /** Raw offset the voice has reached (markdown prefix to paint). */
   revealTo: number
-  /** Raw range of the segment sounding now — the only text that animates. */
-  currentStart: number | null
-  currentEnd: number | null
+  /** The raw (uncleaned) sentence sounding now — located in the bubble's
+   *  markdown source verbatim, so the animation lands on the spoken text. */
+  current: string | null
 }
 
 interface Segment {
+  /** Raw sentence as it appears in the markdown source. */
+  raw: string
   text: string
-  /** Raw stream range of the segment; rawEnd is the reveal frontier once it
+  /** Raw stream offset the segment ends at — the reveal frontier once it
    *  starts sounding. */
-  rawStart: number
   rawEnd: number
   /** The knobs this segment is spoken with — captured when it was queued, so
    *  a slider moved mid-reply doesn't retroactively change the audio. */
@@ -199,8 +200,7 @@ class TTSQueue {
    *  the raw frontier the last started segment ends at. */
   private rawTotal = 0
   private revealTo = 0
-  private currentStart: number | null = null
-  private currentEnd: number | null = null
+  private current: string | null = null
   private speechListeners = new Set<(state: TtsSpeechState | null) => void>()
   /** Resolver for the in-flight playSegment's await. reset() calls this
    *  to unblock the drain loop when stopping the current source —
@@ -294,15 +294,13 @@ class TTSQueue {
       // range revealed every sentence in it the moment the first one played.
       let cursor = tailStart
       for (const sentence of segs.complete) {
-        this.enqueue([sentence], opts, cursor, cursor + sentence.length)
         cursor += sentence.length
+        this.enqueue([sentence], opts, cursor)
       }
       this.tail = segs.remainder
     }
     if (this.tail.length >= MAX_TAIL_CHARS) {
-      const splitStart = this.rawTotal - this.tail.length
-      const lead = this.tail.length - this.tail.trimStart().length
-      this.enqueue([this.tail.trim()], opts, splitStart + lead, this.rawTotal)
+      this.enqueue([this.tail.trim()], opts, this.rawTotal)
       this.tail = ''
     }
     void this.drain()
@@ -311,10 +309,8 @@ class TTSQueue {
   /** Flush the tail as a final segment. Call when the AI stream ends. */
   flush(opts: TtsOptions): void {
     const text = this.tail.trim()
-    const lead = this.tail.length - this.tail.trimStart().length
-    const tailStart = this.rawTotal - this.tail.length + lead
     this.tail = ''
-    if (text) this.enqueue([text], opts, tailStart, this.rawTotal)
+    if (text) this.enqueue([text], opts, this.rawTotal)
     void this.drain()
   }
 
@@ -333,9 +329,7 @@ class TTSQueue {
   }
 
   private speechState(): TtsSpeechState | null {
-    return this.revealTo > 0
-      ? { revealTo: this.revealTo, currentStart: this.currentStart, currentEnd: this.currentEnd }
-      : null
+    return this.revealTo > 0 ? { revealTo: this.revealTo, current: this.current } : null
   }
 
   private publishSpeech(): void {
@@ -346,8 +340,7 @@ class TTSQueue {
   private clearSpeech(): void {
     this.rawTotal = 0
     this.revealTo = 0
-    this.currentStart = null
-    this.currentEnd = null
+    this.current = null
     this.publishSpeech()
   }
 
@@ -382,10 +375,10 @@ class TTSQueue {
     for (const resolve of waiters) resolve()
   }
 
-  private enqueue(texts: string[], opts: TtsOptions, rawStart: number, rawEnd: number): void {
+  private enqueue(texts: string[], opts: TtsOptions, rawEnd: number): void {
     for (const t of texts) {
       const text = cleanSpeech(t)
-      this.pending.push({ text, rawStart, rawEnd, opts, skip: text === '' })
+      this.pending.push({ raw: t.trimEnd(), text, rawEnd, opts, skip: text === '' })
     }
   }
 
@@ -423,15 +416,13 @@ class TTSQueue {
           // The voice reaches this segment: advance the reveal frontier before
           // playback so the bubble paints the markdown prefix being spoken.
           this.revealTo = Math.max(this.revealTo, seg.rawEnd)
-          this.currentStart = seg.rawStart
-          this.currentEnd = seg.rawEnd
+          this.current = seg.raw
           this.publishSpeech()
           await this.playSegment(sound, myGen)
         } catch (e) {
           log.warn({ err: e }, 'playSegment failed')
         } finally {
-          this.currentStart = null
-          this.currentEnd = null
+          this.current = null
           this.publishSpeech()
         }
       }
@@ -678,7 +669,15 @@ function sliceSentences(text: string, minLen: number): { complete: string[]; rem
   let i = 0
   while (i < text.length) {
     const c = text[i]
-    if (c === '。' || c === '！' || c === '？' || c === '.' || c === '!' || c === '?' || c === '\n') {
+    if (c === '\n') {
+      // A line break always ends a segment: a highlight span must never
+      // cross a markdown block boundary, or only its first line animates.
+      out.push(text.slice(0, i + 1))
+      text = text.slice(i + 1)
+      i = 0
+      continue
+    }
+    if (c === '。' || c === '！' || c === '？' || c === '.' || c === '!' || c === '?') {
       if (text.slice(0, i + 1).trim().length < minLen) {
         i++
         continue

@@ -164,7 +164,7 @@ export interface BubbleMessage {
   /** TTS-synced prose: while the voice plays, the bubble paints the markdown
    *  prefix up to the raw offset the voice has reached; only the segment
    *  sounding now carries the sweep. Absent when TTS is off / drained. */
-  speech?: { revealTo: number; currentStart: number | null; currentEnd: number | null }
+  speech?: { revealTo: number; current: string | null }
 }
 
 interface Props {
@@ -215,14 +215,11 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // committed part renders exactly like the final reply. The sounding segment
   // is split out of that prefix and is the ONLY text that animates.
   const revealEnd = speech !== undefined ? Math.min(speech.revealTo, msg.text.length) : msg.text.length
-  // The sounding range is a raw offset pair, not a text match: the spoken
-  // segment is TTS-cleaned, so it never matches the markdown source verbatim.
-  const soundingAt = speech?.currentStart == null
-    ? -1
-    : Math.max(0, Math.min(speech.currentStart, revealEnd))
-  const soundingEnd = speech?.currentEnd == null || soundingAt < 0
-    ? -1
-    : Math.min(Math.max(speech.currentEnd, soundingAt), revealEnd)
+  // The queue carries the segment's RAW sentence (cleaning is only for the
+  // synthesizer), so it is found in the bubble's markdown source verbatim.
+  const sounding = speech?.current ?? null
+  const soundingAt = sounding !== null ? msg.text.lastIndexOf(sounding, revealEnd) : -1
+  const soundingEnd = soundingAt >= 0 ? Math.min(soundingAt + (sounding?.length ?? 0), revealEnd) : -1
   const headText = speech === undefined
     ? msg.text
     : msg.text.slice(0, soundingAt >= 0 ? soundingAt : revealEnd)
@@ -257,6 +254,11 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // Worst-case visible lag: one render cycle (~16ms), below human
   // perception for streaming text.
   const deferredText = useDeferredValue(markSource)
+  // The voice is the clock: while TTS drives the bubble, a deferred render
+  // can leave the PREVIOUS segment's sweep on screen after the next one
+  // already sounds. Speech text renders eagerly; only the non-TTS stream
+  // keeps the deferral (its worst case stays one frame).
+  const renderSource = speech !== undefined ? markSource : deferredText
   // Text source is the user's own LLM session via /api/v1/chat (not
   // third-party input), so the XSS surface is the user's own browser
   // only. The shared markdown-it instance has `html: false`, so raw HTML
@@ -265,13 +267,13 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // swapped for the sweep span afterwards.
   const html = useMemo(() => {
     if (!hasText) return ''
-    const rendered = renderPetMarkdown(deferredText)
+    const rendered = renderPetMarkdown(renderSource)
     return soundingAt >= 0
       ? rendered
         .replace(SPEECH_OPEN, `<span class="${bubbleCss.ttsLiveText}">`)
         .replace(SPEECH_CLOSE, '</span>')
       : rendered
-  }, [hasText, deferredText, soundingAt])
+  }, [hasText, renderSource, soundingAt])
 
   // Bottom-anchored scroll. The bubble-text is a scroll container (CSS
   // overflow-y: auto + hidden scrollbar); on mount and on every html

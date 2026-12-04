@@ -550,11 +550,7 @@ export default function App(): React.JSX.Element {
           // segment sounds; once the turn's speech is over the field is
           // dropped so the full reply paints and no empty bubble trails it.
           speech: i === lastProseIdx && ttsActive && speechActive
-            ? {
-              revealTo: Math.max(0, (speech?.revealTo ?? 0) - speechBase),
-              currentStart: speech?.currentStart == null ? null : Math.max(0, speech.currentStart - speechBase),
-              currentEnd: speech?.currentEnd == null ? null : Math.max(0, speech.currentEnd - speechBase),
-            }
+            ? { revealTo: Math.max(0, (speech?.revealTo ?? 0) - speechBase), current: speech?.current ?? null }
             : undefined,
         })),
         ...peerBubbles,
