@@ -17,7 +17,7 @@ export async function invoke(
 }
 
 /** Establish the session's live agent (resume else create). */
-export async function ensureDshAgent(
+export async function ensureAgent(
   sessionId: string,
   options: { cwd?: string; unattended?: boolean; chat?: boolean } = {},
 ): Promise<unknown> {

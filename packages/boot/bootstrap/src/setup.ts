@@ -12,7 +12,7 @@ import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/mem
 import { initDefaultSkills } from '@lucky/skill'
 import { migrateLegacyMcpServers } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
-import { createSession, forgetMissingSessions, isDeleted, listSessionIds } from '@lucky/session/sessions.js'
+import { forgetMissingSessions, getActiveSessionId } from '@lucky/session'
 import logger from '@lucky/util-core/logger.js'
 import {
   registerPhase,
@@ -76,15 +76,15 @@ async function bootAgentRuntime(): Promise<void> {
   // workspace list.
   // A deleted `main` stays deleted: materializing the default seat is not a
   // reason to bring back a session somebody removed.
-  if (!(await isDeleted('main'))) {
-    await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd())
+  if (!(await bridgeCtx.sessionConsole.isDeleted('main'))) {
+    await bridgeCtx.sessionConsole.create({ id: 'main', cwd: getDefaultCwd() ?? process.cwd() })
   }
   // Now that the store lists what exists, drop what sessions that are gone
   // left behind: their config bindings (persona + list UI state) and their own
   // notes files. A removal lucky never saw announce itself leaves both — dsh
   // archives a session with no live twin silently. One boot, one read of the
   // authoritative id list; a healthy store leaves everything untouched.
-  const liveSessions = await listSessionIds()
+  const liveSessions = await bridgeCtx.sessionConsole.ids()
   forgetMissingSessions(liveSessions)
   await pruneSessionNotes(liveSessions)
   // Provider store boot: the dsh settings section is the durable
@@ -92,10 +92,6 @@ async function bootAgentRuntime(): Promise<void> {
   // deleted. Throws through — no host, no providers.
   const { initProvidersBridge } = await import('@lucky/providers')
   await initProvidersBridge(getAgentContext)
-  // One-shot: fold the removed lucky-effort plugin's stored levels
-  // into the sessions' request/header bindings, then drop its unit.
-  const { migrateEffortDomain } = await import('@lucky/session/effort-migration.js')
-  await migrateEffortDomain()
   // The inbound gateway bridge is the gateway plugin's own dsh-side service
   // (`provideGatewayBridge` in @lucky/dsh-core); this hook no longer carries it.
   // A disposal is the only removal dsh announces: drop that session's own
@@ -111,29 +107,23 @@ async function bootAgentRuntime(): Promise<void> {
   // set is the slow part, and every window's startup no longer waits for it
   // (the active id has its own cheap route).
   void (async () => {
-    const [
-      { listSessions, listSessionsLight, getActiveSessionId },
-      { computeSessionStats, sessionViews },
-    ] = await Promise.all([
-      import('@lucky/session'),
-      import('@lucky/session/stats.js'),
-    ])
+    const svc = bridgeCtx.sessionConsole
     // The light list is what the Sessions page asks for; warm its header fold
     // before the heavier stats/views warm-up below.
-    await listSessionsLight().catch(() => undefined)
+    await svc.list({ light: true }).catch(() => undefined)
     // The active row is what a window paints first; warm it before the rest.
     const active = getActiveSessionId()
     if (active !== null) {
-      await sessionViews(active).catch(() => undefined)
-      await computeSessionStats(active).catch(() => undefined)
+      const views = await svc.views(active).catch(() => undefined)
+      await svc.stats(active, views).catch(() => undefined)
     }
-    const rows = await listSessions()
-    // Warm dsh's five-slot observation cache and the version-keyed stats
-    // before a window asks; otherwise the first sessions page pays the fold.
-    await Promise.allSettled(rows.map(row => sessionViews(row.id)))
+    const rows = (await svc.list({ light: false })) as Array<{ id: string }>
+    // Warm the engine's observation cache and the version-keyed stats before a
+    // window asks; otherwise the first sessions page pays the fold.
+    await Promise.allSettled(rows.map(row => svc.views(row.id)))
     // Only the first few rows are visible above the fold; the per-row
     // hydration on the page fills the rest without a 12s background sweep.
-    await Promise.allSettled(rows.slice(0, 3).map(row => computeSessionStats(row.id)))
+    await Promise.allSettled(rows.slice(0, 3).map(row => svc.stats(row.id)))
   })().catch((e: unknown) => { log.warn(`session prewarm failed: ${errorMessage(e)}`) })
 
   // MCP servers live in the agent layer's own manager (mounted by the dsh
@@ -146,6 +136,8 @@ async function bootAgentRuntime(): Promise<void> {
   // the first open. The catalog is the agent integration's (skillStore); a
   // tree without one skips the warm-up.
   void getAgentContext().then(ctx => ctx.skillStore?.list()).catch(() => undefined)
+  // The persona panel's disk cards are read on every open; warm the cache once.
+  void import('@lucky/persona').then(({ listPersonas }) => listPersonas()).catch(() => undefined)
   // The launch's own permission mode, if it named one.
   applyLaunchPermissionMode(bridgeCtx)
 }

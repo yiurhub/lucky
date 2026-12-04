@@ -137,6 +137,12 @@ function ThinkRow({ text, running, status }: { text: string; running: boolean; s
   )
 }
 
+/** Sentinels wrapped around the sounding segment in the markdown source; the
+ *  rendered HTML swaps them for the sweep span, so the highlight sits IN the
+ *  prose flow rather than in a block appended after it. */
+const SPEECH_OPEN = ''
+const SPEECH_CLOSE = ''
+
 export interface BubbleMessage {
   id: string
   text: string
@@ -155,6 +161,10 @@ export interface BubbleMessage {
    *  summary while true (live phase), settled first-line summary when
    *  false (committed row). */
   running?: boolean
+  /** TTS-synced prose: while the voice plays, the bubble paints the markdown
+   *  prefix up to the raw offset the voice has reached; only the segment
+   *  sounding now carries the sweep. Absent when TTS is off / drained. */
+  speech?: { revealTo: number; currentStart: number | null; currentEnd: number | null }
 }
 
 interface Props {
@@ -200,7 +210,28 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // frame (its running state IS the loading state — sweep shimmer + tail
   // summary), so it never uses the dots/label placeholder below.
   const isThinking = msg.kind === 'thinking'
-  const hasText = !hasAnime && msg.text !== '' && !isThinking
+  const speech = msg.speech
+  // The revealed frontier is a raw prefix of the same markdown source, so the
+  // committed part renders exactly like the final reply. The sounding segment
+  // is split out of that prefix and is the ONLY text that animates.
+  const revealEnd = speech !== undefined ? Math.min(speech.revealTo, msg.text.length) : msg.text.length
+  // The sounding range is a raw offset pair, not a text match: the spoken
+  // segment is TTS-cleaned, so it never matches the markdown source verbatim.
+  const soundingAt = speech?.currentStart == null
+    ? -1
+    : Math.max(0, Math.min(speech.currentStart, revealEnd))
+  const soundingEnd = speech?.currentEnd == null || soundingAt < 0
+    ? -1
+    : Math.min(Math.max(speech.currentEnd, soundingAt), revealEnd)
+  const headText = speech === undefined
+    ? msg.text
+    : msg.text.slice(0, soundingAt >= 0 ? soundingAt : revealEnd)
+  const soundingText = soundingAt >= 0 && soundingEnd > soundingAt ? msg.text.slice(soundingAt, soundingEnd) : ''
+  // Render the revealed markdown with the sounding span wrapped IN PLACE.
+  const markSource = soundingAt >= 0 && soundingEnd > soundingAt
+    ? msg.text.slice(0, soundingAt) + SPEECH_OPEN + msg.text.slice(soundingAt, soundingEnd) + SPEECH_CLOSE
+    : headText
+  const hasText = !hasAnime && (headText !== '' || soundingText !== '') && !isThinking
 
   // Loading dots stay visible while the bubble is empty, and for a
   // short grace period after the first text arrives. The grace
@@ -225,12 +256,22 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // scheduler collapses intermediate values into a single re-render.
   // Worst-case visible lag: one render cycle (~16ms), below human
   // perception for streaming text.
-  const deferredText = useDeferredValue(msg.text)
+  const deferredText = useDeferredValue(markSource)
   // Text source is the user's own LLM session via /api/v1/chat (not
   // third-party input), so the XSS surface is the user's own browser
   // only. The shared markdown-it instance has `html: false`, so raw HTML
-  // in the source is escaped rather than trusted.
-  const html = useMemo(() => (hasText ? renderPetMarkdown(deferredText) : ''), [hasText, deferredText])
+  // in the source is escaped rather than trusted. The sentinels survive that
+  // render untouched (control characters), and only their positions are
+  // swapped for the sweep span afterwards.
+  const html = useMemo(() => {
+    if (!hasText) return ''
+    const rendered = renderPetMarkdown(deferredText)
+    return soundingAt >= 0
+      ? rendered
+        .replace(SPEECH_OPEN, `<span class="${bubbleCss.ttsLiveText}">`)
+        .replace(SPEECH_CLOSE, '</span>')
+      : rendered
+  }, [hasText, deferredText, soundingAt])
 
   // Bottom-anchored scroll. The bubble-text is a scroll container (CSS
   // overflow-y: auto + hidden scrollbar); on mount and on every html
@@ -247,7 +288,9 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
     const el = textRef.current
     if (!el || !autoStick) return
     el.scrollTop = el.scrollHeight
-  }, [html, autoStick])
+    // The TTS prefix and its sounding segment grow without changing `html`'s
+    // identity per segment; both must re-anchor the view to the newest text.
+  }, [html, soundingText, autoStick])
 
   // Animated-HTML content (tool status): inject the trusted anime markup and
   // bind anime.js to its `.ta-*` classes. The cleanup pauses inner loops so a
@@ -308,7 +351,24 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
             <i />
           </span>
         ) : null}
-        {isThinking ? (
+        {speech !== undefined ? (
+          // Nothing revealed yet: the dots ARE the loading bubble. Rendering
+          // an empty text container here changed its layout and knocked the
+          // dots off-center.
+          hasText ? (
+            <div
+              ref={textRef}
+              className={bubbleCss.text}
+              onScroll={() => {
+                const el = textRef.current
+                if (!el) return
+                const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_PX
+                if (atBottom !== autoStick) setAutoStick(atBottom)
+              }}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          ) : null
+        ) : isThinking ? (
           // dsh message-list Think row (see the ThinkRow transplant above
           // for provenance). The wrapper reuses the prose `.bubble-text`
           // scroll-container chain verbatim so the row — and the expanded

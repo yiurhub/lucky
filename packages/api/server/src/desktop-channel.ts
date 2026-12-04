@@ -8,13 +8,6 @@
  *  (`process.send`) — a terminal `lucky serve` has nobody to talk to. */
 
 import type { AgentContext, AgentHandle, AgentJobsService } from '@lucky/agent-contract'
-import type {} from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-jobs'
-import type {} from '@deepseek-ai/dsh-client-connection'
-// The `schedule` activity family is merged into the workspace vocabulary by
-// the schedule plugin's own types; this import is load-bearing.
-import type {} from '@deepseek-ai/dsh-schedule'
-import type {} from '@deepseek-ai/dsh-workspace'
 import type { DesktopHostEvent, DesktopHostRequest } from '@lucky/contracts/host.js'
 import { onBootState } from '@lucky/bootstrap'
 import { getAgentContext } from '@lucky/agent-runtime'

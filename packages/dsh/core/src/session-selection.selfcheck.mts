@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-const { foldSelection, nextSelection } = await import('./selection.js')
+const { foldSelection, nextSelection } = await import('./session-selection.js')
 
 function header(provider: string, model: string, reasoningEffort?: string): { type: string; data: unknown } {
   return {

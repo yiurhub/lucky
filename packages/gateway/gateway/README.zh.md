@@ -155,7 +155,7 @@ await initGateway()
 
 - [`plugins/lucky-gateway/src/index.ts`](../../../plugins/lucky-gateway/src/index.ts) —— dsh 适配器：端口、`gateway` 服务与启动门。
 - [`plugins/lucky-gateway/src/parks.ts`](../../../plugins/lucky-gateway/src/parks.ts) —— dsh 的 `approval/request` 与 `user-questions/request` 监听器。
-- [`packages/boot/bootstrap/src/setup.ts`](../../boot/bootstrap/src/setup.ts) —— `luckyAgentBridge`：dsh 端口调用的会话创建与回合驱动。
+- [`packages/boot/bootstrap/src/setup.ts`](../../boot/bootstrap/src/setup.ts) —— `agentBridge`：dsh 端口调用的会话创建与回合驱动。
 - [`packages/api/server/src/routes/org/gateway.ts`](../../api/server/src/routes/org/gateway.ts) —— 委托给服务的 `/api/v1/gateway/*`、webhook 与飞书挂载。
 
 -----

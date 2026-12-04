@@ -24,11 +24,11 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       // The shell reaches the page through Electron's own executeJavaScript —
       // the id arrives as an embedded JSON literal, never as code.
-      window.__luckyOpenSession = (sessionId) => {
+      window.__OPEN_SESSION__ = (sessionId) => {
         ctx.uiWorkspace.openSession(sessionId);
       };
       ctx.effect(() => () => {
-        delete window.__luckyOpenSession;
+        delete window.__OPEN_SESSION__;
       });
     }
 

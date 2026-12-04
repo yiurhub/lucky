@@ -24,7 +24,7 @@ dsh 家族是 lucky 的 agent 运行时所在之处，而它是 dsh 的运行时
 
 | 包 | 职责 | ctx key |
 |---|---|---|
-| [`core/`](core/README.md) | 启动并监督进程内的 dsh web host，在其 agent 层上驱动回合，把它的会话日志折成 lucky 的读模型，并作为 lucky 的 `ctx.fs` / 凭据接缝 | 在被启动的树上 provide `luckyDshSupervisor`；`luckyAgentBridge` 由启动钩子 provide |
+| [`core/`](core/README.md) | 启动并监督进程内的 dsh web host，在其 agent 层上驱动回合，把它的会话日志折成 lucky 的读模型，并作为 lucky 的 `ctx.fs` / 凭据接缝 | 在被启动的树上 provide `dshSupervisor`；`agentBridge` 由启动钩子 provide |
 
 -----
 

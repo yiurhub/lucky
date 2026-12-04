@@ -24,7 +24,7 @@ The dsh family is where lucky's agent runtime lives, and it is dsh's runtime, no
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`core/`](core/README.md) | Boots and supervises the in-process dsh web host, drives turns on its agent layer, folds its session log into lucky's read models, and is lucky's `ctx.fs` / credential seam | provides `luckyDshSupervisor` on the booted tree; `luckyAgentBridge` is provided by the boot hook |
+| [`core/`](core/README.md) | Boots and supervises the in-process dsh web host, drives turns on its agent layer, folds its session log into lucky's read models, and is lucky's `ctx.fs` / credential seam | provides `dshSupervisor` on the booted tree; `agentBridge` is provided by the boot hook |
 
 -----
 

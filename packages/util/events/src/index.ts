@@ -130,6 +130,12 @@ export const EVENTS = {
    *  the open permissions panel refetches the mode snapshot by subscription
    *  instead of polling. */
   PERMISSION_MODE_CHANGED: 'permission:mode-changed',
+  /** The messaging gateway's state moved — an instance connected or dropped,
+   *  a config binding was written (an unbound chat's first message creates and
+   *  binds its session), or the log ring gained an entry. No payload: the
+   *  panel re-reads the small status/config/log routes over HTTP by
+   *  subscription, so nothing polls and no secret rides the broadcast. */
+  GATEWAY_CHANGED: 'gateway:changed',
 } as const
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS]
 

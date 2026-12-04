@@ -2,14 +2,14 @@
  *  through this host service, so the turn seam, the settled-reply read and the
  *  session-reference grammar all stay in the engine adapter instead of the
  *  engine-neutral boot hook. `@lucky/dsh-gateway` publishes it as
- *  `luckyAgentBridge`. */
+ *  `agentBridge`. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
 import type { AgentContext } from '@lucky/agent-contract'
 import { frameText } from '@lucky/agent/wire.js'
-import { isDeleted } from '@lucky/session/sessions.js'
+import { isDeleted } from './session-config.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
@@ -44,7 +44,9 @@ function escapeRegExp(text: string): string {
 async function rewriteSessionMentions(ctx: AgentContext, sid: string, text: string): Promise<string> {
   if (!text.includes('@')) return text
   try {
-    const resolver = ctx.sessionReferenceResolver
+    // Optional engine service: read through `ctx.get` so a tree without the
+    // reference plugin answers undefined instead of an inject violation.
+    const resolver = ctx.get('sessionReferenceResolver') as AgentContext['sessionReferenceResolver']
     const agent = ctx.agents.get(sid)
     if (!resolver || !agent) return text
     const labels = new Set([...text.matchAll(BARE_MENTION)].map(m => m[2]))
@@ -198,7 +200,7 @@ async function gatewayTurn(
  *  service is dsh-side only; the engine-neutral boot hook does not carry it. */
 export function provideGatewayBridge(ctx: Context): void {
   const agentCtx = ctx as unknown as AgentContext
-  ctx.provide('luckyAgentBridge', {
+  ctx.provide('agentBridge', {
     createSession: (): Promise<string> => createGwSession(agentCtx),
     turn: async (
       sessionId: string,

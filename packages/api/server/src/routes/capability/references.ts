@@ -7,11 +7,8 @@
 
 import { Hono } from 'hono'
 import type { AgentContext } from '@lucky/agent-contract'
-import type {} from '@deepseek-ai/dsh-commands'
-import type {} from '@deepseek-ai/dsh-file-reference'
-import type {} from '@deepseek-ai/dsh-session-reference'
-import { ensureDshAgent, DEFAULT_SESSION } from '@lucky/agent/index.js'
-import { getAgentContext } from '@lucky/agent-runtime'
+import { DEFAULT_SESSION } from '@lucky/agent/index.js'
+import { getAgentContext, getAgentTurns } from '@lucky/agent-runtime'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
@@ -30,7 +27,7 @@ const warnedAgentless = new Set<string>()
 async function requestAgent(sid: string | undefined): Promise<{ ctx: AgentContext; agent: unknown } | null> {
   const id = sid || DEFAULT_SESSION
   const ctx = await getAgentContext()
-  const agent = await ensureDshAgent(id)
+  const agent = await (await getAgentTurns()).ensure(id)
   if (agent) {
     warnedAgentless.delete(id)
     return { ctx, agent }

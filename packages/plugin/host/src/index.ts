@@ -13,13 +13,12 @@ import Include, { type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { auditStartupEntries, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import type { LuckyHost } from '@lucky/agent-sdk'
-import { getAgentContext } from '@lucky/agent-runtime'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { bus } from '@lucky/events'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getPersona, listPersonas } from '@lucky/persona'
 import { listPlugins, pluginRoot } from '@lucky/plugin-manager'
 import { registerRegistryAdapter } from '@lucky/registry'
-import { listSessionIds } from '@lucky/session/config.js'
 import { loadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
 import { clearTrayItems, registerTrayItem } from './tray.js'
@@ -48,7 +47,7 @@ const services: LuckyHost = {
   events: bus,
   log,
   agent: () => getAgentContext(),
-  sessions: () => listSessionIds(),
+  sessions: async () => (isAgentRuntimeReady() ? (await getAgentContext()).sessionConsole.ids() : []),
   personas: () => listPersonas(),
   adapters: { register: registration => registerRegistryAdapter(registration) },
   persona: id => getPersona(id),

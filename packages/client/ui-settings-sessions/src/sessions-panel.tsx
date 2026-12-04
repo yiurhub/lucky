@@ -32,7 +32,7 @@ const m = makeScoped(css)
 // or the list overshoots the placeholder the moment it lands. The card
 // stacks to one column below 720px, so the pitch follows its breakpoint —
 // counting at the wide pitch there overshoots by more than twice.
-const SESSION_ROW_PX = 111
+const SESSION_ROW_PX = 106
 const SESSION_ROW_PX_NARROW = 291
 const NARROW_CARD_QUERY = '(max-width: 720px)'
 
@@ -672,7 +672,7 @@ function SessionsLoading(): React.JSX.Element {
   const rowPx = useNarrowCard() ? SESSION_ROW_PX_NARROW : SESSION_ROW_PX
   // min 1, not the primitive's 2: at the console's 480px minimum only one card
   // fits, and a floor above the measured fit is what makes a placeholder scroll.
-  const [n, ref] = useAdaptiveCount({ rowHeight: rowPx, min: 1, singleColumn: true })
+  const [n, ref] = useAdaptiveCount({ rowHeight: rowPx, min: 1, singleColumn: true, measurePitch: true })
   return (
     <div ref={ref} className={m('sessions-grid')} role="status" aria-label="加载会话中">
       {Array.from({ length: n }, (_, i) => (

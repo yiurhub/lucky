@@ -9,6 +9,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  host` loads it the same way). The anchor is what makes the overlay's plugin
  *  packages resolve from this tree; the dsh side keeps resolving from dsh's. */
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -18,6 +19,8 @@ import { loadLayeredEnv, loadProfile } from '@deepseek-ai/dsh-app-boot'
 // webServer service) into cordis's Context/Events maps.
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { appAsset, appPackageJson } from '@lucky/util-core/app-paths.js'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
 import logger from '@lucky/util-core/logger.js'
@@ -153,7 +156,7 @@ export function setDshBootHook(boot: () => Promise<void>): void {
  *  `--patch` overlay, never a profile layer. Lives in a `plugins/` dir above
  *  the app package: the workspace root in dev, the app dir itself in the
  *  packaged backend bundle. */
-function luckyBundlePatch(): string {
+function bundlePatch(): string {
   const path = appAsset(join('plugins', 'lucky-bundle', 'cordis.patch.yml'))
   if (!path) throw new Error('lucky-bundle cordis.patch.yml not found above the app package')
   return path
@@ -191,7 +194,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         environment: loadLayeredEnv('dsh'),
         profile: 'web',
         resolvedProfile: { profile, installAnchor },
-        patchFiles: [luckyBundlePatch()],
+        patchFiles: [bundlePatch()],
         // No --port: dsh web's own default (the webStartup ?? 3080 bundle
         // expression) applies — a stable port across restarts, so surfaces
         // pointing at the host (agents iframe) never chase a moving target.
@@ -210,16 +213,25 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       const { installFirehose, installAnswerers } = await import('./loop.js')
       installFirehose(ctx)
       installAnswerers(ctx)
-      // The theme preference is a lucky product setting mirrored into dsh's
-      // own `ui-theme` namespace; the listener is a fiber effect of this tree.
-      const { installThemeSync } = await import('./theme-sync.js')
-      installThemeSync(ctx)
-
       // The supervisor's own face to other plugins, on the tree they run in —
-      // the same provide-after-boot shape luckyAgentBridge uses.
-      ctx.provide('luckyDshSupervisor', {
+      // the same provide-after-boot shape agentBridge uses.
+      ctx.provide('dshSupervisor', {
         restart: (): Promise<void> => restartDshHost(),
         state: (): DshHostState => getDshHostState(),
+      })
+      // The engine's own instructions document (AGENTS.md under DSH_HOME) —
+      // the console's prompt editor reads and writes it through the seam.
+      const instructionsFile = dshHomePath('AGENTS.md')
+      ctx.provide('instructions', {
+        read: async (): Promise<string> => {
+          try {
+            return await readFile(instructionsFile, 'utf8')
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ''
+            throw e
+          }
+        },
+        write: (text: string): Promise<void> => writeFileAtomic(instructionsFile, text, { mode: 0o644 }),
       })
 
       const version = readDshVersion()

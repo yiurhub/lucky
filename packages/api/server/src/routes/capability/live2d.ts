@@ -3,12 +3,10 @@
  *  the stage loads its manifest and every asset beside it, and the action panel
  *  reads its motion/expression vocabulary — wherever the client runs. */
 
-import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { getAgentContext } from '@lucky/agent-runtime'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 import { dispatch } from '@lucky/events'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -84,29 +82,28 @@ app.get('/files/*', async (c) => {
   return c.notFound()
 })
 
-/** dsh's own user-global instructions file — `$DSH_HOME/AGENTS.md`, the fixed
- *  path `@deepseek-ai/dsh-agent-instructions` reads and renders into every
- *  session's context. The console panel is an editor over it; dsh owns the
- *  loading, the budget and the injection, so lucky contributes no prompt
- *  mechanism of its own. */
-const INSTRUCTIONS_FILE = dshHomePath('AGENTS.md')
-
+/** The engine's own user-global instructions document (dsh: the agent
+ *  instructions file under its home). The console panel is an editor over it;
+ *  the agent integration owns the loading, the budget and the injection. */
 app.get('/prompt', async (c) => {
+  const instructions = await getAgentContext().then(ctx => ctx.instructions).catch(() => undefined)
+  if (!instructions) return c.json({ prompt: '' })
   try {
-    return c.json({ prompt: await readFile(INSTRUCTIONS_FILE, 'utf-8') })
+    return c.json({ prompt: await instructions.read() })
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return c.json({ prompt: '' })
     return c.json({ error: `提示词不可读：${errorMessage(e)}` }, 500)
   }
 })
 
-/** Body: `{prompt}` — same file dsh loads; written atomically so a reader sees
- *  either the old or the new text. Empty clears it (dsh then renders none). */
+/** Body: `{prompt}` — the same document the engine loads; written atomically
+ *  by the integration so a reader sees either the old or the new text. */
 app.put('/prompt', async (c) => {
   const parsed = z.object({ prompt: z.string() }).safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
+  const instructions = await getAgentContext().then(ctx => ctx.instructions).catch(() => undefined)
+  if (!instructions) return c.json({ error: '当前 agent 未提供提示词文件' }, 503)
   try {
-    await writeFileAtomic(INSTRUCTIONS_FILE, parsed.data.prompt, { mode: 0o644 })
+    await instructions.write(parsed.data.prompt)
   } catch (e) {
     return c.json({ error: `提示词未保存：${errorMessage(e)}` }, 500)
   }

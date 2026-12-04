@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/dsh-gateway` 是 lucky 消息网关的 dsh 侧。引擎 —— 平台适配器、入站分发、投递、流式、媒体、停泊机制、会话重置时钟与语音模式 —— 位于 [`@lucky/gateway`](../../packages/gateway/gateway/README.zh.md)，不导入任何 agent 引擎。本包提供 dsh 的那一半：驱动回合的 `GatewayHostPort`（经后端的 `luckyAgentBridge`，与聊天路由同一条接缝）、经 `ctx.sessionQuery` 读取绑定会话的最后事件、经 `ctx.credentials` 解析与存储凭据，以及前置在 dsh `approval/request` 与 `user-questions/request` 瀑布上的监听器，把问题送进 gateway 回合发起的聊天。它把引擎发布为后端 API 路由读取的 `gateway` ctx 服务，并在 `~/.lucky/gateway.json` 存在时启动引擎。
+`@lucky/dsh-gateway` 是 lucky 消息网关的 dsh 侧。引擎 —— 平台适配器、入站分发、投递、流式、媒体、停泊机制、会话重置时钟与语音模式 —— 位于 [`@lucky/gateway`](../../packages/gateway/gateway/README.zh.md)，不导入任何 agent 引擎。本包提供 dsh 的那一半：驱动回合的 `GatewayHostPort`（经后端的 `agentBridge`，与聊天路由同一条接缝）、经 `ctx.sessionQuery` 读取绑定会话的最后事件、经 `ctx.credentials` 解析与存储凭据，以及前置在 dsh `approval/request` 与 `user-questions/request` 瀑布上的监听器，把问题送进 gateway 回合发起的聊天。它把引擎发布为后端 API 路由读取的 `gateway` ctx 服务，并在 `~/.lucky/gateway.json` 存在时启动引擎。
 
 ## Table of Contents
 
@@ -31,8 +31,8 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 
 | 端口 | dsh 来源 |
 |---|---|
-| `createSession()` | `luckyAgentBridge.createSession` —— dsh 的会话控制器铸造实例绑定的 id |
-| `turn(sessionId, text, opts)` | `luckyAgentBridge.turn` —— 驱动 `invoke`，聊天路由自己的回合接缝；权限保持会话的 dsh 预设，`chat: false` 让它留在 lucky 的窗口面之外 |
+| `createSession()` | `agentBridge.createSession` —— dsh 的会话控制器铸造实例绑定的 id |
+| `turn(sessionId, text, opts)` | `agentBridge.turn` —— 驱动 `invoke`，聊天路由自己的回合接缝；权限保持会话的 dsh 预设，`chat: false` 让它留在 lucky 的窗口面之外 |
 | `lastActivity(sessionId)` | `ctx.sessionQuery.readSession(SessionId(...))` —— 日志最后事件时间，否则 `createdAt`；查询引擎缺失或日志不可读时返回 null（并记日志） |
 | `resolveCredential(ref)` / `describeCredential(ref)` | `ctx.credentials.resolve` / `.describe` |
 | `setCredential(ref, value)` | `setStoredCredential`（`@lucky/dsh-core/credentials.js`）—— 与控制台路由相同的持久写入 |
@@ -77,7 +77,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 ## 延伸阅读
 
 - [`packages/gateway/gateway/README.zh.md`](../../packages/gateway/gateway/README.zh.md) —— 引擎、宿主端口、配置与平台适配器。
-- [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) —— `luckyAgentBridge`：本适配器端口调用的会话创建与回合驱动。
+- [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) —— `agentBridge`：本适配器端口调用的会话创建与回合驱动。
 - [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) —— 委托给服务的挂载。
 - [`packages/permissions/permissions/src/match.ts`](../../packages/permissions/permissions/src/match.ts) —— 中继在询问人类之前咨询的 `matchPermissionPattern` / `rememberApproval`。
 
@@ -94,7 +94,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 
 这些限制属于引擎；适配器另加一条。
 
-- **消息到达时桥接必须已存在** —— 后端尚未提供 `luckyAgentBridge` 时到达某实例的消息会让回合失败（`agent bridge unavailable`）；插件先于桥接注册生效，因此端口按消息解析而不是缓存。
+- **消息到达时桥接必须已存在** —— 后端尚未提供 `agentBridge` 时到达某实例的消息会让回合失败（`agent bridge unavailable`）；插件先于桥接注册生效，因此端口按消息解析而不是缓存。
 - **宿主重启会销毁服务** —— 旧的 `gateway` 服务属于被销毁的树；下一棵树重新发布并重跑启动门。间隙中的请求看到宿主未就绪。
 - **引擎记录的所有限制** —— 按实例（不按聊天）的对话、每实例同时一个停泊、自动重连静默、流式取决于平台、发送者准入可选开启、语音出站仅限 Discord。见 [`@lucky/gateway` 的限制](../../packages/gateway/gateway/README.zh.md#known-limitations-and-deferred-work)。
 

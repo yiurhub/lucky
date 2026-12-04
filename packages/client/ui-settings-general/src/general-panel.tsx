@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { subscribeClientSettings, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import {
   invalidateSettingsCache,
-  getSessionId,
   setSessionEffort,
   getCwdConfig,
   setDefaultCwd,
@@ -14,6 +13,11 @@ import {
 } from '@lucky/client-runtime/core/api-client.js'
 import { TextInput, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import {
+  IconDarkOutlineMedium,
+  IconFollowsystemOutlineMedium,
+  IconLightOutlineMedium,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
@@ -31,11 +35,19 @@ import type { Page } from '@lucky/ui-settings/panels.js'
 import css from './general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
-import { bindSession, getSession, listSessions, type SessionRecord } from '@lucky/client-runtime/apis/sessions.js'
+import { bindSession, getActiveSessionId, getSession, listSessions, type SessionRecord } from '@lucky/client-runtime/apis/sessions.js'
 import { eventsSocketUrl } from '@lucky/client-runtime/apis/events.js'
 import { shell } from '@lucky/client-runtime/host.js'
 
 const m = makeScoped(css)
+
+/** dsh's own appearance cubes — the three persisted preferences, in its order
+ *  (light, dark, follow-system). The control is dsh's, not a lucky invention. */
+const THEMES = [
+  { id: 'light' as const, label: '亮色', Icon: IconLightOutlineMedium },
+  { id: 'dark' as const, label: '暗色', Icon: IconDarkOutlineMedium },
+  { id: 'system' as const, label: '跟随系统', Icon: IconFollowsystemOutlineMedium },
+] as const
 /** WS bridge reconnect delay (backend down / restarted). */
 const WS_RETRY_MS = 5000
 
@@ -49,7 +61,7 @@ function cwdRowStatus(
 ): { text: string; tone: 'live' | 'muted' } {
   if (!loaded) return { text: '加载中…', tone: 'muted' }
   if (error) return { text: '读取失败', tone: 'muted' }
-  if (workspaces === null) return { text: 'dsh 未就绪', tone: 'muted' }
+  if (workspaces === null) return { text: 'agent 未就绪', tone: 'muted' }
   return { text: `${workspaces.length} 个工作区`, tone: workspaces.length > 0 ? 'live' : 'muted' }
 }
 
@@ -122,10 +134,15 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     // Read through a call: TS narrows a captured `let` to its literal
     // initial value across the await, and the linter rejects the check.
     const isCancelled = (): boolean => cancelled
-    void getSessionId()
+    void getActiveSessionId()
       .then(async (sid) => {
         if (isCancelled()) return
-        setActiveSid(sid)
+        setActiveSid(sid || null)
+        if (!sid) {
+          setEffortState('')
+          setReasoning(null)
+          return
+        }
         const record = await getSession(sid)
         if (isCancelled()) return
         setEffortState(record?.effort || '')
@@ -259,7 +276,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         if (!cancelled) setPromptValue(v)
       })
       .catch(() => {
-        /* dsh 未就绪 — 编辑器留空，保存时会报错 */
+        /* agent 未就绪 — 编辑器留空，保存时会报错 */
       })
     return () => {
       cancelled = true
@@ -435,7 +452,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         hint="宠物聊天与网关对话新建时挂载的工作目录。目录在对话创建时固定，已在进行的对话不受影响。"
       >
         <GroupRow
-          hint="留空则使用后端进程所在目录；列表来自 dsh 的工作区，后端只接受已存在的目录。"
+          hint="留空则使用后端进程所在目录；列表来自当前 agent 的工作区，后端只接受已存在的目录。"
           status={cwdPill.text}
           statusTone={cwdPill.tone}
         >
@@ -464,24 +481,21 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         </GroupRow>
       </GroupCard>
 
-      <GroupCard icon="nav-general" title="外观" hint="跟随 dsh 的亮色/暗色主题；选跟随系统时由操作系统决定。">
-        <GroupRow
-          label="主题"
-          hint="亮色、暗色或跟随系统。dsh 的 agents 窗口会同步。"
-          status={theme === 'system' ? '跟随系统' : theme === 'dark' ? '暗色' : '亮色'}
-          statusTone="live"
-        >
-          <Dropdown
-            block
-            value={theme}
-            onChange={(v) => { setTheme(v) }}
-            items={[
-              { value: 'system', label: '跟随系统' },
-              { value: 'light', label: '亮色' },
-              { value: 'dark', label: '暗色' },
-            ]}
-          />
-        </GroupRow>
+      <GroupCard icon="palette" title="外观" hint="亮色、暗色或跟随系统；所有窗口与 agents 视图保持同一模式。">
+        <div className={m('theme-group')} role="group" aria-label="主题">
+          {THEMES.map(({ id, label, Icon: ThemeIcon }) => (
+            <button
+              key={id}
+              type="button"
+              className={m(`theme-cube${theme === id ? ' is-selected' : ''}`)}
+              aria-pressed={theme === id}
+              onClick={() => { setTheme(id) }}
+            >
+              <ThemeIcon />
+              <span className={m('theme-cube-label')}>{label}</span>
+            </button>
+          ))}
+        </div>
       </GroupCard>
 
       <DesktopUpdateCard />
@@ -607,9 +621,9 @@ const RUNTIME_BLOCKS = ['表达式清单', '情绪标签']
 
 // The system prompt is one entry row that opens a markdown modal (CodeEditor's
 // markdown face + FormModal's save phases) — no inline textarea on the page.
-// It edits dsh's own user-global instructions file ($DSH_HOME/AGENTS.md):
-// discovery, byte budget and injection belong to @deepseek-ai/dsh-agent-
-// instructions, so lucky contributes only this editing surface.
+// It edits the connected agent's user-global instructions document through
+// the engine's instructions seam; loading, budget and injection belong to the
+// agent integration, so lucky contributes only this editing surface.
 function SystemPromptCard({
   persisted,
   onSaved,
@@ -638,7 +652,7 @@ function SystemPromptCard({
       <GroupCard
         icon="sparkles"
         title="系统提示词"
-        hint="dsh 原生的用户级指令文件（~/.dsh/AGENTS.md）：dsh 自己加载并注入每个会话（持久的 instructions 上下文）。留空则不注入。"
+        hint="当前 agent 的用户级指令文件：每次会话都会持久注入。留空则不注入。"
       >
         <button type="button" className={m('prompt-open')} onClick={openEditor}>
           <span className={m('prompt-open-text')}>
@@ -678,7 +692,7 @@ function SystemPromptCard({
           height="380px"
           value={draft}
           onChange={setDraft}
-          placeholder={'写给所有会话的指令（dsh 原样注入，不做变量插值）。人物卡由插件单独渲染，表情与情绪标签始终跟在卡后。'}
+          placeholder={'写给所有会话的指令（原样注入，不做变量插值）。人物卡由插件单独渲染，表情与情绪标签始终跟在卡后。'}
         />
       </FormModal>
     </>

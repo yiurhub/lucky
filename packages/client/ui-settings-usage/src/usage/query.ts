@@ -1,6 +1,7 @@
 // react-query data layer for the usage panel — cc-switch parity: query keys
-// carry the range/filters/page so the cache is precise, every hook defaults to
-// a 30s refetch, and the WS event bridge invalidates on new usage rows.
+// carry the range/filters/page so the cache is precise, and the event socket
+// invalidates on new usage rows. No polling: the backend pushes
+// `usage:recorded` when a model call writes its row.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { daysForRange, resolveTrendRange, type TrendRange } from './shared'
@@ -11,9 +12,7 @@ import {
   usageRequestLogs,
   usageTrends,
 } from '@lucky/client-runtime/apis/usage.js'
-import { eventsSocketUrl } from '@lucky/client-runtime/apis/events.js'
-
-const DEFAULT_REFETCH_INTERVAL_MS = 30000
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 
 export const usageKeys = {
   all: ['usage'] as const,
@@ -40,8 +39,6 @@ export function useUsageAggregate(range: TrendRange, scope: string) {
       if (!r) throw new Error('后端不可达')
       return r
     },
-    refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
   })
 }
 
@@ -57,8 +54,6 @@ export function useUsageTrends(range: TrendRange, session?: string) {
       if (!rows) throw new Error('后端不可达')
       return rows
     },
-    refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
   })
 }
 
@@ -79,8 +74,6 @@ export function useRequestLogs(range: TrendRange, page: number, pageSize = 20, s
         })) ?? { data: [], total: 0, page: 0, pageSize }
       )
     },
-    refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
   })
 }
 
@@ -92,8 +85,6 @@ export function useProviderStats(range: TrendRange, session?: string) {
       const { startDate, endDate } = resolveTrendRange(range)
       return (await usageProviderStats({ startDate, endDate, session: session || undefined })) ?? []
     },
-    refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
   })
 }
 
@@ -105,53 +96,23 @@ export function useModelStats(range: TrendRange, session?: string) {
       const { startDate, endDate } = resolveTrendRange(range)
       return (await usageModelStats({ startDate, endDate, session: session || undefined })) ?? []
     },
-    refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
   })
 }
 
-/** WS 事件桥 — 后端写新 usage 行时经 WS 桥推送 `usage:recorded`，这里立刻
- *  invalidate 全部 usage 查询，免等 30s 轮询。连不上（端口变更/未起服）就
- *  静默退化为 refetchInterval 轮询。 */
-export function useUsageEventBridge() {
+/** Event bridge — the backend announces each written usage row on the bus;
+ *  the shared socket invalidates every usage query. No polling. */
+export function useUsageEventBridge(): void {
   const queryClient = useQueryClient()
-  useEffect(() => {
-    let ws: WebSocket | null = null
-    let disposed = false
-    // The URL comes from the backend's own address — never a spelled-out host,
-    // which is wrong the moment the backend is pointed elsewhere.
-    void eventsSocketUrl()
-      .then((url) => {
-        if (disposed) return
-        try {
-          ws = new WebSocket(url)
-        } catch {
-          return /* WS unavailable — polling fallback */
-        }
-        ws.onmessage = (e) => {
-          try {
-            const msg = JSON.parse(e.data as string) as { event?: unknown; payload?: { type?: unknown } }
-            // The gateway envelopes bus events as { method:"event", payload:{ type } };
-            // accept both that and a bare { event } frame.
-            if (msg.event === 'usage:recorded' || msg.payload?.type === 'usage.recorded') {
-              void queryClient.invalidateQueries({ queryKey: usageKeys.all })
-            }
-          } catch {
-            /* malformed frame — ignore */
-          }
-        }
-        ws.onerror = () => {
-          /* polling fallback */
-        }
-      })
-      .catch(() => undefined)
-    return () => {
-      disposed = true
-      try {
-        ws?.close()
-      } catch {
-        /* noop */
-      }
-    }
-  }, [queryClient])
+  useEffect(
+    () => connectEvents(
+      (event) => {
+        if (event !== 'usage.recorded') return
+        void queryClient.invalidateQueries({ queryKey: usageKeys.all })
+      },
+      () => undefined,
+      undefined,
+      { sessionFilter: false },
+    ),
+    [queryClient],
+  )
 }

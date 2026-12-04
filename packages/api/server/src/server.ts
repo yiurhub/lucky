@@ -7,7 +7,6 @@ import { faviconPath } from '@lucky/assets'
 import { getApiPort } from '@lucky/settings/store.js'
 import { WEB_PORT } from '@lucky/contracts/app-config.js'
 import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap'
-import { listSessions } from '@lucky/session/sessions.js'
 import { openapiSpec } from './openapi.js'
 import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from './middleware/index.js'
 import logger from '@lucky/util-core/logger.js'
@@ -37,8 +36,6 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // list executes a second time in one process.
   if (!isCoreInitialised()) void initCoreServices()
   await initTTS()
-
-  const sessions = await listSessions()
 
   const port = getApiPort()
   const app = new Hono()
@@ -203,34 +200,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     if (!options.noOpen) void openDefaultBrowser(url)
   }
 
-  void prewarmHotCaches(sessions.map(s => s.id))
-
   // Keep the process alive until `shutdown` above releases it.
   await keepAlive
   process.exit(0)
-}
-
-export {
-  createSession,
-  getSession,
-  listSessions,
-  setActiveSession,
-  getActiveSession,
-} from '@lucky/session/sessions.js'
-
-async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
-  try {
-    const [{ computeSessionStats, loadFullMessages }, { listPersonas }, { list: listSkills }] = await Promise.all([
-      import('@lucky/session/sessions.js'),
-      import('@lucky/persona'),
-      import('@lucky/skill'),
-    ])
-    await Promise.all([Promise.resolve(listPersonas()), listSkills().catch(() => [])])
-    for (const id of sessionIds) {
-      await new Promise<void>(resolve => setImmediate(resolve))
-      await Promise.all([computeSessionStats(id).catch(() => null), loadFullMessages(id).catch(() => [])])
-    }
-  } catch (e) {
-    logger('serve').warn({ err: errorMessage(e) }, 'prewarm failed')
-  }
 }

@@ -669,18 +669,23 @@
 .personas-panel {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 28px;
 }
 .personas-current {
   position: relative;
   display: flex;
   align-items: stretch;
-  gap: 22px;
-  padding: 22px 24px;
-  background: var(--lucky-alias-bg-layer-1);
+  gap: 18px;
+  padding: 26px 28px;
+  background:
+    radial-gradient(460px 220px at 8% 42%, color-mix(in srgb, var(--lucky-alias-state-business-primary) 6%, transparent), transparent 68%),
+    var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 10px;
-  box-shadow: var(--lucky-shadow-lv1);
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 6%, transparent),
+    0 18px 40px -30px color-mix(in srgb, var(--lucky-static-neutral-1000) 32%, transparent);
+  overflow: hidden;
   animation: ui-section-in var(--lucky-transition-duration) var(--lucky-ease-in-out) both;
   animation-delay: 0ms;
 }
@@ -714,41 +719,42 @@
 .persona-hero {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 20px;
   min-width: 0;
 }
 .persona-hero-avatar {
-  width: 88px;
-  height: 88px;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--lucky-alias-label-secondary);
   font-family: var(--lucky-font-family);
-  font-size: 34px;
+  font-size: 38px;
   font-weight: 600;
   flex-shrink: 0;
   overflow: hidden;
   border: 1px solid var(--lucky-alias-border-l2);
   background: var(--lucky-alias-button-elevated-fill);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--lucky-alias-border-l1) 45%, transparent);
   letter-spacing: -0.02em;
 }
 .persona-hero-body { flex: 1; min-width: 0; }
 .persona-hero-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 4px;
 }
 .persona-hero-name {
   font-family: var(--lucky-font-family);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   color: var(--lucky-alias-label-primary);
   margin: 0;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.4px;
 }
 .persona-hero-id {
   font-family: var(--lucky-font-family-code);
@@ -756,62 +762,56 @@
   color: var(--lucky-alias-label-tertiary);
   letter-spacing: 0.02em;
 }
-.persona-hero-badge-dot {
+.persona-hero-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-success-primary) 30%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-success-primary) 9%, transparent);
+  color: var(--lucky-alias-state-success-primary);
+  font-family: var(--lucky-font-family-code);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+}
+.persona-hero-active-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--lucky-alias-state-success-primary);
-  margin-right: 5px;
-  display: inline-block;
+  background: currentColor;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-success-primary) 18%, transparent);
 }
 .persona-hero-character {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--lucky-alias-label-secondary);
-  line-height: 1.65;
-  margin: 0 0 8px;
-  max-width: 72ch;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.persona-hero-character.is-clamped {
+  line-height: 1.6;
+  margin: 2px 0 12px;
+  max-width: 64ch;
+  /* A prompt can run to thousands of characters; the hero is a summary, so it
+     holds a fixed three-line block and the edit modal carries the full text. */
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
-  white-space: normal;
+  -webkit-line-clamp: 3;
 }
-.persona-hero-character-toggle {
-  display: inline-flex;
-  align-items: center;
-  margin: 0 0 10px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--lucky-alias-state-business-primary);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.persona-hero-character-toggle:hover { text-decoration: underline; }
 .persona-hero-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 11.5px;
+  gap: 8px;
+  font-size: 11px;
   color: var(--lucky-alias-label-secondary);
 }
 .persona-hero-meta-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-.persona-hero-meta-item > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 3px 9px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lucky-alias-bg-module-platform) 60%, transparent);
 }
 .persona-hero-meta-item svg { color: var(--lucky-alias-label-tertiary); }
 .personas-library {
@@ -853,8 +853,8 @@
 }
 .persona-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 14px;
 }
 .personas-empty-wrap { padding: 16px 0; }
 .persona-card {
@@ -866,11 +866,11 @@
   /* Fixed height so a card with 2 traits and a card with none are the
      same size - the grid row used to stretch per-content, leaving a
      ragged "one big, one small" library. */
-  height: 168px;
-  padding: 14px 16px;
+  height: 176px;
+  padding: 16px 18px;
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 14px;
+  border-radius: 16px;
   cursor: pointer;
   text-align: left;
   font: inherit;

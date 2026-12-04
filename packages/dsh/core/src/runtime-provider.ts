@@ -8,6 +8,7 @@ import type {
   AgentRuntimeStartOptions,
   AgentTurnsService,
 } from '@lucky/agent-contract'
+import { createMessage } from '@deepseek-ai/dsh-llm'
 import * as loop from './loop.js'
 import {
   getDshContextSync,
@@ -22,6 +23,16 @@ import {
 const TURNS: AgentTurnsService = {
   invoke: (prompt, options) => loop.invoke(prompt, options),
   ensure: (sessionId, options) => loop.ensureDshAgent(sessionId, options),
+  async notify(sessionId, text) {
+    const parent = await loop.ensureDshAgent(sessionId, {})
+    parent?.inject(
+      createMessage({
+        role: 'user',
+        content: [{ type: 'text', text }],
+        source: { kind: 'user' },
+      }) as never,
+    )
+  },
   resolvePark: (sessionId, verdict) => loop.resolvePark(sessionId, verdict),
   isChatDriven: sessionId => loop.isChatDrivenSession(sessionId),
   dispose: (sessionId) => { loop.disposeDshTwin(sessionId) },

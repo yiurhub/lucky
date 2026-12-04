@@ -27,7 +27,6 @@ import type { IResponseMessage, FinishUsage, ThinkingData } from '@lucky/agent/w
 import { getDshContext, isDshHostReady } from './host.js'
 import { reasoningOfBlocks, textOfBlocks } from './read.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { isSelfPick, markSelfPick } from './selection-source.js'
 
 const log = logger('dsh-loop')
 
@@ -92,7 +91,7 @@ export function resetDshRuntimeState(): void {
  *  options must name the session's route — not the global default. */
 async function agentOptionsFor(sid: string): Promise<AgentOptions> {
   try {
-    const { getSession, splitModelId } = await import('@lucky/session/config.js')
+    const { getSession, splitModelId } = await import('./session-config.js')
     const s = await getSession(sid)
     if (s && s.config.model) {
       const { provider, model } = await splitModelId(s.config.model)
@@ -368,12 +367,13 @@ export async function ensureDshAgent(
       try {
         handle = await create()
       } catch (e) {
-        // The just-disposed twin's persistence state/preparation can release a
-        // beat after the awaited teardown (createCore's first gate re-reads
-        // them) — one short wait, one retry, then the caller's error path.
-        if (!/already exists in this backend/.test(errorMessage(e))) throw e
+        // The session's log can land a beat after resume's read (a session
+        // lucky just created through dsh's controller): create then answers
+        // "already exists". A second resume is the correct path — retrying
+        // create can never succeed while the store holds the id.
+        if (!/already exists/.test(errorMessage(e))) throw e
         await new Promise(resolve => setTimeout(resolve, 300))
-        handle = await create()
+        handle = await ctx.agents.resume({ resumeSessionId: SessionId(sid), agentOptions, setup })
       }
     }
     handles.set(sid, handle)
@@ -513,45 +513,6 @@ function platformOwnsTurn(ctx: Context, sid: string): boolean {
   return gateway?.turnTargetOf(sid) !== undefined
 }
 
-/** Apply a dsh-window model pick to the conversation lucky's windows are bound
- *  to. The bound session is lucky's active-session flag; a pick on that same
- *  session, or a pick lucky itself just wrote, is left alone. Fire-and-forget:
- *  the mirror is a convenience, never a reason to fail the event dispatch. */
-function mirrorSelectionToBound(ctx: Context, sid: string, data: Record<string, unknown>): void {
-  if (isSelfPick()) return
-  const provider = typeof data.provider === 'string' ? data.provider : ''
-  const model = typeof data.model === 'string' ? data.model : ''
-  if (provider === '' || model === '') return
-  const reasoningEffort = typeof data.reasoningEffort === 'string' ? data.reasoningEffort : undefined
-  void (async () => {
-    try {
-      const { getActiveSessionId } = await import('@lucky/session/active.js')
-      const bound = getActiveSessionId()
-      if (!bound || bound === sid) return
-      const controller = ctx.sessionController as {
-        selectModel(request: {
-          sessionId: string
-          provider: string
-          model: string
-          reasoningEffort?: string
-        }): Promise<unknown>
-      }
-      await markSelfPick(() => controller.selectModel({
-        sessionId: bound,
-        provider,
-        model,
-        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-      }))
-      log.info(
-        { from: sid, to: bound, provider, model, reasoningEffort },
-        'model selection mirrored to the bound session',
-      )
-    } catch (e) {
-      log.warn({ err: errorMessage(e), from: sid }, 'model selection mirror failed')
-    }
-  })()
-}
-
 /** Install the dsh session taps: the `session/event` → wire-frame transformer,
  *  plus the lifecycle relay below. A fiber effect of the tree it is handed, so
  *  a host reboot installs it again on the new one. */
@@ -589,14 +550,6 @@ export function installFirehose(ctx: Context): void {
         // same service. The console panel shows this session's preset, so it
         // re-reads on the bus event the settings relay already uses.
         dispatch(EVENTS.PERMISSION_MODE_CHANGED)
-        return
-      }
-      case 'model/selection': {
-        // dsh's picker is the product's model control: a pick made while the
-        // dsh window shows another conversation is applied to the session
-        // lucky's windows are bound to. A pick on that same session needs no
-        // mirror — its own event is what the console reads.
-        mirrorSelectionToBound(ctx, sid, d)
         return
       }
       case 'turn/start': {

@@ -78,6 +78,18 @@
     - id: lucky-mcp
       name: '@lucky/dsh-mcp'
 
+    # Session console seam: publishes the dsh session-log facade as the
+    # engine-neutral ctx.sessionConsole service the sessions page reads and
+    # writes. Owns no store of its own.
+    - id: lucky-sessions
+      name: '@lucky/dsh-sessions'
+
+    # Theme mirror: publishes dsh's ui-theme setting as the engine-neutral
+    # ctx.themeSync service. Lucky's durable preference and the window bus stay
+    # lucky's; the plugin only mirrors the value into dsh.
+    - id: lucky-theme
+      name: '@lucky/dsh-theme'
+
     # Provider seam: publishes dsh's llm-pi-ai settings profiles + credential
     # store + registered llm routes as the engine-neutral ctx.providers service
     # lucky's console reads and writes. Owns no store of its own.

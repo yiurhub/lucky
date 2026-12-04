@@ -24,7 +24,7 @@
 
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
-import luckyIcon from '@lucky/assets/favicon.ico'
+import appIcon from '@lucky/assets/favicon.ico'
 import { Icon } from '@lucky/ui-primitives'
 import { useDragWindow } from '@lucky/ui-primitives'
 
@@ -338,7 +338,7 @@ export function ApprovalWindow(): React.JSX.Element {
     <div ref={shellRef} className={`approval-root${open ? ' is-open' : ''}`}>
       <WindowShell
         title="审批"
-        icon={<img src={luckyIcon} alt="Lucky" />}
+        icon={<img src={appIcon} alt="Lucky" />}
         aside={req ? '等待决策' : '空闲'}
         onClose={() => { decide('deny') }}
         bodyClassName="approval-body"

@@ -7,7 +7,25 @@
     <script src="/anti-fouc-critical.js"></script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- Pre-bundle boot state: the agents window's own loading layout —
+           titlebar + icon/title/description — so the console never paints a
+           bare white canvas. React's first render replaces it. -->
+      <div id="lucky-boot" role="status" aria-live="polite">
+        <div class="ui-titlebar ui-titlebar--standard">
+          <span class="ui-titlebar-icon" aria-hidden="true"><img src="/favicon.ico" alt="" draggable="false" /></span>
+          <span class="ui-titlebar-dot" aria-hidden="true"></span>
+          <div class="ui-titlebar-title">控制台</div>
+        </div>
+        <div class="lucky-boot-body">
+          <div class="agents-shell-placeholder">
+            <img src="/favicon.ico" alt="Lucky" width="48" height="48" style="border-radius:10px;margin-bottom:12px" draggable="false" />
+            <h1>Lucky Console</h1>
+            <p>正在启动控制台…</p>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

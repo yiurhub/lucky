@@ -14,7 +14,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { Titlebar } from '@lucky/ui-primitives'
-import luckyIcon from '@lucky/assets/favicon.ico'
+import appIcon from '@lucky/assets/favicon.ico'
 import { DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
@@ -58,7 +58,7 @@ export function AgentsShell(): React.JSX.Element {
           <Titlebar
             variant="standard"
             title="Lucky Agents"
-            icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
+            icon={<img src={appIcon} alt="Lucky" draggable={false} />}
           />
         )}
       </div>
@@ -66,7 +66,7 @@ export function AgentsShell(): React.JSX.Element {
         {host ? null : (
           <div className="agents-shell-placeholder">
             <img
-              src={luckyIcon}
+              src={appIcon}
               alt="Lucky"
               width={48}
               height={48}

@@ -72,7 +72,7 @@ The phases are registered up-front, before any of them is fired, so a consumer t
 
 ### The dsh boot hook
 
-`setup()` does not inline the post-boot wiring. `startAgentRuntime({ bootHook: bootAgentRuntime })` boots the configured engine (dsh by default), so the supervisor re-runs the same wiring after a restart: the default `main` session, the provider-store bridge, the retired effort-domain migration, the `luckyAgentBridge` the gateway plugin resolves per platform message (published by `@lucky/dsh-core/gateway-bridge.js`), and the external MCP tool load. The hook ends with the MCP load because it populates `ctx.tools`, which the first turn binds.
+`setup()` does not inline the post-boot wiring. `startAgentRuntime({ bootHook: bootAgentRuntime })` boots the configured engine (dsh by default), so the supervisor re-runs the same wiring after a restart: the default `main` session, the provider-store bridge, the retired effort-domain migration, the `agentBridge` the gateway plugin resolves per platform message (published by `@lucky/dsh-core/gateway-bridge.js`), and the external MCP tool load. The hook ends with the MCP load because it populates `ctx.tools`, which the first turn binds.
 
 ### The cache's invalidation signal
 

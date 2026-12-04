@@ -4,7 +4,10 @@
    card's so a placeholder row reserves the same footprint and the list
    does not reflow when it lands. */
 .session-card-sk {
-  height: 103px;
+  /* The real card's tallest cell is the foot column (56px ring + 6 gap +
+     10 time) over 12px padding and a 1px border — 98px. The placeholder
+     must match it exactly or the loading list and the loaded list disagree. */
+  height: 98px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;

@@ -1,6 +1,6 @@
 // Sessions API — history transcript, token stats, session list, and
 // per-message delete. All thin REST wrappers over /api/v1/sessions.
-import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
+import type { AgentModelReasoning } from '@lucky/agent-contract'
 import type { MessageCursorPage } from '@lucky/contracts/types.js'
 import type {
   SessionAttachment,
@@ -190,7 +190,13 @@ export interface SessionRecord {
   active?: boolean
   /** The bound model's dsh effort vocabulary — the console's effort control's
    *  stops. Served with the record so reading them costs no transcript fold. */
-  reasoning?: LlmModelReasoningInfo | null
+  reasoning?: AgentModelReasoning | null
+}
+
+/** The backend's active-session flag — the conversation every window follows. */
+export async function getActiveSessionId(): Promise<string> {
+  const body = await restGet<{ id?: unknown }>('/api/v1/sessions/active')
+  return typeof body?.id === 'string' ? body.id : ''
 }
 
 export function getSession(id: string): Promise<SessionRecord | null> {

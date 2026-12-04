@@ -79,57 +79,50 @@ export function GatewayPanel(): React.JSX.Element {
     }
   }
 
-  // Boot-scoped plugin memory — a short poll keeps connections/metrics/logs
-  // honest without a push bridge (no gateway events on the WS bus).
+  // Every read below is push-driven: the gateway engine announces each burst
+  // of activity (a log line or a config write) on the bus, so an unbound chat's
+  // first message — which creates and binds a session server-side — reaches
+  // this panel without a poll and without the operator leaving the page.
   const { data: status } = useQuery({
     queryKey: ['gateway', 'status'],
     queryFn: gatewayStatus,
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
   const { data: logs } = useQuery({
     queryKey: ['gateway', 'logs'],
     queryFn: gatewayLogs,
-    // /status (always polling) carries the same ring's tail — only hit
-    // /logs while the log tab is actually open.
+    // Only hit /logs while the log tab is actually open.
     enabled: tab === 'logs',
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
-  // Both of these change WITHOUT this window doing anything: an inbound
-  // platform message makes the server create a session and bind the instance to
-  // it, and an agent turn writes the session's first message. The event bus
-  // below is the fast path, but it only carries list changes — the binding is
-  // written by the plugin, and a gateway instance whose first message just
-  // landed showed "未指定" for a full minute without a poll to catch up. So
-  // they poll on the same cadence as `/status`, which is already polling.
   const { data: config, error: configError } = useQuery({
     queryKey: ['gateway', 'config'],
     queryFn: gatewayConfig,
-    staleTime: 15_000,
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
   // Instance session pickers read the same session list the agents panel does.
   const { data: sessions } = useQuery({
     queryKey: ['gateway', 'sessions'],
     queryFn: () => listSessions({ stats: false }),
-    staleTime: 15_000,
-    refetchInterval: 15_000,
-    refetchIntervalInBackground: false,
   })
-  // A session created or deleted anywhere (this window, the sessions panel, an
-  // agent turn) re-reads both: the picker's rows, and the config — the server
-  // drops a binding whose session is gone, so an instance that pointed at it
-  // comes back unbound here without the operator touching anything.
+  // `sessionFilter: false`: a gateway instance's session is rarely the window's
+  // active one, and the server filter would drop exactly the event that says
+  // its list moved.
   useEffect(
     () =>
       connectEvents(
         (event) => {
+          if (event === 'gateway.changed') {
+            for (const key of ['status', 'config', 'logs', 'sessions']) {
+              void queryClient.invalidateQueries({ queryKey: ['gateway', key] })
+            }
+            return
+          }
+          // A session created or deleted anywhere re-reads the picker rows and
+          // the config (the server drops a binding whose session is gone).
           if (event !== 'session.added' && event !== 'session.removed') return
           for (const key of ['sessions', 'config']) void queryClient.invalidateQueries({ queryKey: ['gateway', key] })
         },
         () => {},
+        undefined,
+        { sessionFilter: false },
       ),
     [queryClient],
   )

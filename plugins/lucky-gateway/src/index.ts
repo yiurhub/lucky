@@ -4,7 +4,7 @@
  * The engine — platform adapters, inbound dispatch, delivery, session reset,
  * voice modes and the credential/activity reads it needs — lives in that
  * package. This plugin binds it to dsh: turns ride the backend's
- * `luckyAgentBridge` (the same seam the chat route uses), the idle-reset clock
+ * `agentBridge` (the same seam the chat route uses), the idle-reset clock
  * reads `ctx.sessionQuery`, credentials go through `ctx.credentials`, and
  * `parks.ts` installs the approval / user-question relay on dsh's own
  * waterfalls. It publishes the engine as the `gateway` ctx service the backend
@@ -19,6 +19,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import z from '@deepseek-ai/schemastery'
+import { bus, EVENTS } from '@lucky/events'
 import type { AgentContext, AgentGatewayService, AgentGatewayVoiceMode } from '@lucky/agent-contract'
 import {
   createGateway,
@@ -38,6 +39,11 @@ const log = gatewayLogger('gateway')
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-gateway'
+
+/** The dsh services the gateway bridge reads off this tree. `agentBridge`'s
+ *  session creation calls the controller and the workspace registry, and the
+ *  mention rewrite reads the live agent — property access needs the inject. */
+export const inject = ['agents', 'sessionController', 'workspaceRegistry'] as const
 
 /** Plugin configuration schema (no options — ~/.lucky/gateway.json drives it). */
 export const Config = z.object({})
@@ -173,7 +179,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // engine-neutral boot hook; publish it before the gateway can dispatch.
     provideGatewayBridge(ctx)
     const bridge = (): LuckyAgentBridge => {
-      const found = ctx.get('luckyAgentBridge') as LuckyAgentBridge | undefined
+      const found = ctx.get('agentBridge') as LuckyAgentBridge | undefined
       if (!found) throw new Error('agent bridge unavailable — lucky backend not ready')
       return found
     }
@@ -209,7 +215,19 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         await setStoredCredential(ctx as unknown as AgentContext, ref, value)
       },
     }
-    new GatewayService(ctx, createGateway(host))
+    // The console is event-driven: one coalesced bus event per burst of engine
+    // activity (a log line or a config write — an unbound chat's first message
+    // creates and binds its session through both). No panel polling.
+    let scheduled = false
+    const announce = (): void => {
+      if (scheduled) return
+      scheduled = true
+      setTimeout(() => {
+        scheduled = false
+        bus.emit(EVENTS.GATEWAY_CHANGED)
+      }, 50)
+    }
+    new GatewayService(ctx, createGateway(host, announce))
     // Park relay: dsh's approval and user-question waterfalls reach the chat
     // the bound session talks to (parks.ts) — a chat platform has no card.
     installParkRelay(ctx)

@@ -577,30 +577,6 @@
   color: var(--lucky-alias-label-secondary);
   font-size: 12px;
 }
-.memory-retry {
-  margin-left: auto;
-  padding: 4px 10px;
-  border: 1px solid var(--lucky-alias-border-l2);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--lucky-alias-label-primary);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.memory-retry:hover { background: var(--lucky-alias-interactive-bg-hover); }
-.memory-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  min-height: 260px;
-  gap: 7px;
-  text-align: center;
-}
-.memory-empty-title { margin: 0; font-size: 15px; font-weight: 600; }
-.memory-empty-sub { margin: 0; max-width: 360px; color: var(--lucky-alias-label-tertiary); font-size: 12px; line-height: 1.6; }
 .memory-rail-skeleton { height: 44px; border-radius: 8px; margin-top: 6px; }
 
 @media (max-width: 1080px) {

@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig, getDefaultCwd } from '@lucky/settings/store.js'
-import { resolveSessionCwd } from '@lucky/session/config.js'
+import { resolveSessionCwd } from '@lucky/session/cwd.js'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 

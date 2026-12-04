@@ -10,6 +10,7 @@ import { readFile, writeFile, mkdir, access } from 'fs/promises'
 import { join } from 'path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig, type VoiceMode } from './types.js'
+import { notifyGatewayActivity } from './logger.js'
 
 // Lucky home — same fixed constant the backend uses (~/.lucky).
 const LUCKY_DIR = getLuckyDir()
@@ -140,6 +141,7 @@ export async function loadGatewayConfig(): Promise<GatewayConfig> {
 export async function writeGatewayConfigDocument(doc: Record<string, unknown>): Promise<void> {
   await mkdir(LUCKY_DIR, { recursive: true })
   await writeFile(GATEWAY_CONFIG_FILE, JSON.stringify(doc, null, 2))
+  notifyGatewayActivity()
 }
 
 /** Raw on-disk document, or null when absent/unreadable. The migration path

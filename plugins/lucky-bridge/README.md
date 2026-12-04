@@ -40,7 +40,7 @@ Use it whenever a click in lucky's own session list should land on that conversa
 
 ### The two sides
 
-**Browser side.** `client.js` registers through dsh's own client loader (`window.__ModuleLoader__.load`, id equal to the package name) and sets `window.__luckyOpenSession = (sessionId) => ctx.uiWorkspace.openSession(sessionId)` while its fiber lives. Nothing else — no timers, no fetches.
+**Browser side.** `client.js` registers through dsh's own client loader (`window.__ModuleLoader__.load`, id equal to the package name) and sets `window.__OPEN_SESSION__ = (sessionId) => ctx.uiWorkspace.openSession(sessionId)` while its fiber lives. Nothing else — no timers, no fetches.
 
 **Shell side.** The console click calls `openSessionInDsh(id)` (`@lucky/client-runtime/apis/sessions`): with a shell present it is one bridge invoke (`shell.dsh.openSession`), and main opens-or-focuses the agents window, then executes the page global in the dsh view — retrying briefly, because the global arrives with the page's boot and a first-open click races it. Without a shell (a browser tab) the click opens the dsh UI's own URL, whose restore logic decides what shows.
 
@@ -74,7 +74,7 @@ This section explains why the bridge is shaped this way; the observable behavior
 
 ### The call path
 
-Console click → `openSessionInDsh` → `shell.dsh.openSession` (bridge IPC) → main `dsh:open-session` handler → `openWindow('agents')` → `executeJavaScript` on the dsh view → `window.__luckyOpenSession(id)` → `ctx.uiWorkspace.openSession(id)`. The retry loop lives in main (`apps/desktop/src/agents-dsh.ts`): up to 30 s at 500 ms per attempt, re-reading the view each time so a dsh reboot mid-wait is survived.
+Console click → `openSessionInDsh` → `shell.dsh.openSession` (bridge IPC) → main `dsh:open-session` handler → `openWindow('agents')` → `executeJavaScript` on the dsh view → `window.__OPEN_SESSION__(id)` → `ctx.uiWorkspace.openSession(id)`. The retry loop lives in main (`apps/desktop/src/agents-dsh.ts`): up to 30 s at 500 ms per attempt, re-reading the view each time so a dsh reboot mid-wait is survived.
 
 </details>
 

@@ -62,11 +62,52 @@ export function takeSpeechInterrupted(): boolean {
   return at !== null && Date.now() - at < INTERRUPT_TTL_MS
 }
 
+/** What the pet paints while the voice is the clock: the raw character offset
+ *  in the streamed reply the voice has reached. The bubble renders the markdown
+ *  prefix up to it, so formatting and newlines stay intact. */
+export interface TtsSpeechState {
+  /** Raw offset the voice has reached (markdown prefix to paint). */
+  revealTo: number
+  /** Raw range of the segment sounding now — the only text that animates. */
+  currentStart: number | null
+  currentEnd: number | null
+}
+
 interface Segment {
   text: string
+  /** Raw stream range of the segment; rawEnd is the reveal frontier once it
+   *  starts sounding. */
+  rawStart: number
+  rawEnd: number
   /** The knobs this segment is spoken with — captured when it was queued, so
    *  a slider moved mid-reply doesn't retroactively change the audio. */
   opts: TtsOptions
+  /** Nothing speakable after cleaning (a table rule, code fence, emoji): the
+   *  queue advances the reveal without a synthesis call, so no API error and
+   *  no error toast. */
+  skip?: boolean
+}
+
+/** Speech form of one prose segment: markdown structure and other unspeakable
+ *  noise removed. Returns '' when nothing speakable remains. */
+function cleanSpeech(text: string): string {
+  const s = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '')
+    .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[*_~]{1,3}/g, '')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[\p{Extended_Pictographic}️]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return /[\p{L}\p{N}]/u.test(s) ? s : ''
 }
 
 /** One segment's playback: a single gain node every producer of the segment
@@ -151,6 +192,16 @@ class TTSQueue {
    *  avoids two drain loops racing on the same pending queue. */
   private draining = false
   private lip: LipSyncHandle | null = null
+  /** Resolvers waiting for the queue to run dry (the speech-synced bubble
+   *  hold). One drain pass resolves them all. */
+  private idleWaiters: Array<() => void> = []
+  /** Characters pushed into the queue (the streamed reply's offset base) and
+   *  the raw frontier the last started segment ends at. */
+  private rawTotal = 0
+  private revealTo = 0
+  private currentStart: number | null = null
+  private currentEnd: number | null = null
+  private speechListeners = new Set<(state: TtsSpeechState | null) => void>()
   /** Resolver for the in-flight playSegment's await. reset() calls this
    *  to unblock the drain loop when stopping the current source —
    *  replacing source.onended would wedge the drain loop, which is
@@ -175,6 +226,12 @@ class TTSQueue {
     this.voice = null
     this.pending = []
     this.tail = ''
+    // A new turn ends the previous reply's speech hold now, not on the old
+    // drain loop's unwind (which may still be awaiting a synthesis fetch).
+    const waiters = this.idleWaiters
+    this.idleWaiters = []
+    for (const resolve of waiters) resolve()
+    this.clearSpeech()
     this.lip?.setMouthOpen(0)
     try {
       await getCtx().resume()
@@ -227,14 +284,17 @@ class TTSQueue {
    *  still plays. */
   pushText(chunk: string, opts: TtsOptions): void {
     if (!chunk) return
+    this.rawTotal += chunk.length
     this.tail += chunk
+    const tailStart = this.rawTotal - this.tail.length
     const segs = sliceSentences(this.tail, getChatSnapshot().ttsMinSegmentChars)
     if (segs.complete.length > 0) {
-      this.enqueue(segs.complete, opts)
+      this.enqueue(segs.complete, opts, tailStart, this.rawTotal - segs.remainder.length)
       this.tail = segs.remainder
     }
     if (this.tail.length >= MAX_TAIL_CHARS) {
-      this.enqueue([this.tail.trim()], opts)
+      const splitStart = this.rawTotal - this.tail.length
+      this.enqueue([this.tail.trim()], opts, splitStart, this.rawTotal)
       this.tail = ''
     }
     void this.drain()
@@ -243,8 +303,9 @@ class TTSQueue {
   /** Flush the tail as a final segment. Call when the AI stream ends. */
   flush(opts: TtsOptions): void {
     const text = this.tail.trim()
+    const tailStart = this.rawTotal - this.tail.length
     this.tail = ''
-    if (text) this.pending.push({ text, opts })
+    if (text) this.enqueue([text], opts, tailStart, this.rawTotal)
     void this.drain()
   }
 
@@ -254,9 +315,68 @@ class TTSQueue {
     this.lip = handle
   }
 
-  private enqueue(texts: string[], opts: TtsOptions): void {
+  /** Observe what the voice has reached. Fires on every segment boundary and
+   *  clears when the queue runs dry or a new turn resets it. */
+  onSpeaking(listener: (state: TtsSpeechState | null) => void): () => void {
+    this.speechListeners.add(listener)
+    listener(this.speechState())
+    return () => { this.speechListeners.delete(listener) }
+  }
+
+  private speechState(): TtsSpeechState | null {
+    return this.revealTo > 0
+      ? { revealTo: this.revealTo, currentStart: this.currentStart, currentEnd: this.currentEnd }
+      : null
+  }
+
+  private publishSpeech(): void {
+    const state = this.speechState()
+    for (const listener of this.speechListeners) listener(state)
+  }
+
+  private clearSpeech(): void {
+    this.rawTotal = 0
+    this.revealTo = 0
+    this.currentStart = null
+    this.currentEnd = null
+    this.publishSpeech()
+  }
+
+  /** Raw stream offset pushed so far — the base a new bubble's reveal slices
+   *  from (the queue spans the whole turn, a bubble only part of it). */
+  get rawOffset(): number {
+    return this.rawTotal
+  }
+
+  /** The turn is over and its speech has played out: drop the synced view so
+   *  the bubble can paint the full formatted reply before it clears. */
+  endSpeech(): void {
+    this.clearSpeech()
+  }
+
+  /** Whether audio is queued, playing, or still sitting in the unflushed tail. */
+  get busy(): boolean {
+    return this.draining || this.pending.length > 0 || this.tail.trim() !== ''
+  }
+
+  /** Resolve once everything queued has played out — or a reset() stopped it
+   *  (a new user turn ends the previous reply's hold too). */
+  whenIdle(): Promise<void> {
+    if (!this.busy) return Promise.resolve()
+    return new Promise<void>((resolve) => { this.idleWaiters.push(resolve) })
+  }
+
+  private notifyIdle(): void {
+    if (this.busy) return
+    const waiters = this.idleWaiters
+    this.idleWaiters = []
+    for (const resolve of waiters) resolve()
+  }
+
+  private enqueue(texts: string[], opts: TtsOptions, rawStart: number, rawEnd: number): void {
     for (const t of texts) {
-      if (t.trim()) this.pending.push({ text: t.trim(), opts })
+      const text = cleanSpeech(t)
+      this.pending.push({ text, rawStart, rawEnd, opts, skip: text === '' })
     }
   }
 
@@ -267,6 +387,11 @@ class TTSQueue {
       while (this.pending.length > 0) {
         const seg = this.pending.shift()
         if (seg === undefined) break
+        if (seg.skip) {
+          this.revealTo = Math.max(this.revealTo, seg.rawEnd)
+          this.publishSpeech()
+          continue
+        }
         const myGen = this.generation
         let sound: SegmentAudio
         try {
@@ -286,13 +411,24 @@ class TTSQueue {
         // forever, and every future pushText would early-return. That's
         // the bug that makes rapid back-to-back chats go silent.
         try {
+          // The voice reaches this segment: advance the reveal frontier before
+          // playback so the bubble paints the markdown prefix being spoken.
+          this.revealTo = Math.max(this.revealTo, seg.rawEnd)
+          this.currentStart = seg.rawStart
+          this.currentEnd = seg.rawEnd
+          this.publishSpeech()
           await this.playSegment(sound, myGen)
         } catch (e) {
           log.warn({ err: e }, 'playSegment failed')
+        } finally {
+          this.currentStart = null
+          this.currentEnd = null
+          this.publishSpeech()
         }
       }
     } finally {
       this.draining = false
+      this.notifyIdle()
     }
   }
 

@@ -51,7 +51,7 @@ export async function migrateEffortDomain(): Promise<void> {
     if (!facility) return
     const domain = await facility.open(effortDomainSpec)
     try {
-      const { getSession, setSessionEffort } = await import('./config.js')
+      const { getSession, setSessionEffort } = await import('@lucky/dsh-core/session-config.js')
       for (const [sid, row] of domain.table('sessions').entries()) {
         // A session the store no longer knows, or a legacy level the bound
         // model does not support (the old vocabulary was lucky-invented), is

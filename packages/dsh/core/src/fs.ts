@@ -157,7 +157,7 @@ function actorFor(sid: string): { agent: { session: unknown } } | undefined {
   // configured workspace is the fallback).
   let local = localOwners.get(sid)
   if (!local) {
-    local = { luckySessionId: sid, events: [] as unknown[], header: {} }
+    local = { sessionId: sid, events: [] as unknown[], header: {} }
     localOwners.set(sid, local)
   }
   return { agent: { session: local } }

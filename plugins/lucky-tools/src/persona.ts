@@ -33,7 +33,7 @@ export interface ResolvedConfig extends Record<string, unknown> {}
  */
 export function apply(ctx: Context, _config?: ResolvedConfig): void {
   mountToolSet(ctx, {
-    service: 'luckyToolPersona',
+    service: 'personaTools',
     tools: [editPersonaTool],
     label: 'lucky-tools.persona',
     source: 'builtin',

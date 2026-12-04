@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { attachSessionFrames, invoke, initAgent, isAgentInitialized } from '@lucky/agent/index.js'
 import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers'
-import { setSessionCwd } from '@lucky/session/sessions.js'
+import { sessionConsole } from '../../session-console.js'
 import { ChatRequestSchema } from '../../schemas.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -68,7 +68,7 @@ app.post('/', async (c) => {
       }
 
       try {
-        if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {})
+        if (body.cwd) await (await sessionConsole()).setCwd(body.sessionId, body.cwd).catch(() => {})
         const gen = await invoke(body.continue ? '' : body.resume ? '' : body.message, {
           sessionId: body.sessionId,
           streaming: true,
@@ -110,7 +110,7 @@ app.post('/', async (c) => {
     // timeout-shaped error message.
     const controller = new AbortController()
     const timer = setTimeout(() => { controller.abort() }, 110_000)
-    if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {})
+    if (body.cwd) await (await sessionConsole()).setCwd(body.sessionId, body.cwd).catch(() => {})
     const response = (await invoke(body.continue ? '' : body.resume ? '' : body.message, {
       sessionId: body.sessionId,
       streaming: false,

@@ -79,8 +79,8 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 | [`src/index.ts`](src/index.ts) | 插件本体：`name`/`inject`/`Config`、`toolCatalog` 服务、`TOOL_PLUGINS` 列表、受隔离的 `mount`、`apply` |
 | [`src/dsh.ts`](src/dsh.ts) | 投影：`mountToolSet`、`ToolSet`、`toDefinition` 与卡片提示 |
 | [`src/tool-store.ts`](src/tool-store.ts) | `enabledTools()` —— 每个工具集都会应用的 `~/.lucky/tools.json` 读取 |
-| [`src/persona.ts`](src/persona.ts) | `edit_persona` 子插件 —— 源 `builtin`，服务 `luckyToolPersona` |
-| [`src/live2d.ts`](src/live2d.ts) | Live2D 舞台工具子插件 —— 源 `live2d`，服务 `luckyLive2dTools` 下的 `LIVE2D_TOOLS` |
+| [`src/persona.ts`](src/persona.ts) | `edit_persona` 子插件 —— 源 `builtin`，服务 `personaTools` |
+| [`src/live2d.ts`](src/live2d.ts) | Live2D 舞台工具子插件 —— 源 `live2d`，服务 `live2dTools` 下的 `LIVE2D_TOOLS` |
 
 ### 子插件注册了什么
 
@@ -90,8 +90,8 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 ### 两个子插件
 
-- **`persona.ts`**（`luckyToolPersona`）注册 `edit_persona`，声明在 [`@lucky/persona`](../../packages/persona/persona/src/edit-persona.tool.ts)。七个可选字段 —— `name`、`character`、`traits`（字符串数组）、`voice`（`## Voice` 块，是散文而不是引擎音色 id）、`ttsEngine`、`ttsVoice`、`emotionVector`（字符串数组）—— 并用一条 refine 要求至少填一个，然后合并到磁盘上已有的角色卡之上。`id` 永不可写，`live2d_model` / `live2d_config` 原样带过，因此一次调用既不能把文件挪走，也扰动不了舞台配置。实体会从 `config?.configurable?.sessionId` 解析会话（回退到 lucky 的默认会话），再解析绑定到该会话的角色卡；成功时写入合并后的角色卡并返回 `Persona "<id>" updated. Changed: <字段列表>.` 写入路径归服务所有 —— 本插件从不碰任何角色文件。
-- **`live2d.ts`**（`luckyLive2dTools`）注册来自 `LIVE2D_TOOLS` 的四个舞台工具（[`@lucky/live2d`](../../packages/live2d/live2d/src/tools.ts)）。它们正是“子插件”这个形状存在的原因：声明住在一个渲染器也会 import 的包里，宿主侧实体报告“由客户端执行”，真正执行的是宠物渲染器。
+- **`persona.ts`**（`personaTools`）注册 `edit_persona`，声明在 [`@lucky/persona`](../../packages/persona/persona/src/edit-persona.tool.ts)。七个可选字段 —— `name`、`character`、`traits`（字符串数组）、`voice`（`## Voice` 块，是散文而不是引擎音色 id）、`ttsEngine`、`ttsVoice`、`emotionVector`（字符串数组）—— 并用一条 refine 要求至少填一个，然后合并到磁盘上已有的角色卡之上。`id` 永不可写，`live2d_model` / `live2d_config` 原样带过，因此一次调用既不能把文件挪走，也扰动不了舞台配置。实体会从 `config?.configurable?.sessionId` 解析会话（回退到 lucky 的默认会话），再解析绑定到该会话的角色卡；成功时写入合并后的角色卡并返回 `Persona "<id>" updated. Changed: <字段列表>.` 写入路径归服务所有 —— 本插件从不碰任何角色文件。
+- **`live2d.ts`**（`live2dTools`）注册来自 `LIVE2D_TOOLS` 的四个舞台工具（[`@lucky/live2d`](../../packages/live2d/live2d/src/tools.ts)）。它们正是“子插件”这个形状存在的原因：声明住在一个渲染器也会 import 的包里，宿主侧实体报告“由客户端执行”，真正执行的是宠物渲染器。
 
 </details>
 

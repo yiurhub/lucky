@@ -1,565 +1,191 @@
 /** The web application's own vite build (pet, console, agents, ask, approval,
-
-
  *  bubbles, flyout). It is a browser app with its own chunking needs, so it is
-
-
  *  configured and built on its own — the desktop shell (main + preloads) builds
-
-
  *  separately with `tsc` + `tsdown`, the way dsh's two trees do. */
 
-
-
-
-
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-
-
 import { join, resolve } from 'node:path'
-
-
 import { defineConfig, type Plugin } from 'vite'
-
-
 import react from '@vitejs/plugin-react'
-
-
-import { luckyTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
-
-
+import { tokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
 import { WEB_PORT } from '@lucky/contracts/app-config.js'
 
-
-
-
-
 /** dsh ships its design tokens as strings build-inlined into the theme
-
-
  *  package's client bundle, not as stylesheets (`@lucky/ui-theme/dsh-tokens`).
-
-
  *  Lucky's windows are plain HTML, so the sheets are prepended to the file that
-
-
  *  maps them onto Lucky's token names — dsh's own bundler does the same job at
-
-
  *  build time for the dsh web shell. */
-
-
 function dshTokenSheetPlugin(): Plugin {
-
-
   return {
-
-
     name: 'lucky:dsh-token-sheets',
-
-
     enforce: 'pre',
-
-
     transform(code, id) {
-
-
       if (!id.replace(/\\/gu, '/').endsWith('/ui-theme/src/dsh-theme.css')) return null
-
-
-      const { css, files } = luckyTokenSheets()
-
-
+      const { css, files } = tokenSheets()
       for (const file of files) this.addWatchFile(file)
-
-
       return { code: `${css}\n${code}`, map: null }
-
-
     },
-
-
   }
-
-
 }
 
-
-
-
-
 /** The built-in browser plugins are the workspace client packages that declare
-
-
  *  `lucky.client`. This reads the package manifests (dsh's client-modules
-
-
  *  scanner does the same at runtime) and emits one import per package; the
-
-
  *  app never keeps a hand-written plugin roster. */
-
-
-function luckyClientPlugins(): Plugin {
-
-
+function clientPlugins(): Plugin {
   const virtualId = 'virtual:lucky-client-plugins'
-
-
   const resolved = `\0${virtualId}`
-
-
   const repo = resolve(import.meta.dirname, '../..')
-
-
   return {
-
-
     name: 'lucky:client-plugins',
-
-
     resolveId(id) {
-
-
       return id === virtualId ? resolved : null
-
-
     },
-
-
     load(id) {
-
-
       if (id !== resolved) return null
-
-
       const root = join(repo, 'packages/client')
-
-
       const entries: string[] = []
-
-
       const info: string[] = []
-
-
       for (const entry of readdirSync(root, { withFileTypes: true })) {
-
-
         if (!entry.isDirectory()) continue
-
-
         const manifestPath = join(root, entry.name, 'package.json')
-
-
         if (!existsSync(manifestPath)) continue
-
-
         this.addWatchFile(manifestPath)
-
-
         const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
-
-
           name?: unknown
-
-
           version?: unknown
-
-
           description?: unknown
-
-
           lucky?: { client?: { platform?: unknown; windows?: unknown } }
-
-
         }
-
-
         if (typeof manifest.name !== 'string' || manifest.lucky?.client?.platform !== 'web') continue
-
-
         const windows = Array.isArray(manifest.lucky?.client?.windows)
           ? manifest.lucky.client.windows.filter((w): w is string => typeof w === 'string')
           : ['*']
         entries.push(`  { id: ${JSON.stringify(manifest.name)}, windows: ${JSON.stringify(windows)}, load: () => import('${manifest.name}/client') }`)
-
-
         const version = typeof manifest.version === 'string' ? `, version: ${JSON.stringify(manifest.version)}` : ''
-
-
         const description = typeof manifest.description === 'string'
-
-
           ? `, description: ${JSON.stringify(manifest.description)}`
-
-
           : ''
-
-
         info.push(`  { id: ${JSON.stringify(manifest.name)}${version}${description} }`)
-
-
       }
-
-
       return `export const BUILTIN_PLUGINS = [\n${entries.sort().join(',\n')}\n]\n`
-
-
         + `export const BUILTIN_PLUGIN_INFO = [\n${info.sort().join(',\n')}\n]\n`
-
-
     },
-
-
   }
-
-
 }
 
-
-
-
-
 export default defineConfig(({ mode }) => ({
-
-
   root: import.meta.dirname,
-
-
   base: './',
-
-
   appType: 'mpa',
-
-
   // Pinned port: the renderer's origin IS the storage origin. localStorage
-
-
   // holds the window's own prefs (nav layout, theme mirror), so a dev-server
-
-
   // port that drifts to 5174 because a stale instance still holds 5173 is a
-
-
   // different origin with an empty store — the prefs silently read as
-
-
   // defaults. `strictPort` turns that into a loud failure instead.
-
-
   server: { port: WEB_PORT, strictPort: true },
-
-
-  plugins: [dshTokenSheetPlugin(), luckyClientPlugins(), react()],
-
-
+  plugins: [dshTokenSheetPlugin(), clientPlugins(), react()],
   // css-modules export both dashed and camel keys — settings panel
-
-
   // class lists map by their original dashed names (see ui/settings/scoped.ts).
-
-
   css: {
-
-
     modules: { localsConvention: 'camelCase' },
-
-
   },
-
-
   define: {
-
-
     'process.env.NODE_ENV': JSON.stringify(mode),
-
-
     'process.env.LUCKY_MULTI_INSTANCE': JSON.stringify(process.env.LUCKY_MULTI_INSTANCE ?? ''),
-
-
     // NodePlatformServices fallback path — inert defaults so the no-bridge
-
-
     // branch never ReferenceErrors in the browser.
-
-
     'process.env.DATA_DIR': JSON.stringify(process.env.DATA_DIR ?? ''),
-
-
     'process.env.LOGS_DIR': JSON.stringify(process.env.LOGS_DIR ?? ''),
-
-
     'process.env.IS_PACKAGED': JSON.stringify(process.env.IS_PACKAGED ?? ''),
-
-
   },
-
-
   resolve: {
-
-
     alias: {
-
-
       '@web': resolve(import.meta.dirname, 'src'),
-
-
     },
-
-
     // Single physical copy. react/react-dom so each entry shares one copy;
-
-
     // @codemirror/* so a custom HighlightStyle registers on the facet the
-
-
     // editor actually reads.
-
-
     dedupe: ['react', 'react-dom', '@codemirror/state', '@codemirror/view', '@codemirror/language'],
-
-
   },
-
-
   build: {
-
-
     // Beside the app's own sources; the backend serves this tree as the web
-
-
     // document and the desktop shell serves the same tree over `lucky-app://`.
-
-
     outDir: resolve(import.meta.dirname, 'dist'),
-
-
     emptyOutDir: true,
-
-
     target: 'es2022',
-
-
     // modulePreload off: the shared index.html entry otherwise modulepreloads
-
-
     // EVERY chunk reachable through its dynamic imports — including
-
-
     // vendor-editor (2.6 MB CodeMirror) and vendor-highlight — so the pet
-
-
     // window downloaded + parsed heavy editors it never uses. Each window now
-
-
     // loads only the chunks it actually imports; panels fetch their vendors on
-
-
     // open (covered by the panel skeleton).
-
-
     modulePreload: false,
-
-
     cssCodeSplit: true,
-
-
     chunkSizeWarningLimit: 1500,
-
-
     rollupOptions: {
-
-
       // index.html is the pet + settings + agents shared entry; ask.html and
-
-
       // approval.html are dedicated lightweight entries so those popups skip
-
-
       // the shared chunk and open instantly.
-
-
       input: {
-
-
         index: resolve(import.meta.dirname, 'index.html'),
-
-
         ask: resolve(import.meta.dirname, 'ask.html'),
-
-
         approval: resolve(import.meta.dirname, 'approval.html'),
-
-
       },
-
-
       output: {
-
-
         // Vendor split copied 1:1 from upstream; lucky-specific libs (pixi,
-
-
         // echarts/recharts, markdown-it, shiki, react-json-view) slotted into
-
-
         // the same pattern. A window only loads the vendors it imports.
-
-
         manualChunks(id: string) {
-
-
           if (!id.includes('node_modules')) return undefined
-
-
           if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react'
-
-
           // dsh client packages — the console window's component/token source.
-
-
           // Isolated so ask/approval entries that don't import them never pay
-
-
           // for the bundle.
-
-
           if (id.includes('/@deepseek-ai/')) return 'vendor-dsh'
-
-
           if (
-
-
             id.includes('/react-markdown/') ||
-
-
             id.includes('/remark-') ||
-
-
             id.includes('/rehype-') ||
-
-
             id.includes('/unified/') ||
-
-
             id.includes('/mdast-') ||
-
-
             id.includes('/hast-') ||
-
-
             id.includes('/micromark') ||
-
-
             id.includes('/markdown-it/')
-
-
           ) {
-
-
             return 'vendor-markdown'
-
-
           }
-
-
           if (id.includes('/highlight.js/') || id.includes('/shiki/') || id.includes('/refractor/')) {
-
-
             return 'vendor-highlight'
-
-
           }
-
-
           if (
-
-
             id.includes('/codemirror/') ||
-
-
             id.includes('/@codemirror/') ||
-
-
             id.includes('/@uiw/react-codemirror/') ||
-
-
             id.includes('/@lezer/')
-
-
           ) {
-
-
             return 'vendor-editor'
-
-
           }
-
-
           if (id.includes('/katex/')) return 'vendor-katex'
-
-
           if (id.includes('/@icon-park/')) return 'vendor-icons'
-
-
           if (id.includes('/diff2html/')) return 'vendor-diff'
-
-
           // Live2D — pet only; isolated so non-pet windows never load it.
-
-
           if (id.includes('/pixi.js/') || id.includes('/pixi-live2d-display/') || id.includes('/@pixi/')) {
-
-
             return 'vendor-pixi'
-
-
           }
-
-
           // Rollup's CJS interop helper file must NOT land inside vendor-pixi:
-
-
           // any chunk importing it from there would execute the whole pixi
-
-
           // chunk in every window (Cubism 2 runtime crash, blank UI). Match ONLY
-
-
           // the helper file — CJS proxy modules carry '?commonjs-' queries and
-
-
           // MUST stay with their importers.
-
-
           if (id.endsWith('commonjsHelpers.js')) return 'vendor-cjs'
-
-
           if (id.includes('/echarts/') || id.includes('/zrender/') || id.includes('/recharts/')) {
-
-
             return 'vendor-charts'
-
-
           }
-
-
           if (id.includes('/@uiw/react-json-view/')) return 'vendor-json'
-
-
           return undefined
-
-
         },
-
-
       },
-
-
     },
-
-
   },
-
-
 }))

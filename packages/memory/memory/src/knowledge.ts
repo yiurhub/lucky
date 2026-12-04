@@ -20,8 +20,13 @@ function catalogPath(charId: string): string {
 
 async function loadCatalog(charId: string): Promise<DocumentEntry[]> {
   try {
-    const p = catalogPath(charId)
-    return JSON.parse(await readFile(p, 'utf-8')) as DocumentEntry[]
+    const parsed: unknown = JSON.parse(await readFile(catalogPath(charId), 'utf-8'))
+    // The catalog is user-editable on disk; a row with no file path is not a
+    // readable doc and must not take the whole graph down.
+    return Array.isArray(parsed)
+      ? parsed.filter((d): d is DocumentEntry =>
+        typeof d === 'object' && d !== null && typeof (d as DocumentEntry).filePath === 'string')
+      : []
   } catch {
     return []
   }

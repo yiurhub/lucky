@@ -27,8 +27,19 @@ export const DEFAULT_PERSONA: Persona = {
     lipSyncParam: 'ParamMouthOpenY',
   },
 }
-import { getSession } from '@lucky/session/sessions.js'
 const CHARS_DIR = join(getLuckyDir(), 'characters')
+
+/** The persona field of one session record, through the engine's console
+ *  seam. Undefined while the engine is down — the disk default answers then. */
+async function sessionPersonaId(sid: string): Promise<string | undefined> {
+  try {
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    const record = await (await getAgentContext()).sessionConsole.get(sid) as { config?: { persona?: string } } | null
+    return record?.config?.persona
+  } catch {
+    return undefined
+  }
+}
 
 /** Ensure the built-in `lucky` persona exists on disk. Lazy: only runs
  *  when something actually asks for it (the first chat turn, or a
@@ -39,9 +50,9 @@ const CHARS_DIR = join(getLuckyDir(), 'characters')
  *  lookup recreate it. Other persona ids are untouched here;
  *  `writePersona` owns their lifecycle. */
 export async function ensureDefaultPersona(): Promise<void> {
-  const luckyDir = join(CHARS_DIR, 'lucky')
-  await mkdir(luckyDir, { recursive: true })
-  const p = join(luckyDir, 'persona.json')
+  const dir = join(CHARS_DIR, 'lucky')
+  await mkdir(dir, { recursive: true })
+  const p = join(dir, 'persona.json')
   // Strict lazy: only seed when the file genuinely does not exist. Any
   // user-edited persona on disk — even if it's empty, even if it's the
   // same JSON we would write — is left alone. The `id` is the identity
@@ -156,10 +167,9 @@ export function listPersonaBindings(): Promise<Record<string, string>> {
 export async function getSessionPersona(sid: string): Promise<Persona> {
   const bound = loadConfig().personas?.[sid]
   if (bound) return (await getPersona(bound)) || DEFAULT_PERSONA
-  const s = await getSession(sid)
   // Unbound sessions (dsh-native, or lucky sessions never switched) resolve
   // to the on-disk default persona — the same card a session explicitly
   // bound to `lucky` gets, so restarts and new agents stay consistent.
-  const id = s?.config.persona || 'lucky'
+  const id = (await sessionPersonaId(sid)) || 'lucky'
   return (await getPersona(id)) || DEFAULT_PERSONA
 }

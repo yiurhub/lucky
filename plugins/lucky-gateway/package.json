@@ -24,6 +24,7 @@
     "@deepseek-ai/schemastery": "catalog:",
     "@lucky/agent-contract": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
+    "@lucky/events": "workspace:*",
     "@lucky/gateway": "workspace:*",
     "@lucky/permissions": "workspace:*",
     "@lucky/util-core": "workspace:*"

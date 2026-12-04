@@ -79,8 +79,8 @@ This section explains how the plugin mounts its modules and what each one contri
 | [`src/index.ts`](src/index.ts) | The plugin: `name`/`inject`/`Config`, the `toolCatalog` service, the `TOOL_PLUGINS` list, the contained `mount`, `apply` |
 | [`src/dsh.ts`](src/dsh.ts) | The projection: `mountToolSet`, `ToolSet`, `toDefinition`, the card hints |
 | [`src/tool-store.ts`](src/tool-store.ts) | `enabledTools()` — the `~/.lucky/tools.json` read every set applies |
-| [`src/persona.ts`](src/persona.ts) | The `edit_persona` child — service `luckyToolPersona`, source `builtin` |
-| [`src/live2d.ts`](src/live2d.ts) | The Live2D stage-tool child — `LIVE2D_TOOLS` under service `luckyLive2dTools`, source `live2d` |
+| [`src/persona.ts`](src/persona.ts) | The `edit_persona` child — service `personaTools`, source `builtin` |
+| [`src/live2d.ts`](src/live2d.ts) | The Live2D stage-tool child — `LIVE2D_TOOLS` under service `live2dTools`, source `live2d` |
 
 ### What a child registers
 
@@ -90,8 +90,8 @@ The set's service name stays the child's own, but the console does not read it: 
 
 ### The two children
 
-- **`persona.ts`** (`luckyToolPersona`) registers `edit_persona`, declared in [`@lucky/persona`](../../packages/persona/persona/src/edit-persona.tool.ts). Seven optional fields — `name`, `character`, `traits` (string array), `voice` (the `## Voice` block, prose rather than an engine voice id), `ttsEngine`, `ttsVoice`, `emotionVector` (string array) — with a refinement requiring at least one, merged over the persona already on disk. `id` is never writable and `live2d_model` / `live2d_config` are carried over untouched, so a call cannot move the file or disturb the stage configuration. The body resolves the session from `config?.configurable?.sessionId` (falling back to lucky's default) and then the persona bound to it; a successful call writes the merged persona and returns `Persona "<id>" updated. Changed: <field list>.` The write path is the service's — this plugin never touches a persona file.
-- **`live2d.ts`** (`luckyLive2dTools`) registers the four stage tools from `LIVE2D_TOOLS` ([`@lucky/live2d`](../../packages/live2d/live2d/src/tools.ts)). They are the reason the child shape exists: the declarations live in a package the renderer also imports, and the host-side bodies report client-side execution while the pet renderer executes the calls.
+- **`persona.ts`** (`personaTools`) registers `edit_persona`, declared in [`@lucky/persona`](../../packages/persona/persona/src/edit-persona.tool.ts). Seven optional fields — `name`, `character`, `traits` (string array), `voice` (the `## Voice` block, prose rather than an engine voice id), `ttsEngine`, `ttsVoice`, `emotionVector` (string array) — with a refinement requiring at least one, merged over the persona already on disk. `id` is never writable and `live2d_model` / `live2d_config` are carried over untouched, so a call cannot move the file or disturb the stage configuration. The body resolves the session from `config?.configurable?.sessionId` (falling back to lucky's default) and then the persona bound to it; a successful call writes the merged persona and returns `Persona "<id>" updated. Changed: <field list>.` The write path is the service's — this plugin never touches a persona file.
+- **`live2d.ts`** (`live2dTools`) registers the four stage tools from `LIVE2D_TOOLS` ([`@lucky/live2d`](../../packages/live2d/live2d/src/tools.ts)). They are the reason the child shape exists: the declarations live in a package the renderer also imports, and the host-side bodies report client-side execution while the pet renderer executes the calls.
 
 </details>
 

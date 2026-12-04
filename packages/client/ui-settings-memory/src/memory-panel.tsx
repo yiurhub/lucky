@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import { Button, Icon, NavTabs, Skeleton, type NavItem } from '@lucky/ui-primitives'
+import { Button, EmptyState, Icon, NavTabs, Skeleton, type NavItem } from '@lucky/ui-primitives'
 import {
   buildGraph,
   KIND_LABEL,
@@ -274,12 +274,12 @@ export function MemoryPanel(): React.JSX.Element {
       {!payload && !loadError ? <MemoryLoading /> : null}
 
       {loadError && (
-        <div className={m('memory-note')} role="alert">
-          <span>后端连接失败（{loadError}）— 请确认 lucky 服务已启动。</span>
-          <button type="button" className={m('memory-retry')} onClick={() => { void refetch() }}>
-            重试
-          </button>
-        </div>
+        <EmptyState
+          variant="error"
+          title="加载失败"
+          hint={loadError}
+          action={{ label: '重试', onClick: () => { void refetch() } }}
+        />
       )}
       {payload && !payload.available && (
         <div className={m('memory-note')}>dsh 引擎尚未就绪 — 记忆数据在引擎启动后自动加载。</div>
@@ -308,15 +308,18 @@ export function MemoryPanel(): React.JSX.Element {
       )}
 
       {payload && graph && allEmpty && (
-        <div className={m('memory-empty')}>
-          <p className={m('memory-empty-title')}>暂无记忆数据</p>
-          <p className={m('memory-empty-sub')}>助手保存的记忆、用户画像与角色资料会按 L1 / L2 / L3 汇入这张记忆图谱。</p>
-        </div>
+        <EmptyState
+          variant="empty"
+          title="暂无记忆数据"
+          hint="助手保存的记忆、用户画像与角色资料会按 L1 / L2 / L3 汇入这张记忆图谱。"
+        />
       )}
     </section>
   )
 }
 
+/** Loading surface — the panel's own blocks at their loaded geometry, in the
+ *  system's skeleton animation so it reads like every other console page. */
 function MemoryLoading(): React.JSX.Element {
   return (
     <>

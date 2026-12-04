@@ -12,7 +12,7 @@ import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
 import { connectEvents } from '@lucky/client-runtime/apis/index.js'
 import { onApprovalReply as subscribeApprovalReply } from '@lucky/client-runtime/events/approval-channel.js'
 import { onAskReply as subscribeAskReply } from '@lucky/client-runtime/events/ask-channel.js'
-import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
+import { ttsQueue, type TtsSpeechState } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { resumeParkedTurn } from '@lucky/client-runtime/apis/chat.js'
 import type { ChatMessage, ToastMsg } from '@lucky/client-runtime/core/types.js'
@@ -77,6 +77,9 @@ const bubbleChannel = typeof BroadcastChannel === 'undefined'
   ? null
   : new BroadcastChannel('lucky:bubbles')
 let latestBubbles: BubbleMessage[] = []
+/** Last head anchor pushed to main, so a reloaded overlay can be re-anchored
+ *  when it says hello instead of showing its first bubble at a fallback spot. */
+let latestAnchor: { x: number; y: number } | null = null
 function postBubbles(bubbles: BubbleMessage[]): void {
   latestBubbles = bubbles
   bubbleChannel?.postMessage({ type: 'messages', bubbles })
@@ -85,6 +88,7 @@ if (bubbleChannel !== null) {
   bubbleChannel.onmessage = (event: MessageEvent): void => {
     if ((event.data as { type?: string } | null)?.type === 'hello') {
       bubbleChannel.postMessage({ type: 'messages', bubbles: latestBubbles })
+      if (latestAnchor) void shell?.bubble.pushAnchor(latestAnchor)
     }
   }
 }
@@ -144,6 +148,16 @@ export default function App(): React.JSX.Element {
   // bubble overlay (separate OS window); main translates into that window's
   // client coords so the stack floats over the head and the tail points down.
   const [characterAnchor, setCharacterAnchor] = useState<{ x: number; y: number } | null>(null)
+  /** What the voice has reached; the live bubble paints this instead of the
+   *  full streamed prose while TTS is the clock. */
+  const [speech, setSpeech] = useState<TtsSpeechState | null>(null)
+  /** A TTS-driven turn is awaiting its first spoken segment (send → first
+   *  sentence). Drives the loading bubble from send, not from ai-start, and
+   *  turns off once the speech has played out — no trailing empty bubble. */
+  const [speechActive, setSpeechActive] = useState(false)
+  /** The queue's raw offset where the current bubble's text starts. The queue
+   *  spans the whole turn; each bubble reveal is sliced relative to this. */
+  const [speechBase, setSpeechBase] = useState(0)
 
   // Voice input — hotkey-toggle offline Vosk dictation. Mic capture lives in
   // the hook; main owns the engine + model cache. Recognized text reaches the
@@ -501,7 +515,18 @@ export default function App(): React.JSX.Element {
       // While the live phase has content, the loading placeholder (empty
       // prose bubble) is dropped from view — the Think row IS the bubble.
       const phase = chatState.thinkingPhase
-      const hasThinkContent = phase.active && phase.text !== ''
+      // A whitespace-only reasoning delta is not a thought: providers can
+      // emit a trailing blank chunk after the prose, and rendering it as a
+      // live Think bubble leaves an empty row under a finished reply.
+      const hasThinkContent = phase.active && phase.text.trim() !== ''
+      // Before the first token the turn is pending — dsh can spend seconds
+      // loading context or compacting, and the overlay must still show a
+      // loading bubble. Render one synthetic dots bubble off `sending`
+      // instead of trusting the store's empty AI placeholder to have landed:
+      // a late/dropped `ai-start` frame then cannot leave the window silent.
+      const ttsActive = chatState.ttsEnabled && chatState.autoPlayTTS
+      // The stream's own empty AI placeholder IS the loading bubble (created
+      // by ai-start). Leave it in the list; only a live Think row supersedes it.
       const visibleAI = hasThinkContent
         ? activeAI.filter(m => m.kind !== undefined || m.text !== '' || !!m.anime)
         : activeAI
@@ -519,6 +544,18 @@ export default function App(): React.JSX.Element {
           anime: m.anime,
           think: m.think,
           kind: m.kind,
+          // The voice is the clock: the live prose bubble paints only what
+          // has been spoken, never the full streamed reply. An empty speech
+          // state holds the bubble at the loading dots until the first
+          // segment sounds; once the turn's speech is over the field is
+          // dropped so the full reply paints and no empty bubble trails it.
+          speech: i === lastProseIdx && ttsActive && speechActive
+            ? {
+              revealTo: Math.max(0, (speech?.revealTo ?? 0) - speechBase),
+              currentStart: speech?.currentStart == null ? null : Math.max(0, speech.currentStart - speechBase),
+              currentEnd: speech?.currentEnd == null ? null : Math.max(0, speech.currentEnd - speechBase),
+            }
+            : undefined,
         })),
         ...peerBubbles,
       ]
@@ -551,12 +588,28 @@ export default function App(): React.JSX.Element {
       if (visibleBubbles.length > 0) void shell?.bubble.show()
     })
     return () => { cancelAnimationFrame(raf) }
-  }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface, chatState.hydrated])
+  }, [
+    chatState.messages,
+    chatState.streaming,
+    chatState.peerStreaming,
+    chatState.thinkingPhase,
+    chatState.sending,
+    chatState.ttsEnabled,
+    chatState.autoPlayTTS,
+    speech,
+    speechActive,
+    speechBase,
+    chatState.surface,
+    chatState.hydrated,
+  ])
 
   // Push the head anchor (pet client coords) on every update — main re-
   // translates on pet move/resize too, so the stack tracks the character.
   useEffect(() => {
-    if (characterAnchor) void shell?.bubble.pushAnchor(characterAnchor)
+    if (characterAnchor) {
+      latestAnchor = characterAnchor
+      void shell?.bubble.pushAnchor(characterAnchor)
+    }
   }, [characterAnchor])
 
   // Subscribe to the backend's /api/v1/chat/events SSE stream for the lifetime
@@ -587,6 +640,9 @@ export default function App(): React.JSX.Element {
       const p = payload as { sessionId?: string } | null
       if (!p?.sessionId) return
       try {
+        // Paint the switch immediately: the transcript read can take seconds
+        // on a long session, and the old session's stack must not linger.
+        dispatchChat({ type: 'reset', messages: [] })
         await seedBubbles(p.sessionId, dispatchChat)
       } catch (e) {
         log.warn({ err: e }, 'reload failed')
@@ -622,6 +678,9 @@ export default function App(): React.JSX.Element {
       // Await the reset so the old source is fully silenced before sendMessage
       // emits chat:ai-start (would otherwise race with the new TTS).
       await ttsQueue.reset()
+      // The loading bubble belongs to the send, not to ai-start: with TTS on,
+      // this flag is what paints it while the model/voice are still preparing.
+      setSpeechActive(true)
       // No `system` is sent per turn — the persona card + pet behavioural
       // directive are injected server-side through dsh's systemPrompt
       // section (lucky-persona plugin), so the user message stays exactly
@@ -776,8 +835,20 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     return bus.on('chat:ai-start', () => {
       dispatchChat({ type: 'ai-start' })
+      // Each bubble's reveal is relative to where its text begins in the
+      // turn's TTS stream — a multi-bubble reply otherwise revealed the last
+      // bubble's whole text because the queue's offsets were turn-global.
+      setSpeechBase(ttsQueue.rawOffset)
+      // A turn whose first frame arrived without the local send path (a
+      // resume/approval): hold the bubble at the loading dots until the
+      // voice reaches its first segment.
+      setSpeechActive(true)
     })
   }, [dispatchChat])
+
+  // The voice's own progress: segments as they start sounding, current one
+  // last. Cleared when the queue drains or a new turn resets it.
+  useEffect(() => ttsQueue.onSpeaking(setSpeech), [])
 
   // Thinking-phase bubble (Enhancement 1): the sse-client routes the
   // wire's thought/thinking frames onto these bus events; the store keeps
@@ -922,9 +993,23 @@ export default function App(): React.JSX.Element {
       // Tell the bubble overlay (separate OS window) to start its auto-fade
       // timer. Routed through main since the overlay window doesn't share
       // this renderer's bus.
-      if (chatState.surface === 'pet') bubbleChannel?.postMessage({ type: 'ai-end' })
-      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
+      const endOverlay = (): void => {
+        if (chatState.surface === 'pet') bubbleChannel?.postMessage({ type: 'ai-end' })
+      }
+      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) {
+        setSpeechActive(false)
+        endOverlay()
+        return
+      }
+      // The voice is the clock: flush the tail and hold the bubbles until the
+      // queue runs dry, so a reply never clears while it is still being
+      // spoken. A new user turn's reset() releases the hold immediately.
       ttsQueue.flush(ttsOptions)
+      void ttsQueue.whenIdle().then(() => {
+        ttsQueue.endSpeech()
+        setSpeechActive(false)
+        endOverlay()
+      })
     }
     const offBubble = bus.on('chat:ai-bubble-end', finaliseBubble)
     const offAi = bus.on('chat:ai-end', finaliseStream)

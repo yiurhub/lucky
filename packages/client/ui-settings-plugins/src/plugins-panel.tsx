@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, stagger } from 'animejs'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
-import { Button, Icon, Modal, TextInput } from '@lucky/ui-primitives'
+import { Button, Icon, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { restGet, restWrite } from '@lucky/client-runtime/apis/rest.js'
 import { getBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
@@ -82,6 +82,34 @@ function capabilities(plugin: InstalledPlugin): string[] {
   ]
 }
 
+// Card pitch of the installed list (card + 2px stack gap), measured from the
+// rendered skeleton after the first pass.
+const PLUGIN_ROW_PX = 88
+
+/** First-read placeholder: the installed card anatomy (icon, title, meta) at
+ *  the real list's footprint, in the shared skeleton animation. */
+function PluginsLoading(): React.JSX.Element {
+  const [n, ref] = useAdaptiveCount({ rowHeight: PLUGIN_ROW_PX, min: 2, singleColumn: true, measurePitch: true })
+  return (
+    <div ref={ref} className={css.cards} role="status" aria-label="加载插件">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className={css.card} aria-hidden>
+          <div className={css.cardHead}>
+            <span className={css.cardIcon}>
+              <Skeleton variant="circle" height={22} delay={i * 40} />
+            </span>
+            <div className={css.cardMain}>
+              <Skeleton height={13} width={180} delay={i * 40} />
+              <Skeleton height={10} width={260} style={{ marginTop: 8 }} delay={i * 40 + 40} />
+              <Skeleton height={9} width={150} style={{ marginTop: 6 }} delay={i * 40 + 80} />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function PluginsPanel(): React.JSX.Element {
   const builtins = getBuiltinPluginInfo()
   const pageRef = useRef<HTMLDivElement | null>(null)
@@ -97,6 +125,9 @@ export function PluginsPanel(): React.JSX.Element {
   const [installState, setInstallState] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState('')
+  /** First read only: a later plugins.changed refresh keeps the painted list
+   *  instead of flashing the skeleton back in. */
+  const [loaded, setLoaded] = useState(false)
   /** The live install's correlation id; logs/states for any other install
    *  (another window) are ignored. */
   const requestRef = useRef('')
@@ -109,6 +140,7 @@ export function PluginsPanel(): React.JSX.Element {
     setPlugins(Array.isArray(body?.plugins) ? body.plugins : [])
     setRoot(typeof body?.root === 'string' ? body.root : '')
     setBuilds(Array.isArray(buildBody?.builds) ? buildBody.builds : [])
+    setLoaded(true)
   }, [])
 
   useEffect(() => { void refresh() }, [refresh])
@@ -275,7 +307,9 @@ export function PluginsPanel(): React.JSX.Element {
             <span className={css.groupTitle}>已安装</span>
             <span className={css.groupCount}>{plugins.length}</span>
           </div>
-          {plugins.length === 0 ? (
+          {!loaded ? (
+            <PluginsLoading />
+          ) : plugins.length === 0 ? (
             <p className={css.empty}>还没有安装插件。</p>
           ) : (
             <ul className={css.cards}>

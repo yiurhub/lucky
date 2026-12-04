@@ -77,7 +77,11 @@ class EdgeTTSEngine implements TTSEngine {
   constructor(readonly pcm?: PcmConfig) {}
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import('msedge-tts')
-    const tts = new MsEdgeTTS()
+    // The package's 10 s connect deadline is too tight for a cold TLS/WSS
+    // handshake to Microsoft's edge endpoint; a slow handshake surfaced as
+    // "connection timed out after 10000 milliseconds" while the synthesis
+    // timeout already allows 60 s of idle. Match the connect deadline to it.
+    const tts = new MsEdgeTTS({ connectionTimeoutMs: 60_000 })
     await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
     const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined
     // An absent rate must be an absent KEY: `toStream` spreads its options over

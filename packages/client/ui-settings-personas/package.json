@@ -30,6 +30,7 @@
     "@lucky/ui-components": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-settings": "workspace:*",
+    "animejs": "^4.5.0",
     "react": "^18.3.1"
   },
   "scripts": {

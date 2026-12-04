@@ -5,8 +5,7 @@
  *  EpochHeaders, and the persona binding in config.json's `personas` map.
  *  No custom log event types are used — dsh's persistence refuses unknown
  *  types on cold reads (its event catalog is closed to out-of-repo plugins). */
-import { join, resolve } from 'path'
-import { homedir } from 'os'
+import { join } from 'path'
 import { access } from 'fs/promises'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { AgentGatewayService } from '@lucky/agent-contract'
@@ -17,15 +16,15 @@ import type SessionPersistence from '@deepseek-ai/dsh-session-persistence'
 // this module's declaration merge, and a program that reaches this file
 // without it reads the seat as absent.
 import type {} from '@deepseek-ai/dsh-api-session-controller'
-import type { SessionConfig } from './types.js'
-import { SessionConfigSchema } from './types.js'
+import type { SessionConfig } from '@lucky/session'
+import { pruneSessionKeys, resolveSessionCwd, SessionConfigSchema } from '@lucky/session'
 import { invalidate } from '@lucky/bootstrap/cache.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getDefaultCwd, loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
-import { dshSessionLog, dshLogVersion, invalidateDshReads } from '@lucky/dsh-core/read.js'
-import { foldSelection, nextSelection, routeOf, type Route } from './selection.js'
-import { forgetFirstPrompt } from './messages.js'
+import { dshSessionLog, dshLogVersion, invalidateDshReads } from './read.js'
+import { foldSelection, nextSelection, routeOf, type Route } from './session-selection.js'
+import { forgetFirstPrompt } from './session-messages.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -220,7 +219,7 @@ export async function getSession(id: string): Promise<{ config: SessionConfig } 
  *  else create) and return its live session. Null when the host is down or
  *  the agent cannot be established. */
 async function ensureTwin(sid: string, cwd?: string): Promise<unknown> {
-  const { ensureDshAgent } = await import('@lucky/dsh-core/loop.js')
+  const { ensureDshAgent } = await import('./loop.js')
   const agent = await ensureDshAgent(sid, { cwd })
   return agent?.session ?? null
 }
@@ -258,16 +257,13 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
 async function selectDshModel(sessionId: string, route: Route): Promise<boolean> {
   try {
     const { getAgentContext } = await import('@lucky/agent-runtime')
-    const { markSelfPick } = await import('@lucky/dsh-core/selection-source.js')
     const ctx = await getAgentContext()
-    // Marked as lucky's own write: the dsh→bound-session mirror must not
-    // bounce a console/route pick back onto another conversation.
-    await markSelfPick(() => ctx.sessionController.selectModel({
+    await ctx.sessionController.selectModel({
       sessionId,
       provider: route.provider,
       model: route.model,
       ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
-    }))
+    })
     return true
   } catch (e) {
     log.warn({ err: errorMessage(e), sessionId, route }, 'dsh selectModel failed')
@@ -320,7 +316,7 @@ async function createDshSession(sid: string, cwd?: string): Promise<void> {
     // The workspace membership is the create's second half (dsh's own
     // workspaceId route writes both), for the same cwd the header carries —
     // without it the session is grouped nowhere in dsh's sidebar.
-    const { attachWorkspace } = await import('@lucky/dsh-core/loop.js')
+    const { attachWorkspace } = await import('./loop.js')
     await attachWorkspace(ctx, sid, workspaceCwd)
   } catch (e) {
     // Loud: a session dsh never learned about is unreadable by every route,
@@ -417,19 +413,6 @@ export async function clearSessionCwd(sessionId: string): Promise<boolean> {
   return s ? s.config.cwd === undefined : false
 }
 
-/** Resolve a user-supplied cwd to an absolute, existing directory — `~`
- *  expanded, invalid/missing dirs rejected. Returns undefined when unusable. */
-export async function resolveSessionCwd(input: string): Promise<string | undefined> {
-  const expanded = input.startsWith('~') ? join(homedir(), input.slice(1)) : input
-  const abs = resolve(expanded)
-  try {
-    await access(abs)
-    return abs
-  } catch {
-    return undefined
-  }
-}
-
 /** Set the session's display title. A concrete title goes through dsh's
  *  native rename (user-source event — pins the title, normalized); null
  *  clears it back to the derived fallback via the native unpin/refresh.
@@ -477,17 +460,22 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
  *  applies. Returns false for an unknown session unbound to a model or a level
  *  dsh refuses. */
 export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
-  const s = await getSession(sessionId)
+  // Headers-only lookup: the effort write needs the session's model, not a
+  // transcript fold (seconds on a multi-million-token session).
+  const rows: SessionConfig[] = await listSessionsLight()
+  const s = rows.find(row => row.id === sessionId)
   if (!s) return false
   // A session with no selection of its own follows dsh's global default; the
   // effort pick is a selection on that same route, not a refusal.
-  let modelId = s.config.model
+  let modelId = s.model
   if (!modelId) {
     const { getGlobalDefaultModel } = await import('@lucky/providers')
     modelId = getGlobalDefaultModel()
   }
   if (!modelId) return false
   const route = await splitModelId(modelId)
+  // Directly dsh's own implementation: SessionController.selectModel is the
+  // API dsh's picker calls. lucky owns no parallel selection path.
   return selectDshModel(sessionId, { ...route, ...(effort === 'auto' ? {} : { reasoningEffort: effort }) })
 }
 
@@ -647,11 +635,6 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
   }
 }
 
-/** A session-keyed config map with every entry whose id `keep` rejects
- *  dropped. Both drops below are the same filter with a different predicate. */
-const pruneSessionKeys = <T>(map: Record<string, T> | undefined, keep: (id: string) => boolean): Record<string, T> =>
-  Object.fromEntries(Object.entries(map ?? {}).filter(([id]) => keep(id)))
-
 /** Drop one session's own config entries — its persona binding and its list UI
  *  state — so a recreated id does not inherit them. Rewrites only when a key
  *  actually moved. The session's notes are its own store's business; the
@@ -684,33 +667,6 @@ export async function listSessionIds(): Promise<string[]> {
   const ids = (await ctx.sessionPersistence.list()).map(h => h.header.id)
   const hidden = await Promise.all(ids.map(id => isDeleted(id)))
   return ids.filter((_, i) => !hidden[i])
-}
-
-/** Drop every binding whose session no longer exists — the sweep for entries an
- *  unannounced removal leaves behind (dsh archives a session with no live twin
- *  silently, and a twin disposed while lucky was not watching announces nothing
- *  to it). The caller passes the live ids; an empty keep-set is refused so a
- *  failed read cannot wipe the bindings of sessions that do exist. */
-export function forgetMissingSessions(live: Iterable<string>): number {
-  try {
-    const keep = new Set(live)
-    if (keep.size === 0) return 0
-    const cfg = loadConfig()
-    const stale = Object.keys(cfg.personas ?? {}).filter(id => !keep.has(id))
-    const metaStale = Object.keys(cfg.sessionMeta ?? {}).filter(id => !keep.has(id))
-    if (stale.length === 0 && metaStale.length === 0) return 0
-    writeConfig({
-      ...cfg,
-      personas: pruneSessionKeys(cfg.personas, id => keep.has(id)),
-      sessionMeta: pruneSessionKeys(cfg.sessionMeta, id => keep.has(id)),
-    })
-    reloadConfig()
-    log.info({ personas: stale.length, sessionMeta: metaStale.length }, 'dropped bindings for sessions that no longer exist')
-    return stale.length + metaStale.length
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'session config sweep failed')
-    return 0
-  }
 }
 
 /** Delete one session. The archive is the load-bearing step (dsh's delete is a
@@ -747,7 +703,7 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
     // Drop the dsh twin (agent registry + live session entry) so the
     // dsh UI stops listing a session whose lucky store is about to vanish.
     try {
-      const { disposeDshTwin } = await import('@lucky/dsh-core/loop.js')
+      const { disposeDshTwin } = await import('./loop.js')
       disposeDshTwin(id)
     } catch {
       /* dsh host down — nothing to tear down */

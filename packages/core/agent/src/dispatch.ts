@@ -11,10 +11,8 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { spawn } from 'child_process'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { createMessage } from '@deepseek-ai/dsh-llm'
 import { getAgent } from './registry.js'
 import { DEFAULT_SESSION } from './state.js'
-import { invoke } from '@lucky/dsh-core/loop.js'
 import { frameText } from './wire.js'
 import type { IResponseMessage } from './wire.js'
 import logger from '@lucky/util-core/logger.js'
@@ -49,7 +47,8 @@ async function runTurn(
   } = {},
 ): Promise<string> {
   const unattended = opts.unattended ?? true
-  const result = await invoke(prompt, {
+  const { getAgentTurns } = await import('@lucky/agent-runtime')
+  const result = await (await getAgentTurns()).invoke(prompt, {
     sessionId: sid,
     streaming: true,
     ...(unattended ? { unattended: true } : {}),
@@ -57,7 +56,7 @@ async function runTurn(
     cwd: opts.cwd,
   })
   if (typeof result === 'string') throw new Error('invoke returned a string for a streaming request')
-  const stream = result
+  const stream = result as AsyncIterable<IResponseMessage>
   let text = ''
   for await (const frame of stream) {
     if (frame.type === 'content') {
@@ -157,15 +156,9 @@ export function runAgentBackground(opts: {
       } catch {
         /* isolation teardown is best-effort */
       }
-      const { ensureDshAgent } = await import('@lucky/dsh-core/loop.js')
-      const parent = await ensureDshAgent(opts.parentSessionId || DEFAULT_SESSION, {})
-      parent?.inject(
-        createMessage({
-          role: 'user',
-          content: [{ type: 'text', text: `[${opts.agentName} finished task ${id}]\n${outcome}` }],
-          source: { kind: 'user' },
-        }) as never,
-      )
+      const { getAgentTurns } = await import('@lucky/agent-runtime')
+      const turns = await getAgentTurns()
+      await turns.notify?.(opts.parentSessionId || DEFAULT_SESSION, `[${opts.agentName} finished task ${id}]\n${outcome}`)
       backgroundTasks.delete(id)
     }
   })().catch((e: unknown) => { log.warn({ err: errorMessage(e) }, 'background dispatch failed') })
@@ -176,8 +169,8 @@ export function runAgentBackground(opts: {
  *  transcript copy — the fork inherits the workspace, not the history. */
 export async function seedForkSession(newSessionId: string, _fromSessionId: string, cwd?: string): Promise<void> {
   void _fromSessionId
-  const { createSession } = await import('@lucky/session/sessions.js')
-  await createSession(newSessionId, undefined, undefined, cwd)
+  const { getAgentContext } = await import('@lucky/agent-runtime')
+  await (await getAgentContext()).sessionConsole.create({ id: newSessionId, cwd })
 }
 
 // ── worktree isolation (plain git, no coordinator) ──

@@ -1,7 +1,29 @@
 /** Session shape + types. Pure data; no I/O. */
 import { z } from 'zod'
-import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client'
 import { countTokens } from './token.js'
+
+/** The engine's context-pressure projection, narrowed to what the console
+ *  renders: the numerator and the capacity. Structural on purpose — the
+ *  engine reports its own record and lucky never folds it itself. */
+export interface ContextPressureProjection {
+  projectedTokens?: number
+  pressureTokens?: number
+  contextWindow?: number
+}
+
+/** One session's engine-reported projection view, narrowed to what the
+ *  console renders: the blank bit, the token meter's cumulative usage and its
+ *  context pressure. The engine integration produces the full record. */
+export interface SessionViews {
+  blank?: boolean
+  tokenUsage?: {
+    uncachedInputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+    outputTokens: number
+  }
+  contextPressure?: ContextPressureProjection | null
+}
 
 export const SessionConfigSchema = z.object({
   id: z.string(),

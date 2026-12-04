@@ -24,6 +24,12 @@ const BUILTIN_PROVIDERS: Readonly<Record<string, string>> = {
   dsh: '@lucky/dsh-core/runtime-provider.js',
 }
 
+/** Built-in adapters' command heads. Any other configured value names a
+ *  package whose own `runHead(argv)` serves the launcher's non-serve modes. */
+const BUILTIN_CLI_HEADS: Readonly<Record<string, string>> = {
+  dsh: '@lucky/dsh-core/cli-head.js',
+}
+
 const RUNTIME_GLOBAL = Symbol.for('lucky.agentRuntime')
 interface RuntimeSlot {
   provider?: AgentRuntimeProvider
@@ -126,4 +132,16 @@ export async function restartAgentRuntime(): Promise<void> {
  *  whether the failure is fatal (the boot phase treats it as fatal). */
 export function describeAgentRuntimeFailure(e: unknown): string {
   return `agent runtime boot failed: ${errorMessage(e)}`
+}
+
+/** Dispatch the launcher's non-serve command modes to the configured agent
+ *  adapter's own CLI head. No lucky service boots on this path. */
+export async function runAgentCliHead(argv: readonly string[]): Promise<void> {
+  const id = loadConfig().agent.runtime
+  const specifier = BUILTIN_CLI_HEADS[id] ?? id
+  const module = (await import(specifier)) as { runHead?: (argv: readonly string[]) => Promise<void> }
+  if (typeof module.runHead !== 'function') {
+    throw new Error(`agent runtime "${id}" does not export a CLI head (runHead)`)
+  }
+  await module.runHead(argv)
 }

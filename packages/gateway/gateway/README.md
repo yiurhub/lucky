@@ -155,7 +155,7 @@ The reset clock is the host's own: the bound session's log stamps every event, s
 
 - [`plugins/lucky-gateway/src/index.ts`](../../../plugins/lucky-gateway/src/index.ts) — the dsh adapter: the ports, the `gateway` service and the boot gate.
 - [`plugins/lucky-gateway/src/parks.ts`](../../../plugins/lucky-gateway/src/parks.ts) — dsh's `approval/request` and `user-questions/request` listeners over these mechanics.
-- [`packages/boot/bootstrap/src/setup.ts`](../../boot/bootstrap/src/setup.ts) — `luckyAgentBridge`: the session creation and turn driver the dsh port calls.
+- [`packages/boot/bootstrap/src/setup.ts`](../../boot/bootstrap/src/setup.ts) — `agentBridge`: the session creation and turn driver the dsh port calls.
 - [`packages/api/server/src/routes/org/gateway.ts`](../../api/server/src/routes/org/gateway.ts) — the `/api/v1/gateway/*`, webhook and Feishu mounts that delegate to the service.
 
 -----

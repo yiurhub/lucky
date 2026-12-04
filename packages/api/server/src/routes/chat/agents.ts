@@ -6,18 +6,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import * as registry from '@lucky/agent/registry.js'
-import {
-  createSession,
-  deleteSession,
-  resetSession,
-  getActiveSessionId,
-  setSessionCwd,
-  clearSessionCwd,
-  setSessionTitle,
-  patchSession,
-  getOrCreateSession,
-  listSessionsLight,
-} from '@lucky/session/sessions.js'
+import { sessionConsole } from '../../session-console.js'
+import { getActiveSessionId } from '@lucky/session/active.js'
 import type { SessionConfig } from '@lucky/session'
 import type { AgentListItem } from '@lucky/agent/registry.js'
 import { getSessionPersona } from '@lucky/persona'
@@ -40,7 +30,8 @@ app.get('/', async (c) => {
   // live-spawned ones). listAgentDefs is mtime-cached, so repeated listings
   // are a stat. Idempotent: skips names already registered so a live agent's
   // runtime fields (status / pendingApproval / timestamps) survive.
-  const lightSessions = await listSessionsLight()
+  const svc = await sessionConsole()
+  const lightSessions = (await svc.list({ light: true })) as SessionConfig[]
   const lightById = new Map(lightSessions.map(s => [s.id, s]))
   const defs = await listAgentDefs()
   for (const def of defs) {
@@ -165,22 +156,21 @@ app.post('/', async (c) => {
   //      to this name and the child's history piggy-backs on the parent).
   //   3. Otherwise → fresh session. createSession() with no id picks
   //      `randomUUID()` for us — no hand-rolled id scheme here.
+  const svc = await sessionConsole()
   let sessionId: string
   if (parsed.data.sessionId) {
     // Bind to an existing session — ensure it exists so the conversation-field
     // patch below has a concrete session to write into.
     sessionId = parsed.data.sessionId
-    await getOrCreateSession(sessionId)
+    await svc.getOrCreate(sessionId)
   } else if (parsed.data.parentName) {
     const parent = registry.getAgent(parsed.data.parentName)
     if (!parent) return c.json({ error: `parent "${parsed.data.parentName}" not found` }, 400)
     sessionId = parent.sessionId
   } else {
-    // createSession requires an id; pass a fresh UUID so each
-    // independent agent gets its own session. (The id || randomUUID
-    // fallback inside createSession also handles this — passing one
-    // explicitly here makes the intent obvious.)
-    sessionId = (await createSession(randomUUID())).id
+    // The engine mints the id when the caller passes none; handing it a fresh
+    // UUID makes the independent-agent intent obvious.
+    sessionId = ((await svc.create({ id: randomUUID() })) as SessionConfig).id
   }
 
   registry.registerAgent({
@@ -203,7 +193,7 @@ app.post('/', async (c) => {
   if (parsed.data.model) convPatch.model = parsed.data.model
   if (parsed.data.group !== undefined) convPatch.group = parsed.data.group
   if (Object.keys(convPatch).length > 0) {
-    await patchSession(sessionId, convPatch).catch(() => {
+    await svc.patch(sessionId, convPatch as Record<string, unknown>).catch(() => {
       /* best-effort */
     })
   }
@@ -247,6 +237,7 @@ const UpdateBody = z.object({
  *  display title. */
 app.put('/:name', async (c) => {
   const oldName = c.req.param('name')
+  const svc = await sessionConsole()
   const body = (await c.req.json().catch(() => null)) as unknown
   const parsed = UpdateBody.safeParse(body)
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
@@ -260,9 +251,9 @@ app.put('/:name', async (c) => {
   // {name, customTitle} with name unchanged).
   if (isMain && nextName === 'main' && parsed.data.customTitle !== undefined) {
     a.customTitle = parsed.data.customTitle || undefined
-    await setSessionTitle(a.sessionId, parsed.data.customTitle ?? null)
+    await svc.setTitle(a.sessionId, parsed.data.customTitle ?? null)
     if (parsed.data.pinned !== undefined || parsed.data.pinOrder !== undefined || parsed.data.sortOrder !== undefined) {
-      await patchSession(a.sessionId, {
+      await svc.patch(a.sessionId, {
         ...(parsed.data.pinned !== undefined ? { pinned: parsed.data.pinned } : {}),
         ...(parsed.data.pinOrder !== undefined ? { pinOrder: parsed.data.pinOrder ?? undefined } : {}),
         ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder ?? undefined } : {}),
@@ -303,7 +294,7 @@ app.put('/:name', async (c) => {
     enabled: a.enabled,
     description: parsed.data.description ?? a.description,
   })
-  if (parsed.data.customTitle !== undefined) await setSessionTitle(a.sessionId, parsed.data.customTitle ?? null)
+  if (parsed.data.customTitle !== undefined) await svc.setTitle(a.sessionId, parsed.data.customTitle ?? null)
   if (
     parsed.data.pinned !== undefined ||
     parsed.data.pinOrder !== undefined ||
@@ -311,7 +302,7 @@ app.put('/:name', async (c) => {
     parsed.data.group !== undefined ||
     parsed.data.cli !== undefined
   ) {
-    await patchSession(a.sessionId, {
+    await svc.patch(a.sessionId, {
       ...(parsed.data.pinned !== undefined ? { pinned: parsed.data.pinned } : {}),
       ...(parsed.data.pinOrder !== undefined ? { pinOrder: parsed.data.pinOrder ?? undefined } : {}),
       ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder ?? undefined } : {}),
@@ -342,8 +333,9 @@ app.put('/:name/cwd', async (c) => {
   if (!a) return c.json({ error: 'not found' }, 404)
   const parsed = CwdBody.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
+  const svc = await sessionConsole()
   const ok =
-    parsed.data.cwd === null ? await clearSessionCwd(a.sessionId) : await setSessionCwd(a.sessionId, parsed.data.cwd)
+    parsed.data.cwd === null ? await svc.clearCwd(a.sessionId) : await svc.setCwd(a.sessionId, parsed.data.cwd)
   if (!ok) return c.json({ error: 'workspace not set (unknown session or missing directory)' }, 400)
   return c.json({ ok: true, cwd: parsed.data.cwd })
 })
@@ -367,9 +359,10 @@ app.delete('/:name', async (c) => {
   // in use (shared with a surviving agent, the active pet session, or `main`)
   // can't be rm'd without yanking state out from under its other users, so it
   // is reset in place; an owned, inactive, non-main session is removed whole.
+  const svc = await sessionConsole()
   const shared = registry.listAgents().some(x => x.sessionId === sid)
   const removable = sid !== 'main' && !shared && getActiveSessionId() !== sid
-  const wipe = removable ? deleteSession(sid, 'api:agent') : resetSession(sid)
+  const wipe = removable ? svc.remove(sid, 'api:agent') : svc.reset(sid)
   await wipe.catch((e: unknown) => {
     log.error({ err: errorMessage(e), sid }, removable ? 'session delete failed' : 'session reset failed') },
   )

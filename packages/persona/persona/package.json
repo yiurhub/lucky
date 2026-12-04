@@ -27,9 +27,9 @@
   "license": "MIT",
   "dependencies": {
     "@lucky/agent": "workspace:*",
+    "@lucky/agent-runtime": "workspace:*",
     "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",
-    "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/tools": "workspace:*",
     "@lucky/util-core": "workspace:*",

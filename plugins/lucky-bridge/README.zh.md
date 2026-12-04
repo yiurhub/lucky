@@ -40,7 +40,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 
 ### 两侧
 
-**浏览器侧。** `client.js` 通过 dsh 自己的客户端加载器注册（`window.__ModuleLoader__.load`，id 等于包名），并在其 fiber 存续期间设置 `window.__luckyOpenSession = (sessionId) => ctx.uiWorkspace.openSession(sessionId)`。仅此而已 —— 没有定时器，没有 fetch。
+**浏览器侧。** `client.js` 通过 dsh 自己的客户端加载器注册（`window.__ModuleLoader__.load`，id 等于包名），并在其 fiber 存续期间设置 `window.__OPEN_SESSION__ = (sessionId) => ctx.uiWorkspace.openSession(sessionId)`。仅此而已 —— 没有定时器，没有 fetch。
 
 **Shell 侧。** 控制台点击调 `openSessionInDsh(id)`（`@lucky/client-runtime/apis/sessions`）：有 shell 时是一次桥调用（`shell.dsh.openSession`），主进程开或聚焦 agents 窗口，然后在 dsh 视图里执行页面全局 —— 短暂重试，因为全局随页面启动到达，首次打开的点击会与它赛跑。没有 shell（浏览器标签页）时，点击打开 dsh UI 自己的 URL，由其恢复逻辑决定显示什么。
 
@@ -74,7 +74,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 
 ### 调用路径
 
-控制台点击 → `openSessionInDsh` → `shell.dsh.openSession`（桥 IPC）→ 主进程 `dsh:open-session` 处理器 → `openWindow('agents')` → 对 dsh 视图 `executeJavaScript` → `window.__luckyOpenSession(id)` → `ctx.uiWorkspace.openSession(id)`。重试循环在主进程（`apps/desktop/src/agents-dsh.ts`）：最多 30 秒、每 500 毫秒一次，每次重读视图，等待期间 dsh 重启也能活下来。
+控制台点击 → `openSessionInDsh` → `shell.dsh.openSession`（桥 IPC）→ 主进程 `dsh:open-session` 处理器 → `openWindow('agents')` → 对 dsh 视图 `executeJavaScript` → `window.__OPEN_SESSION__(id)` → `ctx.uiWorkspace.openSession(id)`。重试循环在主进程（`apps/desktop/src/agents-dsh.ts`）：最多 30 秒、每 500 毫秒一次，每次重读视图，等待期间 dsh 重启也能活下来。
 
 </details>
 

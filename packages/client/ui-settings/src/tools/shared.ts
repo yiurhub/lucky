@@ -6,7 +6,7 @@ export const CARD_ROW_PX = 120
 
 /** The providers list is the taller one: a row carries the provider's model
  *  groups on top of its identity, so it seeds and sizes its own pitch. */
-export const PROVIDER_ROW_PX = 168
+export const PROVIDER_ROW_PX = 176
 
 // Entrance stagger shared by every hit-list surface — the three installed
 // lists, the hub hits above them, and the skeleton that stands in for

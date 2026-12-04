@@ -21,10 +21,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/dsh-app-boot": "catalog:",
-    "@lucky/util-core": "workspace:*",
-    "commander": "^13.0.0"
+    "@lucky/agent-runtime": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

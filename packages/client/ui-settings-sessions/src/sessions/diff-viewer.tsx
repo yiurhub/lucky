@@ -100,8 +100,7 @@ export function DiffCard({
   // Shared across surfaces — the console timeline and the standalone approval
   // window. The optional hook always answers; a surface without a theme
   // provider gets the persisted/default mode.
-  const luckyTheme = useOptionalTheme()
-  const theme = luckyTheme.theme
+  const { theme } = useOptionalTheme()
 
   const bodyRef = useRef<HTMLDivElement | null>(null)
   // hljs spans this pass authored — Diff2HtmlUI's `syntaxNodes`, so a later

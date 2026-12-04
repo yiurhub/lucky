@@ -35,11 +35,11 @@ Use it when you need the live dsh context, a turn, or a seam over dsh's own serv
 
 - **Host lifecycle.** `startDshHost()` (idempotent — repeated calls share one promise), `stopDshHost()`, `restartDshHost()`, `getDshContext()`, `isDshHostReady()`, `getDshHostState()`, and `setDshBootHook(fn)` for the post-boot installs a reboot must re-run.
 - **Turns.** `invoke(prompt, opts)` returns the assistant text or an `AsyncGenerator<IResponseMessage>` of wire frames. `opts` carries `sessionId`, `streaming`, `unattended`, `chat`, `awaitParks`, `signal`, `system`, `images` / `files`, `cwd`, and the `resume` / `continue` verdict pair for a parked turn. `ensureDshAgent()`, `disposeDshTwin()` / `disposeDshTwinAwaited()`, `resolvePark()`, `isChatDrivenSession()`, `getDshSession()`, `attachWorkspace()` and `resetDshRuntimeState()` are the rest of the surface.
-- **Gateway bridge.** `provideGatewayBridge(ctx)` publishes the `luckyAgentBridge` the gateway plugin resolves per platform message: session create/bind through the engine, a turn through `invoke`, activity through `ctx.sessionQuery`, and the settled reply via `dshSurfaceMessages()` / `dshTranscriptMessages()`. It is the dsh implementation of `GatewayHostPort`, installed by the agent boot hook.
+- **Gateway bridge.** `provideGatewayBridge(ctx)` publishes the `agentBridge` the gateway plugin resolves per platform message: session create/bind through the engine, a turn through `invoke`, activity through `ctx.sessionQuery`, and the settled reply via `dshSurfaceMessages()` / `dshTranscriptMessages()`. It is the dsh implementation of `GatewayHostPort`, installed by the agent boot hook.
 - **Session reads.** `loadDshSurface()`, `loadDshRawLog()`, `dshSessionLog()`, `dshSessionViews()`, `dshSurfaceMessages()`, `dshTranscriptMessages()`, `dshTrajectoryKinds()`, `dshFirstUserPrompt()`, `dshLogVersion()` and `invalidateDshReads()`.
 - **The filesystem seam.** `readFile()` / `writeFile()` / `getFileSize()` for the tool layer (read windows, token caps, binary rejection, CRLF-safe line edits, unified diffs), plus the raw seam primitives `seamResolve`, `seamStat`, `seamReadBytesAt`, `seamReadTextAt`, `seamWrite`, `seamEditGuard`, `seamWriteGuarded`, `hasFsSeam()` and the `SeamFsError` / `seamErrorCode()` taxonomy.
 - **Credentials.** `setStoredCredential()` and `describeStoredCredential()` over the host's credential store — config carries the reference name only.
-- **One ctx service, provided on the booted tree.** `luckyDshSupervisor` (`{ restart(), state() }`), so another plugin row on that tree can ask for a restart without importing this package.
+- **One ctx service, provided on the booted tree.** `dshSupervisor` (`{ restart(), state() }`), so another plugin row on that tree can ask for a restart without importing this package.
 
 ### Observable success and failures
 
@@ -64,7 +64,7 @@ Turns are native: lucky has no loop. `invoke()` resolves a session through `ctx.
 
 | File | Role |
 |---|---|
-| [`src/host.ts`](src/host.ts) | Boot, supervision and the `Symbol.for` runtime global: `startDshHost`, `stopDshHost`, `restartDshHost`, the orphan heal-lock recovery, the boot hook, and the `luckyDshSupervisor` provide |
+| [`src/host.ts`](src/host.ts) | Boot, supervision and the `Symbol.for` runtime global: `startDshHost`, `stopDshHost`, `restartDshHost`, the orphan heal-lock recovery, the boot hook, and the `dshSupervisor` provide |
 | [`src/watchdog.ts`](src/watchdog.ts) | The liveness policy alone — probe cadence, miss threshold, restart budget, and the pure `probeStep()` transition |
 | [`src/watchdog.selfcheck.mts`](src/watchdog.selfcheck.mts) | The `node:test` self-check for the give-up rule (`pnpm selfcheck`) |
 | [`src/loop.ts`](src/loop.ts) | The turn driver: agent establishment, the firehose taps, the answerer waterfalls, `invoke`, parks, and the per-session runtime maps |

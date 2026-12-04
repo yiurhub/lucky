@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-gateway` is the dsh side of lucky's messaging gateway. The engine — platform adapters, inbound dispatch, delivery, streaming, media, the park mechanics, the session-reset clock and the voice modes — lives in [`@lucky/gateway`](../../packages/gateway/gateway/README.md) and imports no agent engine. This plugin supplies the dsh half: the `GatewayHostPort` that drives turns through the backend's `luckyAgentBridge` (the same seam the chat route uses), reads the bound session's last event through `ctx.sessionQuery`, resolves and stores credentials through `ctx.credentials`, and the prepended listeners that carry dsh's `approval/request` and `user-questions/request` waterfalls into the chat a gateway turn came from. It publishes the engine as the `gateway` ctx service the backend API routes read, and boots the engine when `~/.lucky/gateway.json` exists.
+`@lucky/dsh-gateway` is the dsh side of lucky's messaging gateway. The engine — platform adapters, inbound dispatch, delivery, streaming, media, the park mechanics, the session-reset clock and the voice modes — lives in [`@lucky/gateway`](../../packages/gateway/gateway/README.md) and imports no agent engine. This plugin supplies the dsh half: the `GatewayHostPort` that drives turns through the backend's `agentBridge` (the same seam the chat route uses), reads the bound session's last event through `ctx.sessionQuery`, resolves and stores credentials through `ctx.credentials`, and the prepended listeners that carry dsh's `approval/request` and `user-questions/request` waterfalls into the chat a gateway turn came from. It publishes the engine as the `gateway` ctx service the backend API routes read, and boots the engine when `~/.lucky/gateway.json` exists.
 
 ## Table of Contents
 
@@ -31,8 +31,8 @@ The bundle patch declares the row (`lucky-gateway` → `@lucky/dsh-gateway`); th
 
 | Port | dsh source |
 |---|---|
-| `createSession()` | `luckyAgentBridge.createSession` — dsh's session controller mints the id the instance binds |
-| `turn(sessionId, text, opts)` | `luckyAgentBridge.turn` — drives `invoke`, the chat route's own turn seam; permissions stay the session's dsh preset and `chat: false` keeps it off lucky's window surface |
+| `createSession()` | `agentBridge.createSession` — dsh's session controller mints the id the instance binds |
+| `turn(sessionId, text, opts)` | `agentBridge.turn` — drives `invoke`, the chat route's own turn seam; permissions stay the session's dsh preset and `chat: false` keeps it off lucky's window surface |
 | `lastActivity(sessionId)` | `ctx.sessionQuery.readSession(SessionId(...))` — the log's last event time, else its `createdAt`; null (with a log line) when the query engine is absent or the log unreadable |
 | `resolveCredential(ref)` / `describeCredential(ref)` | `ctx.credentials.resolve` / `.describe` |
 | `setCredential(ref, value)` | `setStoredCredential` (`@lucky/dsh-core/credentials.js`) — the same durable write the console route uses |
@@ -77,7 +77,7 @@ The engine and its full source map are documented in [`@lucky/gateway`](../../pa
 ## Further Exploration
 
 - [`packages/gateway/gateway/README.md`](../../packages/gateway/gateway/README.md) — the engine, its host port, the config and the platform adapters.
-- [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) — `luckyAgentBridge`: the session creation and turn driver this adapter's ports call.
+- [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) — `agentBridge`: the session creation and turn driver this adapter's ports call.
 - [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) — the mounts that delegate to the service.
 - [`packages/permissions/permissions/src/match.ts`](../../packages/permissions/permissions/src/match.ts) — `matchPermissionPattern` / `rememberApproval`, which the relay consults before asking a human.
 
@@ -94,7 +94,7 @@ None from this package — the adapter contributes no prompt section and registe
 
 These limits are the engine's; the adapter adds one of its own.
 
-- **The bridge must exist when a message arrives** — a message that reaches an instance before the backend provides `luckyAgentBridge` fails its turn (`agent bridge unavailable`); the plugin applies before the bridge is registered, so the port resolves it per message rather than caching it.
+- **The bridge must exist when a message arrives** — a message that reaches an instance before the backend provides `agentBridge` fails its turn (`agent bridge unavailable`); the plugin applies before the bridge is registered, so the port resolves it per message rather than caching it.
 - **A host reboot disposes the service** — the old `gateway` service belongs to the disposed tree; the next tree republishes it and re-runs the boot gate. Requests that arrive during the gap see the host not ready.
 - **Everything the engine documents** — per-instance (not per-chat) conversations, one park in flight per instance, silent automatic reconnects, platform-dependent streaming, opt-in sender admission and Discord-only outbound voice. See [`@lucky/gateway`'s limitations](../../packages/gateway/gateway/README.md#known-limitations-and-deferred-work).
 

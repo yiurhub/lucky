@@ -40,6 +40,9 @@ export interface AgentTurnsService {
   /** Establish the session's live agent (resume else create); null when the
    *  engine is down or establishment failed. */
   ensure(sessionId: string, options?: { cwd?: string; unattended?: boolean; chat?: boolean }): Promise<unknown>
+  /** Inject a finished background-task note into the session without opening
+   *  a turn; engines with no inject surface omit it. */
+  notify?(sessionId: string, text: string): Promise<void>
   resolvePark(sessionId: string, verdict: unknown): boolean
   isChatDriven(sessionId: string): boolean
   dispose(sessionId: string): void
@@ -216,6 +219,10 @@ export interface AgentLlmReasoning {
   defaultEffort?: string
 }
 
+/** One model's reasoning-effort vocabulary as the engine reports it — the
+ *  console's effort control's stops. */
+export type AgentModelReasoning = AgentLlmReasoning
+
 export interface AgentLlmService {
   resolveModelInfo(provider: string, model: string): Promise<unknown>
   resolveCallConfig(route: AgentRoute): Promise<{
@@ -286,6 +293,56 @@ export interface AgentSessionQueryService {
 export interface AgentSessionReferenceResolverService {
   listCandidates(agent: unknown, query: string): Promise<Array<{ sessionId: string; label: string }>>
   remoteExportCandidates(agent: unknown, query: string, signal?: AbortSignal): Promise<unknown>
+}
+
+/** The console's session surface — what the sessions page lists and drives.
+ *  The engine integration owns the durable log and the folds over it; lucky's
+ *  routes read and write only through this seam, so another engine plugs in by
+ *  implementing it. Records stay opaque engine shapes: the route maps them
+ *  onto the wire types lucky's windows already speak. */
+export interface AgentSessionConsoleService {
+  /** Every session the engine holds. `light` skips transcript folds. */
+  list(options: { light: boolean }): Promise<unknown[]>
+  /** Ids the engine still holds — the keep-set for lucky's binding sweep. */
+  ids(): Promise<string[]>
+  get(id: string): Promise<unknown>
+  /** Create one session; `persona` / `model` are the console's create fields. */
+  create(request: { id?: string; persona?: string; model?: string; cwd?: string }): Promise<unknown>
+  /** Resume the session when it exists, else create it. */
+  getOrCreate(id: string): Promise<unknown>
+  /** Conversation properties lucky's console edits on the session record. */
+  setCwd(id: string, cwd: string): Promise<boolean>
+  clearCwd(id: string): Promise<boolean>
+  setTitle(id: string, title: string | null): Promise<boolean>
+  patch(id: string, patch: Record<string, unknown>): Promise<boolean>
+  remove(id: string, caller: string): Promise<boolean>
+  reset(id: string): Promise<boolean>
+  /** Whether the id was archived — the engine's archive is one-way. */
+  isDeleted(id: string): Promise<boolean>
+  setModel(id: string, modelId: string): Promise<boolean>
+  setEffort(id: string, effort: string): Promise<boolean>
+  /** The engine's projection view for one session (blank bit, context
+   *  pressure, token totals); pass it back to {@link stats}. */
+  views(id: string): Promise<unknown>
+  stats(id: string, views?: unknown): Promise<unknown>
+  reasoning(modelId?: string): Promise<unknown>
+  firstPrompt(id: string): Promise<string>
+  archivedMessages(id: string, options?: { inflate?: boolean }): Promise<unknown[]>
+  archivedMessagePage(id: string, options: {
+    limit: number
+    before?: string
+    anchorMessageId?: string
+    compact?: boolean
+  }): Promise<{
+    items: unknown[]
+    oldestCursor: string | null
+    newestCursor: string | null
+    hasMoreBefore: boolean
+    hasMoreAfter: boolean
+  }>
+  deleteMessage(id: string, messageId: string): Promise<boolean>
+  truncateFromMessage(id: string, messageId: string): Promise<boolean>
+  replaceMessage(id: string, messageId: string, content: string): Promise<boolean>
 }
 
 export interface AgentFsService {
@@ -480,6 +537,29 @@ export interface AgentPermissionsService {
   onChange?(listener: () => void): () => void
 }
 
+/** The engine's own agent-instructions document (the file its prompt system
+ *  reads). Engines without one omit the service and the console hides the
+ *  editor. */
+export interface AgentInstructionsService {
+  read(): Promise<string>
+  write(text: string): Promise<void>
+}
+
+/** The three UI theme modes the console offers. */
+export type AgentThemeMode = 'light' | 'dark' | 'system'
+
+/** The engine's UI theme mirror. Lucky owns the durable preference and every
+ *  window's mode; an engine with a theme setting of its own mirrors that
+ *  preference through this seam. Engines without one omit the service. */
+export interface AgentThemeService {
+  /** The engine's stored preference, or null when it has none. */
+  read(): Promise<AgentThemeMode | null>
+  /** Mirror the preference into the engine; false when it did not persist. */
+  write(mode: AgentThemeMode): Promise<boolean>
+  /** Observe engine-side changes; returns the disposer. */
+  watch?(listener: (mode: AgentThemeMode) => void): () => void
+}
+
 /** One messaging-gateway platform's live state. */
 export interface AgentGatewayPlatformStatus {
   id: string
@@ -620,6 +700,8 @@ export interface AgentContext {
   readonly sessionQuery?: AgentSessionQueryService
   readonly sessionReferenceResolver?: AgentSessionReferenceResolverService
   readonly sessionTitle?: AgentSessionTitleService
+  /** The console's session read/write surface; every engine has sessions. */
+  readonly sessionConsole: AgentSessionConsoleService
   readonly skills?: AgentSkillsService
   readonly fileReferences?: AgentFileReferencesService
   readonly permissionPresets?: AgentPermissionPresetsService
@@ -638,6 +720,10 @@ export interface AgentContext {
   readonly providers?: AgentProvidersService
   /** The engine's permission presets; the rules stay lucky-owned. */
   readonly permissions?: AgentPermissionsService
+  /** The engine's UI theme mirror; absent engines have no theme setting. */
+  readonly themeSync?: AgentThemeService
+  /** The engine's agent-instructions document, when it has one. */
+  readonly instructions?: AgentInstructionsService
   /** The messaging gateway owned by the agent integration. */
   readonly gateway?: AgentGatewayService
   readonly jobs?: AgentJobsService
@@ -654,6 +740,7 @@ export const REQUIRED_SERVICES = [
   'sessionPersistence',
   'sessionProjections',
   'workspaceRegistry',
+  'sessionConsole',
   'llm',
   'commands',
   'tools',

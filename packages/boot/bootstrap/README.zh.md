@@ -72,7 +72,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 
 ### dsh 启动钩子
 
-`setup()` 不把启动后的接线写死在阶段里。它把 `bootDshRuntime` 注册为 host 的启动钩子，然后启动 host，于是 supervisor 在重启后会重跑同一套接线：默认的 `main` 会话、provider 存储桥、已退役 effort 域的一次性迁移、gateway 插件按平台消息解析的 `luckyAgentBridge`，以及外部 MCP 工具加载。钩子以 MCP 加载收尾，因为它负责填充第一回合要绑定的 `ctx.tools`。
+`setup()` 不把启动后的接线写死在阶段里。它把 `bootDshRuntime` 注册为 host 的启动钩子，然后启动 host，于是 supervisor 在重启后会重跑同一套接线：默认的 `main` 会话、provider 存储桥、已退役 effort 域的一次性迁移、gateway 插件按平台消息解析的 `agentBridge`，以及外部 MCP 工具加载。钩子以 MCP 加载收尾，因为它负责填充第一回合要绑定的 `ctx.tools`。
 
 ### 缓存的失效信号
 

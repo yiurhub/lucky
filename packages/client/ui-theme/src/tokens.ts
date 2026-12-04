@@ -1,7 +1,7 @@
 /** The lucky global token layer.
  *
  *  Every window paints from the `--lucky-*` vocabulary; the compiled default
- *  sheet (`luckyTokenSheets`) aliases it onto dsh's design system, so a dsh
+ *  sheet (`tokenSheets`) aliases it onto dsh's design system, so a dsh
  *  theme's inline overrides reach Lucky components without an edit.
  *
  *  A client plugin or another agent integration layers token values over that

@@ -9,7 +9,7 @@
 import { logLine, type LogLevel } from '@lucky/contracts/log.js'
 
 /** The floor every scope logs at, and the only knob: set
- *  `globalThis.__luckyLogLevel = 'debug'` in a devtools console to see the
+ *  `globalThis.__LOG_LEVEL__ = 'debug'` in a devtools console to see the
  *  diagnostic lines a shipped window drops. There is no build-time dev flag to
  *  read — one bundle serves the packaged shell and the browser. */
 const FLOOR: LogLevel = 'info'
@@ -43,7 +43,7 @@ export default function log(scope: string): Logger {
   const emit = (lvl: LogLevel, obj: unknown, msg?: string): void => {
     // Read on every call, not at construction: a console-set override has to
     // reach loggers a window built before anyone set it.
-    const floor = (globalThis as { __luckyLogLevel?: LogLevel }).__luckyLogLevel ?? FLOOR
+    const floor = (globalThis as { __LOG_LEVEL__?: LogLevel }).__LOG_LEVEL__ ?? FLOOR
     if (RANK[lvl] < RANK[floor]) return
     const { text, fields } = fieldsOf(obj, msg)
     try {

@@ -60,7 +60,17 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 
 // Register the app scheme as privileged BEFORE app is ready — it is the origin
 // every window's document comes from.
-protocol.registerSchemesAsPrivileged([APP_SCHEME_PRIVILEGES])
+//
+// `dsh-resource` is dsh's resource-address scheme (`dsh-resource://file/…`,
+// the protocol key is the URL host). This Electron's Chromium parses a
+// non-standard scheme's authority with an empty host — the dsh client then
+// reports every file resource as unavailable — so the scheme must be
+// registered as standard. Nothing is served through it; the privilege only
+// fixes the parse, the same way dsh desktop's own app scheme is declared.
+protocol.registerSchemesAsPrivileged([
+  APP_SCHEME_PRIVILEGES,
+  { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+])
 
 // ANGLE backend selection. Default is D3D11 (set explicitly for clarity):
 // on the NVIDIA dGPU — where the app should be pinned via Windows Graphics

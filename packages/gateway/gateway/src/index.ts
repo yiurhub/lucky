@@ -34,7 +34,7 @@ import type {
   SessionSource,
   VoiceMode,
 } from './types.js'
-import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js'
+import logger, { gatewayLogs, setGatewayActivityListener, type GatewayLogEntry } from './logger.js'
 import { buildWebhookRouter } from './platforms/webhook.js'
 import { createStreamedReply, type StreamedReply } from './streaming.js'
 import { clearTurn, noteTurn, takeVerdict, turnTargetOf } from './parks.js'
@@ -1032,8 +1032,9 @@ export interface GatewayEngine extends AgentGatewayService {
 /** Bind the engine to its host and return the service face the agent
  *  integration publishes. One engine per process: the adapter registry, the
  *  metrics and the timers are module state. */
-export function createGateway(h: GatewayHostPort): GatewayEngine {
+export function createGateway(h: GatewayHostPort, onActivity?: () => void): GatewayEngine {
   host = h
+  setGatewayActivityListener(onActivity)
   return new GatewayEngineImpl()
 }
 

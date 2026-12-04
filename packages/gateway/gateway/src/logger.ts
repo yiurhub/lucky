@@ -18,6 +18,18 @@ export interface GatewayLogEntry {
 const RING_CAP = 400
 const ring: GatewayLogEntry[] = []
 
+/** One process-wide activity listener (the agent integration's push bridge).
+ *  Every ring write and every config save calls it; the listener coalesces. */
+let activityListener: (() => void) | undefined
+
+export function setGatewayActivityListener(listener: (() => void) | undefined): void {
+  activityListener = listener
+}
+
+export function notifyGatewayActivity(): void {
+  activityListener?.()
+}
+
 /** One canonical logger per scope, kept: the gateway logs per platform message
  *  and a pino instance is not free to build. */
 const sinks = new Map<string, ReturnType<typeof canonicalLog>>()
@@ -60,6 +72,7 @@ function push(scope: string, level: GatewayLogEntry['level'], obj: unknown, msg?
   const sink = sinkOf(scope)
   if (msg === undefined) sink[level](obj)
   else sink[level](obj, textOf(msg))
+  notifyGatewayActivity()
 }
 
 export function gatewayLogs(): GatewayLogEntry[] {

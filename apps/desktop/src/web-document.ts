@@ -8,6 +8,7 @@
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, net, protocol } from 'electron'
+import { faviconPath } from '@lucky/assets'
 import { scope } from './log.js'
 
 /** Every line this module writes carries its own scope, so a desktop
@@ -63,6 +64,12 @@ async function serveAppDocument(request: Request): Promise<Response> {
   const pathname = url.pathname === '/' || url.pathname.endsWith('/')
     ? `${url.pathname}index.html`
     : url.pathname
+  // The app icon has one owner (@lucky/assets); the web tree carries no copy.
+  if (pathname === '/favicon.ico') {
+    return net
+      .fetch(pathToFileURL(faviconPath).toString(), { method: request.method })
+      .catch(() => new Response(null, { status: 404 }))
+  }
   const target = resolve(root, '.' + pathname)
   // `resolve` normalizes `..` away, so containment is a prefix test on the
   // resolved root — a traversal never reaches this read.

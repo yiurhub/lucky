@@ -5,7 +5,7 @@
 // the `./src/*` subpath its package.json advertises resolves to files that
 // are not in the tarball. Kept byte-identical so a dsh bump is a diff away.
 
-import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client'
+import type { ContextPressureProjection } from '@lucky/session'
 
 /** Context usage rendered by conversation and Chat status surfaces. */
 export interface ContextOccupancy {

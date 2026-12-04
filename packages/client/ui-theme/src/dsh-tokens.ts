@@ -231,7 +231,7 @@ export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
 
 /** The alias sheet emitted from {@link LUCKY_TOKEN_MAP} — one line per mapped
  *  token, so the contract is a readable table rather than a build-time scan. */
-function luckyTokenAliases(): string {
+function tokenAliases(): string {
   const rows = LUCKY_TOKEN_MAP.map(({ token, dsh }) => `  ${token}: var(${dsh});`)
   return `/* Lucky token vocabulary — the default dsh implementation. */\nbody {\n${rows.join('\n')}\n}\n`
 }
@@ -239,9 +239,9 @@ function luckyTokenAliases(): string {
 /** The sheet Lucky windows load: the default dsh provider plus Lucky's token
  *  aliases. The dsh agents page keeps {@link dshTokenSheets} raw — its own UI
  *  reads the dsh names directly. */
-export function luckyTokenSheets(): DshTokenSheets {
+export function tokenSheets(): DshTokenSheets {
   const raw = dshTokenSheets()
-  return { css: `${raw.css}\n${luckyTokenAliases()}`, files: raw.files }
+  return { css: `${raw.css}\n${tokenAliases()}`, files: raw.files }
 }
 
 /**

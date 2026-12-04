@@ -37,7 +37,7 @@ export interface ResolvedConfig extends Record<string, unknown> {}
  */
 export function apply(ctx: Context, _config?: ResolvedConfig): void {
   mountToolSet(ctx, {
-    service: 'luckyLive2dTools',
+    service: 'live2dTools',
     tools: LIVE2D_TOOLS,
     label: 'lucky-tools.live2d',
     source: 'live2d',

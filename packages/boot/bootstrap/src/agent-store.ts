@@ -19,8 +19,30 @@ import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { atomicWriteJson } from '@lucky/settings/engine.js'
-import { getSession, patchSession } from '@lucky/session/config.js'
 import type { SessionConfig } from '@lucky/session'
+
+/** One session record through the engine's console seam; undefined while the
+ *  engine is down (boot-time hydration then falls back to the def's own
+ *  fields, exactly as an unreadable session does). */
+async function sessionRecord(sessionId: string): Promise<SessionConfig | undefined> {
+  try {
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    const record = await (await getAgentContext()).sessionConsole.get(sessionId) as { config?: SessionConfig } | null
+    return record?.config
+  } catch {
+    return undefined
+  }
+}
+
+/** Best-effort conversation-property write through the same seam. */
+async function patchSessionRecord(sessionId: string, patch: Partial<SessionConfig>): Promise<void> {
+  try {
+    const { getAgentContext } = await import('@lucky/agent-runtime')
+    await (await getAgentContext()).sessionConsole.patch(sessionId, patch)
+  } catch {
+    /* a failed write just re-migrates on the next load */
+  }
+}
 
 export interface AgentDef {
   name: string
@@ -73,7 +95,7 @@ export async function hydrateAgentFromDef(def: AgentDef, light?: SessionConfig):
   pinOrder?: number
   sortOrder?: number
 }> {
-  const cfg = light ?? (await getSession(def.sessionId).catch(() => null))?.config
+  const cfg = light ?? await sessionRecord(def.sessionId)
   // Session missing (deleted dir, orphaned def) — fall back to the def's own
   // values so the agent still registers; there is nothing to migrate into.
   if (!cfg) {
@@ -103,7 +125,7 @@ export async function hydrateAgentFromDef(def: AgentDef, light?: SessionConfig):
   if (def.model && !cfg.model) migrate.model = def.model
   if (Object.keys(migrate).length > 0 && light === undefined) {
     // Best-effort — a failed write just re-migrates on the next load.
-    await patchSession(def.sessionId, migrate).catch(() => {})
+    await patchSessionRecord(def.sessionId, migrate)
   }
   const s = { ...cfg, ...migrate }
   return {

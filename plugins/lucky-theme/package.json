@@ -1,0 +1,30 @@
+{
+  "name": "@lucky/dsh-theme",
+  "version": "0.1.0",
+  "description": "dsh adapter for the engine-neutral theme mirror: publishes dsh's ui-theme setting as AgentThemeService (ctx.themeSync)",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0-alpha.2"
+  },
+  "dependencies": {
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/dsh-core": "workspace:*"
+  },
+  "isLuckyPlugin": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

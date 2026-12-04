@@ -187,7 +187,7 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
     // released (a host restart or a gateway-driven session), which cascades
     // into `sessions service unavailable` and empty file previews. Re-open the
     // backend's active session through dsh's own workspace bridge — the same
-    // `__luckyOpenSession` seam the console uses for session clicks.
+    // `__OPEN_SESSION__` seam the console uses for session clicks.
     void openActiveSessionInView(view.webContents, apiBaseUrl)
   })
   port = host.port()
@@ -199,7 +199,7 @@ let agentsView: WebContents | null = null
 
 /** `dsh:open-session` — open a session in the agents window's dsh app. The
  *  window opens-or-focuses, then the page global lucky's dsh client bundle
- *  exposes (`__luckyOpenSession`, a thin call on dsh's own
+ *  exposes (`__OPEN_SESSION__`, a thin call on dsh's own
  *  uiWorkspace.openSession) runs inside the view. The global arrives with the
  *  page's boot, so a first-open click retries briefly; past that window the
  *  request lapses and the page's own restore logic decides what shows. */
@@ -208,7 +208,7 @@ export function registerDshOpenSession(): void {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     openWindow('agents')
     // The id rides as an embedded JSON literal, never as code.
-    const script = `typeof window.__luckyOpenSession === 'function' && (window.__luckyOpenSession(${JSON.stringify(sessionId)}), true)`
+    const script = `typeof window.__OPEN_SESSION__ === 'function' && (window.__OPEN_SESSION__(${JSON.stringify(sessionId)}), true)`
     for (let attempt = 0; attempt < 60; attempt++) {
       const wc = agentsView
       if (wc !== null && !wc.isDestroyed()) {
@@ -496,7 +496,7 @@ async function openActiveSessionInView(wc: WebContents, apiBaseUrl: string): Pro
     return
   }
   if (!sessionId) return
-  const script = `typeof window.__luckyOpenSession === 'function' && (window.__luckyOpenSession(${JSON.stringify(sessionId)}), true)`
+  const script = `typeof window.__OPEN_SESSION__ === 'function' && (window.__OPEN_SESSION__(${JSON.stringify(sessionId)}), true)`
   for (let attempt = 0; attempt < 40; attempt++) {
     if (wc.isDestroyed()) return
     try {

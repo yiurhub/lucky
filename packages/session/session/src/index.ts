@@ -1,41 +1,10 @@
-/** The session surface: the dsh session log facade (`config`/`messages`/`stats`)
- *  plus the pure-data contract every tree shares — shapes, zod schemas and the
- *  token counter. One package: a capability owns its contract. */
+/** The engine-neutral session surface: lucky's shared shapes, the zod schema,
+ *  the token counter, the path helper and the process-level active-session
+ *  flag. The engine's session log and its folds live in the connected agent's
+ *  adapter (`@lucky/dsh-core` for dsh) and reach lucky only through
+ *  `AgentSessionConsoleService`. */
 export * from './types.js'
 export * from './token.js'
-export {
-  createSession,
-  getSession,
-  listSessionsLight,
-  isDeleted,
-  getSessionCwd,
-  setSessionCwd,
-  clearSessionCwd,
-  listSessions,
-  getOrCreateSession,
-  deleteSession,
-  forgetSession,
-  forgetMissingSessions,
-  listSessionIds,
-  resetSession,
-  setSessionModel,
-  setSessionEffort,
-  setSessionTitle,
-  patchSession,
-  invalidateCacheFor,
-} from './config.js'
-export {
-  loadFullMessages,
-  loadAllHistoricalMessages,
-  loadArchivedMessages,
-  loadArchivedMessagePage,
-  sliceMessagePage,
-  deleteSessionMessage,
-  truncateSessionFromMessage,
-  replaceSessionMessage,
-  getFirstUserPrompt,
-  cachedFirstPrompt,
-  forgetFirstPrompt,
-} from './messages.js'
-export { computeSessionStats, sessionReasoning, sessionViews } from './stats.js'
-export { setActiveSession, getActiveSession, getActiveSessionId } from './active.js'
+export { resolveSessionCwd } from './cwd.js'
+export { forgetMissingSessions, pruneSessionKeys } from './bindings.js'
+export { setActiveSession, getActiveSessionId } from './active.js'

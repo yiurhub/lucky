@@ -78,7 +78,9 @@ const EMPTY_THINKING: ThinkingPhase = { active: false, label: '', text: '', id: 
  *  takes its slot, mirroring tool-start's replaceEmpty. */
 function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPhase: ThinkingPhase } {
   const p = state.thinkingPhase
-  if (!p.active || p.text === '') return { messages: state.messages, thinkingPhase: EMPTY_THINKING }
+  // Whitespace-only reasoning (a trailing blank delta) is not a thought and
+  // must not leave an empty committed Think row under the finished prose.
+  if (!p.active || p.text.trim() === '') return { messages: state.messages, thinkingPhase: EMPTY_THINKING }
   const msgs = state.messages
   const last = msgs.at(-1)
   const thinkMsg: ChatMessage = {

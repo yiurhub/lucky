@@ -9,27 +9,17 @@ import { bus } from '@lucky/events'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { isVisibleSession } from './visibility.js'
-import {
-  isDeleted,
-  listSessions,
-  listSessionsLight,
-  getSession,
-  createSession,
-  deleteSession,
-  resetSession,
-  deleteSessionMessage,
-  truncateSessionFromMessage,
-  replaceSessionMessage,
-  setActiveSession,
-  getActiveSessionId,
-  loadArchivedMessages,
-  loadArchivedMessagePage,
-  computeSessionStats,
-  sessionReasoning,
-  sessionViews,
-} from '@lucky/session/sessions.js'
-import { cachedFirstPrompt } from '@lucky/session'
-import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session'
+import { getActiveSessionId, setActiveSession } from '@lucky/session/active.js'
+import type {
+  MessagePage,
+  SessionConfig,
+  SessionListItem,
+  SessionMessage,
+  SessionStats,
+  SessionViews,
+} from '@lucky/session'
+import { sessionConsole } from '../../session-console.js'
+import type { AgentSessionConsoleService } from '@lucky/agent-contract'
 import { forgetSessionNotes } from '@lucky/memory'
 import * as persona from '@lucky/persona'
 import logger from '@lucky/util-core/logger.js'
@@ -38,6 +28,13 @@ const log = logger('sessions-route')
 
 const app = new Hono()
 
+/** Existence without a transcript fold: the engine's id list is headers-only,
+ *  while `get` replays the log (seconds on a multi-million-token session). */
+async function hasSession(svc: AgentSessionConsoleService, id: string): Promise<boolean> {
+  return (await svc.ids()).includes(id)
+}
+
+
 // List every session inlined with its stats. The stats come from dsh's own
 // projections (token usage, context pressure) plus the trajectory kind counts,
 // and are memoized on the dsh log's change signal — there is no
@@ -45,7 +42,8 @@ const app = new Hono()
 app.get('/', async (c) => {
   const active = getActiveSessionId()
   const lightMode = c.req.query('stats') === '0'
-  const sessions = lightMode ? await listSessionsLight() : await listSessions()
+  const svc = await sessionConsole()
+  const sessions = (await svc.list({ light: lightMode })) as SessionConfig[]
   // `?stats=0`: paint the list from the headers/config alone, then let the
   // panel hydrate one row at a time. The full path below replays dsh's cold
   // session logs (its cache holds five) and is what made a large library look
@@ -75,18 +73,20 @@ app.get('/', async (c) => {
   // dsh's own session views (blank bit, context pressure, token totals) —
   // observed once per session and shared: the stats below read the same
   // projections, so a second observation per row would only repeat the fold.
-  const dshResults = await Promise.allSettled(sessions.map(s => sessionViews(s.id)))
+  const dshResults = await Promise.allSettled(
+    sessions.map(s => svc.views(s.id) as Promise<SessionViews>),
+  )
   const [statsResults, promptResults] = await Promise.all([
     Promise.allSettled(
       sessions.map((s, i) =>
-        computeSessionStats(s.id, dshResults[i].status === 'fulfilled' ? dshResults[i].value : undefined),
+        svc.stats(s.id, dshResults[i].status === 'fulfilled' ? dshResults[i].value : undefined) as Promise<SessionStats | null>,
       ),
     ),
     // The first prompt is the title fallback only: a titled row cannot show
     // it, and an untitled row's first user message never changes, so it is
     // read once per process instead of re-folding the transcript per poll.
     Promise.allSettled(
-      sessions.map(s => (s.title ? Promise.resolve('') : cachedFirstPrompt(s.id))),
+      sessions.map(s => (s.title ? Promise.resolve('') : svc.firstPrompt(s.id))),
     ),
   ])
   const data: SessionListItem[] = await Promise.all(
@@ -134,7 +134,8 @@ app.get('/active', c => c.json({ id: getActiveSessionId() }))
 
 // Single session detail. 404 when the session directory doesn't exist.
 app.get('/:id', async (c) => {
-  const s = await getSession(c.req.param('id'))
+  const svc = await sessionConsole()
+  const s = (await svc.get(c.req.param('id'))) as { config: SessionConfig } | null
   if (!s) return c.json({ error: 'Session not found' }, 404)
   return c.json({
     ...s.config,
@@ -143,7 +144,7 @@ app.get('/:id', async (c) => {
     // The bound model's dsh effort vocabulary (`ctx.llm.resolveModelInfo`) —
     // the console's effort control reads it from here, per switch, instead of
     // folding the session's whole transcript through `/stats` for two fields.
-    reasoning: await sessionReasoning(s.config.model),
+    reasoning: await svc.reasoning(s.config.model),
   })
 })
 
@@ -153,13 +154,14 @@ app.get('/:id', async (c) => {
 // rows the detail view shows.
 app.get('/:id/history', async (c) => {
   const id = c.req.param('id')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   // `limit` omitted → return the full list; the checkpoint is the natural bound.
   const limitParam = c.req.query('limit')
   const limit = limitParam !== undefined ? Number(limitParam) : undefined
   const [complete, views] = await Promise.all([
-    loadArchivedMessages(id, { inflate: true }),
-    sessionViews(id),
+    svc.archivedMessages(id, { inflate: true }) as Promise<SessionMessage[]>,
+    svc.views(id) as Promise<SessionViews>,
   ])
   const totals = views.tokenUsage
   const totalTokens = totals
@@ -191,7 +193,8 @@ app.get('/:id/history', async (c) => {
 // surfaces that read the full list.
 app.get('/:id/messages', async (c) => {
   const id = c.req.param('id')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   const limitParam = Number(c.req.query('limit') ?? 50)
   const limit = Number.isFinite(limitParam) ? Math.min(200, Math.max(1, Math.trunc(limitParam))) : 50
   const before = c.req.query('before') || undefined
@@ -205,7 +208,7 @@ app.get('/:id/messages', async (c) => {
     hasMoreAfter: boolean
   }
   {
-    page = await loadArchivedMessagePage(id, { limit, before, anchorMessageId: anchor, compact })
+    page = await svc.archivedMessagePage(id, { limit, before, anchorMessageId: anchor, compact }) as typeof page
   }
   // MessageCursorPage wire shape — the service speaks camelCase, the
   // wire speaks snake_case; mapping here keeps both sides aligned.
@@ -224,15 +227,16 @@ app.get('/:id/messages', async (c) => {
 // the detail modal + agents header read this on every open.
 app.get('/:id/stats', async (c) => {
   const id = c.req.param('id')
-  const session = await getSession(id)
+  const svc = await sessionConsole()
+  const session = (await svc.get(id)) as { config: SessionConfig } | null
   if (!session) return c.json({ error: 'Session not found' }, 404)
   const [stats, views] = await Promise.all([
-    computeSessionStats(id),
-    sessionViews(id).catch(() => null),
+    svc.stats(id) as Promise<SessionStats | null>,
+    (svc.views(id) as Promise<SessionViews>).catch(() => null),
   ])
   // dsh per-model reasoning metadata for the bound model — the console
   // effort slider's stop list (null when the model resolves none).
-  const reasoning = await sessionReasoning(session.config.model)
+  const reasoning = await svc.reasoning(session.config.model)
   return c.json({ ...(stats ?? {}), contextPressure: views?.contextPressure ?? null, reasoning })
 })
 
@@ -240,7 +244,8 @@ app.get('/:id/stats', async (c) => {
 // Historical totals survive compaction. Cached per-session.
 app.get('/:id/usage', async (c) => {
   const id = c.req.param('id')
-  const stats = await computeSessionStats(id)
+  const svc = await sessionConsole()
+  const stats = await svc.stats(id) as SessionStats | null
   if (!stats) return c.json({ error: 'Session not found' }, 404)
   return c.json({
     cost: stats.cost ?? 0,
@@ -270,17 +275,23 @@ app.post('/', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
+  const svc = await sessionConsole()
   // An id dsh archived is SPENT: dsh's delete has no inverse, its own surfaces
   // never list the id again, and its create adopts the existing log rather than
   // minting a second one — so creating it here would answer 201 with a session
   // neither list shows. Refuse, and say which id and why.
-  if (parsed.data.id && (await isDeleted(parsed.data.id))) {
+  if (parsed.data.id && (await svc.isDeleted(parsed.data.id))) {
     return c.json(
       { error: `会话 ID「${parsed.data.id}」已被删除（dsh 归档，且归档没有逆操作），换一个 ID` },
       409,
     )
   }
-  const cfg = await createSession(parsed.data.id ?? '', parsed.data.persona, parsed.data.model, parsed.data.cwd)
+  const cfg = await svc.create({
+    id: parsed.data.id ?? '',
+    persona: parsed.data.persona,
+    model: parsed.data.model,
+    cwd: parsed.data.cwd,
+  }) as SessionConfig
   return c.json(cfg, 201)
 })
 
@@ -288,8 +299,8 @@ app.post('/', async (c) => {
 // reacts to the active-session change.
 app.post('/:id/bind', async (c) => {
   const id = c.req.param('id')
-  const s = await getSession(id)
-  if (!s) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   setActiveSession(id)
   log.info({ sessionId: id }, 'session bound')
   // Announced, not just stored: every window resolves the active session from
@@ -297,8 +308,8 @@ app.post('/:id/bind', async (c) => {
   bus.emit('session:active-changed', { sessionId: id })
   // Warm the row the sessions page paints first. The boot prewarm ran before
   // the desktop bound its session, so the active id was still empty there.
-  void sessionViews(id)
-    .then(views => computeSessionStats(id, views))
+  void svc.views(id)
+    .then(views => svc.stats(id, views))
     .catch(() => undefined)
   return c.json({ ok: true, activeId: id })
 })
@@ -321,8 +332,8 @@ app.get('/:id/persona', async (c) => {
 const BindPersonaSchema = z.object({ persona: z.string().min(1) })
 app.post('/:id/persona', async (c) => {
   const id = c.req.param('id')
-  const session = await getSession(id)
-  if (!session) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   const parsed = BindPersonaSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const ok = await persona.setSessionPersona(id, parsed.data.persona)
@@ -337,7 +348,8 @@ app.post('/:id/persona', async (c) => {
 // `main` only while it has not been deleted.
 app.delete('/:id', async (c) => {
   const id = c.req.param('id')
-  const ok = await deleteSession(id, 'api:sessions')
+  const svc = await sessionConsole()
+  const ok = await svc.remove(id, 'api:sessions')
   if (!ok) return c.json({ error: 'Session not found' }, 404)
   // The session's own notes go with it. dsh announces a disposal only for a
   // session it had attached, so a cold one would otherwise keep its notes.
@@ -352,11 +364,11 @@ app.delete('/:id', async (c) => {
 const SetModelSchema = z.object({ modelId: z.string().min(1) })
 app.put('/:id/model', async (c) => {
   const id = c.req.param('id')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   const parsed = SetModelSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  const { setSessionModel } = await import('@lucky/session/config.js')
-  const ok = await setSessionModel(id, parsed.data.modelId)
+  const ok = await svc.setModel(id, parsed.data.modelId)
   if (!ok) return c.json({ error: 'Failed to set model' }, 500)
   log.info({ sessionId: id, modelId: parsed.data.modelId }, 'session model set')
   return c.json({ ok: true, sessionId: id, modelId: parsed.data.modelId })
@@ -370,11 +382,11 @@ app.put('/:id/model', async (c) => {
 const SetEffortSchema = z.object({ effort: z.string().min(1).max(64) })
 app.put('/:id/effort', async (c) => {
   const id = c.req.param('id')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   const parsed = SetEffortSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  const { setSessionEffort } = await import('@lucky/session/config.js')
-  const ok = await setSessionEffort(id, parsed.data.effort)
+  const ok = await svc.setEffort(id, parsed.data.effort)
   if (!ok) return c.json({ error: 'Failed to set effort' }, 500)
   log.info({ sessionId: id, effort: parsed.data.effort }, 'session effort set')
   return c.json({ ok: true, sessionId: id, effort: parsed.data.effort })
@@ -384,7 +396,8 @@ app.put('/:id/effort', async (c) => {
 // (id / persona / model / timestamps) is kept.
 app.post('/:id/reset', async (c) => {
   const id = c.req.param('id')
-  const ok = await resetSession(id)
+  const svc = await sessionConsole()
+  const ok = await svc.reset(id)
   if (!ok) return c.json({ error: 'Session not found' }, 404)
   log.info({ sessionId: id }, 'session reset')
   return c.json({ ok: true })
@@ -396,8 +409,9 @@ app.post('/:id/reset', async (c) => {
 app.delete('/:id/messages/:msgId', async (c) => {
   const id = c.req.param('id')
   const msgId = c.req.param('msgId')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
-  const ok = await deleteSessionMessage(id, msgId)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
+  const ok = await svc.deleteMessage(id, msgId)
   return c.json({ ok })
 })
 
@@ -407,10 +421,11 @@ app.delete('/:id/messages/:msgId', async (c) => {
 const TruncateSchema = z.object({ fromMessageId: z.string() })
 app.post('/:id/truncate', async (c) => {
   const id = c.req.param('id')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   const parsed = TruncateSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  const ok = await truncateSessionFromMessage(id, parsed.data.fromMessageId)
+  const ok = await svc.truncateFromMessage(id, parsed.data.fromMessageId)
   return c.json({ ok })
 })
 
@@ -420,10 +435,11 @@ const ReplaceMessageSchema = z.object({ content: z.string() })
 app.put('/:id/messages/:msgId', async (c) => {
   const id = c.req.param('id')
   const msgId = c.req.param('msgId')
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404)
+  const svc = await sessionConsole()
+  if (!(await hasSession(svc, id))) return c.json({ error: 'Session not found' }, 404)
   const parsed = ReplaceMessageSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  const ok = await replaceSessionMessage(id, msgId, { content: parsed.data.content })
+  const ok = await svc.replaceMessage(id, msgId, parsed.data.content)
   return c.json({ ok })
 })
 

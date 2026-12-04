@@ -8,7 +8,7 @@ import { z } from 'zod'
 import type { AgentPermissionsService } from '@lucky/agent-contract'
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@lucky/permissions'
 import { getAgentContext, getAgentRuntimeInfo, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
-import { getActiveSessionId } from '@lucky/session/index.js'
+import { getActiveSessionId } from '@lucky/session/active.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import logger from '@lucky/util-core/logger.js'
 

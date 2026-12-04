@@ -1,9 +1,10 @@
 // 角色 tab — current character card + persona grid.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { animate } from 'animejs'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
-import { EmptyState, Badge, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { Persona } from '@lucky/contracts/types.js'
 import { PersonaCreateModal } from './persona-create-modal'
@@ -14,7 +15,7 @@ const m = makeScoped(css)
 
 // Grid row pitch for the AdaptiveGridSkeleton — card height + grid gap,
 // so the skeleton reserves exactly the rows the real grid will occupy.
-const PERSONA_ROW_PX = 180
+const PERSONA_ROW_PX = 190
 
 export function PersonasPanel(): React.JSX.Element {
   const { personas, ui } = useStores()
@@ -140,49 +141,38 @@ export function PersonasPanel(): React.JSX.Element {
 function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }): React.JSX.Element {
   const initial = persona.name.charAt(0).toUpperCase()
   const traits = Array.isArray(persona.traits) ? persona.traits : []
-  const [expanded, setExpanded] = useState(false)
-  // The character field is usually a full prompt. Strip the markdown tokens
-  // that read as noise outside a renderer, then keep the long form explicit.
-  const character = (persona.character ?? '')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^\s*[-*]\s+/gm, '• ')
-    .trim()
-  const clamped = character.length > 320
+  const heroRef = useRef<HTMLDivElement | null>(null)
+  // One quiet entrance per persona: the avatar settles, the identity block
+  // follows. Motion is the only thing this adds — reduced-motion skips it.
+  useEffect(() => {
+    const root = heroRef.current
+    if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const avatar = root.querySelector('[data-hero-avatar]')
+    const body = root.querySelector('[data-hero-body]')
+    const tweens = [
+      avatar ? animate(avatar, { opacity: [0, 1], scale: [0.94, 1], duration: 460, ease: 'outQuart' }) : null,
+      body ? animate(body, { opacity: [0, 1], translateY: [10, 0], duration: 460, delay: 70, ease: 'outQuart' }) : null,
+    ].filter(tween => tween !== null)
+    return () => { for (const tween of tweens) tween.pause() }
+  }, [persona.id])
   return (
-    <div className={m(`persona-hero${active ? ' active' : ''}`)}>
+    <div ref={heroRef} className={m(`persona-hero${active ? ' active' : ''}`)}>
       {/* Round, colorless avatar — mirrors the library cards. */}
-      <div className={m('persona-hero-avatar')} aria-hidden="true">
+      <div className={m('persona-hero-avatar')} aria-hidden="true" data-hero-avatar>
         {persona.avatar ? <img className="persona-avatar-img" src={persona.avatar} alt="" /> : <span>{initial}</span>}
       </div>
-      <div className={m('persona-hero-body')}>
+      <div className={m('persona-hero-body')} data-hero-body>
         <div className={m('persona-hero-head')}>
           <h3 className={m('persona-hero-name')}>{persona.name}</h3>
           <span className={m('persona-hero-id')}>· {persona.id}</span>
           {active ? (
-            <Badge variant="success">
-              <span className={m('persona-hero-badge-dot')} />
+            <span className={m('persona-hero-active')}>
+              <span className={m('persona-hero-active-dot')} />
               ACTIVE
-            </Badge>
+            </span>
           ) : null}
         </div>
-        {character ? (
-          <>
-            <p className={m(`persona-hero-character${clamped && !expanded ? ' is-clamped' : ''}`)}>
-              {character}
-            </p>
-            {clamped ? (
-              <button
-                type="button"
-                className={m('persona-hero-character-toggle')}
-                aria-expanded={expanded}
-                onClick={() => { setExpanded(v => !v) }}
-              >
-                {expanded ? '收起' : `展开全文（${character.length} 字）`}
-              </button>
-            ) : null}
-          </>
-        ) : null}
+        {persona.character ? <p className={m('persona-hero-character')}>{persona.character}</p> : null}
         <div className={m('persona-hero-meta')}>
           {persona.voice ? (
             <span className={m('persona-hero-meta-item')}>

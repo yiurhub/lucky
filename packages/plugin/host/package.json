@@ -30,7 +30,6 @@
     "@lucky/persona": "workspace:*",
     "@lucky/plugin-manager": "workspace:*",
     "@lucky/registry": "workspace:*",
-    "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },

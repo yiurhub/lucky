@@ -5,7 +5,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentContext } from '@lucky/agent-contract'
-import type * as luckyEvents from '@lucky/events'
+import type * as events from '@lucky/events'
 import type { LuckyConfig, Persona } from '@lucky/settings/store.js'
 import type { TrayMenuItem } from '@lucky/contracts/tray.js'
 import type { ScopedLogger } from '@lucky/util-core/logger.js'
@@ -18,7 +18,7 @@ export interface LuckyHost {
   /** The live lucky config (hot-reloaded by the settings store). */
   config(): LuckyConfig
   /** The process-wide bus; `plugins:changed` rides it after install/remove. */
-  readonly events: typeof luckyEvents.bus
+  readonly events: typeof events.bus
   /** A scoped logger. */
   readonly log: ScopedLogger
   /** The live agent service tree, once the engine is up. */

@@ -338,9 +338,15 @@ importers:
       '@lucky/dsh-providers':
         specifier: workspace:*
         version: link:../../plugins/lucky-providers
+      '@lucky/dsh-sessions':
+        specifier: workspace:*
+        version: link:../../plugins/lucky-sessions
       '@lucky/dsh-skill':
         specifier: workspace:*
         version: link:../../plugins/lucky-skill
+      '@lucky/dsh-theme':
+        specifier: workspace:*
+        version: link:../../plugins/lucky-theme
       '@lucky/dsh-tools':
         specifier: workspace:*
         version: link:../../plugins/lucky-tools
@@ -888,6 +894,9 @@ importers:
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../permissions/permissions
+      '@lucky/persona':
+        specifier: workspace:*
+        version: link:../../persona/persona
       '@lucky/plugin-host':
         specifier: workspace:*
         version: link:../../plugin/host
@@ -912,18 +921,9 @@ importers:
 
   packages/boot/cli:
     dependencies:
-      '@deepseek-ai/cordis':
-        specifier: 4.2.0-alpha.2
-        version: 4.2.0-alpha.2(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)
-      '@deepseek-ai/dsh-app-boot':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(@deepseek-ai/cordis-plugin-group@1.2.0-alpha.2(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-home-paths@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-launch-environment@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
-      '@lucky/util-core':
+      '@lucky/agent-runtime':
         specifier: workspace:*
-        version: link:../../util/core
-      commander:
-        specifier: ^13.0.0
-        version: 13.1.0
+        version: link:../../agent/runtime
 
   packages/client/chat:
     dependencies:
@@ -1020,6 +1020,9 @@ importers:
       '@lucky/agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../agent/contract
       '@lucky/api-server':
         specifier: workspace:*
         version: link:../../api/server
@@ -1338,6 +1341,9 @@ importers:
       '@lucky/ui-settings':
         specifier: workspace:*
         version: link:../ui-settings
+      animejs:
+        specifier: ^4.5.0
+        version: 4.5.0
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -1731,9 +1737,6 @@ importers:
       '@lucky/agent-runtime':
         specifier: workspace:*
         version: link:../../agent/runtime
-      '@lucky/dsh-core':
-        specifier: workspace:*
-        version: link:../../dsh/core
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../permissions/permissions
@@ -1755,12 +1758,21 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.2.0-alpha.2
         version: 4.2.0-alpha.2(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)
+      '@deepseek-ai/dsh':
+        specifier: 'catalog:'
+        version: 0.2.3-alpha.3(642db038bc3a9c2b922112f8b39f5657)
       '@deepseek-ai/dsh-agent':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(31cc16fa67f15fa4abfb3ae260df6bc3)
+      '@deepseek-ai/dsh-api-session-controller':
+        specifier: 'catalog:'
+        version: 0.2.3-alpha.3(5c1736c9135ed5cffe7b9ffff8bee292)
       '@deepseek-ai/dsh-app-boot':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(@deepseek-ai/cordis-plugin-group@1.2.0-alpha.2(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-home-paths@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-launch-environment@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: 'catalog:'
+        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
       '@deepseek-ai/dsh-compaction':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(45a2e591a2a3b4009fe40e101017ea81)
@@ -1782,6 +1794,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
+      '@deepseek-ai/dsh-session-persistence':
+        specifier: 'catalog:'
+        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-session@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)))(@deepseek-ai/dsh-timeout@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
       '@deepseek-ai/dsh-session-query':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(129250640b27b40058c37e99e6849578)
@@ -1797,6 +1812,9 @@ importers:
       '@deepseek-ai/dsh-user-questions':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(561dfdc5fc08c8ff7e039b464175e51e)
+      '@deepseek-ai/dsh-util-crypto':
+        specifier: 'catalog:'
+        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)
       '@deepseek-ai/dsh-workspace':
         specifier: 'catalog:'
         version: 0.2.3-alpha.3(44036c634b703c048df3fa7e17352a48)
@@ -1806,6 +1824,9 @@ importers:
       '@lucky/agent-contract':
         specifier: workspace:*
         version: link:../../agent/contract
+      '@lucky/agent-runtime':
+        specifier: workspace:*
+        version: link:../../agent/runtime
       '@lucky/bootstrap':
         specifier: workspace:*
         version: link:../../boot/bootstrap
@@ -1836,6 +1857,9 @@ importers:
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../util/core
+      commander:
+        specifier: ^13.0.0
+        version: 13.1.0
       diff:
         specifier: ^9.0.0
         version: 9.0.0
@@ -1942,15 +1966,15 @@ importers:
       '@lucky/agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@lucky/agent-runtime':
+        specifier: workspace:*
+        version: link:../../agent/runtime
       '@lucky/events':
         specifier: workspace:*
         version: link:../../util/events
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
-      '@lucky/session':
-        specifier: workspace:*
-        version: link:../../session/session
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -2032,9 +2056,6 @@ importers:
       '@lucky/registry':
         specifier: workspace:*
         version: link:../../registry/registry
-      '@lucky/session':
-        specifier: workspace:*
-        version: link:../../session/session
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -2104,48 +2125,6 @@ importers:
 
   packages/session/session:
     dependencies:
-      '@deepseek-ai/dsh-llm':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
-      '@deepseek-ai/dsh-session':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
-      '@deepseek-ai/dsh-session-persistence':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-session@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-error@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)))(@deepseek-ai/dsh-timeout@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-storage@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
-      '@deepseek-ai/dsh-token-meter':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(4481e10f04768a8aaffd616b7288387e)
-      '@deepseek-ai/dsh-util-crypto':
-        specifier: 'catalog:'
-        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)
-      '@lucky/agent-contract':
-        specifier: workspace:*
-        version: link:../../agent/contract
-      '@lucky/agent-runtime':
-        specifier: workspace:*
-        version: link:../../agent/runtime
-      '@lucky/bootstrap':
-        specifier: workspace:*
-        version: link:../../boot/bootstrap
-      '@lucky/dsh-core':
-        specifier: workspace:*
-        version: link:../../dsh/core
-      '@lucky/events':
-        specifier: workspace:*
-        version: link:../../util/events
-      '@lucky/home-paths':
-        specifier: workspace:*
-        version: link:../../util/home-paths
-      '@lucky/providers':
-        specifier: workspace:*
-        version: link:../../providers/providers
-      '@lucky/session':
-        specifier: workspace:*
-        version: 'link:'
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -2317,6 +2296,9 @@ importers:
       '@lucky/dsh-core':
         specifier: workspace:*
         version: link:../../packages/dsh/core
+      '@lucky/events':
+        specifier: workspace:*
+        version: link:../../packages/util/events
       '@lucky/gateway':
         specifier: workspace:*
         version: link:../../packages/gateway/gateway
@@ -2463,6 +2445,30 @@ importers:
         specifier: 0.2.3-alpha.3
         version: 0.2.3-alpha.3(936d597fc0ac24970094729fcb7f3bf9)
 
+  plugins/lucky-sessions:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.2.0-alpha.2
+        version: 4.2.0-alpha.2(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: 'catalog:'
+        version: 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-storage@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../packages/agent/contract
+      '@lucky/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent/runtime
+      '@lucky/dsh-core':
+        specifier: workspace:*
+        version: link:../../packages/dsh/core
+      '@lucky/util-core':
+        specifier: workspace:*
+        version: link:../../packages/util/core
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
+
   plugins/lucky-skill:
     dependencies:
       '@deepseek-ai/cordis':
@@ -2486,6 +2492,18 @@ importers:
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core
+
+  plugins/lucky-theme:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.2.0-alpha.2
+        version: 4.2.0-alpha.2(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2)
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../packages/agent/contract
+      '@lucky/dsh-core':
+        specifier: workspace:*
+        version: link:../../packages/dsh/core
 
   plugins/lucky-tools:
     dependencies:

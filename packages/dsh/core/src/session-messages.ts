@@ -3,8 +3,8 @@
  *  module is the cached, route-facing face of those reads. The legacy
  *  checkpoint/archive store these readers used to fall back to is removed
  *  with the checkpoint tree. mtime/version-cached via cache.ts. */
-import type { SessionMessage } from './types.js'
-import { dshSurfaceMessages, dshTranscriptMessages, dshFirstUserPrompt } from '@lucky/dsh-core/read.js'
+import type { SessionMessage } from '@lucky/session'
+import { dshSurfaceMessages, dshTranscriptMessages, dshFirstUserPrompt } from './read.js'
 
 /** Read the full conversation (current surface — post-replacement view) for
  *  the given session. Source of truth for SessionDetail view. */
