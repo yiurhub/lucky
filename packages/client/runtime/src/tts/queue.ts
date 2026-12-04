@@ -289,12 +289,20 @@ class TTSQueue {
     const tailStart = this.rawTotal - this.tail.length
     const segs = sliceSentences(this.tail, getChatSnapshot().ttsMinSegmentChars)
     if (segs.complete.length > 0) {
-      this.enqueue(segs.complete, opts, tailStart, this.rawTotal - segs.remainder.length)
+      // One raw range PER sentence. `sliceSentences` returns exact, untrimmed
+      // prefixes, so cumulative lengths are the source positions; a batch
+      // range revealed every sentence in it the moment the first one played.
+      let cursor = tailStart
+      for (const sentence of segs.complete) {
+        this.enqueue([sentence], opts, cursor, cursor + sentence.length)
+        cursor += sentence.length
+      }
       this.tail = segs.remainder
     }
     if (this.tail.length >= MAX_TAIL_CHARS) {
       const splitStart = this.rawTotal - this.tail.length
-      this.enqueue([this.tail.trim()], opts, splitStart, this.rawTotal)
+      const lead = this.tail.length - this.tail.trimStart().length
+      this.enqueue([this.tail.trim()], opts, splitStart + lead, this.rawTotal)
       this.tail = ''
     }
     void this.drain()
@@ -303,7 +311,8 @@ class TTSQueue {
   /** Flush the tail as a final segment. Call when the AI stream ends. */
   flush(opts: TtsOptions): void {
     const text = this.tail.trim()
-    const tailStart = this.rawTotal - this.tail.length
+    const lead = this.tail.length - this.tail.trimStart().length
+    const tailStart = this.rawTotal - this.tail.length + lead
     this.tail = ''
     if (text) this.enqueue([text], opts, tailStart, this.rawTotal)
     void this.drain()
