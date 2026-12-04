@@ -65,7 +65,7 @@ export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null
 /** SVG ring following dsh's `ContextMeter`
  *  (`@deepseek-ai/dsh-client-ui-conversation`, skeleton/ContextMeter.tsx):
  *  same 14-unit viewBox, `RADIUS = 5.5`, 2px stroke, round cap, and the same
- *  `--dsw-alias-border-l3` track / `--dsw-alias-label-tertiary` fill pair —
+ *  `--lucky-alias-border-l3` track / `--lucky-alias-label-tertiary` fill pair —
  *  dsh's meter has no colour thresholds, so the arc never changes hue.
  *
  *  The rendered size stays a card layout value (`--c-chart-ring-size`, a

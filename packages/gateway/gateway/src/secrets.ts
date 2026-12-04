@@ -1,18 +1,18 @@
-/** Gateway credentials on the dsh credential seam. An instance declares
+/** Gateway credentials on the host's credential seam. An instance declares
  *  references (`credentialRefs`: config slot → reference); the values live in
- *  the provider-managed store or the environment and are resolved per connect,
- *  so a rotated token reaches the next connect without a config edit. */
+ *  the host's store or the environment and are resolved per connect, so a
+ *  rotated token reaches the next connect without a config edit. */
 
 import logger from './logger.js'
 import type { PlatformConfig } from './types.js'
 
 const log = logger('gateway')
 
-/** Structural view of the dsh credential seam — the plugin holds no package
- *  edge into the dsh packages that provide it. The plugin only reads: a stored
- *  value is written by the backend route that owns the write side. */
+/** Structural view of the host's credential seam — the engine holds no
+ *  package edge into the integration that provides it. The engine only reads;
+ *  a stored value is written through the service's own `setCredential`. */
 export interface CredentialFace {
-  resolve(ref: string): Promise<{ value: string; source: string } | undefined>
+  resolveCredential(ref: string): Promise<string | null>
 }
 
 /** Secret config slots per adapter type: `token` is the top-level slot, every
@@ -49,7 +49,7 @@ export async function resolveSecrets(
   if (!credentials) throw new Error(`instance "${instanceId}" declares credentials but the seam is unavailable`)
   const resolved: PlatformConfig = { ...config, extra: { ...config.extra } }
   for (const [slot, ref] of refs) {
-    const value = (await credentials.resolve(ref))?.value
+    const value = await credentials.resolveCredential(ref)
     if (!value) {
       log.warn({ instance: instanceId, slot }, 'declared credential has no value — resolved as unset')
       continue

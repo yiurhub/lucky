@@ -11,6 +11,7 @@
  */
 
 import { useSyncExternalStore } from 'react'
+import { applyThemeTokenLayers } from './tokens.js'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -66,6 +67,9 @@ function applyThemeAttributes(): void {
     'data-ds-theme-source',
     snapshot.mode === 'system' ? 'system' : snapshot.resolved,
   )
+  // The lucky token layers follow the same resolved mode; without layers the
+  // default dsh sheet stands.
+  applyThemeTokenLayers(snapshot.resolved)
 }
 
 function publish(): void {

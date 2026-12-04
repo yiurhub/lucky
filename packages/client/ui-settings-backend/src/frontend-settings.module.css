@@ -18,22 +18,22 @@
   padding: 0 2px 6px;
 }
 .config-form-section-title {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 10px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   font-weight: 700;
 }
 .config-form-section-hint {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 10px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .config-form-rows {
   display: flex;
   flex-direction: column;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--lucky-alias-border-l2);
 }
 .config-form-row {
   display: flex;
@@ -41,7 +41,7 @@
   gap: 16px;
   min-height: 44px;
   padding: 8px 2px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--lucky-alias-border-l2);
 }
 .config-form-row:last-child { border-bottom: none; }
 .config-form-label {
@@ -51,16 +51,16 @@
   min-width: 0;
 }
 .config-form-label-text {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 13px;
   line-height: 20px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
 }
 .config-form-label-hint {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 11px;
   line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .config-form-control {
   display: flex;
@@ -78,10 +78,10 @@
   min-height: 24px;
   padding: 2px 8px;
   border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-2);
-  font-family: var(--ds-font-family-code);
+  background: var(--lucky-alias-bg-layer-2);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
   line-height: 16px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   overflow-wrap: anywhere;
 }

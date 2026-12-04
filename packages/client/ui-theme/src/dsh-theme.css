@@ -10,7 +10,7 @@
    - dsh tokens live on `body` (light) and `body[data-ds-dark-theme]`
      (dark overrides) — same cascade as the dsh web UI.
    - Community theme plugins override alias tokens inline on `body`;
-     because our --c-* vars = var(--dsw-alias-*) indirections, those
+     because our --c-* vars = var(--lucky-alias-*) indirections, those
      overrides flow through automatically.
    - Layout structure (sizes, positioning, pet-specific geometry)
      stays untouched — only colour / shadow / typography tokens are
@@ -23,7 +23,7 @@
    stylesheets. Everything below is Lucky's own map onto them. */
 
 /* ── Compatibility layer: Lucky → dsh token map ────────────────
-   The console/ask/approval sheets consume `--dsw-*` tokens
+   The console/ask/approval sheets consume `--lucky-*` tokens
    directly; this map only re-binds the legacy `--c-*` / `--ink-*`
    / `--mac-*` names still referenced by style.css rules shared
    with the pet window (which keeps the style.css originals).
@@ -33,82 +33,82 @@ html[data-window='console'] body,
 html[data-window='ask'] body,
 html[data-window='approval'] body {
   /* — Surface / background — */
-  --c-bg: var(--dsw-alias-bg-base);
-  --c-surface: var(--dsw-alias-bg-layer-1);
-  --c-surface-text: var(--dsw-alias-label-primary);
-  --c-surface-text-muted: var(--dsw-alias-label-secondary);
-  --c-surface-hover: var(--dsw-alias-interactive-bg-hover);
+  --c-bg: var(--lucky-alias-bg-base);
+  --c-surface: var(--lucky-alias-bg-layer-1);
+  --c-surface-text: var(--lucky-alias-label-primary);
+  --c-surface-text-muted: var(--lucky-alias-label-secondary);
+  --c-surface-hover: var(--lucky-alias-interactive-bg-hover);
 
   /* — Edges / borders — */
-  --c-edge: var(--dsw-alias-border-l2);
-  --c-edge-soft: var(--dsw-alias-border-l1);
+  --c-edge: var(--lucky-alias-border-l2);
+  --c-edge-soft: var(--lucky-alias-border-l1);
 
   /* — Text — */
-  --c-text: var(--dsw-alias-label-primary);
-  --c-text-muted: var(--dsw-alias-label-secondary);
-  --c-text-dim: var(--dsw-alias-label-tertiary);
+  --c-text: var(--lucky-alias-label-primary);
+  --c-text-muted: var(--lucky-alias-label-secondary);
+  --c-text-dim: var(--lucky-alias-label-tertiary);
 
   /* — Accent / brand — */
-  --c-accent: var(--dsw-alias-state-business-primary);
-  --c-accent-soft: var(--dsw-alias-state-business-tertiary);
-  --c-accent-glow: 0 0 0 3px var(--dsw-alias-state-business-tertiary);
+  --c-accent: var(--lucky-alias-state-business-primary);
+  --c-accent-soft: var(--lucky-alias-state-business-tertiary);
+  --c-accent-glow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
 
   /* — Status / semantic — */
-  --c-danger: var(--dsw-alias-state-error-primary);
-  --c-ok: var(--dsw-alias-state-success-primary);
+  --c-danger: var(--lucky-alias-state-error-primary);
+  --c-ok: var(--lucky-alias-state-success-primary);
 
   /* — Role accents (muted palette from dsh static) — */
-  --c-role-user:      var(--dsw-static-blue-500);
-  --c-role-assistant: var(--dsw-static-deepseek-500);
-  --c-role-tool:      var(--dsw-static-green-500);
-  --c-role-system:    var(--dsw-static-neutral-500);
+  --c-role-user:      var(--lucky-static-blue-500);
+  --c-role-assistant: var(--lucky-static-deepseek-500);
+  --c-role-tool:      var(--lucky-static-green-500);
+  --c-role-system:    var(--lucky-static-neutral-500);
 
   /* Bubble fill/text/shadow keep the legacy system.css values — the dsh
      specific-bubble tint changed the pet bubble's background color. */
 
   /* — Icon — */
-  --c-icon: var(--dsw-alias-label-primary);
+  --c-icon: var(--lucky-alias-label-primary);
 
   /* — Shadow — */
-  --c-surface-shadow: var(--dsw-shadow-lv2);
+  --c-surface-shadow: var(--lucky-shadow-lv2);
   --c-surface-inset: none;
 
   /* — Ink palette (cargo manifest / inspector) — */
-  --ink-deep:    var(--dsw-alias-label-primary);
-  --ink-paper:   var(--dsw-alias-bg-layer-1);
-  --ink-paper-3: var(--dsw-alias-bg-layer-3);
-  --ink-rule:    var(--dsw-alias-border-l2);
-  --ink-mute:    var(--dsw-alias-label-tertiary);
+  --ink-deep:    var(--lucky-alias-label-primary);
+  --ink-paper:   var(--lucky-alias-bg-layer-1);
+  --ink-paper-3: var(--lucky-alias-bg-layer-3);
+  --ink-rule:    var(--lucky-alias-border-l2);
+  --ink-mute:    var(--lucky-alias-label-tertiary);
 
 
   /* — Typography — */
-  --font-base: var(--dsw-font-family);
-  --font-mono: var(--ds-font-family-code);
-  --font-telegraph: var(--ds-font-family-code);
-  --font-letterpress: var(--dsw-font-family);
+  --font-base: var(--lucky-font-family);
+  --font-mono: var(--lucky-font-family-code);
+  --font-telegraph: var(--lucky-font-family-code);
+  --font-letterpress: var(--lucky-font-family);
 
   /* — macOS-style tokens (approval window) — */
-  --mac-ink: var(--dsw-alias-label-primary);
-  --mac-ink-dim: var(--dsw-alias-label-secondary);
-  --mac-accent: var(--dsw-alias-state-business-primary);
-  --mac-accent-soft: var(--dsw-alias-state-business-tertiary);
-  --mac-ok: var(--dsw-alias-state-success-primary);
-  --mac-ok-soft: var(--dsw-alias-state-success-tertiary);
-  --mac-ok-ink: var(--dsw-alias-label-primary-foreground);
-  --mac-danger-soft: var(--dsw-alias-state-error-secondary);
-  --mac-danger-ink: var(--dsw-alias-state-error-primary);
-  --mac-warn: var(--dsw-alias-state-warn-primary);
-  --mac-warn-soft: var(--dsw-alias-state-warn-tertiary);
-  --mac-hairline: var(--dsw-alias-border-l1);
-  --mac-card: var(--dsw-alias-bg-layer-1);
+  --mac-ink: var(--lucky-alias-label-primary);
+  --mac-ink-dim: var(--lucky-alias-label-secondary);
+  --mac-accent: var(--lucky-alias-state-business-primary);
+  --mac-accent-soft: var(--lucky-alias-state-business-tertiary);
+  --mac-ok: var(--lucky-alias-state-success-primary);
+  --mac-ok-soft: var(--lucky-alias-state-success-tertiary);
+  --mac-ok-ink: var(--lucky-alias-label-primary-foreground);
+  --mac-danger-soft: var(--lucky-alias-state-error-secondary);
+  --mac-danger-ink: var(--lucky-alias-state-error-primary);
+  --mac-warn: var(--lucky-alias-state-warn-primary);
+  --mac-warn-soft: var(--lucky-alias-state-warn-tertiary);
+  --mac-hairline: var(--lucky-alias-border-l1);
+  --mac-card: var(--lucky-alias-bg-layer-1);
 
   /* — Console theme tokens — */
 
   /* — Motion — use dsh upstream base variables — */
-  --t-instant: var(--ds-transition-duration-fast);
-  --t-fast: var(--ds-transition-duration);
-  --t-base: var(--ds-transition-duration);
-  --ease-out: var(--ds-ease-in-out);
+  --t-instant: var(--lucky-transition-duration-fast);
+  --t-fast: var(--lucky-transition-duration);
+  --t-base: var(--lucky-transition-duration);
+  --ease-out: var(--lucky-ease-in-out);
 
 }
 
@@ -117,16 +117,16 @@ html[data-window='approval'] body {
    All alias tokens defined above automatically pick up dark
    values because the cascade from design-platform.css sets
    them on this selector.  Only tokens that reference
-   --dsw-static-* values directly need explicit dark retunes. */
+   --lucky-static-* values directly need explicit dark retunes. */
 
 html[data-window='console'] body[data-ds-dark-theme],
 html[data-window='ask'] body[data-ds-dark-theme],
 html[data-window='approval'] body[data-ds-dark-theme] {
   /* Static-value role accents — lighten for dark mode */
-  --c-role-user:      var(--dsw-static-blue-400);
-  --c-role-assistant: var(--dsw-static-deepseek-400);
-  --c-role-tool:      var(--dsw-static-green-400);
-  --c-role-system:    var(--dsw-static-neutral-400);
+  --c-role-user:      var(--lucky-static-blue-400);
+  --c-role-assistant: var(--lucky-static-deepseek-400);
+  --c-role-tool:      var(--lucky-static-green-400);
+  --c-role-system:    var(--lucky-static-neutral-400);
 }
 
 
@@ -142,9 +142,9 @@ html, body {
 html[data-window='console'] body,
 html[data-window='ask'] body,
 html[data-window='approval'] body {
-  font-family: var(--dsw-font-family);
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
+  font-family: var(--lucky-font-family);
+  color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-bg-base);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

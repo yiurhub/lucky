@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-theme` is three things that always ship together. `dsh-theme.css` is the stylesheet every window imports first: the dsh design tokens (prepended at build time by the web app's `lucky:dsh-token-sheets` plugin, because dsh ships them as strings inside its theme package rather than as CSS) followed by the map that projects the dsh semantic palette onto Lucky's legacy `--c-*` / `--ink-*` / `--mac-*` names. `theme.ts` is the document-wide runtime: one light/dark/system preference, resolved through `prefers-color-scheme`, projected onto `body[data-ds-dark-theme]` and `html[data-ds-theme-source]`, and kept in step across windows. `plugin.ts` is the Cordis face: a built-in client plugin that provides `ctx.theme` and owns those listeners for its fiber's lifetime. `/api/v1/theme` persists the preference and mirrors it into dsh's own `ui-theme` settings, so a change in either UI follows in the other.
+`@lucky/ui-theme` owns Lucky's global style-token layer. Every window paints from the `--lucky-*` vocabulary; `dsh-tokens.ts` holds the readable `LUCKY_TOKEN_MAP` table (one row per Lucky token → the default dsh token) and emits the alias sheet the web build prepends to `dsh-theme.css`, so dsh's design system is the default implementation and a community dsh theme's inline overrides still flow through. `tokens.ts` is the extension seam: a client plugin or another agent integration stacks token layers with dsh's own `overrideTokens` shape (source id + `--token` → light/dark values); the default dsh sheet is the fallback. `theme.ts` is the document-wide runtime: one light/dark/system preference, resolved through `prefers-color-scheme`, projected onto `body[data-ds-dark-theme]` and `html[data-ds-theme-source]`, and kept in step across windows. `plugin.ts` is the Cordis face: a built-in client plugin that provides `ctx.theme` (including `overrideTokens`) and owns those listeners for its fiber's lifetime. `/api/v1/theme` persists the preference and mirrors it into dsh's own `ui-theme` settings, so a change in either UI follows in the other.
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ connectDshThemeBridge();    // subscribe to the token overrides the agents windo
 const { mode, tokens } = useOptionalTheme();   // inside React, if the window needs them
 ```
 
-The stylesheet import is not optional and not lazy: every component in `@lucky/ui-primitives` resolves `--dsw-*` variables, so a window that skips it renders unstyled rather than merely plain.
+The stylesheet import is not optional and not lazy: every component in `@lucky/ui-primitives` resolves `--lucky-*` variables, so a window that skips it renders unstyled rather than merely plain.
 
 ### When to choose it
 
@@ -103,10 +103,10 @@ None — this package is presentation. It composes no prompt text and registers 
 
 These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **The compatibility map is a migration scar** — `--c-*`, `--ink-*` and `--mac-*` exist because panels predate the dsh tokens. Every entry is a name that should eventually be rewritten to the `--dsw-*` token it aliases.
+- **The compatibility map is a migration scar** — `--c-*`, `--ink-*` and `--mac-*` exist because panels predate the dsh tokens. Every entry is a name that should eventually be rewritten to the `--lucky-*` token it aliases.
 - **Mode lives in `localStorage` per window** — every window reads and writes the same key, and the storage event is what keeps them in step. A window that fails to read it silently falls back to `system`.
 - **The bridge depends on the agents window** — the overrides are sampled from the dsh page's computed style, so a community theme reaches Lucky's windows only while that window exists.
-- **Token typos are silent** — a misspelled `--dsw-*` name resolves to nothing and renders unstyled; nothing validates the names against the sheets.
+- **Token typos are silent** — a misspelled `--lucky-*` name resolves to nothing and renders unstyled; nothing validates the names against the sheets.
 
 <a id="dev-note"></a>
 ### Dev Note

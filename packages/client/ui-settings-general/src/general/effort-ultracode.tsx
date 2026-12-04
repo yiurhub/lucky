@@ -191,7 +191,7 @@ export const EffortUltracode = memo(function EffortUltracode({
     // The dot is the accent at alpha = gradient × breath over the track's own
     // fill, which is what the color-mix + opacity it replaces composed to.
     const style = getComputedStyle(canvas)
-    const accent = style.getPropertyValue('--dsw-alias-state-business-primary').trim() || style.color
+    const accent = style.getPropertyValue('--lucky-alias-state-business-primary').trim() || style.color
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const colMax = Math.max(1, cols - 1)
     const start = performance.now()

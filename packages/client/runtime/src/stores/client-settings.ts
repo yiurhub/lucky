@@ -141,10 +141,10 @@ async function readActiveSession(base: string): Promise<string> {
   const fallback = async (): Promise<string> => (await hostSettings()).sessionId || 'main'
   try {
     const res = await fetch(`${base}/api/v1/sessions/active`)
-    if (!res.ok) return fallback()
+    if (!res.ok) return await fallback()
     const body = (await res.json()) as { id?: unknown }
     if (typeof body.id === 'string' && body.id !== '') return body.id
-    return fallback()
+    return await fallback()
   } catch {
     return fallback()
   }

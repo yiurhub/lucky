@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to start the lucky backend process and to share the process-wide state every other backend package reads: the boot state machine, the read cache and the persisted agent store. `initCoreServices()` is the single entry both `apps/server/src/index.ts` and the HTTP server call; it installs the process log sink and runs one synchronous init pass, then registers the hot-load phases (`live2d`, `knowledge`, `skills`, `dsh`) and fires them so the HTTP listener can bind before any of them settles. The dsh phase is load-bearing — its failure exits the process. It also owns the mtime-keyed read cache the read-heavy routes wrap their loaders in. It includes no agent loop, no routes and no model calls: those live in the capability packages it drives.
+Use this package to start the lucky backend process and to share the process-wide state every other backend package reads: the boot state machine, the read cache and the persisted agent store. `initCoreServices()` is the single entry both `apps/server/src/index.ts` and the HTTP server call; it installs the process log sink and runs one synchronous init pass, then registers the hot-load phases (`live2d`, `knowledge`, `skills`, `agent`, `plugins`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — its failure exits the process. It also owns the mtime-keyed read cache the read-heavy routes wrap their loaders in. It includes no agent loop, no routes and no model calls: those live in the capability packages it drives.
 
 ## Table of Contents
 
@@ -41,7 +41,7 @@ Use it when you are the process entry point, or when you need one of the pieces 
 
 ### Observable success and failures
 
-The HTTP listener binds and the ready line prints while phases are still settling; the boot flips to `ready` when the last phase leaves `pending`. The `dsh` phase is the exception to every soft rule: a boot failure marks the boot failed, logs, and exits the process after 100 ms (no degraded mode — no host means no tools, no providers, no turns). A failure in `live2d`, `knowledge` or `skills` logs a warning and marks that phase failed while the process keeps serving.
+The HTTP listener binds and the ready line prints while phases are still settling; the boot flips to `ready` when the last phase leaves `pending`. The `agent` phase is the exception to every soft rule: a boot failure marks the boot failed, logs, and exits the process after 100 ms (no degraded mode — no host means no tools, no providers, no turns). A failure in `live2d`, `knowledge`, `skills` or `plugins` logs a warning and marks that phase failed while the process keeps serving.
 
 `initOnce()` is idempotent: the first caller wins and later ones get `false`. `cachedByMtimes` treats an all-zero mtime row (no files exist yet) as an unconditional miss so the first write lands, and a `2_000` ms TTL bounds every mtime-keyed entry (`cachedByKey` opts out — its key is its own change signal), so a change the mtime signal misses (in-place rewrite, an SQLite WAL checkpoint that leaves the main `.db` mtime untouched) re-reads within about two seconds.
 
@@ -72,7 +72,7 @@ The phases are registered up-front, before any of them is fired, so a consumer t
 
 ### The dsh boot hook
 
-`setup()` does not inline the post-boot wiring. It registers `bootDshRuntime` as the host's boot hook and then boots the host, so the supervisor re-runs the same wiring after a restart: the default `main` session, the provider-store bridge, the retired effort-domain migration, the `luckyAgentBridge` the gateway plugin resolves per platform message, and the external MCP tool load. The hook ends with the MCP load because it populates `ctx.tools`, which the first turn binds.
+`setup()` does not inline the post-boot wiring. `startAgentRuntime({ bootHook: bootAgentRuntime })` boots the configured engine (dsh by default), so the supervisor re-runs the same wiring after a restart: the default `main` session, the provider-store bridge, the retired effort-domain migration, the `luckyAgentBridge` the gateway plugin resolves per platform message (published by `@lucky/dsh-core/gateway-bridge.js`), and the external MCP tool load. The hook ends with the MCP load because it populates `ctx.tools`, which the first turn binds.
 
 ### The cache's invalidation signal
 
@@ -91,7 +91,7 @@ The bus lives in `@lucky/events`, not here: the same module is loaded from more 
 
 - [boot/ domain README](../README.md) — the command head that boots a dsh profile instead of lucky's own service.
 - [@lucky/boot-cli](../cli/README.md) — the `lucky` launcher: no lucky service boots on that path, so nothing here runs.
-- [@lucky/dsh-core](../../dsh/core/README.md) — the host the `dsh` phase boots and supervises.
+- [@lucky/dsh-core](../../dsh/core/README.md) — the default engine adapter the `agent` phase boots and supervises.
 - [@lucky/api-server](../../api/server/README.md) — the HTTP server that calls `initCoreServices()` and wraps its read handlers in the cache.
 - [@lucky/events](../../util/events/src/index.ts) — the same bus module the WebSocket bridge subscribes to.
 
@@ -107,7 +107,7 @@ None — no prompt surface. The dsh boot hook installs the session/provider/gate
 <a id="known-limitations-and-deferred-work"></a>
 
 - **The phases are fire-and-forget** — no consumer can await "the process is warm" except through `awaitAllPhases()` on the state machine, and a phase that fails soft leaves a runtime that is serving but partially warm.
-- **Failure policy is fixed per phase** — the `dsh` phase exits and every other phase warns; there is no third policy and no per-phase retry.
+- **Failure policy is fixed per phase** — the `agent` phase exits and every other phase warns; there is no third policy and no per-phase retry.
 - **The cache is process-local and keyed by path mtimes** — two processes over one `~/.lucky` do not invalidate each other, and the 2 s TTL is the only bound on how long a missed mtime can serve stale data.
 - **The state machine holds no history** — `getBootState()` returns the live object, so a subscriber that arrives after a phase settled sees only its final status, never the transition.
 - **The barrel is the only entry that is not a subpath** — `src/index.ts` exports `initCoreServices()` plus the state-machine marks; the cache, the agent store and the phase driver are reached as subpaths (`@lucky/bootstrap/cache.js`, `@lucky/bootstrap/agent-store.js`).

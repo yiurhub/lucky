@@ -78,6 +78,12 @@
     - id: lucky-mcp
       name: '@lucky/dsh-mcp'
 
+    # Provider seam: publishes dsh's llm-pi-ai settings profiles + credential
+    # store + registered llm routes as the engine-neutral ctx.providers service
+    # lucky's console reads and writes. Owns no store of its own.
+    - id: lucky-providers
+      name: '@lucky/dsh-providers'
+
     # Native notes layer (MEMORY.md/USER.md) as a prompt context section plus
     # a model-callable management tool.
     - id: lucky-memory

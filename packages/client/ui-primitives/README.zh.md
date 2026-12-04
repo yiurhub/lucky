@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-primitives` 是每个 Lucky 窗口的构建基件 —— 宠物浮层、控制台、ask、approval、flyout 与 agents 外壳渲染的都是同一套控件、卡片、模态框与标题栏。它存在的意义是让面板去**组合** `Button`、`Section`、`Modal`，而不是重新给它们写样式：dsh 的 token 词汇（`--dsw-*`，由 `@lucky/ui-theme/dsh-theme.css` 映射到 Lucky 的名称）在这里被消费一次，所有调用点自动继承主题、焦点环与动效。本包只做呈现 —— 不持有应用状态，不访问后端，不拥有任何路由；它唯一伸手去够的是外壳的 `window` API，用于它绘制的窗口外框。
+`@lucky/ui-primitives` 是每个 Lucky 窗口的构建基件 —— 宠物浮层、控制台、ask、approval、flyout 与 agents 外壳渲染的都是同一套控件、卡片、模态框与标题栏。它存在的意义是让面板去**组合** `Button`、`Section`、`Modal`，而不是重新给它们写样式：dsh 的 token 词汇（`--lucky-*`，由 `@lucky/ui-theme/dsh-theme.css` 映射到 Lucky 的名称）在这里被消费一次，所有调用点自动继承主题、焦点环与动效。本包只做呈现 —— 不持有应用状态，不访问后端，不拥有任何路由；它唯一伸手去够的是外壳的 `window` API，用于它绘制的窗口外框。
 
 ## Table of Contents
 
@@ -53,7 +53,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 ### Observable success and failures
 
-套件从 token 渲染，因此窗口显示异常意味着 `--dsw-*` token 缺失或拼错，而不是 class 缺失。`WindowControls` 与 `useDragWindow` 是两个带运行时契约的组件：它们驱动外壳的窗口 API，在 `shell` 为 `null` 的浏览器里是 no-op —— 这正是同一批组件能在普通浏览器标签页里复用的原因。这里没有组件会因为缺少 prop 而抛错：没有 children 的组件照样渲染它的外框。
+套件从 token 渲染，因此窗口显示异常意味着 `--lucky-*` token 缺失或拼错，而不是 class 缺失。`WindowControls` 与 `useDragWindow` 是两个带运行时契约的组件：它们驱动外壳的窗口 API，在 `shell` 为 `null` 的浏览器里是 no-op —— 这正是同一批组件能在普通浏览器标签页里复用的原因。这里没有组件会因为缺少 prop 而抛错：没有 children 的组件照样渲染它的外框。
 
 -----
 
@@ -67,7 +67,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 ### Design concept
 
-套件是叶子节点：它只导入 `react`、图标包与 `@lucky/client-runtime/host.js` 那个空安全的 `shell`，不导入任何携带应用状态的东西。正是这个属性让每个窗口 —— 包括两个轻量 MPA 入口 —— 都能依赖它而不把应用图一起拉进来，也正是那个绑定状态的组件被推回去的原因。样式是 token 优先的：组件携带解析为 `--dsw-*` 变量的类名，主题通过层叠而非 props 到达，社区 dsh 主题覆写别名 token 后无需改动即可影响这些组件。
+套件是叶子节点：它只导入 `react`、图标包与 `@lucky/client-runtime/host.js` 那个空安全的 `shell`，不导入任何携带应用状态的东西。正是这个属性让每个窗口 —— 包括两个轻量 MPA 入口 —— 都能依赖它而不把应用图一起拉进来，也正是那个绑定状态的组件被推回去的原因。样式是 token 优先的：组件携带解析为 `--lucky-*` 变量的类名，主题通过层叠而非 props 到达，社区 dsh 主题覆写别名 token 后无需改动即可影响这些组件。
 
 ### Source map
 
@@ -95,7 +95,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 - [client/ 家族](../README.md) —— 这些包所属的域。
 - [contracts 包](../contracts/README.md) —— `shell` 类型所来自的 `window.lucky` 面，以及面板之间传递的与 `IconName` 相邻的形状。
-- [ui-theme 包的 token 映射](../ui-theme/src/dsh-theme.css) —— 这些组件消费的 `--dsw-*` token 绑定到 Lucky 名称的地方。
+- [ui-theme 包的 token 映射](../ui-theme/src/dsh-theme.css) —— 这些组件消费的 `--lucky-*` token 绑定到 Lucky 名称的地方。
 
 -----
 
@@ -111,7 +111,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 - **barrel 不是免费的** —— 导入一个原语会加载整个套件的模块图。只需要一个控件、别无他求的窗口要为其余部分付出代价。
 - **它无法容纳绑定状态的组件** —— 任何读 store 的东西都会把应用图拖进来，因此这类组件住在上一层包里，套件也就失去了本可拥有的内聚性。
-- **token 只被消费，不被校验** —— 拼错的 `--dsw-*` 名字解析为空并渲染成无样式；构建期没有任何东西会发现它。
+- **token 只被消费，不被校验** —— 拼错的 `--lucky-*` 名字解析为空并渲染成无样式；构建期没有任何东西会发现它。
 - **它按路径被消费，不产出构建** —— 包的 `exports` 指向 `src/`，因此 vite 直接编译这些源码，没有 `lib/`。Web 应用打包器之外的消费者无法使用它。
 
 <a id="dev-note"></a>

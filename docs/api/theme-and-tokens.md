@@ -9,6 +9,9 @@ interface ThemeService {
   get(): { mode: 'light' | 'dark' | 'system'; resolved: 'light' | 'dark'; revision: number }
   set(mode: 'light' | 'dark' | 'system'): void
   subscribe(fn: () => void): () => void
+  /** Stack token values over the default dsh sheet — dsh's own
+   *  `ThemeRuntime.overrideTokens` shape. */
+  overrideTokens(source: string, tokens: Record<string, { light: string; dark: string }>): () => void
 }
 ```
 
@@ -28,38 +31,48 @@ interface ThemeService {
 
 ## 令牌命名空间
 
+Lucky 的组件使用 Lucky 的全局词汇 `--lucky-*`；默认实现是 dsh 的设计系统——`LUCKY_TOKEN_MAP`（`@lucky/ui-theme/src/dsh-tokens.ts`）一行一个 Lucky token → dsh token，构建期生成别名 `--lucky-*: var(--dsw-*)`。因此：
+
 | 前缀 | 来源 | 用途 |
 |---|---|---|
-| `--dsw-alias-*` | dsh 语义别名 | 组件首选 |
-| `--dsw-static-*` | dsh 静态色板 | 图表/少量固定色 |
-| `--dsw-radius-*` / `--dsw-shadow-*` | dsh | 圆角/阴影 |
-| `--ds-font-family-*` | dsh | 字体 |
-| `--ds-transition-duration` / `--ds-ease-*` | dsh | 动效 |
+| `--lucky-*` | lucky 全局词汇（别名到 dsh 默认实现） | 组件首选 |
+| `--dsw-*` / `--ds-*` | dsh 原始令牌 | 默认实现；dsh 自带组件（如 Button）直接读它们 |
 | `--c-*` / `--ink-*` / `--macos-*` | lucky 旧映射 | 仅部分窗口/旧组件；新插件不要用 |
 
-完整的当前令牌名称清单见 [令牌参考](/reference/tokens)。
+完整的当前令牌名称清单见 [令牌参考](/reference/tokens) 与 `LUCKY_TOKEN_MAP`。
 
 常用：
 
 ```css
-var(--dsw-alias-label-primary)
-var(--dsw-alias-label-secondary)
-var(--dsw-alias-label-tertiary)
-var(--dsw-alias-bg-base)
-var(--dsw-alias-bg-layer-1)
-var(--dsw-alias-bg-layer-2)
-var(--dsw-alias-border-l1)
-var(--dsw-alias-border-l2)
-var(--dsw-alias-state-business-primary)
-var(--dsw-alias-state-success-primary)
-var(--dsw-alias-state-error-primary)
-var(--dsw-alias-state-warn-primary)
-var(--dsw-alias-interactive-bg-hover)
+var(--lucky-alias-label-primary)
+var(--lucky-alias-label-secondary)
+var(--lucky-alias-label-tertiary)
+var(--lucky-alias-bg-base)
+var(--lucky-alias-bg-layer-1)
+var(--lucky-alias-bg-layer-2)
+var(--lucky-alias-border-l1)
+var(--lucky-alias-border-l2)
+var(--lucky-alias-state-business-primary)
+var(--lucky-alias-state-success-primary)
+var(--lucky-alias-state-error-primary)
+var(--lucky-alias-state-warn-primary)
+var(--lucky-alias-interactive-bg-hover)
 ```
 
-## 主题覆盖
+## 主题覆盖 / 令牌实现
 
-dsh 社区主题通过覆盖 `body` 上的 alias 令牌生效；Lucky 的 token bridge 会把 agents 窗口收到的覆盖应用到其他窗口。插件不应直接写 `document.body.style` 的令牌，除非你在实现一个主题插件——即便如此，也应遵循 dsh 的覆盖机制并清理。
+dsh 社区主题通过覆盖 `body` 上的 alias 令牌生效；Lucky 的 token bridge 会把 agents 窗口收到的覆盖应用到其他窗口，`--lucky-*` 别名自动跟随。
+
+插件或其它 agent 接入想提供自己的令牌值，用 `ctx.theme.overrideTokens`（dsh `ThemeRuntime.overrideTokens` 的同一形态）：
+
+```ts
+ctx.effect(() => ctx.theme.overrideTokens('my-plugin', {
+  '--lucky-alias-bg-base': { light: '#fff', dark: '#111' },
+  '--lucky-alias-label-primary': { light: '#111', dark: '#eee' },
+}), 'my-plugin: tokens')
+```
+
+层按注册顺序叠加，后注册者逐 token 覆盖；返回的 disposer 移除该层即回退默认 dsh 表。不要在 `document.body.style` 上直接写令牌。
 
 ## 样式注入
 
@@ -78,6 +91,6 @@ ctx.effect(() => {
 
 ## 限制
 
-- 没有正式的“主题贡献”清单（颜色/字体/间距的命名空间新增）；只能使用已有令牌。
-- 没有 theme token JSON schema 或插件主题包格式；社区主题沿用 dsh。
+- 令牌词汇是固定的 `LUCKY_TOKEN_MAP` 表；新增 token 要同时在表里加一行（构建期生成的别名才有定义）。
+- 没有 theme token JSON schema 或插件主题包格式；社区主题沿用 dsh，插件用 `overrideTokens` 层。
 - 没有自动暗色图片/资源替换；用 CSS `color-mix` 或令牌。

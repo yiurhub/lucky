@@ -20,6 +20,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
     "@lucky/live2d": "workspace:*",
     "@lucky/persona": "workspace:*",
     "@lucky/tools": "workspace:*",

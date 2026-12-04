@@ -30,6 +30,7 @@
     "packages/core/agent/src/**/*",
     "packages/core/tools/src/**/*",
     "packages/dsh/core/src/**/*",
+    "packages/gateway/gateway/src/**/*",
     "packages/live2d/live2d/src/**/*",
     "packages/mcp/mcp/src/**/*",
     "packages/memory/memory/src/**/*",
@@ -56,6 +57,7 @@
     "plugins/lucky-memory/src/**/*",
     "plugins/lucky-permissions/src/**/*",
     "plugins/lucky-persona/src/**/*",
+    "plugins/lucky-providers/src/**/*",
     "plugins/lucky-skill/src/**/*",
     "plugins/lucky-tools/src/**/*",
     "scripts/**/*.ts"

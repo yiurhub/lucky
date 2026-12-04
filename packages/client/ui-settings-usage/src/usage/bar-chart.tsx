@@ -23,7 +23,7 @@ import { useChartTheme } from './chart-theme'
 
 const sc = makeScoped(css)
 
-const AXIS_TICK = { fill: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }
+const AXIS_TICK = { fill: 'var(--lucky-alias-label-tertiary)', fontSize: 12 }
 
 /** The props recharts renders a tooltip cursor element with: a bar chart
  *  passes the category band (x/y/width/height), an area chart its points.
@@ -103,7 +103,7 @@ export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.El
         <p className={sc('usage-trend-tip-label')}>{md}</p>
         {payload.map((entry) => {
           const key = String(entry.dataKey ?? '')
-          const color = tooltipColor[key] ?? 'var(--dsw-alias-label-primary)'
+          const color = tooltipColor[key] ?? 'var(--lucky-alias-label-primary)'
           return (
             <div key={key} className={sc('usage-trend-tip-row')} style={{ color }}>
               <i style={{ background: color }} aria-hidden />
@@ -140,7 +140,7 @@ export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.El
         <div className={sc('usage-chart-plot')}>
           <ResponsiveContainer width="100%" height="100%">
             <ReBarChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} barCategoryGap="30%">
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--dsw-alias-border-l2)" opacity={0.4} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--lucky-alias-border-l2)" opacity={0.4} />
               <XAxis
                 dataKey="date"
                 axisLine={false}

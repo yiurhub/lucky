@@ -1,3 +1,4 @@
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { StageController } from '@lucky/live2d-stage/stage-component.js'
 import { activeStage } from '@lucky/live2d-stage/stage.js'
@@ -23,7 +24,6 @@ import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } f
 import type { ApprovalReply } from '@lucky/contracts/approval-config.js'
 import { useVoiceDictation } from '@lucky/client-runtime/voice/use-voice-dictation.js'
 import { warmVoiceAudio } from '@lucky/client-runtime/voice/audio-engine.js'
-import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { petTools, type PetTool } from '@lucky/client-runtime/plugins/host.js'
 import createLog from '@lucky/client-runtime/logging.js'

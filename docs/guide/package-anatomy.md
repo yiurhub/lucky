@@ -38,7 +38,7 @@
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `keywords` | 是 | 必须包含 `lucky-agent`；插件管理器据此拒绝非插件包 |
+| `keywords` | 推荐 | 含 `lucky-agent` 才出现在 npm 搜索里；识别按下面的 lucky 面，不靠关键词 |
 | `exports["./client"]` | client 面孔 | 浏览器 bundle 的默认导出路径；必须是字符串或含 `default` 的对象 |
 | `lucky.client.platform` | client 面孔 | 目前只接受 `web` |
 | `exports["."]` / `main` | host 面孔 | 宿主 Cordis 入口；ESM 或 CJS 均可 |
@@ -73,8 +73,7 @@ host 面孔必须让宿主树知道如何加载自己。最小 patch：
 - 解析 spec（npm / 绝对路径 / tarball / git），拒绝相对路径和非法 registry 名。
 - 执行 pnpm，记录依赖与 `lucky.profile.bundles`。
 - 读取安装后的 `package.json`，要求：
-  - `keywords` 含 `lucky-agent`；
-  - 至少一个 client 入口、host 入口或 bundle patch；
+  - 至少一个 client 入口、host 入口或 bundle patch（`lucky.client` / host 入口 / `lucky.bundle.patch`）；
   - host 入口必须伴随 bundle patch。
 - 校验失败会回滚依赖并清理 bundle 列表。
 

@@ -5,11 +5,11 @@
 //
 // Visual engine is the published dsh primitives: Button delegates to
 // @deepseek-ai/dsh-client-ui-primitives (its module CSS carries the
-// capsule geometry + --dsw-alias-button-* tokens); TextInput/TextArea
+// capsule geometry + --lucky-alias-button-* tokens); TextInput/TextArea
 // render the dsh field vocabulary (32px field, border-l2, r8) via the
 // shared `dsh-field` class. Only the controls the package doesn't ship
 // (Toggle / Slider / Link) keep local classes — restyled in
-// style-console.css purely through --dsw-* tokens.
+// style-console.css purely through --lucky-* tokens.
 //
 // The dsh package is one ESM index — importing it statically from this
 // barrel drags the whole markdown/KaTeX/shiki tree into every window,

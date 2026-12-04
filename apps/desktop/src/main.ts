@@ -948,7 +948,7 @@ async function registerPluginWindows(): Promise<void> {
 
 app
   .whenReady()
-  .then(async () => {
+  .then(() => {
     log.info('whenReady entered')
     // An OS session end cannot wait for a dialog; dsh answers it as a force quit.
     if (process.platform !== 'win32') powerMonitor.on('shutdown', markSessionEnding)
@@ -1007,17 +1007,6 @@ app
       })
     })
 
-    // The backend comes up before any window does: an install shape that owns
-    // its backend must not paint a UI against nothing. A backend already
-    // serving this address (a user-run `lucky serve`, or `pnpm dev`'s server)
-    // is adopted rather than duplicated. A spawned backend reports readiness
-    // over its IPC channel; an adopted or external one is polled.
-    if (!settings.remoteBaseUrl) await startBundledBackend(settings.apiBaseUrl)
-    // The backend's active-session pointer is in-memory and starts empty; this
-    // file's copy is what survives, so a supervised respawn is re-bound too.
-    backendHost()?.onRespawnReady(() => { void restoreRememberedSession() })
-    await registerPluginWindows()
-    await restoreRememberedSession()
     // Hide the OS-drawn application menu — Electron's default on Windows puts
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.
@@ -1083,8 +1072,27 @@ app
     // chunk-load + React mount cost. Pre-creating them hidden means the first
     // open is just a show(). Staggered + delayed so the pet window boots first
     // and the two renderers don't compete for CPU/disk at the same instant.
-    setTimeout(() => warmupWindow('console'), 2000)
-    setTimeout(() => warmupWindow('agents'), 2800)
+    // Warm the heavy settings/agents windows only after the pet has had its
+    // first paint budget: starting them at 2s competed with the Live2D
+    // model/texture decode on the same CPU and disk.
+    setTimeout(() => warmupWindow('console'), 10_000)
+    setTimeout(() => warmupWindow('agents'), 12_000)
+
+    // The pet window is already on screen; the backend (and everything that
+    // depends on it) starts behind it — dsh's shape. The renderer paints its
+    // own connection state while the host comes up, so a slow boot delays data,
+    // never the window. A spawned backend reports its listener bind over IPC;
+    // an adopted or external one is polled.
+    void (async () => {
+      if (!settings.remoteBaseUrl) {
+        await startBundledBackend(settings.apiBaseUrl)
+        // The backend's active-session pointer is in-memory and starts empty;
+        // this file's copy is what survives, so a supervised respawn re-binds.
+        backendHost()?.onRespawnReady(() => { void restoreRememberedSession() })
+      }
+      await registerPluginWindows()
+      await restoreRememberedSession()
+    })().catch((e: unknown) => { log.warn(`post-window backend startup: ${e instanceof Error ? e.message : String(e)}`) })
 
     // Auto-update last: a packaged app checks the feed once the windows are up,
     // downloads in the background, and the next quit installs it through the

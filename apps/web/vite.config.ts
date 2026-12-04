@@ -25,7 +25,7 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
 
-import { dshTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
+import { luckyTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
 
 
 import { WEB_PORT } from '@lucky/contracts/app-config.js'
@@ -67,7 +67,7 @@ function dshTokenSheetPlugin(): Plugin {
       if (!id.replace(/\\/gu, '/').endsWith('/ui-theme/src/dsh-theme.css')) return null
 
 
-      const { css, files } = dshTokenSheets()
+      const { css, files } = luckyTokenSheets()
 
 
       for (const file of files) this.addWatchFile(file)

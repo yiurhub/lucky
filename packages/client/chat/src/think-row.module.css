@@ -23,7 +23,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--dsw-alias-bg-base) 60%, transparent) 55%,
+    color-mix(in srgb, var(--lucky-alias-bg-base) 60%, transparent) 55%,
     transparent 100%
   );
   pointer-events: none;
@@ -48,7 +48,7 @@
 }
 
 .chevron {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
 }
 
 .title {
@@ -56,7 +56,7 @@
 }
 
 .separator {
-  background: var(--dsw-alias-label-caption);
+  background: var(--lucky-alias-label-caption);
   border-radius: 1px;
   flex: none;
   width: 2px;
@@ -66,7 +66,7 @@
 
 .summary {
   min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: auto;
@@ -80,7 +80,7 @@
 }
 
 .thinkBody {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   white-space: pre-wrap;
   word-break: break-word;
   padding: 4px 0 4px 22px;

@@ -1,10 +1,10 @@
 /** Gateway API — visualization + management data for the console page, and
  *  the webhook / feishu inbound endpoints. The gateway engine (adapters,
- *  dispatch, delivery, logs) lives in the @lucky/dsh-gateway plugin; every
- *  handler here delegates through the `luckyGateway` ctx service, which is
- *  only reachable after the dsh host booted. The feishu callback is verified
- *  inside the plugin before any part of it answers — including the URL
- *  verification challenge — so nothing here is host-independent.
+ *  dispatch, delivery, logs) lives in the @lucky/gateway package and is
+ *  published by the @lucky/dsh-gateway plugin as the `gateway` ctx service,
+ *  which is only reachable after the dsh host booted. The feishu callback is
+ *  verified inside the engine before any part of it answers — including the
+ *  URL verification challenge — so nothing here is host-independent.
  *
  *  Every `:id` / `platform` here names a gateway *instance* — the config key
  *  in ~/.lucky/gateway.json — not an adapter type, so several instances of one
@@ -13,7 +13,7 @@
 import { Hono } from 'hono'
 import type { Context as HonoContext } from 'hono'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
-import { setStoredCredential, describeStoredCredential } from '@lucky/dsh-core/credentials.js'
+import type { AgentGatewayService } from '@lucky/agent-contract'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { join } from 'node:path'
@@ -26,62 +26,18 @@ const credentialCache = new Map<string, { at: number; value: string | null }>()
 const CREDENTIAL_CACHE_MS = 30_000
 const GATEWAY_FILE = join(getLuckyDir(), 'gateway.json')
 
-/** Structural shape of the @lucky/dsh-gateway ctx service (kept local so the
- *  route layer has no package edge into the plugin). */
-interface GatewaySvc {
-  status(): unknown
-  logs(): unknown
-  config(): Promise<unknown>
-  updateConfig(cfg: unknown): Promise<void>
-  reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }>
-  setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>
-  credentialRef(instanceId: string, slot: string): Promise<string | null>
-  resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>
-  credentialValue(instanceId: string, slot: string): Promise<string | null>
-  send(instanceId: string, content: string, chatId?: string): Promise<{ success: boolean; error?: string; messageId?: string }>
-  handleWebhook(c: HonoContext): Promise<Response>
-  handleFeishu(c: HonoContext, instanceId?: string): Promise<Response>
-}
-
 const app = new Hono()
 
-/** Resolve the gateway plugin service, or null when the host isn't up. */
-async function gatewayService(): Promise<GatewaySvc | null> {
+/** Resolve the gateway service, or null when the host isn't up. */
+async function gatewayService(): Promise<AgentGatewayService | null> {
   if (!isAgentRuntimeReady()) return null
   try {
     const ctx = await getAgentContext()
-    const svc = ctx.get('luckyGateway') as GatewaySvc | undefined
+    const svc = ctx.get('gateway') as AgentGatewayService | undefined
     return svc ?? null
   } catch {
     return null
   }
-}
-
-/** Add per-reference credential presence to every instance: a slot with no
- *  stored value is otherwise indistinguishable from one that has one, and the
- *  only symptom is a connect that returns false. Presence only — the read view
- *  of the seam carries no value. */
-const credentialPresenceCache = new Map<string, { at: number; configured: boolean }>()
-
-async function withCredentialPresence(cfg: unknown): Promise<unknown> {
-  const ctx = await getAgentContext()
-  const platforms = (cfg as { platforms?: Record<string, Record<string, unknown>> }).platforms ?? {}
-  const decorated = await Promise.all(
-    Object.entries(platforms).map(async ([id, entry]) => {
-      const refs = Object.values((entry.credentialRefs ?? {}) as Record<string, string>)
-      const presence = await Promise.all(
-        refs.map(async (ref) => {
-          const hit = credentialPresenceCache.get(ref)
-          if (hit !== undefined && Date.now() - hit.at < CREDENTIAL_CACHE_MS) return [ref, hit.configured] as const
-          const configured = (await describeStoredCredential(ctx, ref)).configured
-          credentialPresenceCache.set(ref, { at: Date.now(), configured })
-          return [ref, configured] as const
-        }),
-      )
-      return [id, { ...entry, credentialConfigured: Object.fromEntries(presence) }] as const
-    }),
-  )
-  return { ...(cfg as object), platforms: Object.fromEntries(decorated) }
 }
 
 // ── Visualization + management endpoints (mounted at /api/v1/gateway/*;
@@ -109,8 +65,7 @@ app.get('/gateway/logs', async (c) => {
 app.get('/gateway/config', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ available: false }, 503)
-  const body = await cachedJsonString('gateway:config', [GATEWAY_FILE], async () =>
-    withCredentialPresence(await svc.config()))
+  const body = await cachedJsonString('gateway:config', [GATEWAY_FILE], async () => svc.config())
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
@@ -164,12 +119,11 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
     return c.json({ error: `instance "${instanceId}" has no "${slot}" credential slot` }, 400)
   }
   try {
-    await setStoredCredential(await getAgentContext(), ref, body.value)
+    await svc.setCredential(instanceId, slot, body.value)
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }
-  credentialCache.delete(`${instanceId} ${slot}`)
-  credentialPresenceCache.delete(ref)
+  credentialCache.delete(`${instanceId}\u0000${slot}`)
   invalidate('gateway:config')
   return c.json({ ok: true })
 })
@@ -184,7 +138,7 @@ app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
   if (!svc) return c.json({ available: false }, 503)
   const instanceId = c.req.param('id')
   const slot = c.req.param('slot')
-  const key = `${instanceId} ${slot}`
+  const key = `${instanceId}\u0000${slot}`
   const hit = credentialCache.get(key)
   if (hit !== undefined && Date.now() - hit.at < CREDENTIAL_CACHE_MS) {
     return c.json({ value: hit.value })
@@ -236,7 +190,7 @@ app.post('/gateway/sessions/reset', async (c) => {
 app.all('/webhook/*', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ error: 'gateway unavailable' }, 503)
-  return svc.handleWebhook(c as HonoContext)
+  return svc.handleWebhook(c.req.raw)
 })
 
 /** Feishu callback (Hermes feishu webhook parity). The handler verifies the
@@ -246,7 +200,7 @@ app.all('/webhook/*', async (c) => {
 const feishuCallback = async (c: HonoContext, instanceId?: string): Promise<Response> => {
   const svc = await gatewayService()
   if (!svc) return c.json({ error: 'gateway unavailable' }, 503)
-  return svc.handleFeishu(c, instanceId)
+  return svc.handleFeishu(c.req.raw, instanceId)
 }
 
 app.post('/feishu/webhook', c => feishuCallback(c))

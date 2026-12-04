@@ -40,15 +40,15 @@
   justify-content: center;
   background: transparent;
   border: 0;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   cursor: pointer;
   font: inherit;
   -webkit-app-region: no-drag;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-              color var(--ds-transition-duration) var(--ds-ease-in-out),
-              transform var(--ds-transition-duration) var(--ease-spring),
-              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              transform var(--lucky-transition-duration) var(--ease-spring),
+              box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
   outline: 0;
   overflow: visible;
 }
@@ -59,11 +59,11 @@
   justify-content: center;
   color: inherit;
   flex-shrink: 0;
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 
 .ui-nav-tab-label {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.01em;
@@ -76,15 +76,15 @@
   height: 16px;
   padding: 0 5px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
-  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 16%, transparent);
+  color: var(--lucky-alias-state-business-primary);
   font-size: 9.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .ui-nav-tab:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--lucky-alias-state-business-primary);
   outline-offset: 1px;
 }
 .ui-nav-tab:active { transform: scale(0.96); }
@@ -126,22 +126,22 @@
   justify-content: flex-start;
   gap: 6px;
   padding: 7px 12px;
-  background: var(--dsw-alias-button-elevated-fill);
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-button-elevated-fill);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 8px;
   text-align: left;
   position: relative;
   min-height: 36px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   transition:
-    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-    background var(--ds-transition-duration) var(--ds-ease-in-out),
-    color var(--ds-transition-duration) var(--ds-ease-in-out);
+    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .ui-nav-tabs.is-cards .ui-nav-tab:hover {
-  border-color: var(--dsw-alias-border-l2);
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 2%, transparent);
-  color: var(--dsw-alias-label-primary);
+  border-color: var(--lucky-alias-border-l2);
+  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 2%, transparent);
+  color: var(--lucky-alias-label-primary);
 }
 .ui-nav-tabs.is-cards .ui-nav-tab-icon {
   width: 18px;
@@ -151,7 +151,7 @@
   color: inherit;
 }
 .ui-nav-tabs.is-cards .ui-nav-tab-label {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 12.5px;
   font-weight: 500;
   letter-spacing: 0;
@@ -159,21 +159,21 @@
   white-space: nowrap;
 }
 .ui-nav-tabs.is-cards .ui-nav-tab.active {
-  background: var(--dsw-alias-state-business-tertiary);
+  background: var(--lucky-alias-state-business-tertiary);
   border-color: transparent;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
 }
 .ui-nav-tabs.is-cards .ui-nav-tab.active .ui-nav-tab-icon {
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
 }
 .ui-nav-tabs.is-cards .ui-nav-tab.active::after { content: none; }
 .ui-nav-tabs.is-cards .ui-nav-tab-trailing {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-state-business-primary);
 }
 .ui-nav-tabs.is-cards .ui-nav-tab.active .ui-nav-tab-trailing {
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-00);
+  background: var(--lucky-alias-state-business-primary);
+  color: var(--lucky-static-neutral-00);
 }
 
 /* ============================================================================
@@ -189,7 +189,7 @@
 
 .settings-shell {
   /* dsh canvas — the base layer, nav + panels sit on top as layers. */
-  background: var(--dsw-alias-bg-base);
+  background: var(--lucky-alias-bg-base);
   border: 0;
   box-shadow: none;
   border-radius: 0;
@@ -209,7 +209,7 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-color: var(--dsw-alias-bg-base, var(--dsw-static-neutral-00));
+  background-color: var(--lucky-alias-bg-base, var(--lucky-static-neutral-00));
 }
 .settings-frame.is-side { flex-direction: row; align-items: stretch; }
 .settings-frame.is-top  { flex-direction: column; align-items: stretch; }
@@ -217,7 +217,7 @@
 /* ============================================================================
    SIDEBAR nav (mode: 'side') — dsh SettingsRoot nav-rail rhythm: plain
    icon+label cells (40px tall, r12, pad 9/12, gap 8, label 14/400 lh22),
-   hover/active ride the --dsw-specific-sidebar-nav-item-* tokens. The rail
+   hover/active ride the --lucky-specific-sidebar-nav-item-* tokens. The rail
    collapses to an icon-only strip with an animated width.
    ============================================================================ */
 .settings-side {
@@ -231,14 +231,14 @@
   gap: 4px;
   padding: 18px 12px 12px;
   /* dsh sidebar fill — the official nav surface token. */
-  background: var(--dsw-specific-sidebar-fill);
-  border-right: 1px solid var(--dsw-alias-border-l1);
+  background: var(--lucky-specific-sidebar-fill);
+  border-right: 1px solid var(--lucky-alias-border-l1);
   overflow: hidden;
   scrollbar-width: none;
   -webkit-app-region: drag;
-  transition: flex-basis var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-              width var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-              padding var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  transition: flex-basis var(--lucky-transition-duration-slow) var(--lucky-ease-in-out),
+              width var(--lucky-transition-duration-slow) var(--lucky-ease-in-out),
+              padding var(--lucky-transition-duration-slow) var(--lucky-ease-in-out);
 }
 /* Real blur only where the backdrop is static (the fixed rail) and the user
    allows motion - the scrolled main column never blurs (per-frame cost). */
@@ -266,13 +266,13 @@
   padding: 4px;
   margin-bottom: 6px;
   border-radius: 14px;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.settings-side-head:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.settings-side-head:hover { background: var(--lucky-alias-interactive-bg-hover); }
 .settings-side-head.is-active {
-  background: var(--dsw-alias-button-elevated-fill);
-  box-shadow: var(--dsw-shadow-lv1), 0 0 0 1px var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-button-elevated-fill);
+  box-shadow: var(--lucky-shadow-lv1), 0 0 0 1px var(--lucky-alias-border-l1);
 }
 .settings-side-head .settings-id {
   flex: 1;
@@ -296,13 +296,13 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  color: var(--dsw-alias-label-secondary);
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              color var(--ds-transition-duration) var(--ds-ease-in-out);
+  color: var(--lucky-alias-label-secondary);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .settings-side-toggle:hover {
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-label-primary);
+  background: var(--lucky-alias-button-elevated-fill);
+  color: var(--lucky-alias-label-primary);
 }
 /* Rail expand affordance — floats over the avatar at avatar size while
    collapsed (the capsule click expands); the heartbeat dot stays. */
@@ -321,7 +321,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
 }
 
 /* ---- Profile banner — Apple-ID-style Home anchor. Avatar disc with a
@@ -334,16 +334,16 @@
   margin-bottom: 6px;
   border-radius: 12px;
   text-align: left;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.settings-id:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.settings-id:hover { background: var(--lucky-alias-interactive-bg-hover); }
 /* No press transform: the spring scale made the avatar/identity row wobble
    horizontally on click AND on right-click (Chromium sets :active for the
    secondary button too), which reads as a layout bug, not feedback. */
 .settings-id.is-active {
-  background: var(--dsw-alias-button-elevated-fill);
-  box-shadow: var(--dsw-shadow-lv1), 0 0 0 1px var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-button-elevated-fill);
+  box-shadow: var(--lucky-shadow-lv1), 0 0 0 1px var(--lucky-alias-border-l1);
 }
 
 .settings-id-avatar {
@@ -355,12 +355,12 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  color: var(--dsw-alias-label-secondary);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--lucky-alias-label-secondary);
+  border: 1px solid var(--lucky-alias-border-l2);
+  background: var(--lucky-alias-button-elevated-fill);
   /* No overflow:hidden here — it clips the presence dot that overhangs the
      corner. The img (.persona-avatar-img) clips itself via border-radius. */
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -373,16 +373,16 @@
   bottom: -1px;
   width: 11px;
   height: 11px;
-  border: 2px solid var(--dsw-static-neutral-bluish-75);
+  border: 2px solid var(--lucky-static-neutral-bluish-75);
   border-radius: 50%;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 12%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
 }
 .settings-id-meta {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .settings-id-name {
   display: inline-flex;
@@ -390,14 +390,14 @@
   gap: 5px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .settings-id-sub {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -409,8 +409,8 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-static-neutral-00);
+  background: var(--lucky-alias-state-error-primary);
+  color: var(--lucky-static-neutral-00);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
@@ -438,14 +438,14 @@
   gap: 4px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--lucky-alias-border-l1);
 }
 .settings-tab-sep {
   flex: none;
   width: 1px;
   height: 18px;
   margin: 0 3px;
-  background: var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-border-l1);
 }
 .settings-item {
   position: relative;
@@ -456,18 +456,18 @@
   padding: 13px 16px 13px 12px;
   box-sizing: border-box;
   border-radius: 12px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   font-size: 14px;
   line-height: 22px;
   font-weight: 400;
   text-align: left;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              color var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.settings-item:hover { background: var(--dsw-specific-sidebar-nav-item-hover); }
+.settings-item:hover { background: var(--lucky-specific-sidebar-nav-item-hover); }
 .settings-item.is-active {
-  background: var(--dsw-specific-sidebar-nav-item-active);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-specific-sidebar-nav-item-active);
+  color: var(--lucky-alias-state-business-primary);
 }
 .settings-item-icon {
   display: inline-flex;
@@ -486,8 +486,8 @@
   text-overflow: ellipsis;
   max-width: 150px;
   opacity: 1;
-  transition: opacity 150ms var(--ds-ease-in-out),
-              max-width 150ms var(--ds-ease-in-out);
+  transition: opacity 150ms var(--lucky-ease-in-out),
+              max-width 150ms var(--lucky-ease-in-out);
 }
 .settings-item.is-active .settings-item-label { font-weight: 500; }
 
@@ -520,7 +520,7 @@
   gap: 12px;
   padding: 12px 20px;
   /* The nav is the page, not a separate band: same canvas fill, no seam. */
-  background: var(--dsw-alias-bg-base);
+  background: var(--lucky-alias-bg-base);
   -webkit-app-region: drag;
 }
 .settings-top > * { -webkit-app-region: no-drag; }
@@ -531,19 +531,19 @@
   padding: 5px 12px 5px 6px;
   margin: 0;
   border-radius: 999px;
-  background: var(--dsw-alias-button-elevated-fill);
-  border: 1px solid var(--dsw-alias-border-l1);
-  box-shadow: var(--dsw-shadow-lv1);
+  background: var(--lucky-alias-button-elevated-fill);
+  border: 1px solid var(--lucky-alias-border-l1);
+  box-shadow: var(--lucky-shadow-lv1);
 }
-.settings-id--chip:hover { border-color: var(--dsw-alias-border-l2); }
+.settings-id--chip:hover { border-color: var(--lucky-alias-border-l2); }
 .settings-id--chip .settings-id-avatar { width: 24px; height: 24px; font-size: 10px; }
 .settings-id--chip .settings-id-dot { width: 9px; height: 9px; border-width: 1.5px; }
 .settings-id--chip .settings-id-name { font-size: 12px; }
 .settings-id--chip.is-active {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-state-business-primary);
   border-color: transparent;
-  box-shadow: 0 0 0 1.5px var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 1.5px var(--lucky-alias-state-business-primary);
 }
 
 /* Capsule of icon tabs — dark translucent track (recessed against the
@@ -553,8 +553,8 @@
   display: flex;
   gap: 3px;
   padding: 4px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -569,16 +569,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   flex: 0 0 auto;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              color var(--ds-transition-duration) var(--ds-ease-in-out),
-              transform var(--ds-transition-duration) var(--ease-spring),
-              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              transform var(--lucky-transition-duration) var(--ease-spring),
+              box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .settings-tab:hover {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-state-business-primary);
   transform: translateY(-1px);
 }
 .settings-tab:active { transform: scale(0.92); }
@@ -586,9 +586,9 @@
   /* dsh segmented-control look: raised pill via the elevated token. The
      accent shows ONLY in the icon glyph (color), never as a border/glow
      ring — a ring reads as a border, not a selection. */
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--dsw-static-neutral-1000) 12%, transparent);
+  background: var(--lucky-alias-button-elevated-fill);
+  color: var(--lucky-alias-state-business-primary);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
 }
 
 /* Heart-beat pulse on the live dot — runs in BOTH idle and
@@ -596,7 +596,7 @@
    regardless of which page is selected. Two-pulse cadence
    (14% / 42%) so it reads as "咚-哒", not a flat sine. */
 @keyframes settings-heartbeat {
-  0%   { transform: scale(1);   box-shadow: 0 0 0 0    color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent); }
+  0%   { transform: scale(1);   box-shadow: 0 0 0 0    color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent); }
   14%  { transform: scale(1.35); box-shadow: 0 0 0 4px  transparent; }
   28%  { transform: scale(1);   box-shadow: 0 0 0 0    transparent; }
   42%  { transform: scale(1.35); box-shadow: 0 0 0 4px  transparent; }
@@ -633,29 +633,29 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--dsw-alias-label-tertiary);
+  background: var(--lucky-alias-label-tertiary);
   flex-shrink: 0;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              box-shadow var(--ds-transition-duration) var(--ds-ease-in-out),
-              opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              opacity var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .heartbeat-dot[data-health="probing"] {
-  background: var(--dsw-alias-label-tertiary);
+  background: var(--lucky-alias-label-tertiary);
   animation: health-probing-blink 0.9s ease-in-out infinite;
 }
 .heartbeat-dot[data-health="live"] {
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent);
-  animation: settings-heartbeat 1s var(--ds-ease-in-out) infinite;
+  background: var(--lucky-alias-state-business-primary);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent);
+  animation: settings-heartbeat 1s var(--lucky-ease-in-out) infinite;
 }
 .heartbeat-dot[data-health="degraded"] {
-  background: var(--dsw-alias-state-warn-primary);
-  box-shadow: 0 0 0 2.5px var(--dsw-alias-state-warn-tertiary);
+  background: var(--lucky-alias-state-warn-primary);
+  box-shadow: 0 0 0 2.5px var(--lucky-alias-state-warn-tertiary);
   animation: health-pulse-slow 2.4s ease-in-out infinite;
 }
 .heartbeat-dot[data-health="offline"] {
-  background: var(--dsw-alias-state-error-primary);
-  box-shadow: 0 0 0 2.5px var(--dsw-alias-state-error-secondary);
+  background: var(--lucky-alias-state-error-primary);
+  box-shadow: 0 0 0 2.5px var(--lucky-alias-state-error-secondary);
   animation: health-offline-breath 1.6s ease-in-out infinite;
 }
 
@@ -677,8 +677,8 @@
    "you are here · alive" state reads at a glance. */
 .settings-id.is-active .settings-id-dot[data-health="live"] {
   box-shadow:
-    0 0 0 2.5px color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent),
-    0 0 8px color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent);
+    0 0 0 2.5px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent),
+    0 0 8px color-mix(in srgb, var(--lucky-alias-state-business-primary) 55%, transparent);
 }
 
 /* Home page / card contexts — keep the colour, drop the rhythm.
@@ -804,7 +804,7 @@
 .command-row-help {
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   margin: 0;
 }
 .command-toggle {
@@ -812,18 +812,18 @@
   width: 36px;
   height: 20px;
   border-radius: 999px;
-  background: var(--dsw-static-neutral-bluish-300);
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--lucky-static-neutral-bluish-300);
+  border: 1px solid var(--lucky-alias-border-l1);
   cursor: pointer;
   padding: 0;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
-              border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+              border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
 .command-toggle.on {
-  background: var(--dsw-alias-state-business-primary);
-  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-primary);
+  border-color: var(--lucky-alias-state-business-primary);
 }
 .command-toggle-knob {
   position: absolute;
@@ -832,9 +832,9 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--dsw-alias-button-elevated-fill);
-  box-shadow: var(--dsw-shadow-lv1);
-  transition: transform var(--ds-transition-duration) var(--ease-spring);
+  background: var(--lucky-alias-button-elevated-fill);
+  box-shadow: var(--lucky-shadow-lv1);
+  transition: transform var(--lucky-transition-duration) var(--ease-spring);
 }
 .command-toggle.on .command-toggle-knob { transform: translateX(16px); }
 
@@ -857,11 +857,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 9.5px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .cfg-template-hint-chips {
   display: inline-flex;
@@ -989,12 +989,12 @@
   align-items: center;
   gap: 16px;
   padding: 14px 16px;
-  background: linear-gradient(180deg, var(--dsw-static-neutral-00) 0%, var(--dsw-static-neutral-bluish-50) 100%);
-  border: 1px solid color-mix(in srgb, var(--dsw-static-neutral-900) 8%, transparent);
+  background: linear-gradient(180deg, var(--lucky-static-neutral-00) 0%, var(--lucky-static-neutral-bluish-50) 100%);
+  border: 1px solid color-mix(in srgb, var(--lucky-static-neutral-900) 8%, transparent);
   border-radius: 12px;
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent),
-    0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent),
+    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 4%, transparent);
 }
 .persona-create-avatar {
   position: relative;
@@ -1011,19 +1011,19 @@
 }
 .persona-create-avatar-ring.outer {
   inset: 0;
-  border: 1.5px solid color-mix(in srgb, var(--dsw-static-neutral-900) 30%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--lucky-static-neutral-900) 30%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
 }
 .persona-create-avatar-ring.inner {
   inset: 5px;
-  border: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-900) 20%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--lucky-static-neutral-900) 20%, transparent);
 }
 .persona-create-avatar-glyph {
   position: relative;
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 22px;
   font-weight: 700;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   letter-spacing: -0.02em;
   line-height: 1;
 }
@@ -1035,10 +1035,10 @@
   gap: 2px;
 }
 .persona-create-name {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 22px;
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   margin: 0;
   letter-spacing: -0.4px;
   line-height: 1.15;
@@ -1047,7 +1047,7 @@
   white-space: nowrap;
 }
 .persona-create-name-placeholder {
-  color: color-mix(in srgb, var(--dsw-static-neutral-900) 22%, transparent);
+  color: color-mix(in srgb, var(--lucky-static-neutral-900) 22%, transparent);
   font-style: italic;
   font-weight: 500;
 }
@@ -1055,7 +1055,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 10.5px;
   letter-spacing: 0.10em;
   flex-wrap: wrap;
@@ -1068,16 +1068,16 @@
   text-transform: uppercase;
 }
 .persona-create-meta-key {
-  color: color-mix(in srgb, var(--dsw-static-neutral-900) 42%, transparent);
+  color: color-mix(in srgb, var(--lucky-static-neutral-900) 42%, transparent);
   font-weight: 500;
 }
 .persona-create-meta-val {
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .persona-create-meta-sep {
-  color: color-mix(in srgb, var(--dsw-static-neutral-900) 30%, transparent);
+  color: color-mix(in srgb, var(--lucky-static-neutral-900) 30%, transparent);
   font-size: 12px;
   line-height: 1;
 }
@@ -1098,19 +1098,19 @@
   gap: 10px;
 }
 .persona-create-section-numeral {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 14px;
   font-weight: 700;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   letter-spacing: 0.02em;
   line-height: 1;
 }
 .persona-create-section-title {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.22em;
-  color: color-mix(in srgb, var(--dsw-static-neutral-900) 60%, transparent);
+  color: color-mix(in srgb, var(--lucky-static-neutral-900) 60%, transparent);
   text-transform: uppercase;
   line-height: 1;
 }
@@ -1118,7 +1118,7 @@
   flex: 1;
   height: 1px;
   background: linear-gradient(90deg,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent) 0%,
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 32%, transparent) 0%,
     transparent 100%);
 }
 .persona-create-section-body {
@@ -1143,25 +1143,25 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.20em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--dsw-static-neutral-900) 70%, transparent);
+  color: color-mix(in srgb, var(--lucky-static-neutral-900) 70%, transparent);
 }
 .specimen-field-label-rule {
   display: inline-block;
   width: 14px;
   height: 2px;
-  background: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-primary);
   border-radius: 1px;
 }
 .specimen-field-required {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 13px;
   font-weight: 700;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   line-height: 1;
   margin-left: 2px;
 }
@@ -1171,15 +1171,15 @@
   gap: 8px;
 }
 .specimen-field-counter {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary);
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
+  color: var(--lucky-alias-label-tertiary);
+  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.specimen-field-counter.is-over { color: var(--dsw-alias-state-error-primary); }
+.specimen-field-counter.is-over { color: var(--lucky-alias-state-error-primary); }
 .specimen-field-mark {
   display: inline-flex;
   align-items: center;
@@ -1187,15 +1187,15 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, transparent);
-  color: var(--dsw-alias-state-success-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-success-primary) 18%, transparent);
+  color: var(--lucky-alias-state-success-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lucky-alias-state-success-primary) 10%, transparent);
 }
-.specimen-field.invalid .specimen-field-label { color: var(--dsw-alias-state-error-primary); }
-.specimen-field.invalid .specimen-field-label-rule { background: var(--dsw-alias-state-error-primary); }
-.specimen-field.invalid .specimen-field-required { color: var(--dsw-alias-state-error-primary); }
+.specimen-field.invalid .specimen-field-label { color: var(--lucky-alias-state-error-primary); }
+.specimen-field.invalid .specimen-field-label-rule { background: var(--lucky-alias-state-error-primary); }
+.specimen-field.invalid .specimen-field-required { color: var(--lucky-alias-state-error-primary); }
 .specimen-field.invalid {
-  border-left: 2px solid var(--dsw-alias-state-error-primary);
+  border-left: 2px solid var(--lucky-alias-state-error-primary);
   padding-left: 10px;
   margin-left: -12px;
   border-radius: 0 4px 4px 0;
@@ -1204,12 +1204,12 @@
 .specimen-field-control { position: relative; }
 .specimen-field-hint {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   margin: 0;
   line-height: 1.5;
   letter-spacing: 0.01em;
 }
-.specimen-field.invalid .specimen-field-hint { color: var(--dsw-alias-state-error-primary); }
+.specimen-field.invalid .specimen-field-hint { color: var(--lucky-alias-state-error-primary); }
 
 /* Progress bar under the character textarea — thin track that
    fills cyan as the user types, turning danger at 100%. */
@@ -1217,19 +1217,19 @@
   position: relative;
   margin-top: 4px;
   height: 2px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 16%, transparent);
   border-radius: 2px;
   overflow: hidden;
 }
 .specimen-field-progress-fill {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--dsw-alias-state-business-primary), color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, var(--dsw-static-neutral-00)));
+  background: linear-gradient(90deg, var(--lucky-alias-state-business-primary), color-mix(in srgb, var(--lucky-alias-state-business-primary) 55%, var(--lucky-static-neutral-00)));
   border-radius: 2px;
-  transition: width var(--ds-transition-duration) var(--ds-ease-in-out), background var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: width var(--lucky-transition-duration) var(--lucky-ease-in-out), background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .specimen-field-progress-fill.is-full {
-  background: linear-gradient(90deg, var(--dsw-alias-state-error-primary), color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-static-neutral-00)));
+  background: linear-gradient(90deg, var(--lucky-alias-state-error-primary), color-mix(in srgb, var(--lucky-alias-state-error-primary) 55%, var(--lucky-static-neutral-00)));
 }
 
 /* Error banner — left 3px danger bar + alert icon + message. */
@@ -1240,16 +1240,16 @@
   gap: 10px;
   padding: 10px 14px 10px 18px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
-  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-error-primary) 28%, transparent);
+  color: var(--lucky-alias-state-error-primary);
   font-size: 11.5px;
 }
 .persona-create-error-bar {
   position: absolute;
   left: 0; top: 0; bottom: 0;
   width: 3px;
-  background: var(--dsw-alias-state-error-primary);
+  background: var(--lucky-alias-state-error-primary);
   border-radius: 3px 0 0 3px;
 }
 
@@ -1259,7 +1259,7 @@
    A 460×540 floating OS window above the pet's head, restyled on the dsh
    multi-question composer card (mirrors the QuestionComposer CSS in
    @deepseek-ai/dsh-client-ui-user-questions lib/client.js): the window
-   shell is the card (`--dsw-specific-input-major`, r20, border-l2 — set
+   shell is the card (`--lucky-specific-input-major`, r20, border-l2 — set
    in style.css), options are 40px hairline-bordered rows with a number
    chip + 14px/500 label, the free-text row is the composer's custom
    answer row, and the footer is a dsh primary capsule. Every colour
@@ -1296,7 +1296,7 @@ html[data-window='ask'] .ui-tabs {
   gap: 2px;
   flex-shrink: 0;
   margin: 10px 16px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
 }
 html[data-window='ask'] .ui-tab {
   position: relative;
@@ -1304,7 +1304,7 @@ html[data-window='ask'] .ui-tab {
   font-size: 12px;
   line-height: 20px;
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   padding: 5px 10px;
   border: 0;
   background: transparent;
@@ -1314,10 +1314,10 @@ html[data-window='ask'] .ui-tab {
   transition: color 120ms ease, background-color 120ms ease;
 }
 html[data-window='ask'] .ui-tab:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-interactive-bg-hover);
 }
-html[data-window='ask'] .ui-tab.active { color: var(--dsw-alias-state-business-primary); }
+html[data-window='ask'] .ui-tab.active { color: var(--lucky-alias-state-business-primary); }
 html[data-window='ask'] .ui-tab.active::after {
   content: '';
   position: absolute;
@@ -1326,7 +1326,7 @@ html[data-window='ask'] .ui-tab.active::after {
   bottom: -1px;
   height: 2px;
   border-radius: 1px;
-  background: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-primary);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -1354,7 +1354,7 @@ html[data-window='ask'] .ui-tab.active::after {
   font-size: 16px;
   line-height: 22px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   margin: 0 2px;
   padding: 0;
 }
@@ -1364,7 +1364,7 @@ html[data-window='ask'] .ui-tab.active::after {
 .ask-detail {
   font-size: 13px;
   line-height: 20px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   margin: 0 2px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1383,7 +1383,7 @@ html[data-window='ask'] .ui-tab.active::after {
 }
 .ask-letter {
   padding: 2px 2px 8px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
   margin-bottom: 4px;
 }
 
@@ -1422,7 +1422,7 @@ html[data-window='ask'] .ui-tab.active::after {
   background: transparent;
   text-align: left;
   font: inherit;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   cursor: pointer;
   outline: 0;
   -webkit-app-region: no-drag;
@@ -1431,14 +1431,14 @@ html[data-window='ask'] .ui-tab.active::after {
 }
 .ask-option:hover,
 .ask-option:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--lucky-alias-interactive-bg-hover);
 }
 .ask-option:active { transform: translateY(0.5px); }
 .ask-option:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 /* Selected — dsh optionSelected: tinted fill + l2 border. */
 .ask-option.is-checked {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-border-l2);
+  background: var(--lucky-alias-interactive-bg-hover);
+  border-color: var(--lucky-alias-border-l2);
 }
 
 /* Number chip — dsh composer number: 20px r6 tile on the overlay fill,
@@ -1451,8 +1451,8 @@ html[data-window='ask'] .ui-tab.active::after {
   height: 20px;
   padding: 0 5px;
   border-radius: 6px;
-  background: var(--dsw-alias-bg-overlay);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--lucky-alias-bg-overlay);
+  color: var(--lucky-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
   font-weight: 500;
@@ -1462,8 +1462,8 @@ html[data-window='ask'] .ui-tab.active::after {
   user-select: none;
 }
 .ask-option.is-checked .ask-option-numeral {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-state-business-primary);
 }
 
 /* Label row — dsh optionCopy/optionLine: baseline wrap so the label,
@@ -1483,7 +1483,7 @@ html[data-window='ask'] .ui-tab.active::after {
   font-size: 14px;
   line-height: 22px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   word-break: break-word;
 }
 /* dsh "(推荐)" recommendation badge — split off the option label at
@@ -1492,8 +1492,8 @@ html[data-window='ask'] .ui-tab.active::after {
 .ask-option-badge {
   padding: 0 4px;
   border-radius: 6px;
-  background: var(--dsw-specific-sidebar-nav-item-active-accent);
-  color: var(--dsw-alias-button-info-fill);
+  background: var(--lucky-specific-sidebar-nav-item-active-accent);
+  color: var(--lucky-alias-button-info-fill);
   font-size: 11px;
   line-height: 18px;
   font-weight: 600;
@@ -1503,14 +1503,14 @@ html[data-window='ask'] .ui-tab.active::after {
   font-size: 12px;
   line-height: 18px;
   font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 /* Multi-select check — inline confirmation next to the label. */
 .ask-option-check {
   font-size: 12px;
   line-height: 18px;
   font-weight: 500;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
 }
 /* dsh options carry no trailing glyph — the tinted row + chip carry
    the state. Keep the node (harmless) out of the paint. */
@@ -1544,12 +1544,12 @@ html[data-window='ask'] .ui-tab.active::after {
   font: inherit;
   font-size: 14px;
   line-height: 22px;
-  color: var(--dsw-alias-label-primary);
-  caret-color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-label-primary);
+  caret-color: var(--lucky-alias-state-business-primary);
   outline: 0;
   -webkit-app-region: no-drag;
 }
-.ask-other-field::placeholder { color: var(--dsw-alias-label-tertiary); }
+.ask-other-field::placeholder { color: var(--lucky-alias-label-tertiary); }
 .ask-other-field.is-checked { font-weight: 500; }
 .ask-other-field:disabled { opacity: 0.4; cursor: not-allowed; }
 /* Beat the global `.window-body input:focus` halo so focus reads as
@@ -1560,8 +1560,8 @@ html[data-window='ask'] .ui-tab.active::after {
   box-shadow: none;
 }
 .ask-other-row:focus-within {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-border-l2);
+  background: var(--lucky-alias-interactive-bg-hover);
+  border-color: var(--lucky-alias-border-l2);
 }
 
 /* Multi-select hint — dsh feedback/progress slot under the options. */
@@ -1569,7 +1569,7 @@ html[data-window='ask'] .ui-tab.active::after {
   flex-shrink: 0;
   font-size: 11px;
   line-height: 16px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   text-align: right;
   padding: 4px 2px 8px;
 }
@@ -1584,18 +1584,18 @@ html[data-window='ask'] .ui-tab.active::after {
   padding: 4px 8px;
   border-radius: 8px;
 }
-.ask-mq-submit .ask-option-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ask-mq-submit .ask-option-row:hover { background: var(--lucky-alias-interactive-bg-hover); }
 .ask-mq-submit .ask-option-row .ask-option-numeral {
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .ask-mq-submit .ask-option-row strong {
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
 }
-.ask-mq-submit .ask-option-row em { font-style: normal; color: var(--dsw-alias-label-tertiary); }
+.ask-mq-submit .ask-option-row em { font-style: normal; color: var(--lucky-alias-label-tertiary); }
 
 /* Sticky footer — dsh composer footer: right-aligned action row pinned
    under the scrolling panes. Single-question non-multi auto-submits on
@@ -1620,8 +1620,8 @@ html[data-window='ask'] .ui-tab.active::after {
   padding: 0 12px;
   border: 0;
   border-radius: 14px;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--lucky-alias-button-primary-fill);
+  color: var(--lucky-alias-label-primary-foreground);
   font: inherit;
   font-size: 12px;
   line-height: 18px;
@@ -1643,18 +1643,18 @@ html[data-window='ask'] .ui-tab.active::after {
 }
 .ask-mq-submit-label { line-height: 1; }
 .ask-mq-submit-btn:hover:not(:disabled) {
-  background: var(--dsw-alias-button-primary-hover);
+  background: var(--lucky-alias-button-primary-hover);
 }
 .ask-mq-submit-btn:active:not(:disabled) {
   transform: scale(0.97);
 }
 .ask-mq-submit-btn:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--lucky-alias-state-business-primary);
   outline-offset: 2px;
 }
 .ask-mq-submit-btn:disabled {
-  background: var(--dsw-alias-button-primary-dimmed);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--lucky-alias-button-primary-dimmed);
+  color: var(--lucky-alias-label-tertiary);
   cursor: not-allowed;
   transform: none;
 }
@@ -1675,7 +1675,7 @@ html[data-window='ask'] .ui-tab.active::after {
 .ask-waiting-glyph {
   font-size: 28px;
   line-height: 1;
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--lucky-alias-label-dimmed);
   opacity: 0.5;
   animation: ask-waiting-breath var(--ask-waiting-breath, 2600ms) ease-in-out infinite;
   user-select: none;
@@ -1688,7 +1688,7 @@ html[data-window='ask'] .ui-tab.active::after {
   margin: 0;
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1719,17 +1719,17 @@ html[data-window='ask'] .ui-tab.active::after {
    settings window adopts the chosen card look. Defaults to 'solid' which
    reproduces the prior clean look. ---- */
 :root[data-card-style="glass"] .reg-card{
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 72%, transparent);
-  border-color: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-static-neutral-00) 55%, transparent), 0 2px 12px color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 6%, transparent);
+  background: color-mix(in srgb, var(--lucky-static-neutral-00) 72%, transparent);
+  border-color: color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lucky-static-neutral-00) 55%, transparent), 0 2px 12px color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 6%, transparent);
 }
 :root[data-card-style="bordered"] .reg-card{
-  background: var(--dsw-alias-bg-layer-1);
-  border: 1.5px solid var(--dsw-alias-state-business-tertiary);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
+  background: var(--lucky-alias-bg-layer-1);
+  border: 1.5px solid var(--lucky-alias-state-business-tertiary);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 3%, transparent);
 }
 :root[data-card-style="minimal"] .reg-card{
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--lucky-alias-bg-layer-1);
   border: 0;
   box-shadow: none;
 }
@@ -1755,7 +1755,7 @@ html[data-window='ask'] .ui-tab.active::after {
 /* ============================================================================
    Settings-shell: macOS window chrome
    ============================================================================
-   `.settings-shell` is solid var(--dsw-static-neutral-00) — the macOS window canvas. Panels,
+   `.settings-shell` is solid var(--lucky-static-neutral-00) — the macOS window canvas. Panels,
    cards, list-items keep their own colors; they read as distinct from
    the shell via hairline borders + a soft shadow (their natural macOS
    affordance). No grey re-tints here — the lucky theme tokens stay
@@ -1879,21 +1879,21 @@ html[data-window='ask'] .ui-tab.active::after {
   justify-content: center;
   gap: 12px;
   min-height: 160px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   font-size: 13px;
 }
 .settings-panel-error button {
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 14px;
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   font-size: 12px;
   line-height: 18px;
   cursor: pointer;
 }
-.settings-panel-error button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.settings-panel-error button:hover { background: var(--lucky-alias-interactive-bg-hover); }
 
 
 /* ============================================================================
@@ -1930,7 +1930,7 @@ html[data-window='console'] {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--dsw-alias-bg-base);
+  background: var(--lucky-alias-bg-base);
 }
 .agents-shell-body {
   position: relative;
@@ -1948,12 +1948,12 @@ html[data-window='console'] {
 .agents-shell-placeholder h1 {
   font-size: 18px;
   margin: 0 0 8px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
 }
 .agents-shell-placeholder p {
   font-size: 14px;
   margin: 0;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
 }
 
 
@@ -1982,7 +1982,7 @@ html[data-window='console'] {
    Button delegates to the dsh primitive; `ui-btn` survives purely as a
    state hook for phase-morph rules, plus the two modifiers the dsh
    capsule has no native form for (icon-only square, compact 28px).
-   Toggle / Slider stay local — restyled through --dsw-* tokens only.
+   Toggle / Slider stay local — restyled through --lucky-* tokens only.
    ============================================================================ */
 .dsh-field {
   box-sizing: border-box;
@@ -1995,22 +1995,22 @@ html[data-window='console'] {
   height: 32px;
   max-height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 8px;
   font: inherit;
   font-size: 14px;
   line-height: 22px;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
+  background: var(--lucky-alias-bg-layer-1);
+  color: var(--lucky-alias-label-primary);
 }
 .dsh-field:focus {
   outline: none;
-  border-color: var(--dsw-alias-brand-primary);
+  border-color: var(--lucky-alias-brand-primary);
 }
-.dsh-field::placeholder { color: var(--dsw-alias-label-dimmed); }
+.dsh-field::placeholder { color: var(--lucky-alias-label-dimmed); }
 .dsh-field:disabled { opacity: 0.6; cursor: default; }
 /* Mono value fields (ids, keys, urls) — same family as the multi-line form. */
-.dsh-field.is-mono { font-family: var(--ds-font-family-code); }
+.dsh-field.is-mono { font-family: var(--lucky-font-family-code); }
 /* Password reveal — the eye floats inside the field well; the input keeps
    the .dsh-field chrome and only reserves the glyph's padding. */
 .dsh-field-wrap {
@@ -2038,10 +2038,10 @@ html[data-window='console'] {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   cursor: pointer;
 }
-.dsh-field-eye:hover { color: var(--dsw-alias-label-primary); }
+.dsh-field-eye:hover { color: var(--lucky-alias-label-primary); }
 .dsh-field--area {
   height: auto;
   /* The multi-line variant sizes to its rows, so it opts out of the
@@ -2049,7 +2049,7 @@ html[data-window='console'] {
   max-height: none;
   min-height: 96px;
   padding: 8px 10px;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 12px;
   line-height: 1.55;
   resize: vertical;
@@ -2084,12 +2084,12 @@ html[data-window='console'] {
   font-size: 14px;
   line-height: 22px;
 }
-.ui-btn.primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
-.ui-btn.primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
-.ui-btn.outline { border: 0.5px solid var(--dsw-alias-border-l3); background: transparent; color: var(--dsw-alias-label-primary); }
-.ui-btn.outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
-.ui-btn.ghost { background: transparent; color: var(--dsw-alias-label-primary); }
-.ui-btn.ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ui-btn.primary { background: var(--lucky-alias-button-primary-fill); color: var(--lucky-alias-label-primary-foreground); }
+.ui-btn.primary:hover:not(:disabled) { background: var(--lucky-alias-button-primary-hover); }
+.ui-btn.outline { border: 0.5px solid var(--lucky-alias-border-l3); background: transparent; color: var(--lucky-alias-label-primary); }
+.ui-btn.outline:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
+.ui-btn.ghost { background: transparent; color: var(--lucky-alias-label-primary); }
+.ui-btn.ghost:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 .ui-btn:disabled { cursor: not-allowed; opacity: 0.4; }
 
 /* State hooks on the delegated dsh Button — geometry comes from its own
@@ -2115,14 +2115,14 @@ button.ui-btn.icon-only {
   gap: 4px;
   height: 28px;
   padding: 0 10px;
-  border: 0.5px solid var(--dsw-alias-state-error-primary);
+  border: 0.5px solid var(--lucky-alias-state-error-primary);
   border-radius: 14px;
   font: inherit;
   font-size: 12px;
   line-height: 18px;
   cursor: pointer;
   background: transparent;
-  color: var(--dsw-alias-state-error-primary);
+  color: var(--lucky-alias-state-error-primary);
 }
 .ui-btn.danger.lg {
   height: 36px;
@@ -2132,7 +2132,7 @@ button.ui-btn.icon-only {
   line-height: 22px;
 }
 .ui-btn.danger:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover-danger);
+  background: var(--lucky-alias-interactive-bg-hover-danger);
 }
 .ui-btn.danger.icon-only {
   width: 28px;
@@ -2148,7 +2148,7 @@ button.ui-btn.icon-only {
   gap: 8px;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   font-size: 12px;
 }
 .ui-toggle input {
@@ -2167,8 +2167,8 @@ button.ui-btn.icon-only {
   padding: 2px;
   box-sizing: border-box;
   border-radius: 10px;
-  background: var(--dsw-static-neutral-bluish-300);
-  transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  background: var(--lucky-static-neutral-bluish-300);
+  transition: background var(--lucky-transition-duration-fast) var(--lucky-ease-in-out);
 }
 /* Own the box: style.css's absolute knob (15px @ 1.5px, macOS track) leaks
    into this window and sits the knob high — re-pin it to this 20px track. */
@@ -2179,11 +2179,11 @@ button.ui-btn.icon-only {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--dsw-static-neutral-00);
-  box-shadow: var(--dsw-shadow-lv1);
-  transition: transform var(--ds-transition-duration) var(--ease-spring);
+  background: var(--lucky-static-neutral-00);
+  box-shadow: var(--lucky-shadow-lv1);
+  transition: transform var(--lucky-transition-duration) var(--ease-spring);
 }
-.ui-toggle.on .ui-toggle-track { background: var(--dsw-alias-state-business-primary); }
+.ui-toggle.on .ui-toggle-track { background: var(--lucky-alias-state-business-primary); }
 .ui-toggle.on .ui-toggle-knob { transform: translateX(14px); }
 .ui-toggle.disabled { opacity: 0.45; cursor: default; }
 
@@ -2191,12 +2191,12 @@ button.ui-btn.icon-only {
 .ui-slider { display: flex; align-items: center; gap: 8px; width: 100%; }
 .ui-slider input[type="range"] {
   flex: 1;
-  accent-color: var(--dsw-alias-state-business-primary);
+  accent-color: var(--lucky-alias-state-business-primary);
 }
 .ui-slider-val {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2208,9 +2208,9 @@ button.ui-btn.icon-only {
   margin: 0;
   font: inherit;
   font-size: 12px;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition: opacity var(--lucky-transition-duration-fast) var(--lucky-ease-in-out);
 }
 .ui-link:hover { opacity: 0.7; }

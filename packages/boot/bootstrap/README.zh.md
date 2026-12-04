@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-使用本包可启动 lucky 后端进程，并获得其他后端包共同依赖的进程级状态：启动状态机、读取缓存与持久化的 agent 定义表。`initCoreServices()` 是 `apps/server/src/index.ts` 与 HTTP 服务共用的唯一入口——它安装进程日志 sink，跑一次同步初始化，然后注册热加载阶段（`live2d`、`knowledge`、`skills`、`dsh`）并立即触发，使 HTTP 监听可以在任何阶段结束之前先绑定端口。`dsh` 阶段是承重的一环，它失败即进程退出。本包还持有读密集型路由包裹其 loader 的 mtime 缓存。本包不含 agent 循环、不含路由、不发模型调用：那些都在它所驱动的能力包中。
+使用本包可启动 lucky 后端进程，并获得其他后端包共同依赖的进程级状态：启动状态机、读取缓存与持久化的 agent 定义表。`initCoreServices()` 是 `apps/server/src/index.ts` 与 HTTP 服务共用的唯一入口——它安装进程日志 sink，跑一次同步初始化，然后注册热加载阶段（`live2d`、`knowledge`、`skills`、`agent`、`plugins`）并立即触发，使 HTTP 监听可以在任何阶段结束之前先绑定端口。`agent` 阶段是承重的一环，它失败即进程退出。本包还持有读密集型路由包裹其 loader 的 mtime 缓存。本包不含 agent 循环、不含路由、不发模型调用：那些都在它所驱动的能力包中。
 
 ## 目录
 
@@ -41,7 +41,7 @@ kind: "package-reference"
 
 ### 可观察的成功与失败
 
-HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当最后一个阶段离开 `pending`，启动状态翻为 `ready`。`dsh` 阶段是所有“软失败”规则的例外：启动失败会标记启动失败、记录日志，并在 100 ms 后退出进程（没有降级模式——没有 host 就没有工具、没有 provider、没有回合）。`live2d`、`knowledge`、`skills` 失败只记一条警告并把该阶段标记为失败，进程继续服务。
+HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当最后一个阶段离开 `pending`，启动状态翻为 `ready`。`agent` 阶段是所有“软失败”规则的例外：启动失败会标记启动失败、记录日志，并在 100 ms 后退出进程（没有降级模式——没有 host 就没有工具、没有 provider、没有回合）。`live2d`、`knowledge`、`skills`、`plugins` 失败只记一条警告并把该阶段标记为失败，进程继续服务。
 
 `initOnce()` 是幂等的：第一个调用方胜出，后续调用方得到 `false`。`cachedByMtimes` 把全零 mtime 行（文件尚不存在）视为无条件未命中，好让第一次写入落盘；而 `2_000` ms 的 TTL 为每个按 mtime 索引的条目兜底（`cachedByKey` 除外——它的键本身就是变更信号），因此 mtime 信号漏掉的变化（原地重写、SQLite WAL checkpoint 未触及主 `.db` 的 mtime）也会在约两秒内被重新读取。
 
@@ -91,7 +91,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 
 - [boot/ 域 README](../README.md)——启动 dsh profile 而非 lucky 自身服务的命令头。
 - [@lucky/boot-cli](../cli/README.md)——`lucky` 启动器：该路径不启动任何 lucky 服务，因此这里的一切都不参与。
-- [@lucky/dsh-core](../../dsh/core/README.md)——`dsh` 阶段所启动并监督的 host。
+- [@lucky/dsh-core](../../dsh/core/README.md)——`agent` 阶段所启动并监督的 host。
 - [@lucky/api-server](../../api/server/README.md)——调用 `initCoreServices()` 并在读处理器中包裹本缓存的 HTTP 服务。
 - [@lucky/events](../../util/events/src/index.ts)——WebSocket 桥订阅的同一个总线模块。
 
@@ -107,7 +107,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 <a id="known-limitations-and-deferred-work"></a>
 
 - **各阶段即发即忘**——除通过状态机上的 `awaitAllPhases()` 之外，没有消费方能等待“进程已预热”；而一个软失败的阶段会留下一个仍在服务、但只部分预热的运行时。
-- **失败策略按阶段写死**——`dsh` 阶段退出、其余阶段警告；没有第三种策略，也没有按阶段重试。
+- **失败策略按阶段写死**——`agent` 阶段退出、其余阶段警告；没有第三种策略，也没有按阶段重试。
 - **缓存是进程内、按路径 mtime 索引的**——同用一个 `~/.lucky` 的两个进程不会互相失效，2 s 的 TTL 是漏掉的 mtime 能服务陈旧数据的唯一上界。
 - **状态机不留历史**——`getBootState()` 返回活动对象，因此阶段结束后才到达的订阅者只能看到最终状态，永远看不到转换过程。
 - **barrel 是唯一不走子路径的入口**——`src/index.ts` 导出 `initCoreServices()` 与状态机的各标记；缓存、agent 存储与阶段驱动都经子路径抵达（`@lucky/bootstrap/cache.js`、`@lucky/bootstrap/agent-store.js`）。

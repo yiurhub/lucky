@@ -21,7 +21,10 @@
   "dependencies": {
     "@deepseek-ai/dsh-skill-filesystem": "catalog:",
     "@deepseek-ai/schemastery": "catalog:",
-    "@lucky/skill": "workspace:*"
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
+    "@lucky/skill": "workspace:*",
+    "@lucky/util-core": "workspace:*"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to get one merged view of the LLM providers and models the app may talk to, the preset table the onboarding wizard and the catalog browser render, and the usage queries (coding-plan quota, per-provider scripts) that back the provider cards. The durable facts are dsh's: provider profiles live in the `llm-pi-ai` settings section, keys in the credential store, and this package keeps the lucky-shaped store in memory, projects every mutation into that section, and adopts section edits back. It makes no model call and owns no key of its own, and its `config.json` seed is read-only — a turn is run through dsh's own llm service, not here.
+Use this package to get one merged view of the LLM providers and models the app may talk to, the preset table the onboarding wizard and the catalog browser render, and the usage queries (coding-plan quota, per-provider scripts) that back the provider cards. The durable facts belong to the connected agent engine, reached only through its `ctx.providers` seam: `@lucky/dsh-providers` implements it over dsh's `llm-pi-ai` settings section, the credential store and the llm registry. This package keeps the lucky-shaped snapshot in memory — seeded from the seam at boot, written through it on every mutation, refreshed when it reports a change — so every consumer reads synchronously. It makes no model call and owns no key of its own, and its `config.json` seed is read-only — a turn is run through the engine's own llm service, not here.
 
 ## Table of Contents
 
@@ -25,33 +25,35 @@ Use this package to get one merged view of the LLM providers and models the app 
 <a id="use-this-package"></a>
 ## Use this package
 
-Every consumer reads providers and models through the merged view rather than from a file: the dsh loop resolves a session's model, the chat route reads the global default model, the TTS registry builds engines, the usage ledger resolves a model's price, and the settings console renders the list — all from `getEffectiveProviders()` / `getEffectiveModelConfig()`. Writes go the other way: `addProvider` / `updateProvider` / `deleteProvider` update the in-memory store and project the row into the settings section and the credential store, which is what the stock dsh Models page renders and edits.
+Every consumer reads providers and models through the merged view rather than from a file: the dsh loop resolves a session's model, the chat route reads the global default model, the TTS registry builds engines, the usage ledger resolves a model's price, and the settings console renders the list — all from `getEffectiveProviders()` / `getEffectiveModelConfig()`. Writes go the other way: `addProvider` / `updateProvider` / `deleteProvider` update the in-memory snapshot and call the engine seam, which lands the row in the engine's own provider store (dsh's settings section + credential store, what the stock Models page renders and edits).
 
 ### When to choose it
 
-Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a models.dev catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is dsh's llm adapter), to persist a provider profile (the dsh settings section owns it), or to hold a key (the credential store does). The preset table is static data — a consumer that only needs picker rows imports `presets.js` and nothing else.
+Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a models.dev catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). The preset table is static data — a consumer that only needs picker rows imports `presets.js` and nothing else.
 
 ### Mount and configure
 
-This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when no host is available, because the section is the only runtime form.
+This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/key-ref.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when the engine seam is unavailable, because the connected engine is the only runtime form.
 
 The package takes no configuration of its own. What it reads and writes:
 
 | Location | Role |
 |---|---|
-| dsh settings section `llm-pi-ai` | The durable provider profiles — endpoint, protocol, model rows, credential-ref name. The stock Models page edits this same section, and the bridge follows `settings/updated` for it. |
-| dsh credential store | The provider key, under the conventional ref `<PROVIDER_ID>_API_KEY` (uppercased, non-alphanumerics collapsed to `_`) |
-| `~/.lucky/config.json` → `models.providers` | Read-only seed merged at access time; the local store overrides it by key |
+| `ctx.providers` (agent seam) | The durable provider rows and every write. `@lucky/dsh-providers` implements it over the `llm-pi-ai` settings section, the credential store and the llm registry. |
+| dsh settings section `llm-pi-ai` | The durable provider profiles — endpoint, protocol, model rows, credential-ref name. The stock Models page edits this same section; the seam watches it. |
+| dsh credential store | The provider key, under the conventional ref `<PROVIDER_ID>_API_KEY` (`deriveKeyRef` in `key-ref.js`) |
+| `~/.lucky/config.json` → `models.providers` | Read-only seed merged at access time; engine rows override it by key |
 | `~/.lucky/config.json` → `providerUsage` | Per-provider usage-script configs, written by the providers route, not by this package |
-| `~/.lucky/providers.json` | Legacy. Imported once into the section at first boot, then deleted — no fallback read path remains |
+| `~/.lucky/provider-models.json` | The engine adapter's sidecar for the rows its provider section cannot carry (non-chat models, provider art). Read here as a merge source; the adapter writes it. |
+| `~/.lucky/providers.json` | Legacy. Imported once through the seam at first boot, then deleted — no fallback read path remains |
 
 ### What @lucky/providers gives you
 
-- **The merged view.** `getEffectiveProviders()` merges, per key, the `config.json` seed → the in-memory store (wins) → the host's adapter-shipped routes (read-only rows, added only where no seed/local row shadows them). Every row carries `source: 'seed' | 'local' | 'default'`, which is what tells a UI which rows are editable. `getEffectiveModelConfig("provider/model")` resolves one model row and reports which provider and source it came from.
-- **The global default model.** `getGlobalDefaultModel()` reads dsh's own `agentDefaultModel` selection (the `agent-default-model` settings section, returned as `provider/model`), and `setGlobalDefaultModel(modelId)` moves it through dsh's `saveSelection` — the same call dsh's model picker makes. Lucky keeps no copy of it: a picker, a health line and an unbound session's turn all read this one accessor, so they cannot disagree.
-- **Capacities are never invented.** A model row reports the capacities the provider profile declares and nothing else; a model that declares none carries none, leaving the default to dsh, whose pi-ai section resolves its own (`defaultContextWindow` / `defaultMaxTokens`). Consumers read a number when there is one — the routes already answer `?? 0` / `?? null` — and the console's capacity fields stay empty rather than showing a number nobody configured. Legacy protocol spellings (`anthropic-messages`, `openai`, `ollama`) are aliased to the cc-switch vocabulary here, so pre-migration rows keep working.
-- **CRUD with write-through.** `addProvider(name, payload)` / `updateProvider(name, payload)` parse the payload through `ProvidersRecordSchema` (a `ZodError` on bad input, `Provider "x" already exists` on a duplicate), commit to memory, notify listeners, then project to the section + credential store. `deleteProvider(name)` unsets the section row.
-- **Change notification.** `providersVersion()` is a monotonic mutation counter the API caches fold into their keys (the legacy file mtime is gone with `providers.json`); `onStoreChange(cb)` subscribes to programmatic writes and Models-page bridges alike.
+- **The merged view.** `getEffectiveProviders()` merges, per key, the `config.json` seed → the engine snapshot (wins) → the engine's adapter-shipped routes (read-only rows, added only where no seed/local row shadows them). Every row carries `source: 'seed' | 'local' | 'default'`, which is what tells a UI which rows are editable. `getEffectiveModelConfig("provider/model")` resolves one model row and reports which provider and source it came from.
+- **The global default model.** `getGlobalDefaultModel()` reads the engine's own `agentDefaultModel` selection (returned as `provider/model`), and `setGlobalDefaultModel(modelId)` moves it through the engine's `saveSelection` — the same call dsh's model picker makes. Lucky keeps no copy of it: a picker, a health line and an unbound session's turn all read this one accessor, so they cannot disagree.
+- **Capacities are never invented.** A model row reports the capacities the provider profile declares and nothing else; a model that declares none carries none, leaving the default to the engine, whose pi-ai section resolves its own (`defaultContextWindow` / `defaultMaxTokens`). Consumers read a number when there is one — the routes already answer `?? 0` / `?? null` — and the console's capacity fields stay empty rather than showing a number nobody configured. Legacy protocol spellings (`anthropic-messages`, `openai`, `ollama`) are aliased to the cc-switch vocabulary here, so pre-migration rows keep working.
+- **CRUD with write-through.** `addProvider(name, payload)` / `updateProvider(name, payload)` parse the payload through `ProvidersRecordSchema` (a `ZodError` on bad input, `Provider "x" already exists` on a duplicate), commit to the snapshot, notify listeners, then call the seam. `deleteProvider(name)` removes the row and calls the seam's `remove`, which unsets the engine's section entry.
+- **Change notification.** `providersVersion()` is a monotonic mutation counter the API caches fold into their keys (the legacy file mtime is gone with `providers.json`); `onStoreChange(cb)` subscribes to programmatic writes and engine-seam refreshes alike.
 - **The authenticated probe.** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` tries `<base>/models`, retries `<base>/v1/models` when the base is not already a `/v1` path, parses `data[].id` (or `models[]`), and returns `{ok:true, models, resolvedBaseUrl}` or `{ok:false, error}` — it never throws, so the wizard can warn and fall back to manual entry. Auth headers follow the protocol: `Authorization: Bearer` (or `x-api-key` for an Anthropic provider whose `apiKeyField` is not `ANTHROPIC_AUTH_TOKEN`), `x-goog-api-key` for native Gemini, and no auth header at all when there is no key.
 - **The catalog.** `fetchCatalog(baseUrl, adapter, signal)` normalizes models.dev, OpenAI and Anthropic sources into one shape; `fetchCatalogCached` adds a 1-hour in-memory TTL and single-flight (failures are never cached); `searchCatalog(catalog, query)` filters locally; `catalogToProvider(providerId, provider, modelId)` builds the add-form prefill (modalities, cost, context window, tool-call flag); `catalogDetail(source, providerId, modelId?)` assembles one provider preview, capped at 50 sibling models.
 - **The preset table.** `PROVIDER_PRESETS` (the cc-switch port: id, endpoint, protocol, env-var hint, key field, brand art, category), `CURATED_MODELS` (the static fallback list per provider when a live probe fails), `getPreset(id)`, and `ROUTE_PRESET_ALIAS` (host route id → the curated preset carrying that route's brand facts).
@@ -61,9 +63,9 @@ The package takes no configuration of its own. What it reads and writes:
 
 ### Observable success and failures
 
-A provider row written through `addProvider` appears in the merged view immediately and, once projected, in the stock Models page; the key lands under its conventional ref, so a Models-page row resolves it without extra wiring. A Models-page edit appears in the store through the `settings/updated` handler — except when the row already matches the projection, which is skipped. Requests that reach a keyless local endpoint (ollama, LM Studio) still authenticate: the bridge seeds the placeholder `unused` under the provider's ref, because the pi-ai adapter rejects an empty key at call time.
+A provider row written through `addProvider` appears in the merged view immediately; the seam lands it in the engine's provider store, so the stock Models page shows it once the adapter's write lands, and the key lands under its conventional ref so a Models-page row resolves it without extra wiring. An engine-side edit (the Models page, a credential rotation, an adapter registering a route) arrives through the seam's watch and refreshes the snapshot; a refresh that changes nothing does not bump the version.
 
-A write that the settings section rejects is logged (`section write rejected`) and a credential write that keeps failing is logged (`credential write failed`); in both cases the in-memory store keeps the change until the next boot re-adopts the section. A corrupt `providers.json` logs a warning and imports nothing, then is deleted like any other. `refreshDshDefaults` failure logs at debug and leaves the previous snapshot in place rather than emptying the default rows.
+A write the engine's provider store rejects is logged (`provider write rejected`) and a credential write that keeps failing is logged by the adapter; in both cases the in-memory snapshot keeps the change until the next boot re-reads the seam. A corrupt `providers.json` logs a warning and imports nothing, then is deleted like any other. A refresh failure leaves the previous snapshot in place rather than emptying the rows.
 
 Quota queries separate the two failure classes deliberately: a transport failure, timeout or interrupted body read throws, so the caller can retry and keep the last good value; a missing credential, unknown host, auth rejection, non-2xx or vendor business error comes back as `success: false` with its own message. `notFound` results carry no `queriedAt`. A Volcengine query needs the account's AccessKey ID/Secret, not the inference key, and reports "signature OK but nothing subscribed" separately from an auth failure.
 
@@ -81,16 +83,18 @@ This section explains how the store, the bridge and the queries are put together
 
 ### Design concept
 
-The package holds one idea: dsh's settings section is the fact source, and lucky's store is a projection it can rebuild. Everything else follows. The store is a `Record<string, Provider>` plus a listener set; the bridge keeps it in sync in both directions — writes project into the section (credential first, then the section, because the section write is what wakes the adopt handler that resolves the credential by ref), and section changes are adopted back per provider.
+The package holds one idea: the agent engine is the fact source, and lucky's snapshot is a projection it can rebuild. The snapshot is a `Record<string, { provider, readOnly }>` plus a listener set. `initProvidersBridge(getCtx)` reads `ctx.providers.list()` into it and subscribes to the seam's `watch` once per runtime generation, so a supervised engine restart re-arms it through the boot hook. Every read stays synchronous — the seam is never awaited on a request path.
 
-The second idea is that the projection is lossy in one direction only: it carries a model row whole, so the fields pi-ai does not declare — a model's `output` modalities, its cost, its generation `url` — reach the section and come back on the next boot. The section's schemastery schema keeps keys it does not declare (dsh's pi-ai validator refuses only bad values of *declared* fields), which is what makes that possible; the row is minified only where pi-ai spells a field differently (`input` down to `text`/`image`, `effort` onto `reasoningEfforts`). What does stay memory-only is provider-level presentation — icon, category, website — which the projection never writes, so `adoptProfile` starts from the record already in memory and overlays the section, then re-appends the rows the projection drops (non-chat kinds). The effort round-trip is the same asymmetry: a declared `reasoningEfforts` dict (or `false`) maps back onto the schema's `effort` flag so re-projection is stable.
+The second idea is that the seam's row type carries the durable half, and lucky's extra provider fields travel structurally: a write passes lucky's whole `Provider` (art, category, apiKeyField, `meta`) through `AgentProviderRow`, and the dsh adapter persists what its section can carry and keeps the rest in lucky's sidecar. On the way back the adapter's rows are overlaid on the sidecar, which is how provider-level art and non-chat model rows survive an engine round trip.
+
+The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profile.ts`): a model row travels whole, so the fields pi-ai does not declare — a model's `output` modalities, its cost, its generation `url` — reach the section and come back on the next boot. The section's schemastery schema keeps keys it does not declare (dsh's pi-ai validator refuses only bad values of *declared* fields), which is what makes that possible; the row is minified only where pi-ai spells a field differently (`input` down to `text`/`image`, `effort` onto `reasoningEfforts`).
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The store, the dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the models.dev catalog and its cache |
-| [`src/section-profile.ts`](src/section-profile.ts) | The pure write-side projection: `chatRows`, `desiredProfile`, the pi-ai row/profile shapes, the credential-ref convention |
+| [`src/index.ts`](src/index.ts) | The snapshot, the engine bridge (`initProvidersBridge`), the merged view, CRUD, the `/models` probe, the models.dev catalog and its cache |
+| [`src/key-ref.ts`](src/key-ref.ts) | The credential-ref convention (`deriveKeyRef`) both this package and the adapter use |
 | [`src/presets.ts`](src/presets.ts) | The curated preset table, the curated model fallback lists, `getPreset`, `ROUTE_PRESET_ALIAS` |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | The eight coding-plan providers: detection, per-vendor response parsing, the Volcengine SigV4 signing, `getCodingPlanQuota` |
 | [`src/balance.ts`](src/balance.ts) | The six balance vendors: detection, per-vendor response parsing, `getBalance` |
@@ -100,19 +104,17 @@ The second idea is that the projection is lossy in one direction only: it carrie
 | [`src/coding-plan.selfcheck.mts`](src/coding-plan.selfcheck.mts) | `node:test` checks over the parsers and the Volcengine signature |
 | [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | `node:test` checks over substitution, the URL guards and result validation |
 
-### The store and its durable home
+### The snapshot and its durable home
 
-`initProvidersBridge(getCtx)` takes one decision at boot: if `~/.lucky/providers.json` exists, it imports every provider into the section, projects it, and deletes the file (plus its `.bak`) — a one-time migration with no fallback read path left behind. Otherwise it adopts the section into memory. It then follows `settings/updated` for `llm-pi-ai`: keys that disappeared are dropped from the store, and a section row that differs from its own projection is adopted (a row whose projection matches is skipped, so the bridge does not fight its own writes). A separate handler refreshes the adapter-shipped snapshot on any *other* section change, and `llm/adapters-updated` refreshes it too.
+`initProvidersBridge(getCtx)` takes one decision at boot: if `~/.lucky/providers.json` exists, it imports every provider through the seam (`add` + `setApiKey`) and deletes the file (plus its `.bak`) — a one-time migration with no fallback read path left behind. Otherwise it seeds the sidecar merge source first (resolving each sidecar-only provider's key through `ctx.credentials`), then reads the seam. Both end in the same refresh: every engine row is adopted, the sidecar's rows and provider-level fields are overlaid, and sidecar-only providers (a provider whose models are all non-chat) are added where the seam has no row. A refresh that produces the same JSON does not bump the version.
 
-Chat-capable row projection lives in `chatRows` (in `section-profile.js`): text input and text output only, `input` reduced to `text`/`image`, the row written whole (`output`/`cost`/`url` ride into the section), and an effort declaration attached — the shared level dict where the protocol's effort vocabulary is protocol-level (Responses `reasoning.effort`, Anthropic adaptive `effort`), `false` on the schema opt-out, and *nothing* on a local openai-completions endpoint (pi-ai ships no capability for those gateways, so "no claim" is the honest answer). `EFFORT_LEVELS` maps `off` to a null wire value — pi-ai reads an absent entry as "supported, send nothing".
-
-Because the declaration is a dict written into the section, drift is possible: the boot also runs a one-time heal that rewrites rows whose stored declaration is missing or stale, and leaves correct rows untouched. `effortsKey` gives an order-proof equality form, since dict key order carries no meaning.
+`ensureWatch` subscribes to `ctx.providers.watch` once per runtime generation. Cordis hands out a fresh traceable proxy per service access and a supervised restart re-runs the boot hook, so the subscription is keyed by `getAgentRuntimeInfo().generation`, never by the service object — the same pattern the MCP relay uses. The adapter behind the seam owns the event fan-out: the dsh implementation watches the pi-ai section, `llm/adapters-updated` and `credentials/record-updated`, re-reads its rows and calls the listener.
 
 ### The merged view
 
-`getEffectiveProviders()` reads `config.json`'s `models.providers` as seeds, overlays the store, then adds the adapter-shipped snapshot for ids nothing shadows. Two passes finish the job: a brand fallback (`getPreset(name)` art for a row that reached the view without an icon — the settings bridge carries no icon fields), then api aliasing. Model-level merge follows ids: a store model overrides the same-id seed model field-by-field, and a store row with no models at all keeps the seed's list.
+`getEffectiveProviders()` reads `config.json`'s `models.providers` as seeds, overlays the engine snapshot's writable rows, then adds the adapter-shipped rows for ids nothing shadows. Two passes finish the job: a brand fallback (`getPreset(name)` art for a row that reached the view without an icon — the engine seam carries no icon fields for local rows), then api aliasing. Model-level merge follows ids: an engine model overrides the same-id seed model field-by-field, and an engine row with no models at all keeps the seed's list.
 
-The adapter-shipped rows (`refreshDshDefaults`) are a snapshot, not a live read, because the merged view is synchronous for every consumer: registered routes come from the llm registry, the route's profile from the settings section named by its configurable-provider entry (walking `settingsPath`), its key from the credential store, and only presentation (art, homepage, category) from the curated preset. A snapshot that did not change does not bump the version.
+The adapter-shipped rows ride the seam too, as `readOnly: true` rows: registered routes come from the engine's llm registry, the route's profile from its own settings section, its key from the credential store, and only presentation (art, homepage, category) from the curated preset — carried structurally on the row because the contract has no presentation slot. A snapshot that did not change does not bump the version.
 
 ### Catalog access
 
@@ -132,6 +134,8 @@ The Volcengine path is a control-plane OpenAPI call signed with the account's Ac
 ## Further Exploration
 
 - [Providers domain](../README.md) — how this package sits beside the TTS, usage and Live2D domains.
+- [`@lucky/dsh-providers`](../../../plugins/lucky-providers/README.md) — the dsh implementation of the `AgentProvidersService` seam this package consumes.
+- [`agent/contract`](../../agent/contract/src/index.ts) — the `AgentProvidersService` contract and the row types.
 - [`api/routes/core/provider.ts`](../../api/server/src/routes/core/provider.ts) — the HTTP surface: list, catalog, catalog detail, sources, search, presets, CRUD, `/usage`, `/usage/test`, `/default`.
 - [`api/routes/core/model.ts`](../../api/server/src/routes/core/model.ts) — `GET /api/v1/models`, served off the merged view and versioned by `providersVersion()`.
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — `Provider` / `Model` / `UsageScript` schemas, `TEMPLATE_TYPES`, `CODING_PLAN_PROVIDERS`, `PROVIDER_CATEGORIES`, `PROVIDER_API_KEY_FIELDS`.
@@ -144,7 +148,7 @@ The Volcengine path is a control-plane OpenAPI call signed with the account's Ac
 <a id="model-experience"></a>
 ## Model Experience
 
-None — no prompt surface. The model rows and credentials this package exposes are what dsh's llm adapter resolves at call time; the package itself adds no prompt, message, tool or model call.
+None — no prompt surface. The model rows and credentials this package exposes are what the engine's llm adapter resolves at call time; the package itself adds no prompt, message, tool or model call.
 
 #### KV Cache effect
 
@@ -156,14 +160,13 @@ None — nothing here reaches a request prefix.
 
 These limits define when a provider row, a catalog browse or a quota query is a poor fit. They are current package constraints, not a task backlog.
 
-- **The projection only carries chat rows** — pi-ai accepts text/image modalities, so a non-chat model row (tts / image / video / embedding) is never declarable in the section and exists only in the in-memory store. A cold boot rebuilds the store from the section, which is the only durable home there is.
+- **The snapshot is only as fresh as the seam's watch** — an engine that reports no `watch` leaves the merged view frozen at the boot read until the next boot. The dsh adapter always reports one.
+- **Non-chat rows live in the sidecar, not the engine store** — pi-ai accepts text/image modalities, so a non-chat model row (tts / image / video / embedding) is never declarable in the section; the adapter keeps it in `~/.lucky/provider-models.json` and this package merges it back at boot and on writes.
 - **`config.json`'s provider seed is dead weight** — nothing writes `models.providers` any more, and a seed row of the same id keeps an adapter-shipped route from appearing at all, since the snapshot only fills ids nothing else owns.
-- **Two writers, one section** — a Models-page edit and a programmatic write both land in the store; the bridge skips adoption when a row already matches its projection, but a change made between a write and its projection can be adopted away.
 - **Preset ids are lucky's, not upstream's** — the table deliberately keeps lucky's ids and icon names so a rename upstream never orphans a config, which means a blind re-sync from upstream would break the art or the id.
 - **Zhipu Team is undetectable by URL** — it shares the personal plan's base URL and must be named explicitly (`codingPlanProvider: 'zhipu_team'`) with an organization and project id, or the query refuses with `not_found`.
 - **Only eight coding plans are known** — `detectCodingPlanProvider` is an ordered substring scan; any other host answers `Unknown coding plan provider`, and a provider whose plan endpoint moves needs a rule here, not a config.
 - **Catalog caching is per process and never invalidated** — one hour TTL per `adapter:baseUrl` with no public invalidation call, so a corrected upstream dump is only visible after the entry expires or the process restarts.
-- **The package is subpath-only** — its manifest exports `./*.js` subpaths and no root entry, so a bare `@lucky/providers` import fails instead of silently resolving to nothing.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -173,7 +176,8 @@ These limits define when a provider row, a catalog browse or a quota query is a 
 
 This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
 
-- The projection is the fragile half: a new model field has to travel through `chatRows` and come back in `adoptProfile`, not only exist in lucky's own schema — a field the projection skips is lost on the next cold boot, with nothing to notice it. Provider-level fields the projection never writes (icon/category/website) are still re-attached from memory at adoption.
-- The `effort` round-trip and its one-time heal exist to keep the stored declaration and the projection in step; a change to `EFFORT_LEVELS` or to `effortDeclaration` should come with a look at whether the heal still converges.
+- The engine seam is the only durable path: a new persistent provider field belongs in the contract's row type and in the adapter's projection, never in a second lucky-side store. A field that only lives in memory is lost on the next cold boot, with nothing to notice it.
+- The snapshot's `readOnly` bit is what keeps an adapter-shipped route out of the writable CRUD path; a new engine adapter that ships routes must set it, or the console will offer to edit a row nothing can persist.
+- `deriveKeyRef` is shared through `key-ref.js` on purpose: the adapter writes a key under that ref and this package resolves a sidecar-only provider's key by the same rule. Two copies would drift.
 
 </details>

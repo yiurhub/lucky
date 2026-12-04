@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-primitives` is the component kit every Lucky window builds from — the pet overlay, the console, ask, approval, the flyout and the agents shell all render the same controls, cards, modals and titlebar. It exists so a panel composes a `Button`, a `Section` or a `Modal` instead of restyling one: the dsh token vocabulary (`--dsw-*`, mapped onto Lucky's names by `@lucky/ui-theme/dsh-theme.css`) is consumed here once, and every call site inherits the theme, the focus rings and the motion. The package is presentation only — it holds no application state, makes no backend call, and owns no route; the one thing it reaches for is the shell's `window` API, for the chrome it draws.
+`@lucky/ui-primitives` is the component kit every Lucky window builds from — the pet overlay, the console, ask, approval, the flyout and the agents shell all render the same controls, cards, modals and titlebar. It exists so a panel composes a `Button`, a `Section` or a `Modal` instead of restyling one: the dsh token vocabulary (`--lucky-*`, mapped onto Lucky's names by `@lucky/ui-theme/dsh-theme.css`) is consumed here once, and every call site inherits the theme, the focus rings and the motion. The package is presentation only — it holds no application state, makes no backend call, and owns no route; the one thing it reaches for is the shell's `window` API, for the chrome it draws.
 
 ## Table of Contents
 
@@ -53,7 +53,7 @@ Reach for the kit before writing any element that another window already renders
 
 ### Observable success and failures
 
-The kit renders from tokens, so a window that looks wrong is a missing or misspelled `--dsw-*` token rather than a missing class. `WindowControls` and `useDragWindow` are the two components with a runtime contract: they drive the shell's window API and are no-ops in a browser, where `shell` is `null` — which is what keeps the same components usable in a plain browser tab. Nothing here throws on a missing prop — a component with no children renders its frame.
+The kit renders from tokens, so a window that looks wrong is a missing or misspelled `--lucky-*` token rather than a missing class. `WindowControls` and `useDragWindow` are the two components with a runtime contract: they drive the shell's window API and are no-ops in a browser, where `shell` is `null` — which is what keeps the same components usable in a plain browser tab. Nothing here throws on a missing prop — a component with no children renders its frame.
 
 -----
 
@@ -67,7 +67,7 @@ The observable behavior is fully covered in [Use this package](#use-this-package
 
 ### Design concept
 
-The kit is a leaf: it imports `react`, the icon packages and `@lucky/client-runtime/host.js`'s null-safe `shell`, and nothing that carries application state. That is the property that lets every window — including the two lightweight MPA entries — depend on it without pulling the app graph along, and it is why the one state-bound component was pushed back out. Styling is token-first: components carry class names that resolve to `--dsw-*` variables, so the theme arrives through the cascade rather than through props, and a community dsh theme that overrides an alias token reaches these components without an edit.
+The kit is a leaf: it imports `react`, the icon packages and `@lucky/client-runtime/host.js`'s null-safe `shell`, and nothing that carries application state. That is the property that lets every window — including the two lightweight MPA entries — depend on it without pulling the app graph along, and it is why the one state-bound component was pushed back out. Styling is token-first: components carry class names that resolve to `--lucky-*` variables, so the theme arrives through the cascade rather than through props, and a community dsh theme that overrides an alias token reaches these components without an edit.
 
 ### Source map
 
@@ -95,7 +95,7 @@ The kit is a leaf: it imports `react`, the icon packages and `@lucky/client-runt
 
 - [client/ family](../README.md) — the domain these packages belong to.
 - [contracts package](../contracts/README.md) — the `window.lucky` surface `shell` is typed from, and the `IconName`-adjacent shapes the panels pass around.
-- [ui-theme package's token map](../ui-theme/src/dsh-theme.css) — where the `--dsw-*` tokens these components consume are bound to Lucky's names.
+- [ui-theme package's token map](../ui-theme/src/dsh-theme.css) — where the `--lucky-*` tokens these components consume are bound to Lucky's names.
 
 -----
 
@@ -111,7 +111,7 @@ These limits define when the package is a poor fit or needs operational care. Th
 
 - **The barrel is not free** — importing one primitive loads the whole kit's module graph. A window that needs a single control and nothing else pays for the rest.
 - **It cannot hold state-bound components** — anything reading a store drags the application graph in, so such components live one package up and the kit loses the cohesion it would otherwise have.
-- **Tokens are consumed, not validated** — a misspelled `--dsw-*` name resolves to nothing and renders unstyled; nothing in the build catches it.
+- **Tokens are consumed, not validated** — a misspelled `--lucky-*` name resolves to nothing and renders unstyled; nothing in the build catches it.
 - **It is consumed by path, not built** — the package's `exports` point at `src/`, so vite compiles these sources directly and there is no `lib/`. A consumer outside the web app's bundler cannot use it.
 
 <a id="dev-note"></a>

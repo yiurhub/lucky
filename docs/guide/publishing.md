@@ -2,7 +2,7 @@
 
 ## 发布前清单
 
-- `keywords` 含 `lucky-agent`，否则插件管理器不会把它当作插件。
+- `keywords` 含 `lucky-agent`，让它出现在插件页的 npm 搜索里；识别本身看包声明的 lucky 面。
 - client/host 入口已构建；`files` 包含运行时产物与 patch。
 - client 产物是**单文件自注册脚本**（调用 `__ModuleLoader__.load`）。
 - host 产物是可直接 import 的 Node 模块；`lucky.bundle.patch` 存在。

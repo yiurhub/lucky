@@ -52,7 +52,7 @@
    here would repaint the glass every frame). Composes with :focus-within
    (the user can still focus the textarea to copy the draft). */
 .wrap.isListening {
-  --voice-accent: var(--dsw-alias-state-business-primary, var(--port-cyan));
+  --voice-accent: var(--lucky-alias-state-business-primary, var(--port-cyan));
   border-color: color-mix(in srgb, var(--voice-accent) 45%, var(--c-edge));
   box-shadow:
     var(--c-surface-shadow),
@@ -176,7 +176,7 @@
 }
 .claimToken {
   color: transparent;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--port-cyan)) 25%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary, var(--port-cyan)) 25%, transparent);
   border-radius: 3px;
 }
 /* Typed whitespace between the token and the ghost: occupies its width so the
@@ -185,7 +185,7 @@
   color: transparent;
 }
 .claimGhost {
-  color: var(--dsw-alias-label-caption, var(--c-surface-text-muted));
+  color: var(--lucky-alias-label-caption, var(--c-surface-text-muted));
 }
 
 /* dsh's menu seat (InputBar's .overlayAnchor): a zero-height box pinned to the

@@ -2,9 +2,9 @@
   height: calc(100vh - 132px);
   min-height: 420px;
   overflow: hidden;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 12px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--lucky-alias-bg-base);
 }
 
 .frame {
@@ -12,5 +12,5 @@
   height: 100%;
   border: 0;
   display: block;
-  background: var(--dsw-alias-bg-base);
+  background: var(--lucky-alias-bg-base);
 }

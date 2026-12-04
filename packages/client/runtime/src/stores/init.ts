@@ -201,19 +201,19 @@ export function useInit() {
     }
   }, [dispatchUI, dispatchPersonas, chat, loadPersonasTriple])
 
-  // Backend-owned reads, loaded on the readiness dot's offline→live edge: the
-  // probe (`useHealthProbe`, called once at the window root) is the gate, so a
-  // window that opens before `lucky serve` is ready asks it nothing until it
-  // answers. The re-pull loop covers the cold session fold that follows a ready
-  // verdict — `serve` binds the port before the dsh phase materializes
-  // sessions. `probing` is a transient pre-resolved state on every poll cycle
-  // and is ignored, so this never re-loads on a steady live cycle.
+  // Backend-owned reads load on the readiness dot's offline→ready edge. The
+  // persona/model reads are file-backed HTTP, available as soon as the backend
+  // answers — `degraded` (the agent still booting) is enough, which is what
+  // lets the pet window and the character page paint before the dsh phase
+  // settles. Session reads keep their own `hostReady` gate. `probing` is
+  // transient and ignored; the health hook no longer re-enters it on a
+  // reconnect, so a steady ready state never tears down a load in flight.
   useEffect(() => {
     if (health.state === 'probing') return
-    const live = health.state === 'live'
-    const wasLive = prevLiveRef.current
-    prevLiveRef.current = live
-    if (!live || wasLive || personasState.list.length > 0) return
+    const ready = health.state === 'live' || health.state === 'degraded'
+    const wasReady = prevLiveRef.current
+    prevLiveRef.current = ready
+    if (!ready || wasReady || personasState.list.length > 0) return
     let cancelled = false
     const deadline = Date.now() + INIT_TIMEOUT_MS
     void (async () => {

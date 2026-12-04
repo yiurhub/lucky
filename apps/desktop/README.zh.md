@@ -17,7 +17,7 @@ pnpm desktop                          # 从仓库根
 pnpm --filter lucky-live2d start      # 跳过外壳构建，直接重启 electron
 ```
 
-`scripts/dev.ts` 构建外壳（除非 `--skip-build`）、确认 Electron 要加载的两个产物都在盘上，然后启动 Electron；`pnpm desktop` 会先完整构建各 lib 与 `apps/web`，随后在外壳旁边运行两者的监听构建。这里没有开发服务器：外壳自己提供构建后的应用 —— 监听构建就地重写那棵树，后端宣告重建，窗口随之重载到新产物，而不是多出一个带着自己存储的 origin。运行中的会话会重载什么、什么仍需重启，见仓库根 README 的命令一节。
+`scripts/dev.ts` 构建外壳（除非 `--skip-build`）、确认 Electron 要加载的两个产物都在盘上，然后启动 Electron；`pnpm desktop` 会先完整构建各 lib 与 `apps/web`，随后在外壳旁边运行两者的监听构建。这里没有开发服务器：外壳自己提供构建后的应用 —— 监听构建就地重写那棵树，后端宣告重建，窗口随之重载到新产物，而不是多出一个带着自己存储的 origin。运行中的会话会重载什么、什么仍需重启，见仓库根 README 的命令一节。 启动是窗口优先的——宠物窗口先于后端 spawn 创建，后端/插件窗口/会话恢复在窗口绘制后由后台任务推进；`src/backend.ts` 在存在已构建的 `apps/server/dist/index.js` 时优先使用它（`LUCKY_SERVER_SRC=1` 强制 `src` + tsx），因此在已构建的仓库旁启动可跳过 tsx 编译。
 
 主进程的改动要重启 launcher：`tsc -b` + `tsdown` 写的是 `lib/`，而 Electron 拿着旧 bundle。改动 `packages/client/*` 会进入下一次 web 应用构建；只要主进程或 preload 引用了它，还得重建外壳 —— `tsdown` 会把工作区包内联进去。
 

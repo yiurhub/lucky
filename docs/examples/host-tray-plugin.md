@@ -72,7 +72,7 @@ npm run build
 插件页用绝对路径安装。管理器会：
 
 - pnpm add 到 `~/.lucky/profiles/default`
-- 校验 `lucky-agent` 关键字、host 入口、bundle patch
+- 校验 host 入口与 bundle patch（识别按 lucky 面，不靠关键词）
 - 把包名写入 `lucky.profile.bundles`
 - reload host tree
 

@@ -21,7 +21,7 @@ import webRouter from './routes/core/web.js'
 import { openDefaultBrowser } from '@lucky/util-core'
 import { attachEventsWebSocket } from './ws-events.js'
 import { watchWebBuild } from './web-build-watch.js'
-import { installDesktopChannel, sendShutdownComplete } from './desktop-channel.js'
+import { installDesktopChannel, sendDesktopReady, sendShutdownComplete } from './desktop-channel.js'
 import { initTTS } from '@lucky/tts'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
@@ -172,6 +172,9 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     web.route('/', webRouter)
     await listen(WEB_PORT, web)
   }
+  // The desktop shell may open its windows now: the document and the API
+  // answer. Background boot phases keep settling behind the UI.
+  sendDesktopReady()
 
   // The served document's rebuild signal: `pnpm dev:web` rebuilds the trees,
   // this announces the change and every window reloads onto the new bundle.

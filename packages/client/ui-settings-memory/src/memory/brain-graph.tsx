@@ -175,7 +175,8 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
         </div>
         <div className={m('memory-graph-search')}>
           <TextInput
-            type="search"
+            type="text"
+            clearable
             className={m('memory-graph-search-field')}
             value={query}
             placeholder="搜索记忆、场景或人物…"
@@ -248,11 +249,11 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
         >
           <defs>
             <radialGradient id={`${rawId}-l3`} cx="38%" cy="34%" r="72%">
-              <stop offset="0%" stopColor="var(--dsw-alias-state-business-primary)" stopOpacity=".92" />
-              <stop offset="100%" stopColor="var(--dsw-alias-state-business-primary)" stopOpacity=".68" />
+              <stop offset="0%" stopColor="var(--lucky-alias-state-business-primary)" stopOpacity=".92" />
+              <stop offset="100%" stopColor="var(--lucky-alias-state-business-primary)" stopOpacity=".68" />
             </radialGradient>
             <pattern id={`${rawId}-dots`} width="28" height="28" patternUnits="userSpaceOnUse">
-              <circle cx="1.5" cy="1.5" r="1.1" fill="var(--dsw-alias-label-tertiary)" opacity="0.12" />
+              <circle cx="1.5" cy="1.5" r="1.1" fill="var(--lucky-alias-label-tertiary)" opacity="0.12" />
             </pattern>
           </defs>
 

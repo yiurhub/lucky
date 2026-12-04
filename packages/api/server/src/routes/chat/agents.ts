@@ -25,7 +25,7 @@ import { forgetSessionNotes } from '@lucky/memory'
 import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/bootstrap/agent-store.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
+import { randomUUID } from 'node:crypto'
 
 const log = logger('agents-route')
 

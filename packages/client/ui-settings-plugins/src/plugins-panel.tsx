@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, stagger } from 'animejs'
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { Button, Icon, Modal, TextInput } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { restGet, restWrite } from '@lucky/client-runtime/apis/rest.js'
@@ -19,6 +20,21 @@ interface InstalledPlugin {
   hostEntry?: string
   bundlePatches?: string[]
   windows?: unknown[]
+  enabled: boolean
+}
+
+/** dsh's inspect answer: what a spec is before anything installs. */
+interface Inspection {
+  spec: string
+  name?: string
+  version?: string
+  description?: string
+  client: boolean
+  host: boolean
+  bundle: boolean
+  installed: boolean
+  problem?: string
+  error?: string
 }
 
 interface SearchRow {
@@ -70,30 +86,52 @@ export function PluginsPanel(): React.JSX.Element {
   const builtins = getBuiltinPluginInfo()
   const pageRef = useRef<HTMLDivElement | null>(null)
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([])
+  const [root, setRoot] = useState('')
   const [builds, setBuilds] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<SearchRow[] | null>(null)
+  const [inspection, setInspection] = useState<Inspection | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [pendingUninstall, setPendingUninstall] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [installState, setInstallState] = useState('')
   const [output, setOutput] = useState('')
   const [error, setError] = useState('')
+  /** The live install's correlation id; logs/states for any other install
+   *  (another window) are ignored. */
+  const requestRef = useRef('')
 
   const refresh = useCallback(async () => {
     const [body, buildBody] = await Promise.all([
-      restGet<{ plugins?: InstalledPlugin[] }>('/api/v1/plugins'),
+      restGet<{ plugins?: InstalledPlugin[]; root?: string }>('/api/v1/plugins'),
       restGet<{ builds?: string[] }>('/api/v1/plugins/builds'),
     ])
     setPlugins(Array.isArray(body?.plugins) ? body.plugins : [])
+    setRoot(typeof body?.root === 'string' ? body.root : '')
     setBuilds(Array.isArray(buildBody?.builds) ? buildBody.builds : [])
   }, [])
 
   useEffect(() => { void refresh() }, [refresh])
 
   // An install/remove from another window (or the API) still refreshes this
-  // list; the panel's own actions refresh after their response.
+  // list; the panel's own actions refresh after their response. Install logs
+  // and states ride the same socket — dsh's install dialog shows the pnpm run
+  // live instead of a spinner.
   useEffect(() => connectEvents(
-    (event) => { if (event === 'plugins.changed') void refresh() },
+    (event, payload) => {
+      if (event === 'plugins.changed') {
+        void refresh()
+        return
+      }
+      if (event !== 'plugin-manager.install-log' && event !== 'plugin-manager.install-state') return
+      const p = (payload ?? {}) as { requestId?: unknown; line?: unknown; state?: unknown }
+      if (typeof p.requestId !== 'string' || p.requestId !== requestRef.current) return
+      if (event === 'plugin-manager.install-state') {
+        if (typeof p.state === 'string') setInstallState(p.state)
+        return
+      }
+      if (typeof p.line === 'string') setOutput(prev => (prev === '' ? p.line as string : `${prev}\n${p.line as string}`))
+    },
     () => undefined,
     undefined,
     { sessionFilter: false },
@@ -126,16 +164,38 @@ export function PluginsPanel(): React.JSX.Element {
       setError(errorText(e))
     } finally {
       setBusy(false)
+      setInstallState('')
     }
   }
 
+  /** dsh's inspect step: read the spec before offering install. */
+  const inspect = (value: string): Promise<void> => run(async () => {
+    const body = await restGet<{ inspection?: Inspection; error?: string }>(
+      `/api/v1/plugins/inspect?spec=${encodeURIComponent(value)}`,
+    )
+    if (body === null) throw new Error('检查失败')
+    if (body.error !== undefined) throw new Error(body.error)
+    setInspection(body.inspection ?? null)
+  })
+
   const install = (value: string): Promise<void> => run(async () => {
-    const res = await restWrite<InstallResult>('POST', '/api/v1/plugins/install', { spec: value })
+    const requestId = randomUUID()
+    requestRef.current = requestId
+    setInstallState('installing')
+    const res = await restWrite<InstallResult>('POST', '/api/v1/plugins/install', { spec: value, requestId })
     if (!res.ok) throw new Error(res.error)
-    setOutput(res.data.output)
+    // Logs streamed over the event socket; the response's captured output is
+    // the fallback when no log frame arrived.
+    setOutput(prev => (prev === '' ? res.data.output : prev))
     setBuilds(res.data.pendingBuilds ?? [])
+    setInspection(null)
     setQuery('')
     setHits(null)
+  })
+
+  const select = (id: string, enabled: boolean): Promise<void> => run(async () => {
+    const res = await restWrite<{ enabled: boolean }>('POST', '/api/v1/plugins/select', { id, enabled })
+    if (!res.ok) throw new Error(res.error)
   })
 
   const allowBuilds = (): Promise<void> => run(async () => {
@@ -172,6 +232,7 @@ export function PluginsPanel(): React.JSX.Element {
     )
     if (body === null) throw new Error('搜索失败')
     setHits(Array.isArray(body.plugins) ? body.plugins : [])
+    setInspection(null)
   })
 
   const directSpec = isDirectSpec(query.trim())
@@ -183,7 +244,7 @@ export function PluginsPanel(): React.JSX.Element {
           <div className={css.pageHeading}>
             <h3 className={css.pageTitle}>插件</h3>
             <p className={css.pageIntro}>
-              {plugins.length} 个已安装 · {builtins.length} 个内置 · 管理本机插件、版本与构建许可。
+              {plugins.length} 个已安装 · {builtins.length} 个内置 · 安装位置 {root || '—'}
             </p>
           </div>
           <div className={css.toolbar}>
@@ -229,6 +290,9 @@ export function PluginsPanel(): React.JSX.Element {
                         <span className={css.cardTitle}>{plugin.id}</span>
                         <span className={css.version}>v{plugin.version}</span>
                         {capabilities(plugin).map(tag => <span key={tag} className={css.tag}>{tag}</span>)}
+                        {plugin.bundlePatches === undefined || plugin.enabled ? null : (
+                          <span className={css.tag}>已停用</span>
+                        )}
                       </div>
                       {plugin.description === undefined ? null : <span className={css.cardDesc}>{plugin.description}</span>}
                       <span className={css.cardMeta}>
@@ -237,6 +301,11 @@ export function PluginsPanel(): React.JSX.Element {
                       </span>
                     </div>
                     <div className={css.cardEnd}>
+                      {plugin.bundlePatches === undefined ? null : (
+                        <Button size="sm" disabled={busy} onClick={() => void select(plugin.id, !plugin.enabled)}>
+                          {plugin.enabled ? '停用' : '启用'}
+                        </Button>
+                      )}
                       <Button size="sm" disabled={busy} onClick={() => void showVersions(plugin.id)}>版本</Button>
                       <Button size="sm" disabled={busy} onClick={() => void update(plugin.id)}>更新</Button>
                       <Button size="sm" variant="danger" disabled={busy} onClick={() => { setPendingUninstall(plugin.id) }}>
@@ -291,7 +360,7 @@ export function PluginsPanel(): React.JSX.Element {
         size="md"
         shellClassName={css.searchModal}
         hideConfirm
-        onClose={() => { setSearchOpen(false) }}
+        onClose={() => { setSearchOpen(false); setInspection(null) }}
         onConfirm={() => { void discover() }}
       >
         <div className={css.searchBar}>
@@ -324,9 +393,9 @@ export function PluginsPanel(): React.JSX.Element {
                     size="sm"
                     variant="primary"
                     disabled={busy}
-                    onClick={() => { void install(query.trim()).finally(() => { setSearchOpen(false) }) }}
+                    onClick={() => { void inspect(query.trim()) }}
                   >
-                    安装
+                    检查
                   </Button>
                 </div>
               </div>
@@ -357,15 +426,62 @@ export function PluginsPanel(): React.JSX.Element {
                       size="sm"
                       variant="primary"
                       disabled={busy}
-                      onClick={() => { void install(hit.id).finally(() => { setSearchOpen(false) }) }}
+                      onClick={() => { void inspect(hit.id) }}
                     >
-                      安装
+                      检查
                     </Button>
                   </div>
                 </div>
               </li>
             ))}
           </ul>
+        )}
+
+        {inspection === null ? null : (
+          <ul className={css.cards}>
+            <li className={css.card}>
+              <div className={css.cardHead}>
+                <span className={css.cardIcon} aria-hidden>
+                  <Icon name="nav-plugins" size={22} />
+                </span>
+                <div className={css.cardMain}>
+                  <div className={css.titleRow}>
+                    <span className={css.cardTitle}>{inspection.name ?? inspection.spec}</span>
+                    {inspection.version === undefined ? null : <span className={css.version}>v{inspection.version}</span>}
+                    {inspection.client ? <span className={css.tag}>client</span> : null}
+                    {inspection.host ? <span className={css.tag}>host</span> : null}
+                    {inspection.bundle ? <span className={css.tag}>bundle</span> : null}
+                  </div>
+                  {inspection.description === undefined ? null : (
+                    <span className={css.cardDesc}>{inspection.description}</span>
+                  )}
+                  <span className={css.cardMeta}>
+                    {inspection.problem === undefined
+                      ? inspection.spec
+                      : `问题：${inspection.problem}${inspection.error === undefined ? '' : ` · ${inspection.error}`}`}
+                  </span>
+                </div>
+                <div className={css.cardEnd}>
+                  <Button size="sm" disabled={busy} onClick={() => { setInspection(null) }}>取消</Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={busy || inspection.problem !== undefined}
+                    onClick={() => { void install(inspection.spec).finally(() => { setSearchOpen(false) }) }}
+                  >
+                    安装
+                  </Button>
+                </div>
+              </div>
+            </li>
+          </ul>
+        )}
+
+        {installState === '' && output === '' ? null : (
+          <>
+            <p className={css.note} role="status">{installState || '完成'}</p>
+            {output === '' ? null : <pre className={css.log}>{output}</pre>}
+          </>
         )}
       </Modal>
 

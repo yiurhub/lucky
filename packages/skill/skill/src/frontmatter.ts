@@ -2,7 +2,6 @@
  *  exactly `---`, the block is real YAML, and the closing delimiter is a line
  *  of its own (the provider's `parseSkillFile`). Kept apart from the skills
  *  service so the rules can be exercised without its logger and store. */
-import { isSkillName } from '@deepseek-ai/dsh-skill'
 import { parse as parseYaml } from 'yaml'
 
 /** Frontmatter split. A file without frontmatter, or with malformed YAML,
@@ -57,19 +56,6 @@ export function parseSkillLenient(
     body,
     data,
   }
-}
-
-/** The frontmatter problems dsh's filesystem provider would skip a file for —
- *  missing fields, or a name outside the addressable grammar. */
-export function frontmatterErrors(content: string): string[] {
-  const { data } = parseSkillFrontmatter(content)
-  if (!data) return ['missing YAML frontmatter']
-  const errors: string[] = []
-  const name = stringField(data, 'name')
-  if (!name) errors.push('frontmatter requires name')
-  else if (!isSkillName(name)) errors.push(`invalid skill name "${name}"`)
-  if (!stringField(data, 'description')) errors.push('frontmatter requires description')
-  return errors
 }
 
 /** Whether a skill's frontmatter switches model invocation off — dsh's own

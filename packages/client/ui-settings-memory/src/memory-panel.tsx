@@ -219,8 +219,9 @@ export function MemoryPanel(): React.JSX.Element {
   const { data, error, refetch } = useQuery({
     queryKey: ['memory', 'graph', sid],
     queryFn: () => fetchGraph(sid),
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
+    // No interval: the graph re-reads on window focus (react-query's default)
+    // and right after a consolidation; a timer here was a poll for changes the
+    // panel already learns about when the user returns to it.
   })
 
   const payload = data ?? null

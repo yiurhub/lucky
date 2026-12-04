@@ -1,15 +1,22 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 // Skills — list / install / uninstall / search.
 //
-// Backed by `@/services/skill.ts` which reads from ~/.lucky/skills/
-// and the skill hub search.
+// The connected agent's skill store (`ctx.skillStore`) owns the merged
+// catalog: lucky's own ~/.lucky/skills rows plus the engine's native skill
+// registry. This route is the console's read/write bridge onto that seam and
+// falls back to `@lucky/skill`'s local store while the engine tree is down —
+// lucky owns the skill files either way. Hub search, preview, the source
+// adapters and the authoritative install quarantine stay in `@lucky/skill`
+// because they are lucky's registry surface, not a skill runtime.
 
 import { Hono } from 'hono'
 import { z } from 'zod'
+import type { AgentSkillDefinition, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
+import { getAgentContext, getAgentRuntimeInfo, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import * as skill from '@lucky/skill'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
-import * as registry from '@lucky/registry'
 import type { SkillBundle } from '@lucky/skill/sources/types.js'
+import * as registry from '@lucky/registry'
 import { cachedByMtimes, cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 import { dispatch, EVENTS } from '@lucky/events'
@@ -25,6 +32,81 @@ let skillsSnapshot: { mtimeMs: number; body: string } | null = null
 let skillsSnapshotLoaded = false
 let skillsRefresh: Promise<string> | null = null
 
+/** The engine's skill seam while its tree is up; undefined before boot, when
+ *  the local store is the read/write path. */
+async function skillStore(): Promise<AgentSkillStoreService | undefined> {
+  if (!isAgentRuntimeReady()) return undefined
+  try {
+    const ctx = await getAgentContext()
+    const svc = ctx.skillStore
+    if (svc) ensureWatch(svc)
+    return svc
+  } catch {
+    return undefined
+  }
+}
+
+/** Host-tree generation whose skill events are already relayed: a restarted
+ *  tree disposes the old subscription, so one relay is armed per generation. */
+let watchedGeneration: number | undefined
+
+function ensureWatch(svc: AgentSkillStoreService): void {
+  if (!svc.watch) return
+  const generation = getAgentRuntimeInfo().generation
+  if (watchedGeneration === generation) return
+  watchedGeneration = generation
+  svc.watch(() => {
+    // A body toggle rewrites a file inside a skill's own directory, which
+    // never moves the skills root's mtime the caches key on.
+    invalidate('skills:list')
+    invalidate('skills:all')
+    skillsSnapshot = null
+    void rm(SKILLS_SNAPSHOT, { force: true })
+  })
+}
+
+/** One panel row. A managed row serializes its parsed body and mirrors its
+ *  frontmatter switch as the invocation policy; a native row keeps the
+ *  registry's own policy and no body. */
+function apiRow(row: AgentSkillRow): Record<string, unknown> {
+  return {
+    ...row,
+    origin: row.managed ? 'user' : (row.origin ?? row.source),
+    properties: { name: row.name, description: row.description },
+    body: row.managed ? (row.body ?? '') : '',
+    ...(row.managed
+      ? {
+        invocation: { modelInvocable: row.enabled, userInvocable: row.enabled },
+        provider: 'lucky',
+        managed: true,
+      }
+      : {}),
+  }
+}
+
+/** Managed rows straight from lucky's store — the no-host read path. */
+async function localRows(): Promise<Record<string, unknown>[]> {
+  return (await skill.list()).map(s => ({
+    ...s,
+    invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
+    provider: 'lucky',
+    managed: true,
+  }))
+}
+
+/** One detail record — the row plus the body the detail view shows. */
+function apiDetail(def: AgentSkillDefinition): Record<string, unknown> {
+  const { content, ...row } = def
+  const properties = { name: row.name, description: row.description }
+  if (row.managed) {
+    // The local store carries no separate invocation policy or list body;
+    // the panel's detail view never had either, so it keeps its pre-seam shape.
+    const { invocation: _invocation, body: _body, ...rest } = row
+    return { ...rest, origin: 'user', properties, body: content, provider: 'lucky', managed: true }
+  }
+  return { ...row, origin: row.origin ?? row.source, properties, body: content }
+}
+
 async function readSkillsSnapshot(): Promise<{ mtimeMs: number; body: string } | null> {
   try {
     return JSON.parse(await readFile(SKILLS_SNAPSHOT, 'utf-8')) as { mtimeMs: number; body: string }
@@ -33,19 +115,13 @@ async function readSkillsSnapshot(): Promise<{ mtimeMs: number; body: string } |
   }
 }
 
-async function refreshSkillsBody(mtimeMs: number): Promise<string> {
+async function refreshSkillsBody(svc: AgentSkillStoreService | undefined, mtimeMs: number): Promise<string> {
   if (skillsRefresh !== null) return skillsRefresh
   skillsRefresh = (async () => {
     const body = await cachedJsonString('skills:all', [skill.USER_SKILLS_DIR], async () => {
-      const lucky = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () => {
-        return (await skill.list()).map(s => ({
-          ...s,
-          invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
-          provider: 'lucky',
-          managed: true as const,
-        }))
-      })
-      return { skills: [...lucky, ...(await skill.registrySkills())] }
+      const rows = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () =>
+        svc ? (await svc.list()).map(apiRow) : localRows())
+      return { skills: rows }
     })
     skillsSnapshot = { mtimeMs, body }
     void mkdir(dirname(SKILLS_SNAPSHOT), { recursive: true })
@@ -60,31 +136,30 @@ async function refreshSkillsBody(mtimeMs: number): Promise<string> {
   }
 }
 
-
 app.get('/', async (c) => {
+  const svc = await skillStore()
   const mtimeMs = await stat(skill.USER_SKILLS_DIR).then(s => s.mtimeMs).catch(() => 0)
   if (!skillsSnapshotLoaded) {
     skillsSnapshotLoaded = true
     const disk = await readSkillsSnapshot()
     if (disk !== null && mtimeMs > 0 && disk.mtimeMs === mtimeMs) {
-      skillsSnapshot = disk
-      void refreshSkillsBody(mtimeMs)
+      skillsSnapshot = { mtimeMs, body: disk.body }
+      void refreshSkillsBody(svc, mtimeMs)
       return c.body(disk.body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
     }
   }
   if (skillsSnapshot !== null && mtimeMs > 0 && skillsSnapshot.mtimeMs === mtimeMs) {
     return c.body(skillsSnapshot.body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
   }
-  const body = await refreshSkillsBody(mtimeMs)
+  const body = await refreshSkillsBody(svc, mtimeMs)
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
-/** Local search across installed skills. The hub has its own /search
- *  endpoint; this one is purely against the on-disk `~/.lucky/skills/`
- *  tree so the UI can render "已安装" results even when the hub is
- *  unreachable, or before the user has any network roundtrip.
- *  Min length 1 — the install dir is bounded (a few dozen at most)
- *  so a single character is enough to disambiguate. */
+/** Local search across the merged catalog. The hub has its own /search
+ *  endpoint; this one answers from the store so the UI can render "已安装"
+ *  results even when the hub is unreachable, or before the user has any
+ *  network roundtrip. Min length 1 — the store is bounded (a few dozen at
+ *  most) so a single character is enough to disambiguate. */
 const LocalSearchSchema = z.object({
   q: z.string().min(1).max(100),
 })
@@ -92,12 +167,13 @@ const LocalSearchSchema = z.object({
 app.get('/local-search', async (c) => {
   const parsed = LocalSearchSchema.safeParse({ q: c.req.query('q') ?? '' })
   if (!parsed.success) return c.json({ results: [] })
+  const svc = await skillStore()
+  if (!svc) return c.json({ results: await skill.search(parsed.data.q) })
   const k = parsed.data.q.toLowerCase()
-  const local = await skill.search(parsed.data.q)
-  const native = (await skill.registrySkills()).filter(
+  const rows = (await svc.list()).filter(
     s => s.name.toLowerCase().includes(k) || s.description.toLowerCase().includes(k),
   )
-  return c.json({ results: [...local, ...native] })
+  return c.json({ results: rows })
 })
 
 /** Remote search against the skills.sh hub. The renderer's
@@ -208,19 +284,37 @@ const InstallSchema = z.object({
   registryId: z.string().optional(),
 })
 
+/** Resolve one hub id and write it through the store seam when the tree is
+ *  up; `@lucky/skill` owns the fetch and the quarantine either way. */
+function installOne(
+  svc: AgentSkillStoreService | undefined,
+  hubId: string,
+  registryId?: string,
+): Promise<skill.InstallResult> {
+  const write = svc
+    ? (name: string, files: Array<{ path: string; contents: string }>, source: string) =>
+      svc.install(name, files, source)
+    : undefined
+  return skill.install(hubId, registryId, write)
+}
+
 /** Run an install (single or source) while emitting one progress event
  *  per skill so a frontend subscribed to `skill:install:progress` can
  *  show a spinner / progress bar / per-row status. The final HTTP
  *  response still carries the full result list — the events are an
  *  enhancement for UX, not a replacement for the response. */
-async function runInstallWithProgress(source: string, registryId?: string) {
+async function runInstallWithProgress(
+  svc: AgentSkillStoreService | undefined,
+  source: string,
+  registryId?: string,
+) {
   const parts = source.split('/').filter(Boolean)
   // Resolve to the canonical install list up front so we know what
   // "done" looks like before we start, then map each completion back
   // to its target id.
   let targets: Array<{ id: string; promise: Promise<skill.InstallResult> }>
   if (parts.length === 3) {
-    targets = [{ id: source, promise: skill.install(source, registryId) }]
+    targets = [{ id: source, promise: installOne(svc, source, registryId) }]
   } else if (parts.length === 2) {
     // Bulk install — discover via unified search across all sources
     const { results } = await registry.search('skill', source)
@@ -229,7 +323,7 @@ async function runInstallWithProgress(source: string, registryId?: string) {
     for (const h of results) {
       if (!h.id.startsWith(`${source}/`) || seen.has(h.id)) continue
       seen.add(h.id)
-      targets.push({ id: h.id, promise: skill.install(h.id, h.registryId) })
+      targets.push({ id: h.id, promise: installOne(svc, h.id, h.registryId) })
     }
   } else {
     targets = []
@@ -265,7 +359,8 @@ app.post('/install', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
-  const results = await runInstallWithProgress(parsed.data.source, parsed.data.registryId)
+  const svc = await skillStore()
+  const results = await runInstallWithProgress(svc, parsed.data.source, parsed.data.registryId)
   log.info(
     { source: parsed.data.source, registryId: parsed.data.registryId, count: results.length },
     'skill install attempted',
@@ -275,29 +370,44 @@ app.post('/install', async (c) => {
 
 app.delete('/:name', async (c) => {
   const name = c.req.param('name')
-  if (!(await skill.exists(name)) && (await skill.registryGet(name))) {
-    return c.json({ error: 'dsh-native skill — managed outside the lucky skills dir (read-only)' }, 400)
+  const svc = await skillStore()
+  if (!svc) {
+    const r = await skill.uninstall(name)
+    if (!r.ok) return c.json({ error: r.error ?? 'Uninstall failed' }, 400)
+  } else {
+    const row = await svc.get(name)
+    if (row && !row.managed) {
+      return c.json({ error: 'dsh-native skill — managed outside the lucky skills dir (read-only)' }, 400)
+    }
+    try {
+      await svc.remove(name)
+    } catch (e) {
+      return c.json({ error: errorMessage(e) }, 400)
+    }
   }
-  const r = await skill.uninstall(name)
-  if (!r.ok) return c.json({ error: r.error ?? 'Uninstall failed' }, 400)
+  invalidate('skills:list')
+  invalidate('skills:all')
+  skillsSnapshot = null
+  void rm(SKILLS_SNAPSHOT, { force: true })
   return c.json({ ok: true })
 })
 
 /** Detail view of one installed skill. The settings panel opens this
  *  on "view details" so the user can read the SKILL.md body, see the
  *  parsed frontmatter, and check install metadata without leaving the
- *  app. Body is the full markdown (including the frontmatter the
- *  parser normally strips) so a power user can audit the source.
- *  A name that only exists in the dsh-native registry resolves there. */
+ *  app. A name that only exists in the engine's native registry resolves
+ *  there. */
 app.get('/:name', async (c) => {
   const name = c.req.param('name')
-  const skillRow = await skill.get(name)
-  if (!skillRow) {
-    const native = await skill.registryGet(name)
-    if (!native) return c.json({ error: 'Not found' }, 404)
-    return c.json({ skill: native })
+  const svc = await skillStore()
+  if (!svc) {
+    const local = await skill.get(name)
+    if (!local) return c.json({ error: 'Not found' }, 404)
+    return c.json({ skill: { ...local, provider: 'lucky', managed: true } })
   }
-  return c.json({ skill: { ...skillRow, provider: 'lucky', managed: true } })
+  const row = await svc.get(name)
+  if (!row) return c.json({ error: 'Not found' }, 404)
+  return c.json({ skill: apiDetail(row) })
 })
 
 const ToggleSchema = z.object({
@@ -306,11 +416,14 @@ const ToggleSchema = z.object({
 
 app.post('/:name/toggle', async (c) => {
   const name = c.req.param('name')
-  const exists = await skill.exists(name)
-  if (!exists) {
-    if (await skill.registryGet(name)) {
+  const svc = await skillStore()
+  if (svc) {
+    const row = await svc.get(name)
+    if (!row) return c.json({ error: 'Not found' }, 404)
+    if (!row.managed) {
       return c.json({ error: 'dsh-native skill — managed outside the lucky skills dir (read-only)' }, 400)
     }
+  } else if (!(await skill.exists(name))) {
     return c.json({ error: 'Not found' }, 404)
   }
   const raw = (await c.req.json().catch(() => ({}))) as unknown
@@ -320,7 +433,8 @@ app.post('/:name/toggle', async (c) => {
   // caches on the skills DIR's mtime, which a rewrite inside a skill's own
   // directory never moves — so an announcing reload would re-read the
   // pre-toggle state and flip the card back under the user.
-  await skill.setDisabled(name, parsed.data.enabled)
+  if (svc) await svc.setEnabled(name, parsed.data.enabled)
+  else await skill.setDisabled(name, parsed.data.enabled)
   invalidate('skills:list')
   invalidate('skills:all')
   skillsSnapshot = null

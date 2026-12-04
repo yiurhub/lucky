@@ -9,6 +9,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  */
 import type { Server as HttpServer } from 'node:http'
 import { WebSocketServer } from 'ws'
+import { healthFacts, onBootState } from '@lucky/bootstrap'
 import { bus } from '@lucky/events'
 import createLogger from '@lucky/util-core/logger.js'
 const log = createLogger('ws-events')
@@ -72,19 +73,35 @@ export function attachEventsWebSocket(http: HttpServer): void {
       // Hermes `tui_gateway/entry.py` parity: emit `gateway.ready` immediately
       // after accept so the client knows the stream is live. `change_events`
       // signals the client may demote its polling — the WS push is authoritative.
-      try {
-        ws.send(
-          JSON.stringify({
-            method: 'event',
-            payload: { type: 'gateway.ready', change_events: true, sessionId: clientSessionId },
-          }),
-        )
-      } catch {
-        /* handshake-time failure — client will retry on its own */
+      // The frame carries the backend's readiness facts too, and a boot-state
+      // change re-sends it: the connection's handshake is the heartbeat, so no
+      // client polls /health.
+      let lastFacts = ''
+      const sendReady = (): void => {
+        if (ws.readyState !== ws.OPEN) return
+        const facts = healthFacts()
+        const key = `${facts.agent}:${facts.host}`
+        if (key === lastFacts) return
+        lastFacts = key
+        try {
+          ws.send(
+            JSON.stringify({
+              method: 'event',
+              payload: { type: 'gateway.ready', change_events: true, sessionId: clientSessionId, ...facts },
+            }),
+          )
+        } catch {
+          /* handshake-time failure — client will retry on its own */
+        }
       }
+      sendReady()
+      // Catches the dsh-phase settle after this socket opened; a boot state
+      // that did not move the facts is deduped above.
+      const offBoot = onBootState(sendReady)
 
       ws.on('close', () => {
         bus.offAny(onAny)
+        offBoot()
         log.info({ clientSessionId }, `events ws: client disconnected (total=${wss.clients.size})`)
       })
       ws.on('error', (err: Error) => {

@@ -1,34 +1,28 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 /**
- * Provider store + models.dev catalog — dsh-owned.
+ * Provider store + models.dev catalog.
  *
- * The durable fact source is the dsh settings section the stock Models page
- * edits (`llm-pi-ai` provider profiles; keys live in the dsh credential
- * store under conventional refs). This module keeps the lucky-shaped store
- * in memory: booted once from the section (or from a first-boot
- * providers.json import, which is then deleted), written through to the
- * section + credential store on every mutation, and bridged back when the
- * Models page edits the section directly.
+ * The durable facts belong to the connected agent engine: its provider
+ * profiles (dsh's `llm-pi-ai` settings section), its credential store and its
+ * own llm registry. This module keeps the lucky-shaped merged view in memory —
+ * seeded at boot from the engine's `ctx.providers` seam (or from a first-boot
+ * providers.json import, which is then deleted), written through the seam on
+ * every mutation, and refreshed when the seam reports a change. The merged view
+ * stays synchronous for every consumer: the seam's rows are snapshotted, never
+ * awaited per read.
  *
  * `loadConfig().models.providers` remains a read-only seed merged at access
- * time. Catalog fetches go through `fetchCatalogCached` (TTL + single-flight),
- * so a models.dev refresh is shared rather than re-downloaded per request.
+ * time. `~/.lucky/provider-models.json` is the adapter's sidecar for the rows
+ * its provider section cannot carry; it is read here as one more merge source.
+ * Catalog fetches go through `fetchCatalogCached` (TTL + single-flight), so a
+ * models.dev refresh is shared rather than re-downloaded per request.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
-import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
-import type { AgentContext } from '@lucky/agent-contract'
-import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js'
-import {
-  chatRows,
-  deriveKeyRef,
-  desiredProfile,
-  modalityOf,
-  type PiAiModelRow,
-  type PiAiProfile,
-} from './section-profile.js'
-import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
+import { getAgentRuntimeInfo } from '@lucky/agent-runtime'
+import type { AgentContext, AgentProviderRow, AgentProvidersService } from '@lucky/agent-contract'
+import { getPreset, CURATED_MODELS } from './presets.js'
+import { deriveKeyRef } from './key-ref.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
 import { ProvidersRecordSchema, type Model, type Provider } from '@lucky/settings'
@@ -38,21 +32,14 @@ import logger from '@lucky/util-core/logger.js'
 const log = logger('providers')
 const STORE_FILE = join(getLuckyDir(), 'providers.json')
 
-/** The rows the pi-ai section cannot carry: every non-chat model (tts / image /
- *  video / audio / embedding), and a provider whose models are ALL non-chat —
- *  the section drops that provider whole. Those rows are lucky's own fact, so
- *  they live in lucky's own file; without it a cold boot rebuilt memory from
- *  the section alone and they were gone with it. */
+/** The adapter's sidecar for the rows its provider section cannot carry —
+ *  every non-chat model (tts / image / video / audio / embedding), a provider
+ *  whose models are all non-chat, and provider-level art. Read here as a merge
+ *  source; the adapter owns the writes. */
 const SIDE_FILE = join(getLuckyDir(), 'provider-models.json')
 
-/** One provider's rows the section drops, or [] when it drops none. */
-function sideRows(provider: Provider): Model[] {
-  const chat = new Set(chatRows(provider).map(r => r.id))
-  return provider.models.filter(m => !chat.has(m.id))
-}
-
 /** The whole sidecar. Unreadable reads as empty — a broken file must not cost
- *  the providers the section still carries. */
+ *  the providers the engine still carries. */
 function loadSide(): Record<string, Provider> {
   try {
     const raw: unknown = JSON.parse(readFileSync(SIDE_FILE, 'utf-8'))
@@ -61,25 +48,27 @@ function loadSide(): Record<string, Provider> {
     return {}
   }
 }
-
-function saveSide(side: Record<string, Provider>): void {
-  try {
-    writeFileSync(SIDE_FILE, JSON.stringify(side, null, 2))
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'rows the section cannot carry were not persisted')
-  }
-}
 const FETCH_TIMEOUT_MS = 30_000
 
-// ── Local store (memory; durable state = the dsh settings section) ────
+// ── Local store (memory; durable state = the engine's provider seam) ──
 interface StoreShape {
   /** Keyed by provider name; a lookup by a name the store lacks misses. */
   providers: Record<string, Provider | undefined>
 }
 
-let store: StoreShape = { providers: {} }
+/** Writable rows the engine's provider store carries, keyed by provider. */
+let engineProviders: Record<string, Provider | undefined> = {}
+/** Routes the engine's adapter ships without a store row behind them —
+ *  read-only, and shadowed by any writable row of the same id. */
+let shippedProviders: Record<string, Provider | undefined> = {}
+/** Rows the engine's section cannot carry, keyed by provider. Seeded from the
+ *  sidecar at boot and refreshed on every programmatic write; the adapter
+ *  persists the file. A provider whose models are all non-chat exists only
+ *  here, so it stays in the writable view. */
+let sideProviders: Record<string, Provider | undefined> = {}
 let version = 0
-let bridgeReady = false
+let agentCtx: AgentContext | null = null
+let providersService: AgentProvidersService | null = null
 type StoreListener = () => void
 const storeListeners = new Set<StoreListener>()
 
@@ -89,8 +78,8 @@ export function providersVersion(): number {
   return version
 }
 
-/** Subscribe to store mutations (programmatic writes and Models-page
- * bridges). The callback fires after the store changed. */
+/** Subscribe to store mutations (programmatic writes and engine-seam
+ *  refreshes). The callback fires after the store changed. */
 export function onStoreChange(cb: StoreListener): () => void {
   storeListeners.add(cb)
   return () => storeListeners.delete(cb)
@@ -110,65 +99,28 @@ function notifyStoreChange(): void {
 /** Read the in-memory store. Populated by {@link initProvidersBridge}; an
  *  uninitialized read sees an empty store. */
 export function loadLocalStore(): StoreShape {
-  return store
+  return { providers: engineProviders }
 }
 
-// ── dsh settings bridge (the durable store) ──────────────────────────
+// ── Engine bridge (the durable store) ────────────────────────────────
 
-/** The shared section whose provider profiles the stock Models page renders. */
-const EDITOR_NS = 'llm-pi-ai' as SettingsNamespace
-
-/** pi-ai protocol id → lucky wire protocol, for adopting page-created routes. */
-const LUCKY_API: Record<string, string> = {
-  'openai-completions': 'openai_chat',
-  'openai-responses': 'openai_responses',
-  'anthropic-messages': 'anthropic',
-}
-
-/** Order-proof equality form of a stored declaration (dict key order in the
- *  section carries no meaning). */
-function effortsKey(efforts: PiAiModelRow['reasoningEfforts']): string {
-  if (efforts === undefined) return 'none'
-  if (efforts === false) return 'false'
-  return Object.keys(efforts)
-    .sort()
-    .map(l => `${l}=${efforts[l] ?? ''}`)
-    .join('&')
-}
-
-type SectionOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }
-
-function profileDict(section: unknown): Record<string, PiAiProfile> {
-  return ((section as { providers?: Record<string, unknown> } | undefined)?.providers ?? {}) as Record<
-    string,
-    PiAiProfile
-  >
-}
-
-interface DshSettings {
-  describe(): Array<{ ns: string; user?: unknown }>
-  mutate(ns: string, ops: SectionOp[]): Promise<void>
-}
-/** Read side of the credential seam — writes go through setStoredCredential. */
-interface DshCredentials {
-  resolve(ref: unknown): Promise<{ value?: string } | undefined>
-}
-
-let dshCtx: AgentContext | null = null
-
-/** dsh's global default model, the one an unbound session's turn uses — the
- *  agent-default-model settings section, read live. Lucky keeps NO copy: this
- *  is the only accessor, so a picker, a health line and a turn can never
- *  disagree about which model is default.
+/** The engine's global default model, the one an unbound session's turn uses —
+ *  the agent-default-model service, read live. Lucky keeps NO copy: this is
+ *  the only accessor, so a picker, a health line and a turn can never disagree
+ *  about which model is default.
  *
  *  Returns `provider/model` (lucky's id form), or '' while the host boots. */
 export function getGlobalDefaultModel(): string {
-  const current = (dshCtx as { agentDefaultModel?: { currentSelection(): { provider: string; model: string } } } | null)
-    ?.agentDefaultModel?.currentSelection()
-  return current?.provider && current.model ? `${current.provider}/${current.model}` : ''
+  try {
+    const current = agentCtx?.agentDefaultModel?.currentSelection()
+    return current?.provider && current.model ? `${current.provider}/${current.model}` : ''
+  } catch {
+    // A disposed tree's service getter throws; a reader sees the booting value.
+    return ''
+  }
 }
 
-/** Move the global default to `provider/model` through dsh's OWN method
+/** Move the global default to `provider/model` through the engine's OWN method
  *  (`agentDefaultModel.saveSelection`) — the same call dsh's model picker
  *  makes. Nothing is written lucky-side; there is nothing to keep in step. */
 export async function setGlobalDefaultModel(modelId: string): Promise<string> {
@@ -176,137 +128,164 @@ export async function setGlobalDefaultModel(modelId: string): Promise<string> {
   const idx = modelId.indexOf('/')
   const provider = idx === -1 ? '' : modelId.slice(0, idx)
   const model = idx === -1 ? modelId : modelId.slice(idx + 1)
-  const target = (dshCtx as { agentDefaultModel?: { saveSelection(s: unknown): Promise<void> } } | null)
-    ?.agentDefaultModel
+  let target: { saveSelection(selection: { provider: string; model: string }): Promise<void> } | undefined
+  try {
+    target = agentCtx?.agentDefaultModel
+  } catch {
+    target = undefined
+  }
   if (!provider || !model || !target) throw new Error('global default model unavailable — dsh host not ready')
   await target.saveSelection({ provider, model })
   return modelId
 }
 
-function settingsOf(ctx: AgentContext): DshSettings {
-  return (ctx as unknown as { settings: DshSettings }).settings
-}
-function credentialsOf(ctx: AgentContext): DshCredentials {
-  return (ctx as unknown as { credentials: DshCredentials }).credentials
-}
-
-/** Store one provider key in the host credential store. A write that keeps
- *  failing leaves the provider keyless — the Models page reports the key state
- *  it can read, so nothing else here has to carry the failure. */
-async function mirrorCredential(ctx: AgentContext, ref: string, value: string): Promise<void> {
-  try {
-    await setStoredCredential(ctx, ref, value)
-  } catch (e) {
-    log.warn({ err: errorMessage(e), ref }, 'credential write failed')
-  }
+/** One provider row as the engine seam takes it. Lucky's own provider fields
+ *  ride along structurally: the seam's row type declares the durable half, and
+ *  the adapter reads the rest it needs to persist the sidecar. */
+function providerRow(name: string, provider: Provider): AgentProviderRow {
+  return { ...provider, id: name }
 }
 
-/** Project one provider's profile + key into the section/credential store. */
-async function persistProvider(ctx: AgentContext, key: string, provider: Provider): Promise<void> {
-  const desired = desiredProfile(key, provider)
-  // Key first, section second: writing the section is what wakes the
-  // settings/document-updated handler, and the adopt it runs resolves the
-  // credential by ref. Persisting the other way round races it — the adopt
-  // reads an empty credential for a provider that is already stored.
-  await mirrorCredential(ctx, deriveKeyRef(key), provider.apiKey || 'unused')
-  const ops: SectionOp[] = [
-    desired ? { op: 'set', path: ['providers', key], value: desired } : { op: 'unset', path: ['providers', key] },
-  ]
-  try {
-    await settingsOf(ctx).mutate(EDITOR_NS, ops)
-  } catch (e) {
-    log.warn({ err: errorMessage(e), key }, 'section write rejected')
-  }
-  // The sidecar follows the same write: a provider the section carries keeps
-  // only its non-chat rows there, one it drops outright keeps its whole row
-  // (the credential stays in the credential store, never in this file).
-  const side = loadSide()
-  const rows = sideRows(provider)
-  // A custom icon is a provider-level field the section profile never carries,
-  // so the sidecar keeps the row alive even when it holds no non-chat models.
-  const keepsOwnRow = rows.length > 0 || Boolean(provider.icon) || Boolean(provider.iconColor)
-  if (!keepsOwnRow && desired) Reflect.deleteProperty(side, key)
-  else side[key] = { ...provider, apiKey: '', models: rows.length > 0 ? rows : provider.models }
-  saveSide(side)
-}
-
-/** Adopt one section profile into memory (Models-page edit or boot load). */
-async function adoptProfile(ctx: AgentContext, key: string, profile: PiAiProfile): Promise<void> {
-  const ref = deriveKeyRef(key)
-  let apiKey = ''
-  if (profile.apiKeyEnv) {
-    try {
-      apiKey = (await credentialsOf(ctx).resolve(credentialRef(profile.apiKeyEnv)))?.value ?? ''
-    } catch {
-      /* unreadable ref — keyless until the page stores one */
-    }
-  }
-  // One row per model, its lucky-side facts read back from the section row that
-  // carried them. `prev` stays under it for the provider-level fields the
-  // projection never writes (icon/category/websiteUrl) and for section rows
-  // written before the model rows carried their own.
-  const prev = store.providers[key]
+/** Adopt one engine row into the snapshot: the section's facts overlaid on the
+ *  sidecar row, which keeps the provider-level fields the projection never
+ *  writes (icon / category / websiteUrl) and the rows the section drops
+ *  outright. */
+function engineProvider(row: AgentProviderRow): Provider {
+  const prev = sideProviders[row.id]
   const seen = new Set<string>()
-  const models: Model[] = (profile.models ?? []).map((row) => {
-    seen.add(row.id)
+  const models: Model[] = row.models.map((m) => {
+    seen.add(m.id)
     const model: Model = {
-      ...prev?.models.find(m => m.id === row.id),
-      id: row.id,
-      name: row.name ?? row.id,
-      input: modalityOf(row),
+      ...prev?.models.find(x => x.id === m.id),
+      id: m.id,
+      name: m.name,
+      input: m.input as Model['input'],
     }
-    if (typeof row.contextWindow === 'number') model.contextWindow = row.contextWindow
-    if (typeof row.maxTokens === 'number') model.maxTokens = row.maxTokens
-    if (Array.isArray(row.output)) model.output = row.output
-    if (row.cost) model.cost = row.cost
-    if (typeof row.url === 'string') model.url = row.url
-    // Round-trip the effort declaration: a declared dict (or `false`) maps
-    // back onto the schema's `effort` flag so re-projection is stable.
-    if (row.reasoningEfforts !== undefined) model.effort = row.reasoningEfforts !== false
+    if (typeof m.contextWindow === 'number') model.contextWindow = m.contextWindow
+    if (typeof m.maxTokens === 'number') model.maxTokens = m.maxTokens
+    if (Array.isArray(m.output)) model.output = m.output as Model['output']
+    if (m.cost) model.cost = m.cost
+    if (typeof m.url === 'string') model.url = m.url
+    if (m.effort !== undefined) model.effort = m.effort
     return model
   })
-  // Rows the projection drops outright (non-chat: tts / image / video /
-  // embedding never reach the pi-ai section) exist only here.
   models.push(...(prev?.models ?? []).filter(m => !seen.has(m.id)))
-  const next = {
+  const next: Provider = {
     ...prev,
-    baseUrl: profile.baseURL ?? '',
-    apiKey,
-    api: LUCKY_API[profile.api ?? ''] ?? 'openai_chat',
+    baseUrl: row.baseUrl,
+    apiKey: row.apiKey ?? '',
+    api: row.api,
     models,
-  } as Provider
-  if (profile.displayName) next.displayName = profile.displayName
-  else delete next.displayName
-  store.providers[key] = next
-  // Keyless local providers (ollama / LM Studio): the pi-ai adapter requires
-  // a NON-EMPTY key at call time — seed the placeholder under the same ref.
-  // Only for a profile that names no credential ref at all: a declared ref
-  // that failed to resolve is a read miss, and writing the placeholder over
-  // it would destroy the stored key.
-  if (!profile.apiKeyEnv) await mirrorCredential(ctx, ref, 'unused')
+  }
+  if (row.displayName) next.displayName = row.displayName
+  else Reflect.deleteProperty(next, 'displayName')
+  return next
+}
+
+/** Presentation the contract has no slot for. The adapter's shipped rows carry
+ *  it structurally; preset art is the only source, since no engine seam carries
+ *  a route's brand. */
+type PresentationRow = AgentProviderRow & {
+  icon?: string
+  iconColor?: string
+  category?: string
+  websiteUrl?: string
+}
+
+/** Project one adapter-shipped route as a read-only provider row. */
+function shippedProvider(row: AgentProviderRow): Provider {
+  const presentation = row as PresentationRow
+  return {
+    baseUrl: row.baseUrl,
+    apiKey: row.apiKey ?? '',
+    api: row.api,
+    ...(row.displayName ? { displayName: row.displayName } : {}),
+    ...(presentation.icon ? { icon: presentation.icon } : {}),
+    ...(presentation.iconColor ? { iconColor: presentation.iconColor } : {}),
+    ...(presentation.category ? { category: presentation.category as Provider['category'] } : {}),
+    ...(presentation.websiteUrl ? { websiteUrl: presentation.websiteUrl } : {}),
+    models: row.models.map(m => ({ ...m, input: m.input as Model['input'] }) as Model),
+  }
+}
+
+/** Rebuild the synchronous snapshot from the engine's rows. A snapshot that
+ *  did not change does not bump the version. */
+function applyEngineRows(rows: AgentProviderRow[]): void {
+  const engine: Record<string, Provider> = {}
+  const shipped: Record<string, Provider> = {}
+  for (const row of rows) {
+    if (row.readOnly) shipped[row.id] = shippedProvider(row)
+    else engine[row.id] = engineProvider(row)
+  }
+  // A provider the section dropped whole (all non-chat models) exists only on
+  // the sidecar and survives on it alone.
+  for (const [key, provider] of Object.entries(sideProviders)) {
+    if (provider && !(key in engine)) engine[key] = provider
+  }
+  if (JSON.stringify({ engine, shipped }) === JSON.stringify({ engine: engineProviders, shipped: shippedProviders })) {
+    return
+  }
+  engineProviders = engine
+  shippedProviders = shipped
+  notifyStoreChange()
+}
+
+/** One watch per booted tree: Cordis hands out a fresh traceable proxy per
+ *  service access, so the subscription is keyed by the runtime generation,
+ *  never by the service object; a supervised restart re-arms it through the
+ *  boot hook. */
+let watchedGeneration: number | undefined
+
+function ensureWatch(svc: AgentProvidersService): void {
+  if (!svc.watch) return
+  const generation = getAgentRuntimeInfo().generation
+  if (watchedGeneration === generation) return
+  watchedGeneration = generation
+  svc.watch((rows) => { applyEngineRows(rows) })
 }
 
 /** Boot the bridge: one-time providers.json import (file deleted after), or
- *  load the section into memory, then follow Models-page edits. Throws when
- *  the dsh host is unavailable — the host is the only runtime form. */
+ *  seed the sidecar and read the engine's rows, then follow the seam. Throws
+ *  when the engine is unavailable — the connected engine is the only runtime
+ *  form. */
 export async function initProvidersBridge(getCtx: () => Promise<AgentContext>): Promise<void> {
   const ctx = await getCtx()
-  dshCtx = ctx
-  bridgeReady = true
-  const settings = settingsOf(ctx)
-  const current = profileDict(settings.describe().find(d => d.ns === EDITOR_NS)?.user)
+  agentCtx = ctx
+  // Cordis service property access throws for an absent service; the seam is
+  // required here, so turn that into the documented fail-loud message.
+  let svc: AgentProvidersService | undefined
+  try {
+    svc = ctx.providers
+  } catch {
+    svc = undefined
+  }
+  if (!svc) throw new Error('agent runtime has no provider service')
+  providersService = svc
+  sideProviders = {}
   if (existsSync(STORE_FILE)) {
-    // One-time migration: import, project, then remove the file — no
-    // fallback read path remains after this.
+    // One-time migration: import, project, then remove the file — no fallback
+    // read path remains after this. A provider whose write fails is logged and
+    // skipped (the seam's own writes are best-effort, as before); the file is
+    // deleted either way, like every previous boot.
+    let raw: { providers?: Record<string, Provider | undefined> } = {}
     try {
-      const raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8')) as { providers?: Record<string, Provider> }
-      store = { providers: raw.providers ?? {} }
+      raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8')) as { providers?: Record<string, Provider | undefined> }
     } catch (e) {
       log.warn({ err: errorMessage(e) }, 'providers.json unreadable — importing nothing')
     }
-    for (const [key, provider] of Object.entries(store.providers)) {
+    let imported = 0
+    for (const [key, provider] of Object.entries(raw.providers ?? {})) {
       if (!provider) continue
-      await persistProvider(ctx, key, provider)
+      // The in-memory row stays whole for this boot; the adapter persists the
+      // rows its section cannot carry.
+      sideProviders[key] = provider
+      try {
+        await svc.add(providerRow(key, provider))
+        if (provider.apiKey) await svc.setApiKey(key, provider.apiKey)
+        imported++
+      } catch (e) {
+        log.warn({ err: errorMessage(e), key }, 'provider import failed')
+      }
     }
     try {
       rmSync(STORE_FILE, { force: true })
@@ -314,164 +293,26 @@ export async function initProvidersBridge(getCtx: () => Promise<AgentContext>): 
     } catch {
       /* best-effort removal */
     }
-    log.info(
-      { imported: Object.keys(store.providers).length },
-      'providers.json imported into dsh settings and deleted',
-    )
+    log.info({ imported }, 'providers.json imported through the agent provider seam and deleted')
   } else {
-    // Seed the sidecar first: the adopt below merges its rows onto whatever
-    // the section carries, and a provider the section dropped whole survives
-    // on the sidecar alone (its key resolved by the same ref the section uses).
+    // Seed the sidecar first: the merge below overlays the engine's rows on
+    // whatever the section cannot carry. A provider the section dropped whole
+    // survives on the sidecar alone, its key resolved by the same ref the
+    // adapter writes.
     for (const [key, row] of Object.entries(loadSide())) {
       let apiKey = ''
       try {
-        apiKey = (await credentialsOf(ctx).resolve(credentialRef(deriveKeyRef(key))))?.value ?? ''
+        apiKey = (await ctx.credentials?.resolve(deriveKeyRef(key)))?.value ?? ''
       } catch {
-        /* unreadable ref — keyless until the page stores one */
+        /* unreadable ref — keyless until a key is stored */
       }
-      store.providers[key] = { ...row, apiKey }
-    }
-    for (const [key, profile] of Object.entries(current)) {
-      await adoptProfile(ctx, key, profile)
-    }
-    // One-time projection heal: section rows whose effort declaration no
-    // longer matches the projection — missing (written before the declaration
-    // shipped) or stale (written when every chat model claimed the dict,
-    // e.g. a local ollama endpoint) — are rewritten so the declared
-    // vocabulary names only what dispatch may send. Correct rows are left
-    // untouched.
-    for (const [key, provider] of Object.entries(store.providers)) {
-      if (!provider) continue
-      const desired = desiredProfile(key, provider)
-      if (!desired) continue
-      const existingRows = new Map((current[key]?.models ?? []).map(m => [m.id, m]))
-      const stale = desired.models?.some(
-        m => effortsKey(m.reasoningEfforts) !== effortsKey(existingRows.get(m.id)?.reasoningEfforts),
-      )
-      if (stale) await persistProvider(ctx, key, provider)
+      sideProviders[key] = { ...row, apiKey }
     }
   }
-  ctx.on('settings/document-updated', (ns: SettingsNamespace) => {
-    if (ns !== EDITOR_NS) return
-    void (async () => {
-      // The event carries no values — re-read the section it names, then run
-      // the same diff against the store.
-      const now = profileDict(settingsOf(ctx).describe().find(d => d.ns === EDITOR_NS)?.user)
-      for (const key of Object.keys(store.providers)) {
-        if (key in now) continue
-        Reflect.deleteProperty(store.providers, key)
-        notifyStoreChange()
-      }
-      for (const [key, profile] of Object.entries(now)) {
-        const existing = store.providers[key]
-        const desired = existing ? desiredProfile(key, existing) : undefined
-        if (existing && desired && JSON.stringify(desired) === JSON.stringify(profile)) continue
-        await adoptProfile(ctx, key, profile)
-        notifyStoreChange()
-      }
-    })().catch((e: unknown) => { log.warn({ err: errorMessage(e) }, 'models-page bridge failed') })
-  })
-  // Adapter-shipped routes ride along as read-only rows — refreshed at boot,
-  // when the provider registry moves, and when a non-editor settings section
-  // (e.g. the direct adapter's own) changes a route's facts.
-  void refreshDshDefaults(ctx)
-  ctx.on('llm/adapters-updated', () => void refreshDshDefaults(ctx))
-  ctx.on('settings/document-updated', (ns: SettingsNamespace) => {
-    if (ns !== EDITOR_NS) void refreshDshDefaults(ctx)
-  })
-  // A credential write is how a DeepSeek-account sign-in lands; dsh's own
-  // Models page and model-selection service refresh their catalogs on this
-  // same event, and the account route's models exist only once it is stored.
-  ctx.on('credentials/record-updated', () => void refreshDshDefaults(ctx))
-}
-void bridgeReady
-
-// ── dsh adapter-shipped routes (read-only rows in the merged view) ───
-
-/** Registered host routes the store doesn't own (llm-deepseek's
- *  `deepseek-official`, for one), projected as read-only provider rows so the
- *  list surfaces the default provider the embedded dsh host serves. A
- *  snapshot, not a live read: the merged view is synchronous for every
- *  consumer, so the registry is read at bridge init and on registry/settings
- *  events only. */
-let dshDefaults: Record<string, EffectiveProvider> = {}
-
-/** Rebuild the shipped-route snapshot. Everything stateful is a read-through
- *  of the host's own seams — registered routes + advisory catalog from the llm
- *  registry, the route's profile (endpoint / display-name override) from the
- *  settings section its configurable-provider entry addresses (the same join
- *  the dsh Models page makes), and the key from the credential store. Only
- *  presentation (art, homepage, category) falls back to the curated preset,
- *  which no dsh seam carries. A changed snapshot bumps the store version so
- *  API caches re-render. */
-async function refreshDshDefaults(ctx: AgentContext): Promise<void> {
-  try {
-    const llm = (
-      ctx as unknown as {
-        llm?: {
-          listProviders(): Array<{ id: string; name: string }>
-          listConfigurableProviders(): Array<{
-            provider: string
-            displayName?: string
-            settingsNs: string
-            settingsPath?: readonly string[]
-          }>
-          listModels(provider: string): Promise<Array<{ id: string; name?: string; inputModalities?: string[] }>>
-        }
-      }
-    ).llm
-    if (!llm) return
-    const sections = new Map(
-      settingsOf(ctx)
-        .describe()
-        .map(d => [d.ns, d.user]),
-    )
-    const dir = new Map(llm.listConfigurableProviders().map(e => [e.provider, e]))
-    const rows: Record<string, EffectiveProvider> = {}
-    for (const route of llm.listProviders()) {
-      if (store.providers[route.id]) continue
-      const entry = dir.get(route.id)
-      // The section profile this route's directory entry addresses (path walk
-      // per the entry's settingsPath; whole section when empty).
-      let profile: unknown = sections.get(entry?.settingsNs ?? '')
-      for (const seg of entry?.settingsPath ?? []) {
-        profile = (profile as Record<string, unknown> | undefined)?.[seg]
-      }
-      const p = (profile ?? {}) as { baseURL?: unknown; displayName?: unknown }
-      const preset = getPreset(ROUTE_PRESET_ALIAS[route.id] ?? route.id)
-      let apiKey = ''
-      if (preset?.keyEnvVar) {
-        try {
-          apiKey = (await credentialsOf(ctx).resolve(credentialRef(preset.keyEnvVar)))?.value ?? ''
-        } catch {
-          /* unreadable ref — keyless row until the host stores one */
-        }
-      }
-      const models: Model[] = (await llm.listModels(route.id)).map(m => ({
-        id: m.id,
-        name: m.name ?? m.id,
-        input: modalityOf({ input: m.inputModalities }),
-      }))
-      rows[route.id] = {
-        baseUrl: typeof p.baseURL === 'string' && p.baseURL ? p.baseURL : (preset?.baseUrl ?? ''),
-        apiKey,
-        api: preset?.api ?? 'openai_chat',
-        displayName:
-          typeof p.displayName === 'string' && p.displayName ? p.displayName : (entry?.displayName ?? route.name),
-        ...(preset ? { icon: preset.icon, iconColor: preset.iconColor } : {}),
-        ...(preset?.category ? { category: preset.category } : {}),
-        ...(preset?.websiteUrl ? { websiteUrl: preset.websiteUrl } : {}),
-        models,
-        source: 'default',
-      } as EffectiveProvider
-    }
-    const next = JSON.stringify(rows)
-    if (next === JSON.stringify(dshDefaults)) return
-    dshDefaults = rows
-    notifyStoreChange()
-  } catch (e) {
-    log.debug({ err: errorMessage(e) }, 'dsh default providers unavailable')
-  }
+  ensureWatch(svc)
+  // `list()` awaits the adapter's one-time projection heal, so the first turn
+  // already reads the healed rows (the old bridge healed inside this step).
+  applyEngineRows(await svc.list())
 }
 
 // ── Effective (merged) accessors ─────────────────────────────────────
@@ -479,8 +320,8 @@ async function refreshDshDefaults(ctx: AgentContext): Promise<void> {
 /** Legacy wire-protocol spellings → the cc-switch `ClaudeApiFormat` vocabulary
  *  (anthropic / openai_chat / openai_responses / gemini_native) the store now
  *  speaks. Normalized at the merged-view choke point so every consumer (LLM
- *  factory, probes, pi-ai projection, API routes) sees one vocabulary while
- *  pre-migration data on disk keeps working. */
+ *  factory, probes, api routes) sees one vocabulary while pre-migration data on
+ *  disk keeps working. */
 const API_ALIASES: Record<string, string> = {
   'anthropic-messages': 'anthropic',
   openai: 'openai_chat',
@@ -490,22 +331,21 @@ const API_ALIASES: Record<string, string> = {
 export type ProviderSource = 'seed' | 'local' | 'default'
 
 export interface EffectiveProvider extends Provider {
-  /** "seed" = sourced from config.json, read-only; "local" = from the in-memory
-   *  provider store (dsh settings bridge), editable; "default" = a dsh
-   *  adapter-shipped route, read-only and backed by no store row */
+  /** "seed" = sourced from config.json, read-only; "local" = from the engine's
+   *  provider seam, editable; "default" = a route the engine's adapter ships,
+   *  read-only and backed by no store row */
   source: ProviderSource
 }
 
-/** Merged view: config.json seeds + in-memory store overrides (latter wins),
- *  plus the host's adapter-shipped routes as read-only rows. Per-provider
- *  source flag tells the UI which rows are editable. */
+/** Merged view: config.json seeds + engine rows (latter wins), plus the
+ *  adapter-shipped routes as read-only rows. Per-provider source flag tells the
+ *  UI which rows are editable. */
 export function getEffectiveProviders(): Record<string, EffectiveProvider> {
   const cfg = loadConfig()
   const seed = cfg.models.providers
-  const local = store.providers
   const out: Record<string, EffectiveProvider> = {}
   for (const [name, p] of Object.entries(seed)) out[name] = { ...p, source: 'seed' }
-  for (const [name, localP] of Object.entries(local)) {
+  for (const [name, localP] of Object.entries(engineProviders)) {
     if (!localP) continue
     if (!(name in out)) {
       out[name] = { ...localP, source: 'local' }
@@ -519,16 +359,15 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
       out[name] = { ...seedP, ...localP, models: mergedModels, source: 'seed' }
     }
   }
-  // Adapter-shipped host routes ride along as read-only rows. They exist in
-  // no store, so a seed/local row of the same id shadows them and nothing
-  // can write them back out.
-  for (const [id, d] of Object.entries(dshDefaults)) {
-    if (!(id in out)) out[id] = d
+  // Adapter-shipped routes ride along as read-only rows. They exist in no
+  // store, so a seed/local row of the same id shadows them and nothing can
+  // write them back out.
+  for (const [name, d] of Object.entries(shippedProviders)) {
+    if (d && !(name in out)) out[name] = { ...d, source: 'default' }
   }
   for (const name of Object.keys(out)) {
-    // Brand fallback: rows that reach the merged view without art (the dsh
-    // settings bridge carries no icon fields) still render with the curated
-    // provider preset art.
+    // Brand fallback: rows that reach the merged view without art still render
+    // with the curated provider preset art.
     const preset = out[name].icon ? undefined : getPreset(name)
     out[name] = {
       ...out[name],
@@ -562,7 +401,7 @@ export function getEffectiveModelConfig(
   return undefined
 }
 
-// ── CRUD (memory write-through; the section is the durable store) ────
+// ── CRUD (memory write-through; the seam is the durable store) ───────
 /** Validate a Provider payload against the schema. Returns the parsed
  *  value (with defaults filled) or throws ZodError. */
 function parseProvider(name: string, payload: unknown): Provider {
@@ -571,32 +410,45 @@ function parseProvider(name: string, payload: unknown): Provider {
   return parsed[name]
 }
 
-function commitProvider(name: string, provider: Provider): Provider {
-  store.providers[name] = provider
+function commitProvider(
+  name: string,
+  provider: Provider,
+  write: (svc: AgentProvidersService, row: AgentProviderRow) => Promise<void>,
+): Provider {
+  engineProviders[name] = provider
+  sideProviders[name] = provider
   notifyStoreChange()
-  if (dshCtx) void persistProvider(dshCtx, name, provider)
+  const svc = providersService
+  if (svc) {
+    void write(svc, providerRow(name, provider)).catch((e: unknown) => {
+      log.warn({ err: errorMessage(e), name }, 'provider write rejected')
+    })
+  }
   return provider
 }
 
 export function addProvider(name: string, payload: unknown): Provider {
   const provider = parseProvider(name, payload)
-  if (store.providers[name]) throw new Error(`Provider "${name}" already exists`)
-  return commitProvider(name, provider)
+  if (engineProviders[name]) throw new Error(`Provider "${name}" already exists`)
+  return commitProvider(name, provider, (svc, row) => svc.add(row))
 }
 
 export function updateProvider(name: string, payload: unknown): Provider {
   const provider = parseProvider(name, payload)
-  return commitProvider(name, provider)
+  return commitProvider(name, provider, (svc, row) => svc.update(name, row))
 }
 
 export function deleteProvider(name: string): void {
-  if (!store.providers[name]) throw new Error(`Provider "${name}" not found`)
-  Reflect.deleteProperty(store.providers, name)
-  const side = loadSide()
-  Reflect.deleteProperty(side, name)
-  saveSide(side)
+  if (!engineProviders[name]) throw new Error(`Provider "${name}" not found`)
+  Reflect.deleteProperty(engineProviders, name)
+  Reflect.deleteProperty(sideProviders, name)
   notifyStoreChange()
-  if (dshCtx) void persistProvider(dshCtx, name, { baseUrl: '', apiKey: '', api: 'openai_chat', models: [] })
+  const svc = providersService
+  if (svc) {
+    void svc.remove(name).catch((e: unknown) => {
+      log.warn({ err: errorMessage(e), name }, 'provider delete rejected')
+    })
+  }
 }
 
 // ── Authenticated model probe (lucky init) ───────────────────────────

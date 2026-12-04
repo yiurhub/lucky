@@ -23,7 +23,9 @@
   "dependencies": {
     "@deepseek-ai/dsh-atomic-write": "catalog:",
     "@lucky/contracts": "workspace:*",
+    "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",
+    "@lucky/util-core": "workspace:*",
     "yaml": "^2.9.1"
   },
   "publishConfig": {

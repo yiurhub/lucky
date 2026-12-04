@@ -14,6 +14,10 @@ export async function eventsSocketUrl(opts?: { sessionFilter?: boolean }): Promi
     : `${wsBase}/api/v1/chat/events`
 }
 
+/** The connection generation's own state — dsh's connection vocabulary. The
+ *  socket's state is the liveness signal; no HTTP heartbeat is needed. */
+export type ConnectionState = 'connecting' | 'connected' | 'disconnected'
+
 /** Open the server-event WebSocket stream. Reconnects with back-off on
  *  close / error. No polling, no fetch overhead — single persistent
  *  socket. */
@@ -21,7 +25,7 @@ export function connectEvents(
   onEvent: (event: string, payload: unknown) => void,
   onError: (e: Error) => void,
   signal?: AbortSignal,
-  opts?: { sessionFilter?: boolean },
+  opts?: { sessionFilter?: boolean; onState?: (state: ConnectionState) => void },
 ): () => void {
   let closed = false
   let socket: WebSocket | null = null
@@ -49,6 +53,7 @@ export function connectEvents(
 
   const connect = async (): Promise<void> => {
     if (closed || signal?.aborted) return
+    opts?.onState?.('connecting')
     // Tagged with sessionId so the backend's per-client filter can drop events
     // scoped to other sessions (a cron/task result must not land here as an
     // "agent reply"); without it the server logs clientSessionId: null and
@@ -56,6 +61,9 @@ export function connectEvents(
     // spans many agent sessions and filters client-side instead.
     const ws = new WebSocket(await eventsSocketUrl(opts))
     socket = ws
+    ws.onopen = (): void => {
+      opts?.onState?.('connected')
+    }
     ws.onmessage = (ev: MessageEvent): void => {
       try {
         const msg = JSON.parse(ev.data as string) as {
@@ -83,6 +91,7 @@ export function connectEvents(
     }
     ws.onclose = (): void => {
       socket = null
+      opts?.onState?.('disconnected')
       if (closed || signal?.aborted) return
       reconnectTimer = window.setTimeout(() => {
         void connect()

@@ -1,7 +1,7 @@
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { Settings } from '@lucky/contracts/types.js'
 import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { useUI } from './context'
-import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 
 export interface UIState {
   settings: Settings | null

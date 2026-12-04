@@ -12,43 +12,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { CommandDefinitionId } from '@deepseek-ai/dsh-commands'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-
-/** The three voice modes (hermes `_VOICE_MODES`, run_voice.py:30). */
-type VoiceMode = 'off' | 'voice_only' | 'all'
-
-/** Structural face of the @lucky/dsh-gateway ctx service (kept local so this
- *  plugin has no package edge into the gateway). */
-interface GatewayFace {
-  voiceTargetOf(sessionId: string): VoiceTarget | undefined
-  voiceModeOf(instanceId: string, chatId: string): Promise<VoiceMode | undefined>
-  setVoiceMode(instanceId: string, chatId: string, mode: VoiceMode): Promise<{ ok: boolean; error?: string }>
-  voiceChannelJoin(
-    instanceId: string,
-    chatId: string,
-    userId?: string,
-    guildId?: string,
-  ): Promise<{ ok: boolean; text: string }>
-  voiceChannelLeave(instanceId: string, chatId: string, guildId?: string): Promise<{ ok: boolean; text: string }>
-  voiceChannelInfo(instanceId: string, guildId?: string): Promise<VoiceChannelInfo | undefined>
-}
-
-/** Who is in the bot's voice channel (the gateway's own `VoiceChannelInfo`). */
-interface VoiceChannelInfo {
-  channelName: string
-  memberCount: number
-  members: Array<{ userId: string; displayName: string }>
-}
-
-/** The instance and chat a command line came from — the pair a mode is stored
- *  under, matching hermes' `<platform>:<chat_id>` key — plus the sender whose
- *  voice channel `/voice channel` joins and the server they are in. */
-interface VoiceTarget {
-  instanceId: string
-  chatId: string
-  userId?: string
-  guildId?: string
-  supportsVoiceChannel: boolean
-}
+import type {
+  AgentGatewayService,
+  AgentGatewayVoiceMode as VoiceMode,
+  AgentGatewayVoiceTarget as VoiceTarget,
+} from '@lucky/agent-contract'
 
 /** Argument → stored mode (hermes `_VOICE_MODE_BY_ARG`, slash_commands.py:57);
  *  an argument outside this table falls through to the toggle. */
@@ -127,7 +95,7 @@ function parseVoiceCommand(rawInput: string): VoiceCommand {
 /** Persist one mode and answer with the reply the branch that asked for it
  *  pairs with — hermes' `_set_mode` plus its confirmation key (line 667). */
 async function applyVoiceMode(
-  gateway: GatewayFace,
+  gateway: AgentGatewayService,
   target: VoiceTarget,
   mode: VoiceMode,
   reply: string,
@@ -139,7 +107,7 @@ async function applyVoiceMode(
 
 /** Execute one parsed command against the chat the line arrived from. */
 async function executeVoiceCommand(
-  gateway: GatewayFace,
+  gateway: AgentGatewayService,
   target: VoiceTarget,
   command: VoiceCommand,
 ): Promise<CommandResult> {
@@ -183,7 +151,7 @@ async function executeVoiceCommand(
  *  it does in hermes — then run the parsed grammar against it. A line from a
  *  surface with no chat (the console) has nowhere to store one. */
 async function runVoiceCommand(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
-  const gateway = ctx.get('luckyGateway') as GatewayFace | undefined
+  const gateway = ctx.get('gateway') as AgentGatewayService | undefined
   if (!gateway) return { kind: 'error', text: 'The gateway is not composed, so /voice has no mode to switch.' }
   const target = gateway.voiceTargetOf(String(invocation.agent.session.header.id))
   if (!target) {

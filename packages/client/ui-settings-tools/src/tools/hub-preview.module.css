@@ -26,10 +26,10 @@
   display: flex;
   align-items: flex-start;
   padding: 16px 20px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--lucky-alias-bg-layer-1);
   border-radius: var(--r-lg);
   border: 0;
-  box-shadow: var(--dsw-elevation-panel);
+  box-shadow: var(--lucky-elevation-panel);
   backdrop-filter: var(--c-surface-blur);
   -webkit-backdrop-filter: var(--c-surface-blur);
 }
@@ -48,26 +48,26 @@
   min-width: 0;
 }
 .pv-head-name {
-  font: var(--dsw-font-l-20);
+  font: var(--lucky-font-l-20);
   letter-spacing: -0.005em;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   word-break: break-word;
 }
 .pv-model-name {
-  font: var(--dsw-font-s-strong-14);
-  color: var(--dsw-alias-label-primary);
+  font: var(--lucky-font-s-strong-14);
+  color: var(--lucky-alias-label-primary);
   word-break: break-word;
 }
 .pv-head-byline {
-  font: var(--dsw-font-xxxs-11);
-  font-family: var(--ds-font-family-code);
-  color: var(--dsw-alias-label-tertiary);
+  font: var(--lucky-font-xxxs-11);
+  font-family: var(--lucky-font-family-code);
+  color: var(--lucky-alias-label-tertiary);
   word-break: break-all;
 }
 .pv-head-desc {
   margin: 0;
-  font: var(--dsw-font-xs-13);
-  color: var(--dsw-alias-label-secondary);
+  font: var(--lucky-font-xs-13);
+  color: var(--lucky-alias-label-secondary);
 }
 .pv-badges {
   display: flex;
@@ -102,18 +102,18 @@
   min-width: 0;
 }
 .pv-files code {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11.5px;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-markdown-inline-code);
+  color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-markdown-inline-code);
   padding: 1px 6px;
   border-radius: 4px;
   word-break: break-all;
 }
 .pv-file-skip {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   white-space: nowrap;
 }
 
@@ -131,10 +131,10 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
   font-weight: 500;
-  color: var(--dsw-alias-link);
+  color: var(--lucky-alias-link);
   text-decoration: none;
   word-break: break-all;
 }
@@ -153,12 +153,12 @@
 }
 .pv-cmd code {
   flex: 1 1 auto;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11.5px;
   line-height: 1.5;
   padding: 6px 10px;
   border-radius: 6px;
-  background: var(--dsw-alias-markdown-code-block);
+  background: var(--lucky-alias-markdown-code-block);
   word-break: break-all;
   white-space: pre-wrap;
 }
@@ -169,19 +169,19 @@
   justify-content: center;
   width: 26px;
   height: 26px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--lucky-alias-border-l2);
   border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   cursor: pointer;
   transition:
-    color var(--ds-transition-duration) var(--ds-ease-in-out),
-    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .pv-copy:hover,
 .pv-copy:focus-visible {
-  color: var(--dsw-alias-state-business-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+  color: var(--lucky-alias-state-business-primary);
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 40%, transparent);
 }
 
 /* Provider sibling models — capped scrollable id list. */
@@ -202,14 +202,14 @@
   min-width: 0;
 }
 .pv-sibs code {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   word-break: break-all;
 }
 .pv-sib-name {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -245,10 +245,10 @@
   gap: 5px;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--dsw-alias-state-success-primary);
+  color: var(--lucky-alias-state-success-primary);
 }
 .pv-manual {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }

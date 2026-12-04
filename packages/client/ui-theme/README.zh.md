@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-theme` 是三件始终一起交付的东西。`dsh-theme.css` 是每个窗口最先导入的样式表：dsh 设计 token（由 Web 应用的 `lucky:dsh-token-sheets` 插件在构建期前置，因为 dsh 把它们以字符串形式装在主题包里而非 CSS）后面跟着把 dsh 语义调色板投影到 Lucky 遗留 `--c-*` / `--ink-*` / `--mac-*` 名称上的映射。`theme.ts` 是文档级运行时：一个亮/暗/跟随系统偏好，经 `prefers-color-scheme` 解析，投影到 `body[data-ds-dark-theme]` 和 `html[data-ds-theme-source]`，并在各窗口间保持一致。`plugin.ts` 是 Cordis 面：内置 client 插件，提供 `ctx.theme` 并以自身 fiber 的生命周期持有监听器。`/api/v1/theme` 持久化偏好并镜像进 dsh 自己的 `ui-theme` 设置，任一侧切换另一侧都会跟随。
+`@lucky/ui-theme` 掌管 Lucky 的全局样式 token 层。每个窗口都用 `--lucky-*` 词汇渲染；`dsh-tokens.ts` 里是可读的 `LUCKY_TOKEN_MAP` 表（每行一个 Lucky token → 默认 dsh token），并生成 Web 构建前置到 `dsh-theme.css` 的别名表，因此 dsh 设计系统是默认实现，社区 dsh 主题的内联覆写也照样穿透。`tokens.ts` 是扩展接缝：client 插件或另一个 agent 接入按 dsh 自己的 `overrideTokens` 形态叠加 token 层（source id + `--token` → light/dark 值），默认 dsh 表是回退。`theme.ts` 是文档级运行时：一个亮/暗/跟随系统偏好，经 `prefers-color-scheme` 解析，投影到 `body[data-ds-dark-theme]` 和 `html[data-ds-theme-source]`，并在各窗口间保持一致。`plugin.ts` 是 Cordis 面：内置 client 插件，提供 `ctx.theme`（含 `overrideTokens`）并以自身 fiber 的生命周期持有监听器。`/api/v1/theme` 持久化偏好并镜像进 dsh 自己的 `ui-theme` 设置，任一侧切换另一侧都会跟随。
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ connectDshThemeBridge();    // 订阅 agents 窗口采样到的 token 覆写
 const { mode, tokens } = useOptionalTheme();   // 窗口需要时，在 React 内使用
 ```
 
-样式表导入既不可选也不可懒加载：`@lucky/ui-primitives` 里每个组件都解析 `--dsw-*` 变量，跳过的窗口会渲染成无样式，而不只是朴素。
+样式表导入既不可选也不可懒加载：`@lucky/ui-primitives` 里每个组件都解析 `--lucky-*` 变量，跳过的窗口会渲染成无样式，而不只是朴素。
 
 ### When to choose it
 
@@ -102,10 +102,10 @@ dsh 不发布可供链接的 token 样式表 —— `ui-theme/src/client/styles.
 
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
-- **兼容映射是迁移疤痕** —— `--c-*`、`--ink-*`、`--mac-*` 之所以存在，是因为面板早于 dsh token。每一条都是一个最终应被改写为其所别名的 `--dsw-*` token 的名字。
+- **兼容映射是迁移疤痕** —— `--c-*`、`--ink-*`、`--mac-*` 之所以存在，是因为面板早于 dsh token。每一条都是一个最终应被改写为其所别名的 `--lucky-*` token 的名字。
 - **模式按窗口存在 `localStorage`** —— 每个窗口读写同一个键，靠 storage 事件保持一致。读不到它的窗口会静默回退到 `system`。
 - **桥依赖 agents 窗口** —— 覆写是从 dsh 页面的计算样式采样的，因此社区主题只在该窗口存在时才能到达 Lucky 的窗口。
-- **token 拼写错误是静默的** —— 拼错的 `--dsw-*` 名字解析为空并渲染成无样式；没有任何东西校验名字是否存在于 token 表中。
+- **token 拼写错误是静默的** —— 拼错的 `--lucky-*` 名字解析为空并渲染成无样式；没有任何东西校验名字是否存在于 token 表中。
 
 <a id="dev-note"></a>
 ### Dev Note

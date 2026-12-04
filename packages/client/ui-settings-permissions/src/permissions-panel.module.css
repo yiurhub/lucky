@@ -4,7 +4,7 @@
   gap: var(--sp-3);
   flex-wrap: wrap;
   padding: 16px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 1px solid var(--lucky-alias-border-l2);
 }
 /* Anchored to .perm-add so the 220px basis outranks the base field rule
    regardless of which sheet loads last. */
@@ -25,20 +25,20 @@
   padding: 0 2px 4px;
 }
 .perm-group-eyebrow {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 12px;
   line-height: 18px;
   font-weight: 500;
 }
 .perm-group-meta {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
-:global(.perm-group--allow) .perm-group-eyebrow { color: var(--dsw-alias-state-business-primary); }
-:global(.perm-group--ask)   .perm-group-eyebrow { color: var(--dsw-alias-state-warn-label); }
-:global(.perm-group--deny)  .perm-group-eyebrow { color: var(--dsw-alias-state-error-primary); }
+:global(.perm-group--allow) .perm-group-eyebrow { color: var(--lucky-alias-state-business-primary); }
+:global(.perm-group--ask)   .perm-group-eyebrow { color: var(--lucky-alias-state-warn-label); }
+:global(.perm-group--deny)  .perm-group-eyebrow { color: var(--lucky-alias-state-error-primary); }
 .perm-list {
   display: flex;
   flex-direction: column;
@@ -49,15 +49,15 @@
   gap: var(--sp-2);
   padding: 12px 0;
 }
-.perm-row + .perm-row { border-top: 1px solid var(--dsw-alias-border-l2); }
+.perm-row + .perm-row { border-top: 1px solid var(--lucky-alias-border-l2); }
 .perm-row:hover { background: transparent; }
 .perm-row:active { background: transparent; }
 .perm-list .perm-row:not(:global(.is-skeleton)) {
-  animation: shell-rise var(--ds-transition-duration) var(--ds-ease-in-out) both;
+  animation: shell-rise var(--lucky-transition-duration) var(--lucky-ease-in-out) both;
   animation-delay: calc(var(--i, 0) * 30ms);
 }
 .perm-row.is-removing {
-  animation: perm-row-out 0.26s var(--ds-ease-in-out) forwards;
+  animation: perm-row-out 0.26s var(--lucky-ease-in-out) forwards;
   pointer-events: none;
 }
 @keyframes perm-row-out {
@@ -76,9 +76,9 @@
 .perm-row-pattern {
   flex: 1 1 auto;
   min-width: 0;
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 12px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -101,8 +101,8 @@
 
 .perm-row-detail {
   margin-left: 8px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   font-size: 12px;
 }
-.perm-row-glyph--allow { color: var(--dsw-alias-state-business-primary); }
-.perm-row-glyph--deny { color: var(--dsw-alias-state-warn-label); }
+.perm-row-glyph--allow { color: var(--lucky-alias-state-business-primary); }
+.perm-row-glyph--deny { color: var(--lucky-alias-state-warn-label); }

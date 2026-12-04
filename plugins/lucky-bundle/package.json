@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-bundle",
   "version": "0.1.0",
-  "description": "Lucky's dsh composition bundle — mounts lucky-owned rows (tools, permissions, knowledge, persona, mcp, memory, skills, gateway) plus ACP delegation providers into any profile that lists this bundle",
+  "description": "Lucky's dsh composition bundle — mounts lucky-owned rows (tools, permissions, knowledge, persona, mcp, providers, memory, skills, gateway) plus ACP delegation providers into any profile that lists this bundle",
   "type": "module",
   "license": "MIT",
   "dsh": {

@@ -10,8 +10,8 @@
   width: 22px;
   height: 22px;
   border-radius: 7px;
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-state-business-primary);
 }
 .about-section { margin-bottom: 0; }
 .about-section:first-of-type :global(.skills-zone-head) { margin-top: 0; }

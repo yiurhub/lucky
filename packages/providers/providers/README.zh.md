@@ -1,5 +1,5 @@
 ---
-description: "lucky 模型设置背后的 provider 存储、预置表与用量查询，供选择 provider、浏览目录，或排查某条路由、密钥、配额为何如此读取的用户与维护者阅读。"
+description: "lucky 模型设置背后的 provider 存储、预置表与用量查询：供用户与维护者选择 provider、浏览目录，或排查某条路由、密钥、配额为何如此显示。"
 kind: "package-reference"
 ---
 
@@ -7,173 +7,177 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## 概述
+## 摘要
 
-使用本包可获得应用可能访问的 LLM provider 与模型的统一合并视图、引导向导与目录浏览所渲染的预置表，以及 provider 卡片背后的用量查询（编程套餐配额、各 provider 自己的脚本）。持久事实属于 dsh：provider 配置存放在 `llm-pi-ai` settings 区段，密钥存放在凭据存储中；本包在内存里维护 lucky 形态的存储，将每次变更投影到该区段，并把区段的编辑采纳回来。它不发起模型调用，也不持有自己的密钥，其 `config.json` 种子是只读的——真正跑一轮对话请走 dsh 自己的 llm 服务，而不是这里。
+本包提供应用可能访问的 LLM provider 与模型的统一合并视图、引导向导与目录浏览器渲染的预置表，以及 provider 卡片背后的用量查询（coding-plan 配额、按 provider 的脚本）。持久事实属于所接入的 agent 引擎，且只通过它的 `ctx.providers` 接缝访问：`@lucky/dsh-providers` 以 dsh 的 `llm-pi-ai` settings section、credential store 与 llm registry 实现该接缝。本包在内存中保留 lucky 形状的快照——启动时从接缝播种、每次变更经接缝写回、接缝报告变化时刷新——因此所有消费者都同步读取。它不发起模型调用、不持有任何密钥；`config.json` 里的种子是只读的——一轮对话由引擎自己的 llm 服务执行，不在这里。
 
 ## 目录
 
 - [使用本包](#use-this-package)
-- [理解实现](#understand-the-implementation)
-- [进一步探索](#further-exploration)
-- [模型体验](#model-experience)
-- [已知限制与延期工作](#known-limitations-and-deferred-work)
-- [开发备注](#dev-note)
+- [实现说明](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型侧体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [维护者注记](#dev-note)
 
 -----
 
 <a id="use-this-package"></a>
 ## 使用本包
 
-所有消费方都通过合并视图读取 provider 与模型，而不是直接读文件：dsh 循环解析某个 session 的模型、chat 路由读取全局默认模型、TTS 注册表构建引擎、用量账本解析模型价格、设置控制台渲染列表——全部来自 `getEffectiveProviders()` / `getEffectiveModelConfig()`。写入方向相反：`addProvider` / `updateProvider` / `deleteProvider` 更新内存存储，并把该行投影到 settings 区段与凭据存储，这正是 dsh 原生 Models 页面渲染和编辑的内容。
+所有消费者都通过合并视图而不是文件读取 provider 与模型：dsh loop 解析会话模型、chat 路由读取全局默认模型、TTS registry 构建引擎、usage 账本解析模型价格、设置控制台渲染列表——全部来自 `getEffectiveProviders()` / `getEffectiveModelConfig()`。写入走反方向：`addProvider` / `updateProvider` / `deleteProvider` 更新内存快照并调用引擎接缝，由它把行落到引擎自己的 provider 存储（dsh 的 settings section + credential store，即 stock Models 页面渲染与编辑的同一份数据）。
 
-### 何时选择
+### 何时选择它
 
-当消费方需要有效 provider/模型列表、provider 的 `/models` 探测、models.dev 目录浏览或用量/编程套餐查询时，选择本包。不要用它调用模型（那是 dsh 的 llm adapter）、不要用它持久化 provider 配置（settings 区段拥有它）、也不要用它保存密钥（凭据存储负责）。预置表是静态数据——只需要选择器行的消费方导入 `presets.js` 即可，不必更多。
+需要有效 provider/model 列表、provider 的 `/models` 探针、models.dev 目录浏览、或用量/coding-plan 查询时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置表是静态数据——只需要选择器行的消费者直接导入 `presets.js` 即可。
 
 ### 挂载与配置
 
-这是一个普通的工作区模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它由 dsh 启动钩子（`bootDshRuntime`）调用，因此重启后的宿主会与首次启动一样重新桥接；没有宿主时它会抛错，因为区段是唯一的运行时形态。
+这是普通 workspace 模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/key-ref.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它从 dsh 启动钩子（`bootDshRuntime`）运行，因此重启后的宿主与首次启动的接线完全一致；引擎接缝不可用时它会抛错，因为接入的引擎是唯一运行时形态。
 
-本包自身不接收任何配置。它读写的位置：
+本包没有自己的配置。它读写的位置：
 
 | 位置 | 作用 |
 |---|---|
-| dsh settings 区段 `llm-pi-ai` | 持久的 provider 配置——端点、协议、模型行、凭据引用名。dsh 原生 Models 页面编辑同一区段，桥接通过 `settings/updated` 跟随它。 |
-| dsh 凭据存储 | provider 密钥，位于约定引用 `<PROVIDER_ID>_API_KEY` 之下（大写，非字母数字折叠为 `_`） |
-| `~/.lucky/config.json` → `models.providers` | 只读种子，在访问时合并；本地存储按 key 覆盖它 |
-| `~/.lucky/config.json` → `providerUsage` | 各 provider 的用量脚本配置，由 providers 路由写入，不由本包写入 |
-| `~/.lucky/providers.json` | 遗留文件。首次启动时一次性导入区段，随后删除——不再保留任何回退读取路径 |
+| `ctx.providers`（agent 接缝） | 持久的 provider 行与所有写入。`@lucky/dsh-providers` 以 `llm-pi-ai` settings section、credential store 与 llm registry 实现它。 |
+| dsh settings section `llm-pi-ai` | 持久 provider 档案——endpoint、protocol、模型行、credential-ref 名称。stock Models 页面编辑同一 section；接缝监听它。 |
+| dsh credential store | provider 密钥，位于约定 ref `<PROVIDER_ID>_API_KEY`（`key-ref.js` 的 `deriveKeyRef`） |
+| `~/.lucky/config.json` → `models.providers` | 访问时合并的只读种子；引擎行按 key 覆盖它 |
+| `~/.lucky/config.json` → `providerUsage` | 按 provider 的 usage-script 配置，由 providers 路由写入，不由本包写入 |
+| `~/.lucky/provider-models.json` | 引擎适配器的 sidecar：其 provider section 携带不了的行（非 chat 模型、provider 图标）。本包把它作为合并来源读取；写入归适配器。 |
+| `~/.lucky/providers.json` | 遗留。首次启动经接缝导入一次后删除——不保留回退读取路径 |
 
-### 本包提供什么
+### @lucky/providers 提供什么
 
-- **合并视图。** `getEffectiveProviders()` 按 key 合并 `config.json` 种子 → 内存存储（胜出）→ 宿主 adapter 自带路由（只读行，仅在没有任何 seed/local 行遮蔽该 id 时加入）。每一行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单个模型行，并报告它来自哪个 provider 与哪个来源。
-- **全局默认模型。** `getGlobalDefaultModel()` 读取 dsh 自己的 `agentDefaultModel` 选择（即 `agent-default-model` settings 区段，返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经由 dsh 的 `saveSelection` 移动它 —— 与 dsh 模型选择器调用的是同一个方法。lucky 不保留任何副本：选择器、健康行与未绑定 session 的回合都读这一个访问器，因此三者不可能各说各话。
-- **绝不发明容量。** 模型行只报告 provider 配置里声明过的容量，没声明的就是没有，默认值留给 dsh——它的 pi-ai 区段自己解析（`defaultContextWindow` / `defaultMaxTokens`）。消费方有数就读数（各路由本就写了 `?? 0` / `?? null` 兜底），控制台的容量框则保持为空，而不是显示一个人为填的数。遗留协议写法（`anthropic-messages`、`openai`、`ollama`）在此处别名到 cc-switch 词汇表，迁移前的行因此继续可用。
-- **带写穿的 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 通过 `ProvidersRecordSchema` 解析载荷（输入非法抛 `ZodError`，重复 id 抛 `Provider "x" already exists`），提交到内存、通知监听者，然后投影到区段 + 凭据存储。`deleteProvider(name)` 会移除区段中的对应行。
-- **变更通知。** `providersVersion()` 是单调递增的变更计数器，API 缓存把它折进缓存键（遗留的文件 mtime 随 `providers.json` 一起消失）；`onStoreChange(cb)` 同时订阅程序化写入与 Models 页面桥接带来的变更。
-- **带鉴权的探测。** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` 先试 `<base>/models`，当 base 本身不是 `/v1` 路径时重试 `<base>/v1/models`，解析 `data[].id`（或 `models[]`），返回 `{ok:true, models, resolvedBaseUrl}` 或 `{ok:false, error}`——它从不抛错，向导因此可以警告并回退到手动录入。鉴权头按协议区分：`Authorization: Bearer`（对 `apiKeyField` 非 `ANTHROPIC_AUTH_TOKEN` 的 Anthropic provider 改用 `x-api-key`）、原生 Gemini 用 `x-goog-api-key`、无密钥时完全不发送鉴权头。
-- **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 models.dev、OpenAI 与 Anthropic 三种来源归一成同一种形状；`fetchCatalogCached` 加上 1 小时内存 TTL 与单飞（失败永不被缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造新增表单的预填（模态、成本、上下文窗口、工具调用标记）；`catalogDetail(source, providerId, modelId?)` 组装单个 provider 预览，兄弟模型列表上限 50 条。
-- **预置表。** `PROVIDER_PRESETS`（cc-switch 移植：id、端点、协议、环境变量提示、密钥字段、品牌图标、分类）、`CURATED_MODELS`（实时探测失败时的静态兜底模型列表）、`getPreset(id)`，以及 `ROUTE_PRESET_ALIAS`（宿主路由 id → 携带该路由品牌事实的精选预置）。
-- **编程套餐配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的端点映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询它并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回应种到新加 provider 上的 `usage_script` 行（`templateType: 'token_plan'`、`code` 为空），使其无需任何设置即可查询。
-- **账户余额。** `detectBalanceProvider(baseUrl)` 按有序子串把配置的端点映射到六个供应商之一；`getBalance(baseUrl, apiKey, signal)` 用 provider 自己的 key 查询该供应商固定的余额端点，直接返回用量行。
-- **脚本化用量。** `queryProviderUsage(provider, script, signal)` 负责分发：`token_plan` 模板由原生编程套餐查询回答，`balance` 由原生余额查询回答，其他模板运行 provider 自己的 JS。`executeUsageScript` 是执行器，配合 URL 校验器（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与需要上屏的确定性失败分开。
+- **合并视图。** `getEffectiveProviders()` 按 key 合并：`config.json` 种子 → 引擎快照（优先）→ 引擎适配器自带的路由（只读行，仅在无种子/本地行遮蔽时加入）。每行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单条模型行，并报告它来自哪个 provider 与 source。
+- **全局默认模型。** `getGlobalDefaultModel()` 读取引擎自己的 `agentDefaultModel` 选择（返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经引擎的 `saveSelection` 移动它——与 dsh 模型选择器同一个调用。lucky 不保留副本：选择器、健康行与未绑定会话的一轮对话都读同一个访问器，因此不会互相矛盾。
+- **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——路由已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到 cc-switch 词汇，迁移前的数据继续可用。
+- **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），提交到快照、通知监听者，然后调用接缝。`deleteProvider(name)` 删除该行并调用接缝的 `remove`，由它 unset 引擎的 section 条目。
+- **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key（`providers.json` 已不存在，不再用文件 mtime）；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
+- **带认证的探针。** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` 先试 `<base>/models`，base 不是 `/v1` 路径时重试 `<base>/v1/models`，解析 `data[].id`（或 `models[]`），返回 `{ok:true, models, resolvedBaseUrl}` 或 `{ok:false, error}`——它从不抛错，向导可以告警并回退到手工输入。认证头跟随协议：`Authorization: Bearer`（Anthropic 且 `apiKeyField` 不是 `ANTHROPIC_AUTH_TOKEN` 时用 `x-api-key`）、原生 Gemini 用 `x-goog-api-key`、没有密钥时完全不带认证头。
+- **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 models.dev、OpenAI、Anthropic 三种来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览，兄弟模型上限 50。
+- **预置表。** `PROVIDER_PRESETS`（cc-switch 移植：id、endpoint、protocol、env-var 提示、key field、品牌图、category）、`CURATED_MODELS`（探针失败时按 provider 的静态回退列表）、`getPreset(id)`、`ROUTE_PRESET_ALIAS`（宿主路由 id → 携带该路由品牌事实的预置）。
+- **Coding-plan 配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回新添加 provider 时应播种的 `usage_script` 行（`templateType: 'token_plan'`、空 `code`），无需配置即可查询。
+- **账户余额。** `detectBalanceProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到六个厂商之一；`getBalance(baseUrl, apiKey, signal)` 用 provider 自己的密钥查询该厂商固定余额端点，直接返回用量行。
+- **脚本化用量。** `queryProviderUsage(provider, script, signal)` 分派：`token_plan` 模板由原生 coding-plan 查询回答，`balance` 由原生余额查询回答，其余模板运行 provider 自己的 JS。`executeUsageScript` 是执行器，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
 
-### 可观测的成功与失败
+### 可观察的成功与失败
 
-通过 `addProvider` 写入的 provider 行会立即出现在合并视图中，并在投影后出现在 dsh 原生 Models 页面；密钥落在其约定引用之下，Models 页面的行无需额外接线即可解析到它。Models 页面的编辑经 `settings/updated` 处理器进入存储——除非该行与自身投影一致（这种情况会被跳过）。指向无密钥本地端点（ollama、LM Studio）的请求依然能完成鉴权：桥接会在该 provider 的引用下种入占位符 `unused`，因为 pi-ai adapter 在调用时拒绝空密钥。
+经 `addProvider` 写入的 provider 立即出现在合并视图；接缝把它落到引擎的 provider 存储，适配器写入完成后 stock Models 页面即可看到，密钥落在其约定 ref 下，Models 页面无需额外接线即可解析。引擎侧编辑（Models 页面、密钥轮换、适配器注册新路由）经接缝的 watch 到达并刷新快照；没有变化的刷新不会 bump 版本。
 
-被 settings 区段拒绝的写入会记日志（`section write rejected`），持续失败的凭据写入也会记日志（`credential write failed`）；两种情况下内存存储都保留该变更，直到下次启动重新采纳区段。损坏的 `providers.json` 记一条警告、不导入任何内容，随后与其他情况一样被删除。`refreshDshDefaults` 失败只记 debug 日志，并保留上一份快照，而不是清空默认行。
+引擎 provider 存储拒绝的写入会被记录（`provider write rejected`），持续失败的密钥写入由适配器记录；两种情况内存快照都保留改动，直到下次启动重读接缝。损坏的 `providers.json` 记录告警、不导入任何内容，然后照常删除。刷新失败保留上一份快照，而不是清空行。
 
-配额查询有意区分两类失败：传输失败、超时或响应体读取中断会抛错，调用方因此可以重试并保留上次的良好值；凭据缺失、未知主机、鉴权被拒、非 2xx 或厂商业务错误则以 `success: false` 连同自身消息返回。`notFound` 结果不携带 `queriedAt`。Volcengine 查询需要账号的 AccessKey ID/Secret 而非推理密钥，并把「签名正常但无订阅」与鉴权失败分别报告。
+配额查询刻意区分两类失败：传输失败、超时或响应体读取中断会抛错，调用方可以重试并保留上一个好值；缺凭据、未知主机、认证拒绝、非 2xx 或厂商业务错误以 `success: false` 加各自消息返回。`notFound` 结果不带 `queriedAt`。Volcengine 查询需要账户的 AccessKey ID/Secret（不是推理密钥），并把“签名 OK 但没有订阅”与认证失败分开报告。
 
-用量脚本自身从不做 I/O：脚本求值为 `{request, extractor}`，由宿主发送请求并把解析后的响应交给 extractor。每次求值都在 worker 线程中运行，CPU 预算 5 秒（同步循环由 `node:vm` 超时中断，worker 终止是兜底），请求超时被夹在 2–30 秒之间，结果在离开前逐字段校验。请求 URL 必须是 HTTPS（loopback 除外），且除非模板为 `custom`，还须与 base URL 同主机同端口——这就是 SSRF 防护。数组元素非法时，错误消息会带上其下标。
+用量脚本自身从不做 I/O：脚本求值为 `{request, extractor}`，宿主发送请求并用解析后的响应调用 extractor。每次求值跑在 worker 线程里，CPU 预算 5 秒（同步循环用 `node:vm` 超时，worker 终止兜底），请求超时夹在 2–30 秒，结果离开前逐字段校验。请求 URL 必须是 HTTPS（loopback 例外），且除非模板是 `custom`，必须与 base URL 同 host 同 port——SSRF 防护。数组元素格式错误时消息里带下标。
 
 -----
 
 <a id="understand-the-implementation"></a>
-## 理解实现
+## 实现说明
 
 <details>
-<summary>实现内幕——点击展开</summary>
+<summary>实现内部 —— 点击展开</summary>
 
-本节解释存储、桥接与查询是如何搭起来的；可观测行为已在[使用本包](#use-this-package)中完整覆盖。
+本节说明存储、桥接与查询如何组成；可观察行为已在[使用本包](#use-this-package)完整覆盖。
 
 ### 设计理念
 
-本包只持有一个主张：dsh 的 settings 区段是事实来源，lucky 的存储是可重建的投影。其余都由此推出。存储是一个 `Record<string, Provider>` 加一组监听者；桥接双向保持同步——写入会投影进区段（先凭据、后区段，因为区段写入才是唤醒采纳处理器的信号，而采纳时会按引用解析凭据），区段变更则逐 provider 采纳回来。
+本包只有一个核心理念：agent 引擎是事实来源，lucky 的快照是可重建的投影。快照是 `Record<string, { provider, readOnly }>` 加一个监听者集合。`initProvidersBridge(getCtx)` 把 `ctx.providers.list()` 读入快照，并按运行时 generation 订阅一次接缝的 `watch`，因此受监管的引擎重启会在启动钩子里重新接线。所有读取保持同步——请求路径上从不 await 接缝。
 
-第二个主张是投影只在一个方向上是有损的：它把模型行整体带过去，因此 pi-ai 未声明的字段——模型的 `output` 模态、成本、生成用 `url`——会进入区段，并在下次启动时被读回。区段的 schemastery schema 会保留它未声明的 key（dsh 的 pi-ai 校验器只拒绝*已声明*字段的非法取值），这是可行的前提；只有当 pi-ai 对某字段另有拼写时行才会被改写（`input` 归约为 `text`/`image`，`effort` 映射为 `reasoningEfforts`）。真正只存在于内存的是 provider 级的展示字段——icon、category、website——投影从不写它们，因此 `adoptProfile` 从内存中已有的记录出发叠加区段，再把投影丢弃的行（非对话类型）追加回来。effort 的往返是同一不对称性：已声明的 `reasoningEfforts` 字典（或 `false`）会映射回 schema 的 `effort` 标记，使重新投影保持稳定。
+第二个理念：接缝的行类型携带持久的一半，lucky 额外的 provider 字段结构化地随行传递——写入时把 lucky 完整的 `Provider`（图标、category、apiKeyField、`meta`）作为 `AgentProviderRow` 传过去，dsh 适配器持久化其 section 能携带的部分，其余留在 lucky 的 sidecar；读回时适配器的行叠加在 sidecar 上，provider 级图标与非 chat 模型行因此能在引擎往返中存活。
+
+投影本身归适配器（`@lucky/dsh-providers/src/section-profile.ts`）：模型行整行传递，pi-ai 未声明的字段——模型的 `output` modalities、cost、生成 `url`——进入 section 并在下次启动时回来。section 的 schemastery schema 保留它未声明的键（dsh 的 pi-ai 校验器只拒绝*已声明*字段的坏值），这才使整行传递成立；只有 pi-ai 拼写不同的字段被压缩（`input` 压到 `text`/`image`，`effort` 压到 `reasoningEfforts`）。
 
 ### 源码地图
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 存储、dsh settings/凭据桥接、合并视图、CRUD、`/models` 探测、models.dev 目录及其缓存 |
-| [`src/section-profile.ts`](src/section-profile.ts) | 纯写入侧投影：`chatRows`、`desiredProfile`、pi-ai 行/配置形状、凭据引用约定 |
-| [`src/presets.ts`](src/presets.ts) | 精选预置表、精选模型兜底列表、`getPreset`、`ROUTE_PRESET_ALIAS` |
-| [`src/coding-plan.ts`](src/coding-plan.ts) | 八个编程套餐 provider：识别、各厂商响应解析、Volcengine SigV4 签名、`getCodingPlanQuota` |
-| [`src/balance.ts`](src/balance.ts) | 六个余额供应商：识别、各厂商响应解析、`getBalance` |
-| [`src/usage-query.ts`](src/usage-query.ts) | 分发器——原生编程套餐与余额查询 vs. provider 自己的脚本——以及用量行形状 |
+| [`src/index.ts`](src/index.ts) | 快照、引擎桥（`initProvidersBridge`）、合并视图、CRUD、`/models` 探针、models.dev 目录及其缓存 |
+| [`src/key-ref.ts`](src/key-ref.ts) | credential-ref 约定（`deriveKeyRef`），本包与适配器共用 |
+| [`src/presets.ts`](src/presets.ts) | 精选预置表、精选模型回退列表、`getPreset`、`ROUTE_PRESET_ALIAS` |
+| [`src/coding-plan.ts`](src/coding-plan.ts) | 八个 coding-plan provider：识别、按厂商解析响应、Volcengine SigV4 签名、`getCodingPlanQuota` |
+| [`src/balance.ts`](src/balance.ts) | 六个余额厂商：识别、按厂商解析响应、`getBalance` |
+| [`src/usage-query.ts`](src/usage-query.ts) | 分派器——原生 coding-plan/余额查询 vs provider 自己的脚本——以及用量行形状 |
 | [`src/usage-script.ts`](src/usage-script.ts) | 脚本执行器：变量替换、URL 校验、worker + `node:vm` 沙箱、结果校验 |
-| [`src/balance.selfcheck.mts`](src/balance.selfcheck.mts) | 针对余额识别与解析器的 `node:test` 检查 |
-| [`src/coding-plan.selfcheck.mts`](src/coding-plan.selfcheck.mts) | 针对解析器与 Volcengine 签名的 `node:test` 检查 |
-| [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | 针对变量替换、URL 守卫与结果校验的 `node:test` 检查 |
+| [`src/balance.selfcheck.mts`](src/balance.selfcheck.mts) | 余额识别与解析器的 `node:test` 检查 |
+| [`src/coding-plan.selfcheck.mts`](src/coding-plan.selfcheck.mts) | 解析器与 Volcengine 签名的 `node:test` 检查 |
+| [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | 替换、URL 防护与结果校验的 `node:test` 检查 |
 
-### 存储与其持久归宿
+### 快照与它的持久归宿
 
-`initProvidersBridge(getCtx)` 在启动时只做一个决策：若 `~/.lucky/providers.json` 存在，就把其中每个 provider 导入区段、投影，然后删除该文件（连同其 `.bak`）——一次性迁移，不留下回退读取路径。否则它把区段采纳进内存。随后它跟随 `llm-pi-ai` 的 `settings/updated`：消失的 key 从存储中删除，与自身投影不同的区段行被采纳（与投影一致的行被跳过，桥接因此不会与自己的写入互相拉扯）。另一个处理器在任何*其他*区段变更时刷新 adapter 自带快照，`llm/adapters-updated` 也会刷新它。
+`initProvidersBridge(getCtx)` 在启动时做一个判断：如果 `~/.lucky/providers.json` 存在，就把每个 provider 经接缝导入（`add` + `setApiKey`）并删除该文件（连同 `.bak`）——一次性迁移，之后不保留回退读取路径。否则先播种 sidecar 合并来源（每个仅存在于 sidecar 的 provider 通过 `ctx.credentials` 解析密钥），再读接缝。两条路径都汇入同一次刷新：采纳每条引擎行，叠加 sidecar 的行与 provider 级字段，并在接缝没有对应行时补上仅存在于 sidecar 的 provider（模型全部非 chat 的 provider）。产生的 JSON 没变化的刷新不 bump 版本。
 
-可对话行的投影在 `chatRows` 中：仅文本输入与文本输出，`input` 归约为 `text`/`image`，行整体写入（`output`/`cost`/`url` 随之进入区段），并附上 effort 声明——在协议的 effort 词汇表属于协议级时使用共享档位字典（Responses 的 `reasoning.effort`、Anthropic 自适应 `effort`），在 schema 退出项上为 `false`，而在本地 openai-completions 端点上*什么都不声明*（pi-ai 对这些网关不提供能力信息，「不做声明」才是诚实的答案）。`EFFORT_LEVELS` 把 `off` 映射为空的线上值——pi-ai 把缺失的条目读作「支持，但不发送任何值」。
-
-由于声明是写进区段的字典，漂移是可能的：启动时还会跑一次性修复，重写声明缺失或过时的行，正确的行保持不动。`effortsKey` 给出与顺序无关的相等形式，因为字典键序不携带含义。
+`ensureWatch` 按运行时 generation 只订阅一次 `ctx.providers.watch`。Cordis 每次访问服务都给出新的可追踪代理，受监管重启会重跑启动钩子，所以订阅以 `getAgentRuntimeInfo().generation` 为键，绝不按服务对象——与 MCP relay 同一模式。接缝背后的适配器负责事件扇出：dsh 实现监听 pi-ai section、`llm/adapters-updated` 与 `credentials/record-updated`，重读其行并调用监听者。
 
 ### 合并视图
 
-`getEffectiveProviders()` 以 `config.json` 的 `models.providers` 为种子，叠加存储，再为没有任何行遮蔽的 id 补上 adapter 自带快照。两趟收尾：先是品牌兜底（对进入视图却没有图标的行使用 `getPreset(name)` 的品牌图——settings 桥接不携带 icon 字段），然后别名化 api。模型级合并按 id 进行：同 id 的存储模型逐字段覆盖种子模型，而完全没有模型的存储行保留种子的列表。
+`getEffectiveProviders()` 把 `config.json` 的 `models.providers` 作为种子，叠加引擎快照的可写行，再加入适配器自带的行（仅补无行遮蔽的 id）。最后两遍收尾：品牌回退（没有图标的行用 `getPreset(name)` 的图——引擎接缝不为本地行携带图标字段），然后 api 别名。模型级合并按 id：引擎模型逐字段覆盖同 id 种子模型；引擎行完全没有模型时保留种子的列表。
 
-adapter 自带行（`refreshDshDefaults`）是快照而非实时读取，因为合并视图对所有消费方都是同步的：已注册路由来自 llm 注册表，路由的配置来自其可配置 provider 条目所指的 settings 区段（按 `settingsPath` 行进），密钥来自凭据存储，只有展示信息（品牌图、主页、分类）来自精选预置。未变化的快照不会推高版本号。
+适配器自带的路由也走接缝，以 `readOnly: true` 行出现：注册路由来自引擎的 llm registry，路由档案来自它自己的 settings section，密钥来自 credential store，只有呈现信息（图标、主页、category）来自精选预置——结构化地挂在行上，因为 contract 没有呈现槽位。没有变化的快照不 bump 版本。
 
 ### 目录访问
 
-`fetchCatalog` 接受 `modelsdev | openai | anthropic`，把两种形状都归一成 provider→models 映射；`/v1/models` 风格的 adapter 只带 id，因此其条目没有价格与窗口字段，需要用户自行补填。`fetchCatalogCached` 按 `adapter:baseUrl` 缓存一条记录，TTL 为 `CATALOG_TTL_MS`（1 小时）并单飞，因为 models.dev 的导出有数兆之巨；失败的抓取永不被缓存。`catalogDetail` 对 `presets` adapter 直接用精选表作答（无网络），其余情况用缓存导出，并在每个 provider 的 doc/docs、website、icon/logo 字段中优先取第一个绝对 URL。
+`fetchCatalog` 接受 `modelsdev | openai | anthropic`，把任一形状归一为 provider→models 映射；`/v1/models` 风格的适配器只带 id，因此其条目没有价格或窗口字段，由用户补填。`fetchCatalogCached` 以 `adapter:baseUrl` 为 key，带 `CATALOG_TTL_MS`（1 小时）与 single-flight，因为 models.dev 的转储是 MB 级；失败的拉取永不缓存。`catalogDetail` 对 `presets` 适配器直接用精选表（无网络），否则用缓存转储，并在 provider 的 doc/docs、website、icon/logo 字段中取第一个绝对 URL。
 
 ### 用量查询与脚本沙箱
 
-分发器是两个原生分支加脚本：`token_plan` 走编程套餐查询（脚本里设了凭据覆盖就用覆盖值），`balance` 走余额查询（只读 provider 自己的 key——该模板下弹窗隐藏覆盖字段，与 cc-switch 一致），其他一律运行 provider 的脚本。脚本值非空时覆盖 provider 自身的值，base URL 会去掉尾部斜杠，使 `{{baseUrl}}/path` 永不出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符因此不会出现在可能把它们外泄出去的脚本里——然后每个阶段（`request`，随后 `response`）各跑一个 worker。worker 源码是字符串，执行器因此是单文件交付，不带构建产物。URL 被拒或脚本结果非法时，中文错误串会原样到达用户；这些消息就是 UI 的契约。
+分派器是两个原生分支加脚本：`token_plan` 走 coding-plan 查询（脚本设置了凭据覆盖时读它），`balance` 走余额查询（读 provider 自己的密钥——该模板下模态框隐藏覆盖字段，与 cc-switch 一致），其余运行 provider 的脚本。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
 
-Volcengine 路径是一次用账号 AccessKey 对签名的控制面 OpenAPI 调用，其签名在三处偏离标准 SigV4，且绝不能被规范化掉：未排序的规范化头列表、不带 `AWS4` 前缀的 `HMAC-SHA256` 算法串，以及以 `request` 结尾的凭据作用域。规范化查询串同时用于签名与请求 URL，两者因此不可能漂移。先探测 Agent Plan、再探测 Coding Plan，配额非正表示「未订阅」——回退正是靠它被识别出来的。`AFPDaily` 被有意跳过，与厂商控制台保持一致。
+Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，签名有三处偏离标准 SigV4，且不能被归一掉：未排序的 canonical-header 列表、不带 `AWS4` 前缀的 `HMAC-SHA256` 算法串、以 `request` 结尾的 credential scope。canonical query string 在签名与 URL 中逐字使用，二者不会漂移。先探测 Agent Plan 再探测 Coding Plan，配额非正数表示“未订阅”——穿透就是这样被识别的。`AFPDaily` 有意跳过，与厂商控制台一致。
 
 </details>
 
 -----
 
 <a id="further-exploration"></a>
-## 进一步探索
+## 延伸阅读
 
-- [Providers 域](../README.md)——本包与 TTS、usage、Live2D 域之间的关系。
-- [`api/routes/core/provider.ts`](../../api/server/src/routes/core/provider.ts)——HTTP 表面：列表、目录、目录详情、来源、搜索、预置、CRUD、`/usage`、`/usage/test`、`/default`。
-- [`api/routes/core/model.ts`](../../api/server/src/routes/core/model.ts)——`GET /api/v1/models`，基于合并视图并由 `providersVersion()` 控制版本。
-- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts)——`Provider` / `Model` / `UsageScript` schema、`TEMPLATE_TYPES`、`CODING_PLAN_PROVIDERS`、`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
-- [`registry/index.ts`](../../registry/registry/src/index.ts)——目录路由解析所依据的注册表来源（`presets`、`modelsdev`、`openai`、`anthropic`）。
-- [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts)——逐 session 解析模型并写入用量行的消费方。
-- [`usage/usage/README.md`](../../usage/usage/README.md)——记录已解析模型价格的账本。
+- [Providers 领域](../README.md) —— 本包如何与 TTS、usage、Live2D 领域并排。
+- [`@lucky/dsh-providers`](../../../plugins/lucky-providers/README.zh.md) —— 本包消费的 `AgentProvidersService` 接缝的 dsh 实现。
+- [`agent/contract`](../../agent/contract/src/index.ts) —— `AgentProvidersService` 契约与行类型。
+- [`api/routes/core/provider.ts`](../../api/server/src/routes/core/provider.ts)—— HTTP 表面：list、catalog、catalog detail、sources、search、presets、CRUD、`/usage`、`/usage/test`、`/default`。
+- [`api/routes/core/model.ts`](../../api/server/src/routes/core/model.ts) —— `GET /api/v1/models`，基于合并视图，按 `providersVersion()` 版本化。
+- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) —— `Provider` / `Model` / `UsageScript` schema、`TEMPLATE_TYPES`、`CODING_PLAN_PROVIDERS`、`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
+- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 路由解析的 registry 来源（`presets`、`modelsdev`、`openai`、`anthropic`）。
+- [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) —— 按会话解析模型并写入 usage 行的消费者。
+- [`usage/usage/README.zh.md`](../../usage/usage/README.zh.md) —— 记录已解析模型成本的账本。
 
 -----
 
 <a id="model-experience"></a>
-## 模型体验
+## 模型侧体验
 
-无——没有提示词表面。本包暴露的模型行与凭据是 dsh 的 llm adapter 在调用时解析的内容；本包自身不添加提示词、消息、工具或模型调用。
+无——没有提示词表面。本包暴露的模型行与凭据由引擎的 llm adapter 在调用时解析；包本身不添加提示词、消息、工具或模型调用。
 
 #### KV Cache 影响
 
 无——这里没有任何内容进入请求前缀。
 
-## 已知限制与延期工作
+## 已知限制与后续工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
-这些限制界定了 provider 行、目录浏览或配额查询何时不适用。它们是当前的包约束，不是任务清单。
+这些限制界定了 provider 行、目录浏览或配额查询何时不合适。它们是当前的包约束，不是任务清单。
 
-- **投影只承载可对话行**——pi-ai 只接受文本/图像模态，因此非对话模型行（tts / image / video / embedding）永远无法在区段中声明，只存在于内存存储中。冷启动会从区段重建存储，而区段是唯一的持久归宿。
-- **`config.json` 的 provider 种子已是死重**——再没有任何代码写入 `models.providers`，而同 id 的种子行会让 adapter 自带路由完全不出现，因为快照只填补无人占用的 id。
-- **两个写入方，一个区段**——Models 页面的编辑与程序化写入都落进存储；当某行与自身投影一致时桥接会跳过采纳，但写入与其投影之间发生的改动可能被采纳覆盖。
-- **预置 id 属于 lucky 而非上游**——该表有意保留 lucky 的 id 与图标名，使上游改名永远不会让配置失联；这也意味着盲目从上游重新同步会破坏品牌图或 id。
-- **Zhipu Team 无法靠 URL 识别**——它与个人套餐共用 base URL，必须显式指定（`codingPlanProvider: 'zhipu_team'`）并提供组织与项目 id，否则查询以 `not_found` 拒绝。
-- **只识别八个编程套餐**——`detectCodingPlanProvider` 是有序子串扫描；其他主机会得到 `Unknown coding plan provider`，套餐端点迁移的 provider 需要在这里加规则，而不是加配置。
-- **目录缓存是进程内且永不失效**——每个 `adapter:baseUrl` 一小时 TTL，没有公开的失效接口，因此上游修正过的导出只有在条目过期或进程重启后才可见。
-- **本包只暴露子路径**——manifest 只导出 `./*.js` 子路径、没有根入口，裸写 `@lucky/providers` 会直接失败，而不是悄悄解析成空。
+- **快照的新鲜度取决于接缝的 watch** —— 不提供 `watch` 的引擎会让合并视图冻结在启动读取那一刻，直到下次启动。dsh 适配器总是提供。
+- **非 chat 行住在 sidecar，不在引擎存储** —— pi-ai 只接受 text/image modalities，非 chat 模型行（tts / image / video / embedding）永远无法声明在 section 里；适配器把它保存在 `~/.lucky/provider-models.json`，本包在启动与写入时合并回来。
+- **`config.json` 的 provider 种子是历史包袱** —— 已无任何代码写 `models.providers`，且同 id 的种子行会让适配器自带的路由完全不出现，因为快照只补无人占用的 id。
+- **预置 id 是 lucky 的，不是上游的** —— 表刻意保留 lucky 的 id 与图标名，上游改名不会让配置变孤儿；这意味着盲目从上游重新同步会破坏图标或 id。
+- **智谱 Team 无法按 URL 识别** —— 它与个人版共享 base URL，必须显式指定（`codingPlanProvider: 'zhipu_team'`）并提供组织与项目 id，否则查询以 `not_found` 拒绝。
+- **已知 coding plan 只有八个** —— `detectCodingPlanProvider` 是有序子串扫描；其它宿主回答 `Unknown coding plan provider`，套餐端点迁移时要在代码里加规则，而不是配置。
+- **目录缓存是进程内的，永不主动失效** —— 每个 `adapter:baseUrl` 一小时 TTL，没有公开的失效调用，修正后的上游转储只能在过期或进程重启后可见。
 
 <a id="dev-note"></a>
-### 开发备注
+### 维护者注记
 
 <details>
-<summary>维护者的工作上下文——点击展开</summary>
+<summary>维护上下文 —— 点击展开</summary>
 
-本开发备注是维护者的工作上下文，明确非权威——已发布的行为与限制以上文各节与代码为准。
+本注记是维护者的工作上下文，明确非权威——已发布行为与限制以上文各节和代码为准。
 
-- 投影是脆弱的一半：新增模型字段必须经由 `chatRows` 写出、再由 `adoptProfile` 读回，不能只存在于 lucky 自己的 schema 里——投影跳过的字段会在下次冷启动时静默丢失。投影从不写入的 provider 级字段（icon/category/website）仍在采纳时从内存重新附上。
-- `effort` 往返及其一次性修复的存在，是为了让存储的声明与投影保持同步；改动 `EFFORT_LEVELS` 或 `effortDeclaration` 时，应顺带确认该修复仍然收敛。
+- 引擎接缝是唯一的持久路径：新的持久 provider 字段应进入 contract 的行类型与适配器的投影，绝不另建 lucky 侧存储。只活在内存里的字段会在下次冷启动时丢失，且无人察觉。
+- 快照的 `readOnly` 位把适配器自带的路由挡在可写 CRUD 路径之外；新的引擎适配器如果自带路由，必须设置它，否则控制台会允许编辑一条无法持久化的行。
+- `deriveKeyRef` 刻意经 `key-ref.js` 共享：适配器按该 ref 写密钥，本包按同一规则解析仅存在于 sidecar 的 provider 的密钥。两份实现必然漂移。
 
 </details>

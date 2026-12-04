@@ -7,6 +7,7 @@ import {
   getThemeSnapshot, initTheme, setThemeMode, subscribeTheme,
   type ThemeMode, type ThemeSnapshot,
 } from './theme.js'
+import { overrideThemeTokens, type ThemeTokenLayer } from './tokens.js'
 import { installIconSprite } from '@lucky/ui-primitives/icon-sprite.js'
 
 /** Plugin identity for boot diagnostics. */
@@ -20,6 +21,9 @@ export interface ThemeService {
   set(mode: ThemeMode): void
   /** Subscribe to changes; returns the disposer. */
   subscribe(fn: () => void): () => void
+  /** Stack token values over the default dsh sheet — dsh's own
+   *  `ThemeRuntime.overrideTokens` shape (source id + `--token` → light/dark). */
+  overrideTokens(source: string, tokens: ThemeTokenLayer): () => void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -40,5 +44,6 @@ export function apply(ctx: Context): void {
     get: getThemeSnapshot,
     set: setThemeMode,
     subscribe: subscribeTheme,
+    overrideTokens: overrideThemeTokens,
   }), 'theme: service')
 }

@@ -26,12 +26,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/dsh-tools": "catalog:",
-    "@deepseek-ai/dsh-util-values": "catalog:"
-  },
-  "dependencies": {
-    "@lucky/home-paths": "workspace:*"
+    "@deepseek-ai/dsh-tools": "catalog:"
   },
   "publishConfig": {
     "access": "public"

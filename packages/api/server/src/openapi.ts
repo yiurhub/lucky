@@ -1600,7 +1600,7 @@ export const openapiSpec = {
       put: {
         tags: ['Permissions'],
         summary: 'Switch dsh’s permission preset',
-        description: 'Through `ctx.permissionPresets.set` — dsh’s own service, the same call its picker makes.',
+        description: 'Through the engine’s `ctx.permissions.set` seam — dsh’s own preset service behind it, the same call its picker makes.',
         operationId: 'setPermissionMode',
         requestBody: {
           required: true,
@@ -1871,9 +1871,40 @@ export const openapiSpec = {
       get: {
         tags: ['Plugins'],
         summary: 'Installed lucky-agent plugins',
-        description: 'Packages tagged `lucky-agent` under the `~/.lucky/profiles/default` pnpm root, resolved to their browser entries.',
+        description: 'Packages declaring a lucky face (`lucky.client`, a host entry, or a `lucky.bundle.patch`) under the `~/.lucky/profiles/default` pnpm root, resolved to their browser entries.',
         operationId: 'listPlugins',
-        responses: { '200': jsonResponse('The installed plugins.', { type: 'object' }) },
+        responses: { '200': jsonResponse('The installed plugins and the profile root.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/plugins/inspect': {
+      get: {
+        tags: ['Plugins'],
+        summary: 'Inspect one install spec before installing',
+        description: 'dsh’s `inspect` shape: reads a local manifest, or a registry name through `pnpm view` in the profile, and answers the package facts and any refusal.',
+        operationId: 'inspectPlugin',
+        parameters: [{ name: 'spec', in: 'query', schema: { type: 'string' }, required: true }],
+        responses: { '200': jsonResponse('The inspection.', { type: 'object' }), '400': errorResponse, '500': errorResponse },
+      },
+    },
+    '/api/v1/plugins/select': {
+      post: {
+        tags: ['Plugins'],
+        summary: 'Select or deselect one installed bundle',
+        description: 'Updates the profile’s `lucky.profile.bundles` selection without touching the package, then rebuilds the host tree.',
+        operationId: 'selectPluginBundle',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { id: { type: 'string' }, enabled: { type: 'boolean' } },
+                required: ['id', 'enabled'],
+              },
+            },
+          },
+        },
+        responses: { '200': jsonResponse('The resulting selection.', { type: 'object' }), '400': errorResponse, '500': errorResponse },
       },
     },
     '/api/v1/tray/menu': {

@@ -9,11 +9,11 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Manages lucky's own plugin root: the packages tagged `lucky-agent` that extend Lucky's windows, pages and pet surfaces. The root is a pnpm project, so install, remove, update, the lockfile and transitive dependencies follow pnpm's version model — the same design dsh uses for its profile plugins. A package without the `lucky-agent` keyword, a `./client` export, and `lucky.client.platform = "web"` is not a lucky plugin and is refused at install time.
+Manages lucky's own plugin root: the packages that extend Lucky's windows, pages and pet surfaces. The root is a pnpm project, so install, remove, update, the lockfile and transitive dependencies follow pnpm's version model — the same design dsh uses for its profile plugins. A package is recognized by its lucky faces (`lucky.client.platform = "web"` with a `./client` export, a Node host entry, or a `lucky.bundle.patch`), the way dsh recognizes a bundle by its manifest rather than a tag; the `lucky-agent` keyword is only the npm search channel.
 
 ## Use this package
 
-`listPlugins()` reads the root manifest, adopts local package directories already sitting under the root, and resolves each dependency to its browser entry. `installPlugin(spec)` accepts the dsh spec forms — registry name/range, absolute directory, git URL, and tarball URL/HTTP — then verifies the tag before returning. `removePlugin(id)`, `updatePlugin(id?)`, `listVersions(id)` and `searchPlugins(query)` complete the lifecycle. The API routes in `packages/api/server/src/routes/core/plugins.ts` expose the same functions.
+`listPlugins()` reads the root manifest, adopts local package directories already sitting under the root, and resolves each dependency to its browser entry, host entry and bundle patches (plus whether its bundle is selected). `inspectPlugin(spec)` reads a local manifest or a registry name through `pnpm view` in the profile before anything installs — dsh's inspect shape. `installPlugin(spec, requestId?)` accepts the dsh spec forms — registry name/range, absolute directory, git URL, and tarball URL/HTTP — streams the pnpm run over `plugin-manager:install-log` / `install-state`, and verifies a lucky face before returning. `setPluginEnabled(id, enabled)` selects/deselects one bundle in `lucky.profile.bundles` without touching the package. `removePlugin(id)`, `updatePlugin(id?)`, `listVersions(id)` and `searchPlugins(query)` complete the lifecycle. The API routes in `packages/api/server/src/routes/core/plugins.ts` expose the same functions.
 
 ## Understand the implementation
 
@@ -21,4 +21,4 @@ The root manifest is `~/.lucky/profiles/default/package.json`. A `file:` or `lin
 
 ## Known limitations
 
-Install, remove and update are synchronous requests; the console page shows the pnpm output when the call settles. Open windows reload installed plugins automatically when the backend announces `plugins:changed`.
+Install, remove and update are single HTTP calls; an install streams its pnpm log and state over the event socket while remove/update return their captured output. Open windows reload installed plugins automatically when the backend announces `plugins:changed`.

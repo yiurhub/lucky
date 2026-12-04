@@ -5,22 +5,9 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 
 import { Hono } from 'hono'
 import { z } from 'zod'
-import type { AgentContext, AgentPermissionPresetsService } from '@lucky/agent-contract'
-// Type-only, load-bearing: the ambient `ctx.permissionPresets` typing rides
-// this module's cordis merge (and names the `permission/preset` log event).
-type PermissionPresetService = AgentPermissionPresetsService
-
-/** dsh's process catalog is on the live service; the engine-neutral
- *  contract's preset face predates the method, so read its documented
- *  shape structurally instead of copying the preset table. */
-interface PresetCatalogEntry { value: string; name: string; description?: string }
-interface PresetCatalogFace { options: readonly PresetCatalogEntry[] }
-function presetCatalog(pp: PermissionPresetService): PresetCatalogFace {
-  return (pp as unknown as { catalog(): PresetCatalogFace }).catalog()
-}
+import type { AgentPermissionsService } from '@lucky/agent-contract'
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@lucky/permissions'
-import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
-import { loadDshRawLog } from '@lucky/dsh-core/read.js'
+import { getAgentContext, getAgentRuntimeInfo, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { getActiveSessionId } from '@lucky/session/index.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import logger from '@lucky/util-core/logger.js'
@@ -119,14 +106,12 @@ app.delete('/', async (c) => {
   }
 })
 
-/** The live dsh permission-presets service, or null while the host is down.
- *  The type-only import is load-bearing: the ambient `ctx.permissionPresets`
- *  merge rides the dsh package's own declarations, so the calls below are
- *  checked against the real service rather than a lucky-side shape. */
-async function presetRegistry(): Promise<PermissionPresetService | null> {
+/** The engine's permission seam (published by @lucky/dsh-permissions over
+ *  dsh's own preset service), or null while the host is down. */
+async function permissionRegistry(): Promise<AgentPermissionsService | null> {
   if (!isAgentRuntimeReady()) return null
   try {
-    return (await getAgentContext()).permissionPresets ?? null
+    return (await getAgentContext()).permissions ?? null
   } catch {
     return null
   }
@@ -139,55 +124,33 @@ function live2dSession(): string {
   return getActiveSessionId() ?? 'main'
 }
 
-/** The preset in force for the Live2D session, resolved by dsh itself:
- *  the live twin's own knob derivation when the session is established,
- *  else the selection its durable log carries (the same log-only fact dsh's
- *  permission projection folds), else the composition default — the value dsh
- *  pins when it establishes the session. */
-async function sessionPreset(pp: PermissionPresetService): Promise<string> {
-  const sid = live2dSession()
-  const live = (await getAgentContext()).sessions.get(sid)
-  if (live) return pp.current(live)
-  const raw = await loadDshRawLog(sid)
-  const list = raw ?? []
-  for (let i = list.length - 1; i >= 0; i--) {
-    const e = list[i]
-    if (e.type === 'permission/preset') return e.data.preset
-  }
-  return pp.defaultPreset
-}
-
-/** The dsh settings namespace type, taken from dsh's own declarations. */
-type SettingsNs = import('@deepseek-ai/dsh-settings').SettingsNamespace
-
-/** The permission namespace dsh-permission-presets registers. */
-const PRESET_NS = 'permission' as SettingsNs
-
-/** One-shot: relay dsh permission-namespace settings commits onto the lucky
- *  bus, so a preset flip from ANY writer (this route or the dsh composer's
- *  /permissions — same host process) reaches the open panel by subscription
- *  instead of it polling. Attached on the first successful dsh read; retried
- *  on later reads while the host is still booting. Keyed by the tree it
- *  attached to, so a host reboot re-attaches to the new one. */
-let modeWatchCtx: AgentContext | null = null
+/** One-shot per engine generation: relay the permission seam's change
+ *  notifications onto the lucky bus, so a preset flip from ANY writer (this
+ *  route or the dsh composer's /permissions — same host process) reaches the
+ *  open panel by subscription instead of it polling. Keyed by the runtime
+ *  generation alone — `ctx.permissions` hands out a fresh traceable proxy per
+ *  access, so a service-identity check would re-subscribe on every snapshot —
+ *  and a listener left behind by a retired tree never dispatches. */
+let modeWatch: { generation: number; dispose: () => void } | null = null
 async function attachModeWatch(): Promise<void> {
   if (!isAgentRuntimeReady()) return
+  const generation = getAgentRuntimeInfo().generation
+  if (modeWatch?.generation === generation) return
   try {
-    const ctx = await getAgentContext()
-    if (modeWatchCtx === ctx) return
-    modeWatchCtx = ctx
-    ctx.on('settings/document-updated', (ns: SettingsNs) => {
-      if (ns !== PRESET_NS) return
-      dispatch(EVENTS.PERMISSION_MODE_CHANGED)
-    })
-    // dsh's live catalog: Auto can be contributed or withdrawn by an
-    // integration at runtime, so the panel refreshes from the process
-    // catalog, not only from persisted settings.
-    ctx.on('permission-presets/catalog-changed', () => {
-      dispatch(EVENTS.PERMISSION_MODE_CHANGED)
-    })
+    const permissions = (await getAgentContext()).permissions
+    if (!permissions?.onChange) return
+    // A concurrent read may have attached while this one awaited.
+    if (modeWatch?.generation === generation) return
+    modeWatch?.dispose()
+    modeWatch = {
+      generation,
+      dispose: permissions.onChange(() => {
+        if (getAgentRuntimeInfo().generation !== generation) return
+        dispatch(EVENTS.PERMISSION_MODE_CHANGED)
+      }),
+    }
   } catch (e) {
-    modeWatchCtx = null
+    modeWatch = null
     log.debug({ err: errorMessage(e) }, 'permission mode watch not attached yet')
   }
 }
@@ -218,25 +181,16 @@ export interface PermissionModeState {
 async function modeSnapshot(): Promise<PermissionModeState> {
   void attachModeWatch()
   const session = live2dSession()
-  const pp = await presetRegistry()
-  if (!pp) return { dshAvailable: false, preset: null, session, presets: [] }
+  const permissions = await permissionRegistry()
+  if (!permissions) return { dshAvailable: false, preset: null, session, presets: [] }
   // The process catalog is dsh's current selection surface: configured
   // presets in table order, plus Auto while its integration is live.
-  const presets = presetCatalog(pp).options.map((option): DshPresetSpec => {
-    try {
-      const spec = pp.resolve(option.value)
-      return {
-        id: option.value,
-        name: option.name,
-        description: option.description,
-        sandbox: spec.sandbox,
-        approval: spec.approval,
-      }
-    } catch {
-      return { id: option.value, name: option.name, description: option.description, sandbox: '', approval: '' }
-    }
-  })
-  return { dshAvailable: true, preset: await sessionPreset(pp), session, presets }
+  return {
+    dshAvailable: true,
+    preset: await permissions.presetOf(session),
+    session,
+    presets: permissions.catalog().options,
+  }
 }
 
 // GET /api/v1/permissions/mode — the dsh permission state of the Live2D
@@ -259,10 +213,12 @@ app.put('/mode', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
   if (!isAgentRuntimeReady()) return c.json({ error: 'dsh host not ready' }, 503)
   const preset = parsed.data.preset
-  const pp = await presetRegistry()
+  const permissions = await permissionRegistry()
   // 'custom' is dsh's derived not-a-preset state — never a switch target.
-  const choices = pp ? presetCatalog(pp).options.map(option => option.value).filter(value => value !== 'custom') : []
-  if (!pp || !choices.includes(preset)) {
+  const choices = permissions
+    ? permissions.catalog().options.map(option => option.id).filter(id => id !== 'custom')
+    : []
+  if (!permissions || !choices.includes(preset)) {
     return c.json({ error: `unknown preset "${preset}"`, choices }, 400)
   }
   try {
@@ -274,7 +230,7 @@ app.put('/mode', async (c) => {
       session = ctx.sessions.get(sid)
     }
     if (!session) return c.json({ error: `session "${sid}" has no live agent to switch` }, 503)
-    pp.set(session, preset)
+    permissions.set(session, preset)
     log.info({ preset, sid }, 'permission preset switched on the live2d session')
     return c.json(await modeSnapshot())
   } catch (e) {

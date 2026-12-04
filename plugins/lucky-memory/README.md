@@ -32,7 +32,9 @@ It registers nothing itself — it mounts as one composition row on the dsh host
   name: '@lucky/dsh-memory'
 ```
 
-The plugin declares `inject: ['systemPrompt', 'tools']` and takes no options (`Config` is an empty object): the layout, the parser and the budgets live in lucky's notes store, so the plugin and the backend API read and write the same files the same way. Use it when an agent should remember across turns and across sessions — the notes are re-injected on every turn of their scope, while the model decides what is worth keeping. It is the curated layer, not a knowledge base: the shared profile is one file for the whole deployment, and the per-session notes belong to their session alone.
+The plugin declares `inject: ['systemPrompt', 'tools', 'toolCatalog']` and takes no options (`Config` is an empty object): the layout, the parser and the budgets live in lucky's notes store, so the plugin and the backend API read and write the same files the same way. Use it when an agent should remember across turns and across sessions — the notes are re-injected on every turn of their scope, while the model decides what is worth keeping. It is the curated layer, not a knowledge base: the shared profile is one file for the whole deployment, and the per-session notes belong to their session alone.
+
+The plugin also registers its two tool rows with the tools plugin's `toolCatalog` service, non-toggleable: the console lists `memory` and `memory_search`, but lucky's tool store gates nothing here — the tools are registered unconditionally on every host boot.
 
 | `memory` tool parameter | Meaning |
 |---|---|
@@ -70,7 +72,7 @@ This section explains how the notes reach a synchronous prompt provider; the obs
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The whole plugin: the prompt block, the mirror and its sync timer, the three single operations, the batch applier, and the `memory` tool definition |
+| [`src/index.ts`](src/index.ts) | The whole plugin: the prompt block, the mirror and its sync timer, the three single operations, the batch applier, the `memory` tool definition, and the catalog rows it publishes |
 
 ### The operations
 

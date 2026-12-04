@@ -2,6 +2,7 @@
 // the avatar the panels render as an image.
 import type { Persona } from '@lucky/contracts/types.js'
 import { getApiBaseUrl, windowSessionId } from './base'
+import { exportConfig } from './config'
 import { restGet, restWrite } from './rest'
 
 export async function listPersonas(): Promise<Persona[]> {
@@ -19,6 +20,16 @@ export async function listPersonas(): Promise<Persona[]> {
  *  re-pull rather than falling back to a default nothing would correct. */
 export async function currentPersona(): Promise<Persona | null> {
   const sid = await windowSessionId()
+  // The binding lives in config.json, so read it from the config export the
+  // backend already serves: file-backed and answerable as soon as the HTTP
+  // listener binds, unlike the session record (which folds the dsh log and
+  // 404s until that host has booted).
+  const cfg = await exportConfig().catch(() => null)
+  if (cfg?.ok) {
+    const personas = (cfg.data as { personas?: Record<string, string> } | null)?.personas
+    const boundId = personas?.[sid]
+    if (boundId) return (await listPersonas()).find(p => p.id === boundId) ?? null
+  }
   let session = await restGet<{ persona?: string; boundPersona?: string }>(
     `/api/v1/sessions/${encodeURIComponent(sid)}`,
   ).catch(() => null)

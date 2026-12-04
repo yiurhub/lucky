@@ -1,5 +1,5 @@
 ---
-description: "Lucky's rule layer as an extra answerer at the front of dsh's approval waterfall — a deny rule rejects, an allow rule spares the ask — plus the browser half that offers 「允许始终」 on dsh's own approval card, for maintainers of ~/.lucky/permissions.json."
+description: "Lucky's rule layer as an extra answerer at the front of dsh's approval waterfall — a deny rule rejects, an allow rule spares the ask — the engine-neutral preset seam over dsh's own permission presets, and the browser half that offers 「允许始终」 on dsh's own approval card, for maintainers of ~/.lucky/permissions.json."
 kind: "package-reference"
 ---
 
@@ -10,6 +10,8 @@ English | [中文](README.zh.md)
 ## Summary
 
 `@lucky/dsh-permissions` puts lucky's permission rules in front of dsh's approval waterfall. A rule match claims the request in the direction the rule was written for: `behavior: 'deny'` returns `rejected` before any interactive answerer is consulted, and `behavior: 'allow'` returns `allowed-once` without raising one — the rule a human 「允许始终」 verdict persisted, so what the waterfall grants is always something that human already granted. Anything unruled — no match, an `ask` hit — calls `next()` and reaches the chain the request would have reached anyway. The rules themselves come from `@lucky/permissions`, which owns `~/.lucky/permissions.json`, its five layers and the match semantics; this plugin contributes the seam and no vocabulary of its own.
+
+The same package publishes `ctx.permissions` (`AgentPermissionsService`), the engine-neutral preset seam lucky's console reads. dsh's own `permissionPresets` service stays the vocabulary and the write path — the process catalog, the per-session sandbox/approval knobs, the durable `permission/preset` record — and this half only maps them onto the contract: the advertised options, a session's preset resolved from its live twin, its durable log or the composition default, and the change notifications a panel subscribes to. No preset id or resolution rule is invented here.
 
 Its browser half (`client.js`, loaded into the dsh web client by the package's `dsh.client` entry) is where the third surface for that verdict lives: dsh's own approval card. dsh ships no action slot on that card — its slot catalog declares `conversation.plan-review.actions` but nothing equivalent for approvals, the card's two buttons are literal markup and its decision vocabulary is closed — so the half appends one button to the card's rendered action row, carrying dsh's own button classes, and the click persists the same rule the lucky approval window and the gateway write before dsh's own allow button proceeds.
 
@@ -27,7 +29,7 @@ Its browser half (`client.js`, loaded into the dsh web client by the package's `
 <a id="use-this-package"></a>
 ## Use this package
 
-The bundle patch mounts it as the `lucky-permissions` row pointing at `@lucky/dsh-permissions`, and there is nothing to configure: the module exports a name and an `apply` — no `Config` — because the row owns no service of its own and reads its rules from lucky's store on demand. Its one route lands on dsh's own web server, and its browser half rides the package's `dsh.client` entry.
+The bundle patch mounts it as the `lucky-permissions` row pointing at `@lucky/dsh-permissions`, and there is nothing to configure: the module exports a name and an `apply` — no `Config` — because its rules live in lucky's store and its preset vocabulary is dsh's. It publishes `ctx.permissions` while dsh's preset row is composed, its one route lands on dsh's own web server, and its browser half rides the package's `dsh.client` entry.
 
 ### What the row registers
 
@@ -39,7 +41,21 @@ One listener, prepended to the `approval/request` waterfall:
 | A matching rule with `behavior: 'allow'` | `allowed-once` — the ask is skipped; the verdict that wrote the rule already answered it |
 | Anything else — no match, an `ask` rule | `next()` — the native chain decides |
 
-`rejected` is one of dsh's closed approval outcomes, so a deny settles the tool call exactly as a human rejection would. `prepend` is the design, not an implementation detail: a deny has to be claimed before any answerer that would otherwise grant or prompt. Permission modes are not part of this row — dsh's presets stay the mode vocabulary, and this plugin neither reads nor writes them.
+`rejected` is one of dsh's closed approval outcomes, so a deny settles the tool call exactly as a human rejection would. `prepend` is the design, not an implementation detail: a deny has to be claimed before any answerer that would otherwise grant or prompt. Permission modes are not part of the gate — they live in the separate service below, which only forwards to dsh's presets.
+
+### The preset service
+
+While dsh's `permissionPresets` service exists, the row also publishes `ctx.permissions` (`AgentPermissionsService`) — the seam lucky's backend reads for the Live2D session's preset. Preset ids, their sandbox/approval bundles and the writes are dsh's; the service only maps them:
+
+| Method | What it answers |
+|---|---|
+| `catalog()` | dsh's process catalog, one `{id, name, description, sandbox, approval}` per advertised preset (Auto included while its integration is live) |
+| `presetOf(sessionId)` | the live session's own knob derivation, else the last `permission/preset` record in its durable log, else dsh's configured default |
+| `current(session)` / `set(session, name)` | pass-throughs to `permissionPresets` |
+| `defaultPreset` | dsh's configured default for new sessions |
+| `onChange(listener)` | `permission` settings commits plus live catalog changes; returns the disposer |
+
+A profile without dsh's preset row keeps the rule gate and only loses `ctx.permissions`.
 
 ### How the rules reach the decision
 
@@ -65,13 +81,14 @@ This section explains the two pieces of the decision; the observable behavior is
 - **The seam is dsh's.** The listener is an ordinary answerer on dsh's own waterfall, registered at the composition layer next to the preset's, and the browser half rides dsh's own `dsh.client` entry. Nothing here forks the approval pipeline; the request's dispatch, scoping and audit stay dsh's.
 - **The rule vocabulary is lucky's module's.** Layer order, resolution and content matching live in the permission module this row calls; the row only asks which way a rule points and acts on the answer.
 - **The dsh card keeps its own decision.** The extra button never answers for dsh: it writes the rule and then presses dsh's own allow button, so the grant stays the card's own `allowed-once` and the two never disagree.
-- **Stateless by construction.** No service, no cache, no state across requests — the rule layers are read from their store on each decision, so a hand-edited permissions file takes effect without a restart.
+- **The preset seam delegates.** `AgentPermissionsService` carries no preset vocabulary: ids, bundles and writes are dsh's. Its only own logic is the resolution order (live session → durable log → default) and the two change sources a panel subscribes to.
+- **Stateless by construction.** No cache, no state across requests — the rule layers are read from their store on each decision and the preset answers come from dsh's live service per call, so a hand-edited permissions file or a preset flip takes effect without a restart.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The prepended answerer, the tool-argument recovery from the session log, and the rule-write route (`POST /lucky/approval-remember`) |
+| [`src/index.ts`](src/index.ts) | The prepended answerer, the tool-argument recovery from the session log, the `ctx.permissions` preset seam, and the rule-write route (`POST /lucky/approval-remember`) |
 | [`client.js`](client.js) | The dsh-web-client half: finds dsh's approval card, appends the 「允许始终」 button in dsh's own classes, posts the request facts, presses dsh's allow button |
 
 ### One button per surface, one rule behind them
@@ -121,7 +138,7 @@ These limits describe what this row cannot do today and when it needs operationa
 - **The claim carries no reason** — a denial is the bare outcome, and this row logs nothing of its own; the only trace that a rule fired is dsh's own approval audit record in the session log.
 - **Only what is asked can be denied** — the row sees requests that reach the approval waterfall, so a call the preset never asks about is never gated here.
 - **No decision is memoized** — every request re-resolves the tool arguments and re-matches the rule layers, which is cheap but repeats the same work for repeated calls.
-- **The mode is out of scope** — this row does not read lucky's persisted permission mode and carries no preset vocabulary; switching what is allowed is dsh's.
+- **The preset seam is a pass-through** — `ctx.permissions` advertises and switches only what dsh's `permissionPresets` service carries. A session the process does not hold live resolves from its durable log, and `custom` is reported but never a switch target.
 - **The match semantics are indirect** — layer precedence and content matching belong to the permission module, so a rule file's behavior can change underneath this row without the row being touched.
 
 <a id="dev-note"></a>
@@ -130,6 +147,6 @@ These limits describe what this row cannot do today and when it needs operationa
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This note is working context and is explicitly non-authoritative — shipped behavior lives in the sections above and in the code. The `prepend` flag is the whole mechanism and must not be dropped: behind an answerer that claims the request, a deny rule becomes a prompt, which reads as "the rule file is ignored". The second red line is fail-closed on the argument path — an unreadable session log narrows matching to tool-level rules, and any change that turns that into a fall-through to `next()` would silently disable content rules. The third is that both directions read the same rule file and nothing else: the allow claim exists so a 「不再询问」 verdict holds on every surface, and the browser half must never answer for dsh (it writes the rule, then presses dsh's own button) or a rule could grant a call dsh's preset was about to refuse. The fourth is the route's trust boundary — it writes an allow rule for the tool name it is handed, on dsh's own web server, which is the same posture as the console's permission routes; adding a caller check there would be a new mechanism. The fifth is that the button belongs upstream: dsh's own slot catalog is the thing to change (it already ships `conversation.plan-review.actions`), and an approval actions slot would let this half register instead of reaching into dsh's markup.
+This note is working context and is explicitly non-authoritative — shipped behavior lives in the sections above and in the code. The `prepend` flag is the whole mechanism and must not be dropped: behind an answerer that claims the request, a deny rule becomes a prompt, which reads as "the rule file is ignored". The second red line is fail-closed on the argument path — an unreadable session log narrows matching to tool-level rules, and any change that turns that into a fall-through to `next()` would silently disable content rules. The third is that both directions read the same rule file and nothing else: the allow claim exists so a 「不再询问」 verdict holds on every surface, and the browser half must never answer for dsh (it writes the rule, then presses dsh's own button) or a rule could grant a call dsh's preset was about to refuse. The fourth is the route's trust boundary — it writes an allow rule for the tool name it is handed, on dsh's own web server, which is the same posture as the console's permission routes; adding a caller check there would be a new mechanism. The fifth is that the button belongs upstream: dsh's own slot catalog is the thing to change (it already ships `conversation.plan-review.actions`), and an approval actions slot would let this half register instead of reaching into dsh's markup. The sixth is that `ctx.permissions` must stay a delegation — an id, bundle or resolution rule invented here would be a second vocabulary next to dsh's, and the console's snapshot would stop matching the composer's.
 
 </details>

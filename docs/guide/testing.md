@@ -37,7 +37,7 @@ await ctx.plugin({ apply })
 
 ## 安装/回滚
 
-- 用绝对路径安装一个**故意缺少 `lucky-agent`** 的包，确认管理器报错且 dependencies/bundles 不变。
+- 用绝对路径安装一个**故意没有任何 lucky 面**（无 `lucky.client`、host 入口、`lucky.bundle.patch`）的包，确认管理器报错且 dependencies/bundles 不变。
 - 用缺少 `lucky.bundle.patch` 的 host 包安装，确认被拒绝。
 - 安装含构建脚本的包，确认“安装脚本需要许可”出现，允许后构建执行。
 

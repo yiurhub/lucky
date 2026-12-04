@@ -26,14 +26,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-skill": "catalog:",
-    "@lucky/agent": "workspace:*",
-    "@lucky/agent-runtime": "workspace:*",
-    "@lucky/dsh-core": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/registry": "workspace:*",
-    "@lucky/session": "workspace:*",
-    "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "yaml": "^2.9.1"
   },

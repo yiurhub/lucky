@@ -5,17 +5,13 @@
  *  Both the serve entry (`src/index.ts`) and the HTTP API (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
 import type { AgentContext } from '@lucky/agent-contract'
-import { SessionId } from '@deepseek-ai/dsh-session'
-import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
 import { initOnce } from './init.js'
-import { attachWorkspace } from '@lucky/dsh-core/loop.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
 import { initDefaultLive2DModel } from '@lucky/live2d'
 import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
 import { migrateLegacyMcpServers } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
-import { frameText } from '@lucky/agent/wire.js'
 import { createSession, forgetMissingSessions, isDeleted, listSessionIds } from '@lucky/session/sessions.js'
 import logger from '@lucky/util-core/logger.js'
 import {
@@ -32,192 +28,6 @@ import {
 import { errorMessage } from '@lucky/util-core/errors.js'
 
 const log = logger('scheduler')
-
-/** Per-turn extras the gateway bridge carries. `onDelta` receives the turn's
- *  streaming content deltas (platform progressive edit), an empty one marking
- *  the break between two assistant segments; `images` rides the dsh attachment
- *  admission as native image blocks. */
-interface BridgeTurnOptions {
-  onDelta?: (delta: string) => void
-  images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
-  /** Every other attachment the platform sent, committed verbatim to the dsh
-   *  attachment store so the turn reads them as file blocks. */
-  files?: Array<{ data: Uint8Array; name?: string }>
-}
-
-/** Drive one gateway turn (streaming consumption, same seam as the
- *  non-streaming chat branch) so a failed turn's error tips-frame surfaces as
- *  the reply instead of collapsing to an empty string. Permissions are dsh's
- *  own: the session runs under whatever preset dsh pinned at creation, and an
- *  approval that comes up is relayed to the chat the turn came from
- *  (parks.ts). `chat: false` keeps the session off lucky's window surface. */
-async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOptions): Promise<string> {
-  const { invoke } = await import('@lucky/dsh-core/loop.js')
-  const startedAt = Date.now()
-  try {
-    const prompt = await rewriteSessionMentions(sessionId, text)
-    // The settled assistant row BEFORE this turn. A command executes off-model
-    // and appends no assistant message, so without this snapshot the settled
-    // read below would push the PREVIOUS turn's answer as the command's reply.
-    const priorSettled = await settledReply(sessionId)
-    const gen = (await invoke(prompt, {
-      sessionId,
-      streaming: true,
-      chat: false,
-      // The gateway chat is the answerer for this turn's parks; the pump must
-      // keep reading until the post-approval reply and the finish frame.
-      awaitParks: true,
-      images: opts.images,
-      files: opts.files,
-    })) as AsyncGenerator<{ type: string; data: unknown }>
-    let out = ''
-    let error = ''
-    let needsBreak = false
-    // A command stream has content + finish and no start frame; a model turn
-    // opens with start. Only a model turn may take the settled assistant row.
-    let openedTurn = false
-    for await (const f of gen) {
-      if (f.type === 'start') openedTurn = true
-      if (f.type === 'content') {
-        const delta = frameText(f.data)
-        if (delta) {
-          // Hermes `_stream_needs_break`: the separator is charged to the next
-          // real text only, so back-to-back tool steps never stack blank lines.
-          if (needsBreak && delta.trim()) {
-            out += '\n\n'
-            needsBreak = false
-          }
-          out += delta
-          opts.onDelta?.(delta)
-        }
-      } else if (f.type === 'tool_call') {
-        // Hermes turn_tool_round fires the delta callback with None before tool
-        // execution: text before the tool is one segment, text after it the next.
-        needsBreak = true
-        opts.onDelta?.('')
-      } else if (f.type === 'tips') {
-        const d = f.data as { content?: string; type?: string }
-        if (d.type === 'error' && !error) error = d.content ?? 'turn failed'
-      }
-    }
-    if (!out && error) {
-      log.warn({ err: error, sessionId }, 'gateway agent turn failed')
-      return error
-    }
-    // Hermes delivers the agent's settled final_response, not the stream it
-    // previewed. The durable assistant message is that answer; the frames are
-    // only the live preview (and can be partial when a turn parks or the delta
-    // tap misses a step). Only a model turn may use it: a command turn's reply
-    // is the command's own text and its log still ends with the PREVIOUS
-    // assistant row.
-    let settled = ''
-    if (openedTurn) {
-      settled = await settledReply(sessionId)
-      if (settled.trim() && settled !== priorSettled) out = settled
-    }
-    if (!out) {
-      log.warn({ sessionId }, 'gateway agent turn produced no visible reply')
-      return '⚠️ 本轮没有生成可推送的回复，请重试或换个说法。'
-    }
-    // Hermes' "response ready" line: the reply exists before delivery, so a
-    // silent chat can be traced to send vs. generation.
-    log.info({ sessionId, chars: out.length, settled: settled.length, ms: Date.now() - startedAt }, 'gateway turn reply ready')
-    return out
-  } catch (e: unknown) {
-    log.warn({ err: errorMessage(e), sessionId }, 'gateway agent turn failed')
-    throw e
-  }
-}
-
-/** The last settled assistant prose of a session — the fallback a chat gets
- *  when the live stream produced no content frame. Surface events first (the
- *  post-replacement view), append-origin transcript second. */
-async function settledReply(sessionId: string): Promise<string> {
-  const { dshSurfaceMessages, dshTranscriptMessages } = await import('@lucky/dsh-core/read.js')
-  for (const read of [dshSurfaceMessages, dshTranscriptMessages]) {
-    try {
-      const rows = await read(sessionId)
-      if (rows === null) continue
-      for (let i = rows.length - 1; i >= 0; i--) {
-        const row = rows[i]
-        if (row.role === 'assistant' && row.content.trim()) return row.content
-      }
-    } catch {
-      /* host down — the other reader still decides */
-    }
-  }
-  return ''
-}
-
-/** Create the session a gateway conversation runs in — the dsh-native way.
- *  dsh's session controller is the seam its own client calls for a new
- *  conversation: it mints the id and establishes the session, and the id it
- *  returns is what the instance binds. Nothing lucky-side derives or reuses an
- *  id, so a deleted conversation can never come back as a suffixed successor. */
-async function createGwSession(): Promise<string> {
-  const { getAgentContext } = await import('@lucky/agent-runtime')
-  const ctx = await getAgentContext()
-  const controller = ctx.sessionController
-  const cwd = getDefaultCwd()
-  const { sessionId } = await controller.create({ cwd: cwd ?? process.cwd() })
-  // The controller's cwd route records the header only; membership is what
-  // dsh's own workspaceId route adds.
-  await attachWorkspace(ctx, sessionId, cwd)
-  return sessionId
-}
-
-/** dsh session-reference face — discovery rides the official resolver; the
- *  canonical mention comes from the official formatter, and the host's
- *  session-reference pre-step consumes mentions out of the prompt. */
-interface SessionReferenceResolverFace {
-  listCandidates(
-    agent: unknown,
-    query?: string,
-    limit?: number,
-    signal?: AbortSignal
-  ): Promise<Array<{ sessionId: string; label: string }>>
-}
-
-const BARE_MENTION = /(^|\s)@([^\s@[]+)/g
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** Deterministic bare-`@label` rewrite for gateway prompts: only a resolver
- *  discovery returning exactly one candidate matching the label (title or
- *  session id) becomes the canonical `@[label](dsh-session:…)` mention the
- *  pre-step consumes; ambiguous, unmatched, or unavailable cases leave the
- *  text untouched. A not-yet-established gateway session (first message)
- *  has no agent to rank by and passes through the same way. */
-async function rewriteSessionMentions(sid: string, text: string): Promise<string> {
-  if (!text.includes('@')) return text
-  try {
-    const { getAgentContext } = await import('@lucky/agent-runtime')
-    const ctx = (await getAgentContext()) as {
-      sessionReferenceResolver?: SessionReferenceResolverFace
-      agents?: { get(id: unknown): unknown }
-    }
-    const resolver = ctx.sessionReferenceResolver
-    const agent = ctx.agents?.get(SessionId(sid))
-    if (!resolver || !agent) return text
-    const labels = new Set([...text.matchAll(BARE_MENTION)].map(m => m[2]))
-    let out = text
-    for (const label of labels) {
-      const candidates = await resolver.listCandidates(agent, label).catch(() => [])
-      const exact = candidates.filter(c => c.label === label || c.sessionId === label)
-      if (exact.length !== 1) continue
-      const mention = formatSessionReferenceMention({
-        sessionId: exact[0].sessionId as SessionId,
-        label: exact[0].label,
-      })
-      out = out.replace(new RegExp(`(^|\\s)@${escapeRegExp(label)}(?=$|\\s)`, 'g'), `$1${mention}`)
-    }
-    return out
-  } catch {
-    return text
-  }
-}
 
 /** Everything that must exist on a freshly booted dsh tree: the default
  *  "main" session, the provider store, the retired effort domain, the inbound
@@ -253,7 +63,9 @@ function applyLaunchPermissionMode(ctx: AgentContext): void {
   ctx.on('session/created', (session: unknown) => { apply(session) })
 }
 
-async function bootDshRuntime(): Promise<void> {
+/** Lucky's post-boot wiring, handed to whichever agent adapter is configured;
+ *  it reads only the contract tree. */
+async function bootAgentRuntime(): Promise<void> {
   const { getAgentContext } = await import('@lucky/agent-runtime')
   const bridgeCtx = await getAgentContext()
   // Ensure the default "main" session exists in the dsh store so the
@@ -284,10 +96,8 @@ async function bootDshRuntime(): Promise<void> {
   // into the sessions' request/header bindings, then drop its unit.
   const { migrateEffortDomain } = await import('@lucky/session/effort-migration.js')
   await migrateEffortDomain()
-  // Inbound gateway bridge — @lucky/dsh-gateway resolves
-  // `luckyAgentBridge` per platform message and drives the SAME turn
-  // seam the chat route uses (dsh/loop invoke). Permissions are dsh's:
-  // the session keeps the preset dsh pinned at creation.
+  // The inbound gateway bridge is the gateway plugin's own dsh-side service
+  // (`provideGatewayBridge` in @lucky/dsh-core); this hook no longer carries it.
   // A disposal is the only removal dsh announces: drop that session's own
   // notes with it, or they outlive the session they belong to. Config
   // bindings are NOT dropped here — a disposed session is not always a
@@ -296,20 +106,6 @@ async function bootDshRuntime(): Promise<void> {
   // whatever a removal from another surface left behind.
   bridgeCtx.on('session/disposed', (session: { header: { id: unknown } }) => {
     void forgetSessionNotes(String(session.header.id))
-  })
-  bridgeCtx.provide('luckyAgentBridge', {
-    createSession: (): Promise<string> => createGwSession(),
-    turn: async (
-      sessionId: string,
-      text: string,
-      opts: BridgeTurnOptions = {},
-    ): Promise<{ sessionId: string; reply: string }> => {
-      // The instance's session while it still exists — a bound
-      // conversation deleted mid-flight gets a fresh one instead of
-      // answering from a session no surface lists.
-      const sid = (await isDeleted(sessionId)) ? await createGwSession() : sessionId
-      return { sessionId: sid, reply: await gatewayTurn(sid, text, opts) }
-    },
   })
   // Warm the session list off the request path: the first fold of a cold log
   // set is the slow part, and every window's startup no longer waits for it
@@ -345,10 +141,11 @@ async function bootDshRuntime(): Promise<void> {
   // legacy file fails nothing. The manager's status relay lives in the dsh
   // adapter plugin, one listener per host tree.
   await migrateLegacyMcpServers()
-  // Warm the dsh-native skill catalog in the background: its first registry
+  // Warm the engine's skill catalog in the background: its first registry
   // walk costs seconds, and the Skills panel would otherwise pay for it on
-  // the first open.
-  void import('@lucky/skill').then(m => m.registrySkills()).catch(() => undefined)
+  // the first open. The catalog is the agent integration's (skillStore); a
+  // tree without one skips the warm-up.
+  void getAgentContext().then(ctx => ctx.skillStore?.list()).catch(() => undefined)
   // The launch's own permission mode, if it named one.
   applyLaunchPermissionMode(bridgeCtx)
 }
@@ -390,20 +187,21 @@ export async function setup(): Promise<void> {
     ['knowledge', () => initKnowledge()],
     ['skills', () => initDefaultSkills()],
     [
-      'dsh',
+      'agent',
       async () => {
-        // dsh host boots in-process on dsh web's own default port. It is the ONLY
-        // runtime form — no host, no tools, no providers, no turns — so a
-        // boot failure fails the whole boot loud (markBootFailed + exit),
-        // never a degraded partial runtime. Nothing exits on a LATER death:
-        // the host supervisor (host.ts) watches the port and reboots the tree,
+        // The configured agent runtime boots in-process through its adapter
+        // (dsh is the default, another engine is a package the config names).
+        // It is the ONLY runtime form — no host, no tools, no providers, no
+        // turns — so a boot failure fails the whole boot loud (markBootFailed
+        // + exit), never a degraded partial runtime. Nothing exits on a LATER
+        // death: the host supervisor watches the port and reboots the tree,
         // re-running everything below.
         try {
           const { startAgentRuntime } = await import('@lucky/agent-runtime')
-          await startAgentRuntime({ bootHook: bootDshRuntime })
+          await startAgentRuntime({ bootHook: bootAgentRuntime })
         } catch (e) {
-          markBootFailed(`dsh host boot failed: ${errorMessage(e)}`)
-          log.error({ err: errorMessage(e) }, 'dsh host boot failed — exiting (no degraded mode)')
+          markBootFailed(`agent runtime boot failed: ${errorMessage(e)}`)
+          log.error({ err: errorMessage(e) }, 'agent runtime boot failed — exiting (no degraded mode)')
           setTimeout(() => process.exit(1), 100) // let the log/state flush
           throw e
         }

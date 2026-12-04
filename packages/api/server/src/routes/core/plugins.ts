@@ -6,13 +6,16 @@ import { reloadLuckyPlugins } from '@lucky/plugin-host'
 import {
   approvePendingBuilds,
   BuildApprovalError,
+  inspectPlugin,
   installPlugin,
   InvalidInstallSpecError,
   listPendingBuilds,
   listPlugins,
   listVersions,
+  pluginRootPath,
   removePlugin,
   searchPlugins,
+  setPluginEnabled,
   updatePlugin,
 } from '@lucky/plugin-manager'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -41,7 +44,34 @@ async function changed(): Promise<void> {
 }
 
 app.get('/api/v1/plugins', async (c) => {
-  return c.json({ plugins: await listPlugins() })
+  return c.json({ plugins: await listPlugins(), root: pluginRootPath() })
+})
+
+/** One spec's facts before install — the search dialog inspects a hit (or a
+ *  typed path/git/tarball) before it offers the install button. */
+app.get('/api/v1/plugins/inspect', async (c) => {
+  try {
+    return c.json({ inspection: await inspectPlugin(c.req.query('spec') ?? '') })
+  } catch (error) {
+    const { status, message } = failure(error, 'plugin inspect failed')
+    return c.json({ error: message }, status)
+  }
+})
+
+/** Select or deselect one installed bundle, then rebuild the host tree. */
+app.post('/api/v1/plugins/select', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { id?: unknown; enabled?: unknown } | null
+  const id = typeof body?.id === 'string' ? body.id : ''
+  const enabled = body?.enabled === true
+  if (id === '') return c.json({ error: 'id required' }, 400)
+  try {
+    const selected = await setPluginEnabled(id, enabled)
+    await changed()
+    return c.json({ enabled: selected })
+  } catch (error) {
+    const { status, message } = failure(error, 'plugin select failed')
+    return c.json({ error: message }, status)
+  }
 })
 
 app.get('/api/v1/plugins/builds', async (c) => {
@@ -69,9 +99,10 @@ app.get('/api/v1/plugins/search', async (c) => {
 })
 
 app.post('/api/v1/plugins/install', async (c) => {
-  const body = (await c.req.json().catch(() => null)) as { spec?: unknown } | null
+  const body = (await c.req.json().catch(() => null)) as { spec?: unknown; requestId?: unknown } | null
   try {
-    const result = await installPlugin(typeof body?.spec === 'string' ? body.spec : '')
+    const requestId = typeof body?.requestId === 'string' && body.requestId !== '' ? body.requestId : undefined
+    const result = await installPlugin(typeof body?.spec === 'string' ? body.spec : '', requestId)
     await changed()
     return c.json(result)
   } catch (error) {

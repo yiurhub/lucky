@@ -3,8 +3,8 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  background: var(--dsw-alias-bg-skeleton);
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-bg-skeleton);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
 }
 .config-switch-item {
@@ -12,23 +12,23 @@
   align-items: center;
   padding: 3px 12px;
   border-radius: 999px;
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 11px;
   font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   cursor: pointer;
   user-select: none;
   transition:
-    background var(--ds-transition-duration) var(--ds-ease-in-out),
-    color var(--ds-transition-duration) var(--ds-ease-in-out),
-    box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.config-switch-item:hover { color: var(--dsw-alias-label-primary); }
+.config-switch-item:hover { color: var(--lucky-alias-label-primary); }
 .config-switch-item.is-on {
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-button-elevated-fill);
+  color: var(--lucky-alias-state-business-primary);
   font-weight: 600;
-  box-shadow: var(--dsw-shadow-lv1);
+  box-shadow: var(--lucky-shadow-lv1);
 }
 .backend-config {
   display: flex;
@@ -40,8 +40,8 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 32%, transparent);
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--lucky-static-neutral-00) 32%, transparent);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-sm);
   align-self: flex-start;
 }
@@ -49,24 +49,24 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 6px var(--dsw-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-primary);
+  box-shadow: 0 0 6px var(--lucky-alias-state-business-primary);
 }
 .backend-file-path-text {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   letter-spacing: 0.2px;
 }
 .backend-file-path-tag {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 9px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   font-weight: 700;
   padding: 2px 6px;
-  background: var(--dsw-alias-state-business-tertiary);
+  background: var(--lucky-alias-state-business-tertiary);
   border-radius: var(--r-sm);
 }
 /* dsh settings-row anatomy (its settings plugins' own rows): flat section
@@ -87,29 +87,29 @@
   align-items: center;
   gap: 8px;
   padding: 16px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--lucky-alias-border-l2);
 }
 .config-summary-row:last-child { border-bottom: none; }
 .config-summary-label {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 13px;
   line-height: 22px;
   font-weight: 400;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   white-space: nowrap;
 }
 .config-summary-val {
   margin: 0 0 0 auto;
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 14px;
   line-height: 22px;
   font-weight: 400;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   text-align: right;
   min-width: 0;
 }
 .config-summary-val.is-mono {
-  font-family: var(--ds-font-family-code);
+  font-family: var(--lucky-font-family-code);
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
@@ -132,20 +132,20 @@
   padding: 0 8px;
   border: none;
   border-radius: 12px;
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-2);
+  color: var(--lucky-alias-label-secondary);
+  background: var(--lucky-alias-bg-layer-2);
 }
-.summary-pill-key { color: var(--dsw-alias-label-secondary); }
-.summary-pill-arrow { color: var(--dsw-alias-label-tertiary); }
+.summary-pill-key { color: var(--lucky-alias-label-secondary); }
+.summary-pill-arrow { color: var(--lucky-alias-label-tertiary); }
 .summary-pill-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
 }
 .backend-source-head {
   display: flex;
@@ -155,17 +155,17 @@
   padding: 0 2px 6px;
 }
 .backend-source-eyebrow {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 10px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   font-weight: 700;
 }
 .backend-source-hint {
-  font-family: var(--dsw-font-family);
+  font-family: var(--lucky-font-family);
   font-size: 10px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .backend-source-body { /* ConfigViewer provides its own chrome */ }
 .backend-file-copy {
@@ -178,15 +178,15 @@
   border: none;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   cursor: pointer;
   transition:
-    background var(--ds-transition-duration) var(--ds-ease-in-out),
-    color var(--ds-transition-duration) var(--ds-ease-in-out);
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .backend-file-copy:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--lucky-alias-interactive-bg-hover);
+  color: var(--lucky-alias-label-primary);
 }
 .config-error-hint {
   display: flex;
@@ -207,10 +207,10 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-2);
-  font-family: var(--ds-font-family-code);
+  background: var(--lucky-alias-bg-layer-2);
+  font-family: var(--lucky-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -228,8 +228,8 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-2);
-  font-family: var(--dsw-font-family);
+  background: var(--lucky-alias-bg-layer-2);
+  font-family: var(--lucky-font-family);
   font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
 }

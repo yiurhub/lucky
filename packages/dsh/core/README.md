@@ -25,7 +25,7 @@ Use this package to host dsh inside the lucky backend process. `startDshHost()` 
 <a id="use-this-package"></a>
 ## Use this package
 
-The host is booted once, from `@lucky/bootstrap`'s `dsh` phase, and every other consumer reads it afterwards.
+The host is booted once, from `@lucky/bootstrap`'s `agent` phase, and every other consumer reads it afterwards.
 
 ### When to choose it
 
@@ -35,6 +35,7 @@ Use it when you need the live dsh context, a turn, or a seam over dsh's own serv
 
 - **Host lifecycle.** `startDshHost()` (idempotent — repeated calls share one promise), `stopDshHost()`, `restartDshHost()`, `getDshContext()`, `isDshHostReady()`, `getDshHostState()`, and `setDshBootHook(fn)` for the post-boot installs a reboot must re-run.
 - **Turns.** `invoke(prompt, opts)` returns the assistant text or an `AsyncGenerator<IResponseMessage>` of wire frames. `opts` carries `sessionId`, `streaming`, `unattended`, `chat`, `awaitParks`, `signal`, `system`, `images` / `files`, `cwd`, and the `resume` / `continue` verdict pair for a parked turn. `ensureDshAgent()`, `disposeDshTwin()` / `disposeDshTwinAwaited()`, `resolvePark()`, `isChatDrivenSession()`, `getDshSession()`, `attachWorkspace()` and `resetDshRuntimeState()` are the rest of the surface.
+- **Gateway bridge.** `provideGatewayBridge(ctx)` publishes the `luckyAgentBridge` the gateway plugin resolves per platform message: session create/bind through the engine, a turn through `invoke`, activity through `ctx.sessionQuery`, and the settled reply via `dshSurfaceMessages()` / `dshTranscriptMessages()`. It is the dsh implementation of `GatewayHostPort`, installed by the agent boot hook.
 - **Session reads.** `loadDshSurface()`, `loadDshRawLog()`, `dshSessionLog()`, `dshSessionViews()`, `dshSurfaceMessages()`, `dshTranscriptMessages()`, `dshTrajectoryKinds()`, `dshFirstUserPrompt()`, `dshLogVersion()` and `invalidateDshReads()`.
 - **The filesystem seam.** `readFile()` / `writeFile()` / `getFileSize()` for the tool layer (read windows, token caps, binary rejection, CRLF-safe line edits, unified diffs), plus the raw seam primitives `seamResolve`, `seamStat`, `seamReadBytesAt`, `seamReadTextAt`, `seamWrite`, `seamEditGuard`, `seamWriteGuarded`, `hasFsSeam()` and the `SeamFsError` / `seamErrorCode()` taxonomy.
 - **Credentials.** `setStoredCredential()` and `describeStoredCredential()` over the host's credential store — config carries the reference name only.

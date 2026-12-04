@@ -1,18 +1,14 @@
-// Probe the configured backend's /health endpoint and feed the health store.
-// Called once at a window root. Re-probes on mount (honest from frame 0), on
-// `apiBaseUrl` change (debounced while typing), and on a self-scheduling poll
-// so the dot recovers when `lucky serve` starts AFTER the window opened — the
-// old one-shot probe stayed red forever in that case. Cadence adapts: fast
-// while not live (a freshly-started backend flips green within a beat), slow
-// once live (drop detection only).
+// Connection health from the server-event WebSocket — dsh's connection shape:
+// the socket's own state (connecting / connected / disconnected) is the
+// heartbeat, and the accept-time `gateway.ready` frame carries the backend's
+// readiness facts. No HTTP polling; a dropped connection flips the dot at once,
+// and the socket's own reconnect loop brings it back.
 
 import { useEffect } from 'react'
 import { useHealth, useUI } from '@lucky/client-runtime/stores/index.js'
-import { probeHealth } from '@lucky/client-runtime/core/api-client.js'
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 
 const DEBOUNCE_MS = 300
-const POLL_LIVE_MS = 20_000
-const POLL_NOT_LIVE_MS = 4_000
 
 export function useHealthProbe(): void {
   const [, dispatchHealth] = useHealth()
@@ -20,45 +16,64 @@ export function useHealthProbe(): void {
   const apiBaseUrl = uiState.settings?.apiBaseUrl ?? ''
 
   useEffect(() => {
-    const base = apiBaseUrl
-    // Empty baseUrl → immediately mark offline, no fetch, no polling.
-    if (!base.trim()) {
+    const base = apiBaseUrl.trim()
+    // Empty baseUrl → immediately mark offline; no socket, no polling.
+    if (!base) {
       dispatchHealth({ type: 'resolved', state: 'offline', baseUrl: '', hostReady: false })
       return
     }
 
     let cancelled = false
-    /** Opaque read — the cleanup closure flips the flag outside this flow. */
-    const isCancelled = (): boolean => cancelled
-    let timer: number | undefined
+    let off: (() => void) | undefined
+    // A transient reconnect must not bounce the dot back through `probing`:
+    // the window's readiness edge listens to the state, and a live→probing→live
+    // cycle would tear down an in-flight persona load. Only the first attempt
+    // shows probing; later reconnects keep the last resolved state until the
+    // socket answers or actually drops.
+    let resolvedOnce = false
+    dispatchHealth({ type: 'probing', baseUrl: base })
 
-    const run = async (): Promise<void> => {
-      if (isCancelled()) return
-      dispatchHealth({ type: 'probing', baseUrl: base })
-      const res = await probeHealth(base)
-      if (isCancelled()) return
-      dispatchHealth({ type: 'resolved', state: res.state, baseUrl: base, hostReady: res.hostReady })
-      // Chase a down/degraded backend fast; ease off once live.
-      timer = window.setTimeout(() => { void run() }, res.state === 'live' ? POLL_LIVE_MS : POLL_NOT_LIVE_MS)
-    }
-
-    // Debounce the first probe so mid-typing baseUrl edits don't fire per keystroke.
-    timer = window.setTimeout(() => { void run() }, DEBOUNCE_MS)
-
-    // Network came back — re-probe at once instead of waiting out the timer.
-    const onOnline = (): void => {
-      if (isCancelled()) return
-      if (timer !== undefined) window.clearTimeout(timer)
-      timer = window.setTimeout(() => { void run() }, 0)
-    }
-    window.addEventListener('online', onOnline)
+    // Debounce the first connect so mid-typing baseUrl edits don't churn sockets.
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      off = connectEvents(
+        (event, payload) => {
+          if (cancelled || event !== 'gateway.ready') return
+          // A backend that predates the facts frame answers with the accept
+          // handshake only; its accept already means the port and API answer,
+          // so it reads live/ready instead of pinning the dot at degraded.
+          const facts = (payload ?? {}) as { agent?: unknown; host?: unknown }
+          resolvedOnce = true
+          dispatchHealth({
+            type: 'resolved',
+            state: facts.agent === 'not_initialized' ? 'degraded' : 'live',
+            baseUrl: base,
+            hostReady: facts.host !== 'pending' && facts.host !== 'failed',
+          })
+        },
+        // The socket reconnects on its own; a dropped carrier is the state
+        // change below, not a separate error surface.
+        () => undefined,
+        undefined,
+        {
+          sessionFilter: false,
+          onState: (state) => {
+            if (cancelled) return
+            if (state === 'disconnected') {
+              resolvedOnce = false
+              dispatchHealth({ type: 'resolved', state: 'offline', baseUrl: base, hostReady: false })
+            } else if (state === 'connecting' && !resolvedOnce) {
+              dispatchHealth({ type: 'probing', baseUrl: base })
+            }
+          },
+        },
+      )
+    }, DEBOUNCE_MS)
 
     return () => {
       cancelled = true
-      if (timer !== undefined) window.clearTimeout(timer)
-      window.removeEventListener('online', onOnline)
+      window.clearTimeout(timer)
+      off?.()
     }
-    // dispatchHealth is stable (reducer dispatch); apiBaseUrl is the only
-    // meaningful dep — a change tears down this loop and starts a fresh one.
   }, [apiBaseUrl])
 }

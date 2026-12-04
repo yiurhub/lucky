@@ -63,32 +63,16 @@ async function backendIsUp(baseUrl: string): Promise<boolean> {
   }
 }
 
-/** True once the backend answers `ok` AND reports its agent ready. `/health`
- *  replies as soon as the port binds, which `serve` does before the boot
- *  phases settle — so liveness alone opens the windows onto a backend whose
- *  session fold does not exist yet, and the panels that mount with them read
- *  404s, 503s and refused connections. The renderer's own health dot draws the
- *  same line: `agent: 'ready'` is what it calls live. Only the polled shapes
- *  need this: a spawned backend reports readiness over IPC. */
-async function backendIsReady(baseUrl: string): Promise<boolean> {
-  try {
-    const res = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
-    if (!res.ok) return false
-    return ((await res.json()) as { agent?: unknown }).agent === 'ready'
-  } catch {
-    return false
-  }
-}
-
-/** Poll until a backend we did not spawn is ready. Bounded: one that never
- *  gets there delays the first window rather than hanging the boot. */
+/** Poll until a backend we did not spawn answers at all. Readiness of the
+ *  agent is the renderer's connection dot, not the window's gate: the app is
+ *  the served document, and the boot phases settle behind it (dsh's shape). */
 async function pollBackendReady(baseUrl: string): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS
   while (Date.now() < deadline) {
-    if (await backendIsReady(baseUrl)) return
+    if (await backendIsUp(baseUrl)) return
     await new Promise(resolve => setTimeout(resolve, READY_POLL_INTERVAL_MS))
   }
-  log.warn(`backend not ready after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
+  log.warn(`backend not answering after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
 }
 
 /** The backend entry by install shape: the staged runtime tree when packaged,
@@ -104,6 +88,13 @@ function backendEntry(): { entry: string; cwd: string; nodeFlags: string[] } | u
     return existsSync(entry) ? { entry, cwd: dir, nodeFlags: [] } : undefined
   }
   const dir = join(app.getAppPath(), '..', 'server')
+  // A built server starts in a fraction of tsx's compile time. `lucky desktop`
+  // launches beside a tree the user already built; the source path stays for a
+  // no-build loop via LUCKY_SERVER_SRC=1 (or a tree without dist/).
+  const dist = join(dir, 'dist', 'index.js')
+  if (process.env.LUCKY_SERVER_SRC !== '1' && existsSync(dist)) {
+    return { entry: dist, cwd: dir, nodeFlags: [] }
+  }
   const entry = join(dir, 'src', 'index.ts')
   return existsSync(entry) ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx'] } : undefined
 }

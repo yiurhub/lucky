@@ -10,7 +10,7 @@ import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/
 
 const m = makeScoped(css)
 
-type ToolSource = 'builtin' | 'skill' | 'mcp' | 'live2d'
+type ToolSource = 'builtin' | 'skill' | 'agent' | 'mcp' | 'live2d'
 interface ToolEntry {
   name: string
   description: string
@@ -42,12 +42,14 @@ function toolIconName(name: string, source: ToolSource): IconName {
 }
 
 // Render + toggle order. `skill` is included for completeness (the backend
-// could in principle tag a tool skill-sourced) even though today it emits
-// only builtin | mcp.
+// could in principle tag a tool skill-sourced). `agent` is the connected
+// engine's native registry — the same read-only rows the skills page lists
+// beside lucky's own store.
 const GROUP_ORDER: readonly { key: ToolSource; label: string; note?: string }[] = [
   { key: 'builtin', label: 'BUILTIN' },
   { key: 'skill', label: 'SKILL' },
   { key: 'live2d', label: 'LIVE2D' },
+  { key: 'agent', label: 'AGENT', note: '接入 agent 的原生工具 · 只读' },
   { key: 'mcp', label: 'MCP', note: 'MCP 工具随 server 生灭 · 在「MCP Servers」tab 管理' },
 ]
 

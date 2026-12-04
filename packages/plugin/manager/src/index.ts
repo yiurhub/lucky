@@ -13,13 +13,15 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import type { ClientPluginWindowSpec } from '@lucky/contracts/client-plugins.js'
+import { bus } from '@lucky/events'
 import { getLuckyDir } from '@lucky/home-paths'
+import { errorMessage } from '@lucky/util-core/errors.js'
 import {
   approveBuilds,
   listPendingBuilds as readPendingBuilds,
   recordPendingBuilds,
 } from './build-approval.js'
-import { parseInstallSpec } from './install-spec.js'
+import { parseInstallSpec, type ParsedInstallSpec } from './install-spec.js'
 
 export { BuildApprovalError, blockedBuildNames } from './build-approval.js'
 export { InvalidInstallSpecError, parseInstallSpec } from './install-spec.js'
@@ -44,6 +46,14 @@ export interface InstalledPlugin {
   /** Absolute paths of the bundle patch files, when the package is a bundle. */
   bundlePatches?: string[]
   windows?: ClientPluginWindowSpec[]
+  /** A bundle is selected in the profile's `lucky.profile.bundles`; a package
+   *  without a bundle patch has nothing to select and reads as enabled. */
+  enabled: boolean
+}
+
+/** The lucky profile root every install writes. */
+export function pluginRootPath(): string {
+  return pluginRoot()
 }
 
 /** One registry search hit. */
@@ -182,16 +192,6 @@ async function setBundles(bundles: string[]): Promise<void> {
   await writeRoot(manifest)
 }
 
-function keywordsOf(pkg: PackageJson): string[] {
-  if (Array.isArray(pkg.keywords)) return pkg.keywords.filter((word): word is string => typeof word === 'string')
-  if (typeof pkg.keywords === 'string') return pkg.keywords.split(/\s+/)
-  return []
-}
-
-function isTagged(pkg: PackageJson): boolean {
-  return keywordsOf(pkg).includes(PLUGIN_TAG)
-}
-
 function clientEntry(pkg: PackageJson): string | null {
   if (pkg.lucky?.client?.platform !== 'web') return null
   const client = pkg.exports?.['./client']
@@ -245,7 +245,7 @@ async function adoptLocalDirs(root: string, manifest: RootManifest): Promise<boo
     if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name.startsWith('.')) continue
     if (Object.hasOwn(manifest.dependencies ?? {}, entry.name)) continue
     const pkg = await readJson<PackageJson>(join(root, entry.name, 'package.json'))
-    if (pkg === null || !isTagged(pkg)
+    if (pkg === null
       || (clientEntry(pkg) === null && nodeEntry(pkg) === null && bundlePatches(pkg, join(root, entry.name)).length === 0)) continue
     manifest.dependencies ??= {}
     manifest.dependencies[typeof pkg.name === 'string' ? pkg.name : entry.name] = `file:./${entry.name}`
@@ -264,7 +264,7 @@ export async function listPlugins(): Promise<InstalledPlugin[]> {
     const dir = packageDir(root, name, spec)
     if (dir === null) continue
     const pkg = await readJson<PackageJson>(join(dir, 'package.json'))
-    if (pkg === null || !isTagged(pkg)) continue
+    if (pkg === null) continue
     const client = clientEntry(pkg)
     const host = nodeEntry(pkg)
     const file = client === null ? null : resolve(dir, client)
@@ -274,6 +274,7 @@ export async function listPlugins(): Promise<InstalledPlugin[]> {
     const patches = bundlePatches(pkg, dir)
     if (!validFile && !validHost && patches.length === 0) continue
     const windows = Array.isArray(pkg.lucky?.windows) ? pkg.lucky.windows.filter(isWindowSpec) : []
+    const bundles = new Set(manifest.lucky?.profile?.bundles ?? [])
     rows.push({
       id: name,
       version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
@@ -284,9 +285,108 @@ export async function listPlugins(): Promise<InstalledPlugin[]> {
       ...(validHost ? { hostEntry } : {}),
       ...(patches.length > 0 ? { bundlePatches: patches } : {}),
       ...(windows.length > 0 ? { windows } : {}),
+      enabled: patches.length === 0 || bundles.has(name),
     })
   }
   return rows.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/** One spec's facts before install — dsh's `inspect` shape, so the dialog can
+ *  show what a package is and refuse a non-plugin before pnpm writes. */
+export interface PluginInspection {
+  spec: string
+  name?: string
+  version?: string
+  description?: string
+  /** The faces the package declares (`lucky.client`, a Node entry, a bundle patch). */
+  client: boolean
+  host: boolean
+  bundle: boolean
+  installed: boolean
+  problem?: 'invalid-spec' | 'already-installed' | 'not-found' | 'not-a-plugin' | 'network' | 'unknown'
+  error?: string
+}
+
+function faceFacts(pkg: PackageJson): { client: boolean; host: boolean; bundle: boolean } {
+  return {
+    client: clientEntry(pkg) !== null,
+    host: nodeEntry(pkg) !== null,
+    bundle: pkg.lucky?.bundle?.patch !== undefined,
+  }
+}
+
+/** Inspect one install spec without installing it. A registry name is read
+ *  through `pnpm view` in the profile, so the same proxy/auth apply as the
+ *  install; a local path reads its own manifest; git/tarball resolve only
+ *  their form before the fetch. */
+export async function inspectPlugin(raw: string): Promise<PluginInspection> {
+  const base: PluginInspection = { spec: raw.trim(), client: false, host: false, bundle: false, installed: false }
+  let parsed: ParsedInstallSpec
+  try {
+    parsed = parseInstallSpec(raw)
+  } catch (e) {
+    return { ...base, problem: 'invalid-spec', error: errorMessage(e) }
+  }
+  const manifest = await ensureRoot().catch(() => null)
+  const deps = manifest?.dependencies ?? {}
+  if (parsed.kind === 'path') {
+    const pkg = await readJson<PackageJson>(join(parsed.path, 'package.json'))
+    if (pkg === null) return { ...base, problem: 'not-found', error: `no package.json at ${parsed.path}` }
+    const facts = faceFacts(pkg)
+    const name = typeof pkg.name === 'string' ? pkg.name : undefined
+    return {
+      spec: parsed.spec,
+      ...(name === undefined ? {} : { name }),
+      ...(typeof pkg.version === 'string' ? { version: pkg.version } : {}),
+      ...(typeof pkg.description === 'string' && pkg.description !== '' ? { description: pkg.description } : {}),
+      ...facts,
+      installed: name !== undefined && Object.hasOwn(deps, name),
+      ...(facts.client || facts.host || facts.bundle ? {} : { problem: 'not-a-plugin' }),
+    }
+  }
+  if (parsed.kind === 'registry') {
+    if (Object.hasOwn(deps, parsed.name)) {
+      return { ...base, name: parsed.name, installed: true, problem: 'already-installed' }
+    }
+    try {
+      const out = await runPnpmRaw(['view', parsed.name, '--json'])
+      const start = out.search(/[{[]/u)
+      const pkg = start === -1 ? null : (JSON.parse(out.slice(start)) as PackageJson)
+      if (pkg === null) return { ...base, name: parsed.name, problem: 'not-found' }
+      const facts = faceFacts(pkg)
+      return {
+        spec: parsed.spec,
+        name: parsed.name,
+        ...(typeof pkg.version === 'string' ? { version: pkg.version } : {}),
+        ...(typeof pkg.description === 'string' && pkg.description !== '' ? { description: pkg.description } : {}),
+        ...facts,
+        installed: false,
+        ...(facts.client || facts.host || facts.bundle ? {} : { problem: 'not-a-plugin' }),
+      }
+    } catch (e) {
+      const message = errorMessage(e)
+      const notFound = /E404|not found|ERR_PNPM_FETCH_404|404 Not Found/i.test(message)
+      return { ...base, name: parsed.name, problem: notFound ? 'not-found' : 'network', error: message }
+    }
+  }
+  // git/tarball: only the form is known before the fetch; the post-install
+  // check remains the authority on whether it is a plugin.
+  return { ...base, ...(parsed.kind === 'tarball' && parsed.host !== undefined ? { error: parsed.host } : {}) }
+}
+
+/** Select or deselect one installed bundle in `lucky.profile.bundles` without
+ *  touching its package — dsh's bundle selection, in lucky's own profile. A
+ *  package without a bundle patch has nothing to select. */
+export async function setPluginEnabled(id: string, enabled: boolean): Promise<boolean> {
+  const manifest = await ensureRoot()
+  const plugin = (await listPlugins()).find(row => row.id === id)
+  if (plugin === undefined) throw new Error(`not installed: ${id}`)
+  if (plugin.bundlePatches === undefined || plugin.bundlePatches.length === 0) return plugin.enabled
+  const bundles = new Set(manifest.lucky?.profile?.bundles ?? [])
+  if (enabled) bundles.add(id)
+  else bundles.delete(id)
+  await setBundles([...bundles])
+  return enabled
 }
 
 /** One command argument, quoted for the shell pnpm is reached through. */
@@ -294,14 +394,20 @@ function quoteArg(arg: string): string {
   return /^[A-Za-z0-9@./:=_~+-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '""')}"`
 }
 
-function runPnpmRaw(args: string[]): Promise<string> {
+function runPnpmRaw(args: string[], onLine?: (line: string) => void): Promise<string> {
   const root = pluginRoot()
   const line = ['pnpm', ...args].map(quoteArg).join(' ')
   return new Promise((settle, fail) => {
     const child = spawn(line, { cwd: root, shell: true, env: process.env, windowsHide: true })
     let output = ''
+    let carry = ''
     const append = (chunk: Buffer): void => {
-      output = (output + chunk.toString()).slice(-OUTPUT_LIMIT)
+      const text = chunk.toString()
+      output = (output + text).slice(-OUTPUT_LIMIT)
+      if (onLine === undefined) return
+      const parts = (carry + text).split('\n')
+      carry = parts.pop() ?? ''
+      for (const part of parts) if (part.trim() !== '') onLine(part.trimEnd())
     }
     child.stdout.on('data', append)
     child.stderr.on('data', append)
@@ -311,10 +417,12 @@ function runPnpmRaw(args: string[]): Promise<string> {
     }, INSTALL_TIMEOUT_MS)
     child.on('error', (error) => {
       clearTimeout(timer)
+      if (carry !== '' && onLine !== undefined) onLine(carry)
       fail(error)
     })
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (carry !== '' && onLine !== undefined) onLine(carry)
       if (code === 0) settle(output)
       else fail(new Error(`pnpm ${args[0] ?? ''} failed (${String(code)}):\n${output}`))
     })
@@ -335,10 +443,18 @@ export interface InstallResult {
   pendingBuilds: string[]
 }
 
-export async function installPlugin(raw: string): Promise<InstallResult> {
+export async function installPlugin(raw: string, requestId?: string): Promise<InstallResult> {
   const parsed = parseInstallSpec(raw)
+  const emitState = (state: string): void => {
+    if (requestId !== undefined) bus.emit('plugin-manager:install-state', { requestId, state })
+  }
+  const onLine = (line: string): void => {
+    if (requestId !== undefined) bus.emit('plugin-manager:install-log', { requestId, line })
+  }
   const before = new Set(Object.keys((await ensureRoot()).dependencies ?? {}))
-  const output = await runPnpm(['add', parsed.spec])
+  emitState('installing')
+  const output = await runPnpmRaw(['add', parsed.spec], onLine)
+  emitState('applying')
   const after = await ensureRoot()
   const added = Object.keys(after.dependencies ?? {}).filter(name => !before.has(name))
   const plugins = await listPlugins()
@@ -358,7 +474,7 @@ export async function installPlugin(raw: string): Promise<InstallResult> {
       return { output, plugin: match, pendingBuilds: await recordPendingBuilds(pluginRoot(), output) }
     }
     if (added.length > 0) await runPnpm(['remove', ...added]).catch(() => undefined)
-    throw new Error(`not a lucky-agent plugin (missing "${PLUGIN_TAG}" keyword, a client/host entry, or a bundle patch): ${raw}`)
+    throw new Error(`not a lucky plugin (missing a lucky.client, a host entry, or a lucky.bundle.patch): ${raw}`)
   }
   const hostWithoutBundle = rows.find(row => row.hostEntry !== undefined
     && (row.bundlePatches === undefined || row.bundlePatches.length === 0))

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/agent-contract` is the boundary between lucky and whichever agent engine it runs on. It declares — as structural types, with no engine imports — the service tree lucky's modules read (`sessions`, `sessionController`, `sessionProjections`, `agents`, `workspaceRegistry`, `llm`, `tools`, `commands`, `fs`, `mcp`, …), the tree events they subscribe to, and the provider lifecycle an adapter implements. dsh is the default adapter; another agent project is a package that implements the same contract.
+`@lucky/agent-contract` is the boundary between lucky and whichever agent engine it runs on. It declares — as structural types, with no engine imports — the service tree lucky's modules read (`sessions`, `sessionController`, `sessionProjections`, `agents`, `workspaceRegistry`, `llm`, `tools`, `commands`, `fs`, `mcp`, …), the tree events they subscribe to, and the provider lifecycle an adapter implements. The console-facing seams an adapter also publishes — `mcp`, `skillStore`, `toolCatalog`, `providers`, `permissions`, `gateway` — are optional members of the same tree: an engine without one simply hides that console surface. dsh is the default adapter; another agent project is a package that implements the same contract.
 
 ## Use this package
 

@@ -450,7 +450,7 @@ function ProviderCard({
           '--row-delay': rowDelay(delay),
           // Brand hue drives the resting pill dots — each provider keeps its
           // own color across cards (falls back to the accent when unset).
-          '--provider-hue': provider.iconColor || 'var(--dsw-alias-state-business-primary)',
+          '--provider-hue': provider.iconColor || 'var(--lucky-alias-state-business-primary)',
         } as React.CSSProperties
       }
       onClick={handleCardClick}

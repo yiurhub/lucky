@@ -26,11 +26,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/dsh-credentials": "catalog:",
-    "@deepseek-ai/dsh-settings": "catalog:",
     "@lucky/agent-contract": "workspace:*",
-    "@lucky/dsh-core": "workspace:*",
+    "@lucky/agent-runtime": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/registry": "workspace:*",
     "@lucky/settings": "workspace:*",

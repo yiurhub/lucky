@@ -364,6 +364,189 @@ export interface AgentMcpService {
   watch?(listener: (servers: AgentMcpServer[]) => void): () => void
 }
 
+/** One skill row as the engine integration reports it to lucky's console.
+ *  `managed` marks a skill written through this seam (installed by lucky);
+ *  engine-native rows are read-only. */
+export interface AgentSkillRow {
+  name: string
+  description: string
+  source: string
+  provider: string
+  origin?: string
+  path?: string
+  enabled: boolean
+  managed: boolean
+  installedAt?: number
+  invocation?: { modelInvocable: boolean; userInvocable: boolean }
+  /** List-time body for managed rows (the console renders it); native rows
+   *  leave it empty and load through {@link AgentSkillStoreService.get}. */
+  body?: string
+}
+
+/** One skill with the body the model would load. */
+export interface AgentSkillDefinition extends AgentSkillRow {
+  content: string
+}
+
+/** The engine integration's skill store — the catalog lucky's console lists
+ *  and the store the hub installs into. dsh implements it over its own skill
+ *  registry plus the filesystem root it mounts; another adapter implements it
+ *  over whatever skill store it owns. */
+export interface AgentSkillStoreService {
+  list(options?: { cwd?: string }): Promise<AgentSkillRow[]>
+  get(name: string, options?: { cwd?: string }): Promise<AgentSkillDefinition | undefined>
+  /** Write one already-downloaded bundle into the store. */
+  install(name: string, files: Array<{ path: string; contents: string }>, source?: string): Promise<void>
+  remove(name: string): Promise<void>
+  setEnabled(name: string, enabled: boolean): Promise<void>
+  /** Catalog changes as the engine reports them. Returns the disposer. */
+  watch?(listener: () => void): () => void
+}
+
+/** One lucky-owned tool as the integration reports it. Lucky injects these
+ *  into the agent's tool registry; the console only lists and toggles them. */
+export interface AgentToolRow {
+  name: string
+  description: string
+  source: string
+  enabled: boolean
+  toggleable: boolean
+}
+
+/** The console view of lucky's injected tool catalog. */
+export interface AgentToolCatalogService {
+  list(): Promise<AgentToolRow[]>
+  setEnabled(name: string, enabled: boolean): Promise<void>
+  sync?(): Promise<void>
+  watch?(listener: (rows: AgentToolRow[]) => void): () => void
+}
+
+/** One model row of an engine provider route. */
+export interface AgentProviderModel {
+  id: string
+  name: string
+  input: string[]
+  output?: string[]
+  contextWindow?: number
+  maxTokens?: number
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  url?: string
+  effort?: boolean
+}
+
+/** One provider route as the engine reports it. `readOnly` marks an
+ *  adapter-shipped route the console cannot write. */
+export interface AgentProviderRow {
+  id: string
+  displayName?: string
+  baseUrl: string
+  api: string
+  apiKey?: string
+  credentialRef?: string
+  models: AgentProviderModel[]
+  readOnly?: boolean
+}
+
+/** The engine's provider routes and their persisted profiles. dsh implements
+ *  it over its `llm-pi-ai` settings section, credential store and llm
+ *  registry; another adapter implements it over its own provider store. */
+export interface AgentProvidersService {
+  list(): Promise<AgentProviderRow[]>
+  add(row: AgentProviderRow): Promise<void>
+  update(id: string, row: AgentProviderRow): Promise<void>
+  remove(id: string): Promise<void>
+  setApiKey(id: string, value: string): Promise<void>
+  watch?(listener: (rows: AgentProviderRow[]) => void): () => void
+}
+
+/** One advertised permission preset. */
+export interface AgentPermissionPresetInfo {
+  id: string
+  name?: string
+  description?: string
+  sandbox: string
+  approval: string
+}
+
+/** The console's permission-preset seam. dsh implements it over its own
+ *  `permissionPresets` service; the rules themselves stay lucky-owned. */
+export interface AgentPermissionsService {
+  catalog(): { options: AgentPermissionPresetInfo[] }
+  /** The preset in force for a session id: live agent, durable log, default. */
+  presetOf(sessionId: string): Promise<string>
+  current(session: unknown): string
+  set(session: unknown, name: string): void
+  readonly defaultPreset: string
+  onChange?(listener: () => void): () => void
+}
+
+/** One messaging-gateway platform's live state. */
+export interface AgentGatewayPlatformStatus {
+  id: string
+  platform: string
+  state: 'connected' | 'error' | 'disabled'
+  error?: string
+}
+
+export interface AgentGatewaySendResult {
+  success: boolean
+  error?: string
+  messageId?: string
+}
+
+/** The chat and instance an in-flight gateway turn belongs to. */
+export interface AgentGatewayTurnTarget {
+  instanceId: string
+  source: { platform: string; chatId: string; userId?: string; guildId?: string }
+}
+
+export interface AgentGatewayVoiceTarget extends AgentGatewayTurnTarget {
+  chatId: string
+  userId?: string
+  guildId?: string
+  supportsVoiceChannel: boolean
+}
+
+/** The three voice modes the `/voice` command stores per chat. */
+export type AgentGatewayVoiceMode = 'off' | 'voice_only' | 'all'
+
+export interface AgentGatewayVoiceChannelInfo {
+  channelName: string
+  memberCount: number
+  members: Array<{ userId: string; displayName: string }>
+}
+
+/** The messaging gateway as the console drives it. The engine (platform
+ *  adapters, inbound dispatch, delivery) belongs to the agent integration;
+ *  lucky's route only reads and writes through this seam. */
+export interface AgentGatewayService {
+  status(): unknown
+  logs(): unknown
+  config(): Promise<unknown>
+  updateConfig(config: unknown): Promise<void>
+  reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }>
+  setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>
+  credentialRef(instanceId: string, slot: string): Promise<string | null>
+  credentialValue(instanceId: string, slot: string): Promise<string | null>
+  setCredential(instanceId: string, slot: string, value: string): Promise<void>
+  send(instanceId: string, content: string, chatId?: string): Promise<AgentGatewaySendResult>
+  resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>
+  handleWebhook(request: Request): Promise<Response>
+  handleFeishu(request: Request, instanceId?: string): Promise<Response>
+  turnTargetOf(sessionId: string): AgentGatewayTurnTarget | undefined
+  voiceTargetOf(sessionId: string): AgentGatewayVoiceTarget | undefined
+  voiceModeOf(instanceId: string, chatId: string): Promise<AgentGatewayVoiceMode | undefined>
+  setVoiceMode(instanceId: string, chatId: string, mode: AgentGatewayVoiceMode): Promise<{ ok: boolean; error?: string }>
+  voiceChannelJoin(
+    instanceId: string,
+    chatId: string,
+    userId?: string,
+    guildId?: string,
+  ): Promise<{ ok: boolean; text: string }>
+  voiceChannelLeave(instanceId: string, chatId: string, guildId?: string): Promise<{ ok: boolean; text: string }>
+  voiceChannelInfo(instanceId: string, guildId?: string): Promise<AgentGatewayVoiceChannelInfo | undefined>
+}
+
 export interface AgentStorageDomainFacility {
   open(spec: unknown): Promise<{
     table(name: string): Map<string, unknown>
@@ -447,6 +630,16 @@ export interface AgentContext {
   readonly settings?: AgentSettingsService
   /** The engine's MCP server layer; absent engines expose no MCP. */
   readonly mcp?: AgentMcpService
+  /** The engine integration's skill store; absent engines expose no skills. */
+  readonly skillStore?: AgentSkillStoreService
+  /** The console view of lucky's injected tool catalog. */
+  readonly toolCatalog?: AgentToolCatalogService
+  /** The engine's provider routes and their persisted profiles. */
+  readonly providers?: AgentProvidersService
+  /** The engine's permission presets; the rules stay lucky-owned. */
+  readonly permissions?: AgentPermissionsService
+  /** The messaging gateway owned by the agent integration. */
+  readonly gateway?: AgentGatewayService
   readonly jobs?: AgentJobsService
   readonly webServer?: AgentWebServerService
   readonly profileContext?: AgentProfileContext

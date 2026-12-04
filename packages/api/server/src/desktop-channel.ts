@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-schedule'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { DesktopHostEvent, DesktopHostRequest } from '@lucky/contracts/host.js'
-import { getBootState, onBootState } from '@lucky/bootstrap'
+import { onBootState } from '@lucky/bootstrap'
 import { getAgentContext } from '@lucky/agent-runtime'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
@@ -167,21 +167,29 @@ export function installDesktopChannel(hooks: { shutdown: (signal: string) => Pro
       }
     })().catch((error: unknown) => { log.warn({ err: errorMessage(error) }, 'quit-inspection answer failed') })
   })
-  // Readiness and the loud boot failure both ride the state machine the boot
-  // itself writes: the shell waits on `ready` instead of polling /health, and
-  // a `failed` boot — the dsh phase exits loud, no degraded mode — is reported
+  // The shell opens its windows as soon as the web head answers — dsh's shape:
+  // the app is the served document, and the renderer's connection dot reports
+  // the agent's readiness. Waiting for every background boot phase (skills,
+  // plugins, knowledge…) before showing a window made startup feel slow; those
+  // phases keep settling behind the UI exactly as they do for a browser tab.
+  readyUrl = hooks.url
+  readySent = false
+  // A failed boot — the dsh phase exits loud, no degraded mode — is reported
   // over IPC before the process ends, so the shell is not left with stderr
   // bytes alone.
-  let sent = getBootState().status === 'ready'
-  if (sent) void send({ type: 'ready', url: hooks.url })
   onBootState((state) => {
-    if (sent) return
-    if (state.status === 'ready') {
-      sent = true
-      void send({ type: 'ready', url: hooks.url })
-    } else if (state.status === 'failed') {
-      sent = true
-      void sendFatal(state.message ?? 'lucky boot failed')
-    }
+    if (state.status === 'failed') void sendFatal(state.message ?? 'lucky boot failed')
   })
+}
+
+/** The URL a `web`/`serve` listener answers on, once it is bound. */
+let readyUrl: string | null = null
+let readySent = false
+
+/** Report the listener bind to the shell. Called after the socket is listening:
+ *  announcing first is what turned a taken port into a tab per respawn. */
+export function sendDesktopReady(): void {
+  if (readySent || readyUrl === null) return
+  readySent = true
+  void send({ type: 'ready', url: readyUrl })
 }

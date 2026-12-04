@@ -7,12 +7,39 @@
 `GET /api/v1/plugins`
 
 ```json
-{ "plugins": [{ "id": "...", "version": "...", "spec": "...", "dir": "...", "file": "...", "hostEntry": "...", "bundlePatches": [] }] }
+{
+  "plugins": [{ "id": "...", "version": "...", "spec": "...", "dir": "...", "file": "...", "hostEntry": "...", "bundlePatches": [], "enabled": true }],
+  "root": "C:/Users/.../.lucky/profiles/default"
+}
 ```
+
+包按 lucky 声明面识别：`lucky.client.platform = "web"` 且导出 `./client`、Node host 入口（`exports["."]` 或 `main`）、或 `lucky.bundle.patch`——与 dsh 按 manifest 识别 bundle 相同，不依赖标签。`lucky-agent` 关键词只用于 npm 搜索。`enabled` 表示 bundle 是否在 `lucky.profile.bundles` 中选中（无 bundle patch 的包恒为 true）。
+
+## 检查
+
+`GET /api/v1/plugins/inspect?spec=...`
+
+安装前读取一个 spec 的事实（dsh 的 `inspect` 形态）：本地路径读自身 `package.json`；registry 名在 profile 里执行 `pnpm view`；git/tarball 只回答形式。
+
+```json
+{
+  "inspection": {
+    "spec": "pkg",
+    "name": "pkg",
+    "version": "1.0.0",
+    "description": "...",
+    "client": true, "host": false, "bundle": true,
+    "installed": false,
+    "problem": "invalid-spec | already-installed | not-found | not-a-plugin | network"
+  }
+}
+```
+
+`problem` 存在时前端不提供安装按钮。
 
 ## 安装
 
-`POST /api/v1/plugins/install` `{ "spec": "package-or-source" }`
+`POST /api/v1/plugins/install` `{ "spec": "package-or-source", "requestId": "..." }`
 
 支持的 spec：
 
@@ -21,7 +48,18 @@
 - tarball：`.tgz` / `.tar.gz`
 - git：`github:owner/repo`、`git+https://...`、`git@host:...`
 
+安装过程通过事件 socket 流式输出（`requestId` 关联）：
+
+- `plugin-manager.install-state`：`installing` → `applying`
+- `plugin-manager.install-log`：`{ requestId, line }`，逐行 pnpm 输出
+
 返回 `{ output, plugin, pendingBuilds }`。`pendingBuilds` 非空时，前端显示“允许构建”。
+
+## 选择 bundle
+
+`POST /api/v1/plugins/select` `{ "id": "...", "enabled": true }`
+
+只改 profile `package.json` 的 `lucky.profile.bundles`，不动包；随后重载 host 插件树。返回 `{ enabled }`。无 bundle patch 的包没有可选状态。
 
 ## 卸载 / 更新
 
@@ -65,7 +103,7 @@
 
 ## 失败语义
 
-- 400：非法 spec、构建许可过期、非插件包、host 入口缺少 bundle patch。
+- 400：非法 spec、构建许可过期、非插件包（没有 `lucky.client`、host 入口或 `lucky.bundle.patch`）、host 入口缺少 bundle patch。
 - 404：版本/托盘 id 不存在。
 - 500：pnpm 失败、校验失败、宿主 reload 失败。
 - 安装校验失败会回滚依赖和 bundle 列表。

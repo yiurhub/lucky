@@ -9,6 +9,7 @@ import { join, resolve } from 'path'
 import { homedir } from 'os'
 import { access } from 'fs/promises'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { AgentGatewayService } from '@lucky/agent-contract'
 // The ambient `ctx.sessionPersistence` typing rides this module's cordis merge.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- type-only, load-bearing for the cordis merge
 import type SessionPersistence from '@deepseek-ai/dsh-session-persistence'
@@ -623,7 +624,7 @@ type SessionDeleteCaller = 'api:sessions' | 'api:agent' | 'gateway:reset'
 
 /** Unbind every gateway instance pointed at this session — a binding that
  *  outlives its session would drive a log that no longer exists (the next
- *  inbound message would resurrect it). The document is the gateway plugin's,
+ *  inbound message would resurrect it). The document is the gateway engine's,
  *  so the clear rides its own service face — the same one the console route
  *  uses. Best-effort: the delete already happened. */
 async function clearGatewayBindings(sessionId: string): Promise<void> {
@@ -631,14 +632,10 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
     const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
     if (!isAgentRuntimeReady()) return
     const ctx = await getAgentContext()
-    const gw = ctx.get('luckyGateway') as
-      | {
-        config(): Promise<{ platforms?: Record<string, { sessionId?: string }> }>
-        setSessionBinding(instanceId: string, sessionId: string | null): Promise<unknown>
-      }
-      | undefined
+    const gw = ctx.get('gateway') as AgentGatewayService | undefined
     if (!gw) return
-    const platforms = (await gw.config()).platforms ?? {}
+    const cfg = (await gw.config()) as { platforms?: Record<string, { sessionId?: string }> }
+    const platforms = cfg.platforms ?? {}
     for (const [instanceId, p] of Object.entries(platforms)) {
       if (p.sessionId === sessionId) {
         await gw.setSessionBinding(instanceId, null)

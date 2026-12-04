@@ -43,7 +43,7 @@ export function DataRow({ label, value, trailing, hint, onClick, active, disable
 }
 
 /** Dim secondary text inside a label, e.g. "lucky · main" — the
- *  dim part sits in `var(--dsw-alias-label-tertiary)` so the primary text reads
+ *  dim part sits in `var(--lucky-alias-label-tertiary)` so the primary text reads
  *  first. Pass as part of a JSX label:
  *  `<DataRow label={<><strong>{name}</strong> <DataRow.Secondary>· {id}</DataRow.Secondary></>} />` */
 DataRow.Secondary = function DataRowSecondary({ children }: { children: ReactNode }): React.JSX.Element {

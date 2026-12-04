@@ -8,7 +8,7 @@
      All visual tokens (colour, typography, shadow) are OVERRIDDEN on
      `body` by dsh-theme.css, which imports @deepseek-ai/dsh-client-ui-theme
      and re-binds these --c-* / --ink-* / --letterpress-* variables to
-     --dsw-alias-* semantic aliases.
+     --lucky-alias-* semantic aliases.
 
      The definitions below are kept as fallback defaults for surfaces
      that don't inherit from body (e.g. detached shadow DOM), but the

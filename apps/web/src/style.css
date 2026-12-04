@@ -4,11 +4,11 @@
    DESIGN SYSTEM: all visual tokens (colours, typography, shadows, motion)
    come from the dsh design system via `./dsh-theme.css`, which imports
    @deepseek-ai/dsh-client-ui-theme and maps --c-* / --ink-* / --letterpress-*
-   legacy tokens to --dsw-alias-* semantic aliases on `body`.
+   legacy tokens to --lucky-alias-* semantic aliases on `body`.
 
    This file contains component rules and layout/sizing tokens.
    Visual token definitions live in dsh-theme.css — never add colour /
-   shadow / font-family literals here; always reference --dsw-alias-*
+   shadow / font-family literals here; always reference --lucky-alias-*
    tokens or the --c-* indirection variables (which resolve to dsh).
 
    Community theme plugins: theme overrides from dsh community plugins
@@ -56,7 +56,7 @@ button { font: inherit; color: inherit; background: none; border: none; padding:
 
 /* Scrollbar chrome is dsh's: ui-theme's global scrollbar skin (in the
    generated token sheet) is the single source, so a surface that rebinds
-   --dsh-scrollbar-{width,thumb-border,track-margin} on its own container
+   --lucky-scrollbar-{width,thumb-border,track-margin} on its own container
    renders exactly as it does in the dsh web UI. Do not reintroduce a skin
    here — a second global `::-webkit-scrollbar` block outranks it, and any
    standard `scrollbar-width` / `scrollbar-color` outside dsh's
@@ -212,7 +212,7 @@ html[data-window='ask'] {
 }
 .compaction-progress-glyph {
   font-size: 13px;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   animation: compaction-glyph-breath 1.6s ease-in-out infinite;
   flex-shrink: 0;
 }
@@ -584,10 +584,10 @@ html[data-window='ask'] {
 /* Approval + ask windows are opaque (the BrowserWindow sets
    `transparent: false`); force a solid surface so the rgba `--c-surface`
    shared with settings doesn't bleed the OS background through. Both
-   ride the dsh composer-card fill (`--dsw-specific-input-major`), which
+   ride the dsh composer-card fill (`--lucky-specific-input-major`), which
    the dark-mode sheet re-tunes automatically. */
 html[data-window='ask'] .window-shell {
-  background: var(--dsw-specific-input-major);
+  background: var(--lucky-specific-input-major);
 }
 
 /* The shell has its own internal titlebar (`Titlebar` + `useDragWindow`)
@@ -659,7 +659,7 @@ html[data-window='ask'] .window-shell {
    The tool-call interrupt surface, restyled on the dsh approval-card
    language (mirrors @deepseek-ai/dsh-client-ui-approval's client.js
    card/strip/body/action-row): the window shell is the card
-   (`--dsw-specific-input-major`, r20, border-l2 hairline), the head row
+   (`--lucky-specific-input-major`, r20, border-l2 hairline), the head row
    is the warn strip (warn-tertiary fill, warn ink + dot glyph), rows
    ride the label-primary/secondary/tertiary scale, and the verdict row
    is the dsh action row (right-aligned capsules, primary = brand fill).
@@ -671,7 +671,7 @@ html[data-window='ask'] .window-shell {
    of view on a tall diff.
 ============================================================================ */
 html[data-window='approval'] .window-shell {
-  background: var(--dsw-specific-input-major);
+  background: var(--lucky-specific-input-major);
 }
 /* Entrance: main shows the window at open (ask geometry), then the root
    pops in — scale + fade from the center (the window sits dead-centre,
@@ -730,8 +730,8 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 8px;
   margin: 0 -16px;
   padding: 10px 16px;
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
+  background: var(--lucky-alias-state-warn-tertiary);
+  color: var(--lucky-alias-state-warn-label);
   cursor: grab;
 }
 .approval-head:active { cursor: grabbing; }
@@ -742,7 +742,7 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-warn-primary);
+  background: var(--lucky-alias-state-warn-primary);
   color: transparent;
   flex-shrink: 0;
   overflow: hidden;
@@ -751,7 +751,7 @@ html[data-window='approval'] .approval-root.is-closing {
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
-  color: var(--dsw-alias-state-warn-label);
+  color: var(--lucky-alias-state-warn-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -766,14 +766,14 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .approval-ctx .approval-chip {
   background: transparent;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent);
-  color: var(--dsw-alias-state-warn-label);
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-warn-primary) 45%, transparent);
+  color: var(--lucky-alias-state-warn-label);
 }
 .approval-reason {
   font-size: 15px;
   line-height: 24px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   word-break: break-word;
 }
 .approval-args-wrap {
@@ -788,7 +788,7 @@ html[data-window='approval'] .approval-root.is-closing {
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 /* Diff — the session detail's DiffCard renders the body only; the head
    is rebuilt here in the window's own macOS style: group caption, mono
@@ -813,7 +813,7 @@ html[data-window='approval'] .approval-root.is-closing {
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   flex-shrink: 0;
 }
 .approval-diff-file {
@@ -825,17 +825,17 @@ html[data-window='approval'] .approval-root.is-closing {
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   overflow: hidden;
   white-space: nowrap;
 }
 .approval-diff-file svg {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   flex-shrink: 0;
 }
 .approval-diff-file-name {
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   flex-shrink: 0;
 }
 .approval-diff-file-dir {
@@ -856,12 +856,12 @@ html[data-window='approval'] .approval-root.is-closing {
   border-radius: 6px;
 }
 .approval-diff-stats .is-add {
-  background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-state-success-primary);
+  background: var(--lucky-alias-state-success-tertiary);
+  color: var(--lucky-alias-state-success-primary);
 }
 .approval-diff-stats .is-del {
-  background: var(--dsw-alias-interactive-bg-hover-danger);
-  color: var(--dsw-alias-state-error-primary);
+  background: var(--lucky-alias-interactive-bg-hover-danger);
+  color: var(--lucky-alias-state-error-primary);
 }
 /* Adaptive height: the body never clamps itself here — the window's
    auto-size fits the diff; collapse/scroll are owned by DiffCard's wrapper. */
@@ -870,15 +870,15 @@ html[data-window='approval'] .approval-root.is-closing {
 .approval-args-ui {
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-markdown-code-block);
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-markdown-code-block);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 10px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 .approval-args-ui > .approval-row + .approval-row {
-  border-top: 1px solid var(--dsw-alias-border-l1);
+  border-top: 1px solid var(--lucky-alias-border-l1);
 }
 .approval-row {
   display: flex;
@@ -895,18 +895,18 @@ html[data-window='approval'] .approval-root.is-closing {
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .approval-row-value {
   font-size: 13px;
   line-height: 20px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   word-break: break-word;
 }
 .approval-row-more {
   font-size: 11px;
   line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
 }
 .approval-group {
@@ -916,7 +916,7 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .approval-group .approval-row {
   padding: 3px 0 3px 14px;
-  border-left: 2px solid var(--dsw-alias-border-l2);
+  border-left: 2px solid var(--lucky-alias-border-l2);
 }
 .approval-path {
   display: inline-flex;
@@ -924,7 +924,7 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 5px;
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11.5px;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   word-break: break-all;
 }
 .approval-num {
@@ -938,11 +938,11 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 34px;
   height: 21px;
   border-radius: 999px;
-  background: var(--dsw-alias-bg-overlay);
+  background: var(--lucky-alias-bg-overlay);
   transition: background 120ms ease;
   flex-shrink: 0;
 }
-.approval-switch.is-on { background: var(--dsw-alias-state-success-primary); }
+.approval-switch.is-on { background: var(--lucky-alias-state-success-primary); }
 .approval-switch-knob {
   position: absolute;
   top: 2px;
@@ -950,8 +950,8 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: var(--dsw-static-neutral-00);
-  box-shadow: 0 1px 2px var(--dsw-alias-bg-mask-2);
+  background: var(--lucky-static-neutral-00);
+  box-shadow: 0 1px 2px var(--lucky-alias-bg-mask-2);
   transition: transform 120ms var(--ease-spring);
 }
 .approval-switch.is-on .approval-switch-knob { transform: translateX(13px); }
@@ -960,12 +960,12 @@ html[data-window='approval'] .approval-root.is-closing {
 .approval-code pre {
   margin: 0;
   padding: 8px 10px;
-  background: var(--dsw-alias-markdown-code-block);
+  background: var(--lucky-alias-markdown-code-block);
   border-radius: 10px;
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 220px;
@@ -988,20 +988,20 @@ html[data-window='approval'] .approval-root.is-closing {
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--lucky-alias-state-business-primary);
   cursor: pointer;
   transition: background 120ms ease;
 }
-.approval-expand:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.approval-expand:hover { background: var(--lucky-alias-interactive-bg-hover); }
 .approval-json {
   margin: 0;
   padding: 8px 10px;
-  background: var(--dsw-alias-markdown-code-block);
+  background: var(--lucky-alias-markdown-code-block);
   border-radius: 10px;
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 180px;
@@ -1016,9 +1016,9 @@ html[data-window='approval'] .approval-root.is-closing {
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-markdown-inline-code);
-  border: 1px solid var(--dsw-alias-border-l1);
+  color: var(--lucky-alias-label-secondary);
+  background: var(--lucky-alias-markdown-inline-code);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 6px;
   padding: 0 7px;
   max-width: 100%;
@@ -1068,7 +1068,7 @@ html[data-window='approval'] .approval-root.is-closing {
 /* Press feedback + keyboard focus — the dsh capsule affordances. */
 .approval-btn:active:not(:disabled) { transform: scale(0.97); }
 .approval-btn:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: 2px solid var(--lucky-alias-state-business-primary);
   outline-offset: 2px;
 }
 /* Reject — the dialog's Cancel: same hairline capsule as the ghost sibling,
@@ -1076,30 +1076,30 @@ html[data-window='approval'] .approval-root.is-closing {
    reads as a stray label next to a bordered and a filled button. */
 .approval-btn.is-reject {
   background: transparent;
-  border: 1px solid var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-state-error-primary);
+  border: 1px solid var(--lucky-alias-border-l2);
+  color: var(--lucky-alias-state-error-primary);
 }
 .approval-btn.is-reject:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover-danger);
+  background: var(--lucky-alias-interactive-bg-hover-danger);
 }
 /* Approve-once — ghost capsule with the l2 hairline. */
 .approval-btn.is-ghost {
   background: transparent;
-  border: 1px solid var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--lucky-alias-border-l2);
+  color: var(--lucky-alias-label-primary);
 }
 .approval-btn.is-ghost:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--lucky-alias-interactive-bg-hover);
 }
 /* Approve-and-remember — dsh primary capsule (brand fill flips
    black→white across modes; foreground token follows). */
 .approval-btn.is-approve {
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--lucky-alias-button-primary-fill);
+  color: var(--lucky-alias-label-primary-foreground);
   font-weight: 500;
 }
 .approval-btn.is-approve:hover:not(:disabled) {
-  background: var(--dsw-alias-button-primary-hover);
+  background: var(--lucky-alias-button-primary-hover);
 }
 .approval-waiting {
   display: flex;
@@ -1109,11 +1109,11 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 10px;
   flex: 1 1 auto;
   min-height: 120px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
 }
 .approval-waiting-glyph {
   font-size: 30px;
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--lucky-alias-label-dimmed);
   opacity: 0.7;
 }
 
@@ -1360,11 +1360,11 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-skeleton {
   display: block;
   flex-shrink: 0;
-  background-color: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
+  background-color: color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent);
   border-radius: 6px;
   position: relative;
   overflow: hidden;
-  animation: skeleton-rise 0.35s var(--ds-ease-in-out) backwards;
+  animation: skeleton-rise 0.35s var(--lucky-ease-in-out) backwards;
   animation-delay: var(--skel-delay, 0ms);
 }
 .ui-skeleton::after {
@@ -1375,9 +1375,9 @@ html[data-window='approval'] .approval-root.is-closing {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) 40%,
-    color-mix(in srgb, var(--dsw-static-neutral-00) 80%, transparent) 50%,
-    color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) 60%,
+    color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent) 40%,
+    color-mix(in srgb, var(--lucky-static-neutral-00) 80%, transparent) 50%,
+    color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent) 60%,
     transparent 100%
   );
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
@@ -1410,8 +1410,8 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 3px var(--dsw-alias-state-business-tertiary);
+  background: var(--lucky-alias-state-business-primary);
+  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
   flex-shrink: 0;
 }
 .ui-titlebar-icon {
@@ -1429,14 +1429,14 @@ html[data-window='approval'] .approval-root.is-closing {
   font-family: var(--font-base);
   font-size: 14px;
   font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
   letter-spacing: 0.01em;
   line-height: 1.2;
 }
 .ui-titlebar-aside {
   margin-left: auto;
   font-size: 10px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-variant-numeric: tabular-nums;
@@ -1448,7 +1448,7 @@ html[data-window='approval'] .approval-root.is-closing {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--lucky-alias-label-tertiary);
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -1458,8 +1458,8 @@ html[data-window='approval'] .approval-root.is-closing {
   transition: background var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
 }
 .ui-titlebar-close:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--lucky-alias-interactive-bg-hover);
+  color: var(--lucky-alias-label-primary);
 }
 
 /* Standard variant — frameless main shells (console). Native drag region
@@ -1470,8 +1470,8 @@ html[data-window='approval'] .approval-root.is-closing {
   min-height: 36px;
   padding: 0 8px;
   cursor: default;
-  background: var(--dsw-alias-bg-base);
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--lucky-alias-bg-base);
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
   -webkit-app-region: drag;
 }
 .ui-titlebar--standard:active { cursor: default; }
@@ -1502,7 +1502,7 @@ html[data-window='approval'] .approval-root.is-closing {
   line-height: 0;
   border: none;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--lucky-alias-label-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1510,16 +1510,16 @@ html[data-window='approval'] .approval-root.is-closing {
   transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
 }
 .app-window-controls__button:hover {
-  background-color: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background-color: var(--lucky-alias-interactive-bg-hover);
+  color: var(--lucky-alias-label-primary);
 }
 .app-window-controls__button:active {
-  background-color: var(--dsw-alias-interactive-bg-active);
+  background-color: var(--lucky-alias-interactive-bg-active);
 }
 .app-window-controls__button--close:hover,
 .app-window-controls__button--close:active {
-  background-color: var(--dsw-alias-interactive-bg-hover-danger);
-  color: var(--dsw-alias-state-error-primary);
+  background-color: var(--lucky-alias-interactive-bg-hover-danger);
+  color: var(--lucky-alias-state-error-primary);
 }
 
 /* ---- Section (numbered group with hairline divider) ---- */

@@ -1,9 +1,9 @@
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { useMemo } from 'react'
 import { CHAT_LIMITS, TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import type { ChatMessage } from '@lucky/client-runtime/core/types.js'
 import { toolBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import { useChatDispatch } from './context'
-import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 
 export interface ChatState {
   messages: ChatMessage[]

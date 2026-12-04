@@ -16,13 +16,27 @@
  * carrying dsh's own button classes, and posts the request facts to this half's
  * route, which persists exactly what the lucky approval window and the gateway
  * write for the same verdict.
+ *
+ * The package also publishes the engine-neutral preset seam (`ctx.permissions`,
+ * `AgentPermissionsService`): dsh's `permissionPresets` service owns the preset
+ * vocabulary, the per-session knob writes and the catalog, and this service
+ * only maps them onto the contract — lucky keeps no preset table of its own.
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import { Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-permission-presets'
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {
+  AgentPermissionPresetInfo,
+  AgentPermissionPresetsService,
+  AgentPermissionsService,
+} from '@lucky/agent-contract'
 import { matchPermissionPattern, rememberApproval } from '@lucky/permissions'
+import { loadDshRawLog } from '@lucky/dsh-core/read.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-permissions'
@@ -100,10 +114,107 @@ function readJson(req: IncomingMessage): Promise<unknown> {
   })
 }
 
+/** The settings namespace dsh-permission-presets registers. */
+const PRESET_NS = 'permission' as SettingsNamespace
+
+/** One selectable preset as dsh's process catalog publishes it. */
+interface PresetCatalogEntry { value: string; name?: string; description?: string }
+
+/** dsh's process catalog: the live selectable options plus the configured
+ *  table eligible as future-session defaults. */
+interface PresetCatalog { options: readonly PresetCatalogEntry[]; defaultOptions: readonly PresetCatalogEntry[] }
+
+/** `ctx.permissionPresets` as this plugin reads it: the contract's preset face
+ *  plus the process catalog the contract does not name. */
+interface PresetServiceFace extends AgentPermissionPresetsService {
+  catalog(): PresetCatalog
+}
+
+/**
+ * The engine-neutral permission seam over dsh's own preset service. Preset ids,
+ * sandbox/approval semantics and the write path stay dsh's; the service only
+ * resolves a session's preset (live session first, then its durable log, then
+ * the composition default) and forwards the change notifications a panel needs.
+ */
+class DshPermissions extends Service implements AgentPermissionsService {
+  constructor(ctx: Context) {
+    super(ctx, 'permissions')
+  }
+
+  /** Resolved per call: the tree can be replaced under a long-lived reader. */
+  private presets(): PresetServiceFace {
+    return this.ctx.get('permissionPresets') as PresetServiceFace
+  }
+
+  catalog(): { options: AgentPermissionPresetInfo[] } {
+    const presets = this.presets()
+    return {
+      options: presets.catalog().options.map((option): AgentPermissionPresetInfo => {
+        try {
+          const spec = presets.resolve(option.value)
+          return {
+            id: option.value,
+            name: option.name,
+            description: option.description,
+            sandbox: spec.sandbox,
+            approval: spec.approval,
+          }
+        } catch {
+          return { id: option.value, name: option.name, description: option.description, sandbox: '', approval: '' }
+        }
+      }),
+    }
+  }
+
+  /** The preset in force for a session id: its live twin's own knob derivation
+   *  when established, else the selection its durable log carries, else the
+   *  composition default dsh pins when it establishes a session. */
+  async presetOf(sessionId: string): Promise<string> {
+    const sessions = this.ctx.get('sessions') as { get(id: string): unknown } | undefined
+    const live = sessions?.get(sessionId)
+    if (live) return this.presets().current(live)
+    const events = await loadDshRawLog(sessionId) ?? []
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]
+      if (event.type === 'permission/preset') return event.data.preset
+    }
+    return this.presets().defaultPreset
+  }
+
+  current(session: unknown): string {
+    return this.presets().current(session)
+  }
+
+  set(session: unknown, name: string): void {
+    this.presets().set(session, name)
+  }
+
+  get defaultPreset(): string {
+    return this.presets().defaultPreset
+  }
+
+  /** dsh's permission-settings commits plus its live catalog changes; either
+   *  one means the panel's snapshot may have moved. */
+  onChange(listener: () => void): () => void {
+    const offSettings = this.ctx.on('settings/document-updated', (ns) => {
+      if (ns === PRESET_NS) listener()
+    })
+    const offCatalog = this.ctx.on('permission-presets/catalog-changed', () => {
+      listener()
+    })
+    return () => {
+      offSettings()
+      offCatalog()
+    }
+  }
+}
+
 /**
  * Plugin apply — registers the rule answerer PREPENDED to the waterfall as a
  * pure rule gate: a matching rule claims the request, every other outcome
- * delegates to the native waterfall.
+ * delegates to the native waterfall. The preset service is published only
+ * while dsh's own preset service is composed; the rule gate stays
+ * unconditional.
  */
 export function apply(ctx: Context): void {
   ctx.on(
@@ -119,6 +230,12 @@ export function apply(ctx: Context): void {
     },
     { prepend: true },
   )
+  ctx.inject(['permissionPresets'], (scoped: Context) => {
+    scoped.effect(() => {
+      new DshPermissions(scoped)
+      return () => {}
+    }, 'lucky-permissions.preset-service')
+  })
   // The browser half's rule write, on dsh's own web server — the one seam both
   // halves reach (the same one the session bridge uses).
   ctx.inject(['webServer'], (scoped: Context) => {

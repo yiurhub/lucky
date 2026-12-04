@@ -1,7 +1,7 @@
 // Per-instance traffic chart — echarts grouped bars (入站 / 出站 / 失败) on
 // echarts/core, same tree-shaken setup as the memory panel's graph. Bars are
 // keyed by gateway instance id. Renders only when at least one instance has
-// traffic; colours are --dsw-* tokens.
+// traffic; colours are --lucky-* tokens.
 import { useEffect, useMemo, useRef } from 'react'
 import * as echarts from 'echarts/core'
 import { BarChart } from 'echarts/charts'
@@ -23,12 +23,12 @@ function useChartColors(): Record<string, string> {
     const s = getComputedStyle(document.documentElement)
     const v = (name: string, fb: string): string => s.getPropertyValue(name).trim() || fb
     return {
-      accent: v('--dsw-alias-state-business-primary', '#2f6bff'),
-      ok: v('--dsw-alias-state-success-primary', '#18a058'),
-      danger: v('--dsw-alias-state-error-primary', '#d03050'),
-      label: v('--dsw-alias-label-tertiary', '#8a8a8e'),
-      split: v('--dsw-alias-border-l1', 'rgba(0,0,0,0.06)'),
-      surface: v('--dsw-static-neutral-00', '#ffffff'),
+      accent: v('--lucky-alias-state-business-primary', '#2f6bff'),
+      ok: v('--lucky-alias-state-success-primary', '#18a058'),
+      danger: v('--lucky-alias-state-error-primary', '#d03050'),
+      label: v('--lucky-alias-label-tertiary', '#8a8a8e'),
+      split: v('--lucky-alias-border-l1', 'rgba(0,0,0,0.06)'),
+      surface: v('--lucky-static-neutral-00', '#ffffff'),
     }
   }, [])
 }

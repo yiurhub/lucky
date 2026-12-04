@@ -17,7 +17,7 @@ import { useChartTheme } from './chart-theme'
 const sc = makeScoped(css)
 
 // Stable object so recharts tick re-renders stay cheap (not a per-render literal).
-const AXIS_TICK = { fill: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }
+const AXIS_TICK = { fill: 'var(--lucky-alias-label-tertiary)', fontSize: 12 }
 
 /** The props recharts hands a tooltip content element. recharts exports no
  *  name for them, so only the fields read here are restated. */
@@ -83,7 +83,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
                   </linearGradient>
                 ))}
               </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--dsw-alias-border-l2)" opacity={0.4} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--lucky-alias-border-l2)" opacity={0.4} />
               <XAxis
                 dataKey="date"
                 axisLine={false}

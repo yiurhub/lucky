@@ -15,7 +15,7 @@
  * hand-edit reaches the next turn) and rewritten on every tool write.
  */
 
-import { Service, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
@@ -27,28 +27,21 @@ import { getSessionPersona } from '@lucky/persona'
 export const name = '@lucky/dsh-memory'
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['systemPrompt', 'tools'] as const
+export const inject = ['systemPrompt', 'tools', 'toolCatalog'] as const
 
 /** Plugin configuration schema (no options — the notes are lucky's own). */
 export const Config = z.object({})
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** Catalog face for the console: the tools this plugin owns, whether or not
- *  they are currently registered. The plugin registers them itself (hand-
- *  written dsh definitions), so `sync` is a no-op — lucky's tool store does
- *  not gate memory. The tools route reads this to list only lucky's tools. */
-class MemoryToolCatalog extends Service {
-  constructor(ctx: Context, private readonly owned: ReadonlyArray<{ name: string; description: string }>) {
-    super(ctx, 'luckyMemoryTools')
-  }
-
-  list(): Array<{ name: string; description: string }> {
-    return [...this.owned]
-  }
-
-  sync(): Promise<void> {
-    return Promise.resolve()
-  }
+/** The console catalog's registration seam (`@lucky/dsh-tools` owns the
+ *  service). The contract shape only lists and toggles; `track` is the extra
+ *  internal face a module registers its declaration rows through. */
+interface ToolCatalogFace {
+  track(
+    source: string,
+    rows: ReadonlyArray<{ name: string; description: string }>,
+    options?: { toggleable?: boolean },
+  ): () => void
 }
 
 /** lucky's notes store — the layout, parser and budgets live lucky-side, so
@@ -577,16 +570,23 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         return JSON.stringify(searchMemoryLayers(layers, query, limit, a.scope ?? 'all'))
       },
     }
-    new MemoryToolCatalog(ctx, [
-      { name: definition.name, description: definition.description },
-      { name: searchDefinition.name, description: searchDefinition.description },
-    ])
+    // Catalog rows only: the memory plugin registers its tools unconditionally,
+    // so the console lists them but lucky's tool store gates nothing here.
+    const untrackCatalog = (ctx.get('toolCatalog') as ToolCatalogFace).track(
+      'builtin',
+      [
+        { name: definition.name, description: definition.description },
+        { name: searchDefinition.name, description: searchDefinition.description },
+      ],
+      { toggleable: false },
+    )
     const disposeSearch = ctx.tools.register(searchDefinition)
     const disposeTool = ctx.tools.register(definition)
     return () => {
       disposed = true
       clearInterval(timer)
       disposeContext()
+      untrackCatalog()
       disposeTool()
       disposeSearch()
     }

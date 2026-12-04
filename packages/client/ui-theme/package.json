@@ -30,6 +30,10 @@
       "types": "./src/theme.ts",
       "default": "./src/theme.ts"
     },
+    "./tokens.js": {
+      "types": "./src/tokens.ts",
+      "default": "./src/tokens.ts"
+    },
     "./client": {
       "types": "./src/plugin.ts",
       "default": "./src/plugin.ts"

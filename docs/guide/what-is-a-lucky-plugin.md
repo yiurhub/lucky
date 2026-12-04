@@ -4,8 +4,9 @@ Lucky 有两套互不混用的插件体系。写扩展前先确认你要做哪�
 
 | | lucky-agent 插件 | dsh 插件 |
 |---|---|---|
-| 识别标记 | `package.json` 的 `keywords: ["lucky-agent"]` | `dsh` 字段 / dsh profile 的 bundle patch |
+| 识别标记 | 包声明的 lucky 面：`lucky.client`、host 入口、`lucky.bundle.patch` | `dsh` 字段 / dsh profile 的 bundle patch |
 | 安装位置 | `~/.lucky/profiles/default` | dsh 自己的 profile |
+| npm 搜索 | `keywords` 含 `lucky-agent`（仅搜索渠道，不是识别条件） | dsh 自己的发现渠道 |
 | 扩展对象 | Lucky 的窗口、页面、宿主服务、托盘 | dsh 的 Cordis 树 |
 | 本文档 | 是 | 否，见 dsh 文档 |
 

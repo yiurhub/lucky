@@ -1,9 +1,8 @@
 /** Store provider → the dsh section's pi-ai profile, as pure data.
  *
- *  The projection is one-way (the adopt side reads a section row back in
- *  `index.ts`, where the credential and settings seams live) and holds no
- *  state, so what lucky writes into `llm-pi-ai` can be read — and pinned —
- *  without a booted host.
+ *  The projection is one-way (the read side lives in `index.ts`, where the
+ *  settings and credential seams are) and holds no state, so what lucky writes
+ *  into `llm-pi-ai` can be read — and pinned — without a booted host.
  *
  *  A model row travels whole, the way the stock Models page writes its own
  *  (`{...model}`): only the fields pi-ai spells differently are projected
@@ -11,8 +10,15 @@
  *  `reasoningEfforts`). The section's schema keeps the keys it does not
  *  declare, so lucky's own model facts (`output`, `cost`, `url`) ride along
  *  instead of living only in memory.
+ *
+ *  The sidecar (`~/.lucky/provider-models.json`) is the same asymmetry from the
+ *  other side: the rows the section cannot carry — every non-chat model, and a
+ *  provider whose models are all non-chat — exist only there.
  */
+import { deriveKeyRef } from '@lucky/providers/key-ref.js'
 import type { Model, Provider } from '@lucky/settings'
+
+export { deriveKeyRef }
 
 /** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
 export const PI_AI_API: Record<string, string> = {
@@ -21,10 +27,11 @@ export const PI_AI_API: Record<string, string> = {
   anthropic: 'anthropic-messages',
 }
 
-/** ui-settings-models `deriveKeyRef` verbatim — the conventional credential
- *  reference a Models-page row resolves its key through. */
-export function deriveKeyRef(provider: string): string {
-  return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
+/** pi-ai protocol id → lucky wire protocol, for adopting page-created routes. */
+export const LUCKY_API: Record<string, string> = {
+  'openai-completions': 'openai_chat',
+  'openai-responses': 'openai_responses',
+  'anthropic-messages': 'anthropic',
 }
 
 /** One pi-ai profile model row (a structural subset of the section's schema). */
@@ -33,14 +40,14 @@ export interface PiAiModelRow {
   name?: string
   contextWindow?: number
   maxTokens?: number
-  input: string[]
+  input: ('text' | 'image')[]
   /** pi-ai `reasoningEfforts`: the offered thinking levels and their wire
    *  spellings, `false` pinning a non-reasoning model. */
   reasoningEfforts?: false | Record<string, string | null>
   /** Lucky's own model facts, under lucky's own spellings. pi-ai declares
    *  none of them and never reads them, but the section schema keeps keys it
-   *  does not declare, so the row can carry them to disk and the adopt reads
-   *  them back. */
+   *  does not declare, so the row can carry them to disk and the read side
+   *  reads them back. */
   output?: Model['output']
   cost?: Model['cost']
   url?: Model['url']
@@ -53,6 +60,17 @@ export interface PiAiProfile {
   baseURL?: string
   displayName?: string
   models?: PiAiModelRow[]
+}
+
+/** Order-proof equality form of a stored declaration (dict key order in the
+ *  section carries no meaning). */
+export function effortsKey(efforts: PiAiModelRow['reasoningEfforts']): string {
+  if (efforts === undefined) return 'none'
+  if (efforts === false) return 'false'
+  return Object.keys(efforts)
+    .sort()
+    .map(l => `${l}=${efforts[l] ?? ''}`)
+    .join('&')
 }
 
 /** The offered thinking levels and their wire spellings, declared only where
@@ -130,3 +148,4 @@ export function desiredProfile(key: string, provider: Provider): PiAiProfile | u
     models: rows,
   }
 }
+

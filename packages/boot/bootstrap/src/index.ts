@@ -27,3 +27,4 @@ export {
   markPhaseReady,
   markPhaseFailed,
 } from './state.js'
+export { healthFacts, type HealthFacts, type HostPhase } from './health.js'

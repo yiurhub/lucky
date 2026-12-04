@@ -1,8 +1,8 @@
 # 令牌参考
 
-令牌由 `@deepseek-ai/dsh-client-ui-theme` 提供，定义在 `body` 上；暗色由 `body[data-ds-dark-theme]` 覆盖。本页列出当前安装的 dsh rc 中的**名称**，值请以运行时为准。
+令牌的默认实现来自 `@deepseek-ai/dsh-client-ui-theme`，定义在 `body` 上；暗色由 `body[data-ds-dark-theme]` 覆盖。本页列出当前安装的 dsh rc 中的**名称**，值请以运行时为准。Lucky 组件使用同后缀的 `--lucky-*` 别名（`LUCKY_TOKEN_MAP`），例如 `--dsw-alias-label-primary` 对应 `--lucky-alias-label-primary`。
 
-> 新插件优先使用 `--dsw-alias-*` 语义令牌；`--c-*` / `--ink-*` 只是 Lucky 旧组件的兼容映射。
+> 新插件优先使用 `--lucky-alias-*` 语义令牌（默认实现是这里的 dsh 值）；`--dsw-*` 供 dsh 自带组件，`--c-*` / `--ink-*` 只是 Lucky 旧组件的兼容映射。
 
 ## `--dsw-alias-*`（107）
 

@@ -1,0 +1,39 @@
+{
+  "name": "@lucky/dsh-providers",
+  "version": "0.1.0",
+  "description": "dsh adapter for the engine-neutral provider seam: projects dsh's llm-pi-ai settings profiles, credential store and registered llm routes as AgentProvidersService",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0-alpha.2"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-credentials": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/dsh-core": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
+    "@lucky/providers": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/util-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.3-alpha.3"
+  },
+  "isLuckyPlugin": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

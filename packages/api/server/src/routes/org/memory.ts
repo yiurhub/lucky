@@ -129,11 +129,18 @@ app.post('/distill', async (c) => {
       stream(options: {
         provider: string
         model: string
+        /** The dsh request-routing key; adapters map it to transport metadata
+         *  (OpenCode rejects a request without its session header). */
+        sessionId?: string
         messages: Array<{ role: 'user'; content: Array<{ type: 'text'; text: string }> }>
         system?: string
         temperature?: number
         maxTokens?: number
-      }): AsyncIterable<{ type: string; text?: string }>
+      }): AsyncIterable<{
+        type: string
+        text?: string
+        reason?: { kind?: string; failure?: { message?: string } }
+      }>
     }
   }).llm
   if (!llm) return c.json({ error: 'dsh LLM runtime unavailable' }, 503)
@@ -142,19 +149,29 @@ app.post('/distill', async (c) => {
     for await (const chunk of llm.stream({
       provider,
       model,
+      sessionId: sid,
       messages: [{ role: 'user', content: [{ type: 'text', text: distillPrompt(layers) }] }],
       system: 'You consolidate memory. Return only the requested JSON.',
       temperature: 0,
       maxTokens: 1200,
     })) {
       if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+      // The adapter reports failures as a terminal finish chunk, not a throw;
+      // ignore it and an empty reply reads as "no JSON" no matter the cause.
+      if (chunk.type === 'finish' && chunk.reason?.kind === 'error') {
+        throw new Error(chunk.reason.failure?.message ?? 'model call failed')
+      }
+      if (chunk.type === 'finish' && chunk.reason?.kind === 'aborted') {
+        throw new Error('model call aborted')
+      }
     }
     const result = parseDistilled(text, selection)
     await writeDistilled(sid, result)
     invalidate('memory:graph')
     return c.json(result)
   } catch (e) {
-    return c.json({ error: `整理失败：${errorMessage(e)}` }, 502)
+    // The console labels this failure itself; the server reports the cause.
+    return c.json({ error: errorMessage(e) }, 502)
   }
 })
 

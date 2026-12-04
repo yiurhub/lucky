@@ -6,7 +6,7 @@
  *  source moved from the removed QueryEngine pipe to the dsh session log. */
 import { randomUUID } from 'crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { AgentContext } from '@lucky/agent-contract'
+import type { AgentContext, AgentGatewayService } from '@lucky/agent-contract'
 import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { SessionId, type Session as SessionType, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -502,21 +502,15 @@ function recordCallUsage(
   }
 }
 
-/** Structural face of the gateway's turn claim — the `luckyGateway` service
- *  member of the same name, kept local so the loop has no package edge into
- *  the plugin (the shape the gateway route layer reads it with). */
-interface GatewayTurnsFace {
-  turnTargetOf?(sessionId: string): unknown
-}
-
 /** Whether a chat platform owns this session's in-flight turn. The claim is
- *  the gateway's own — the one its park relay asks before an approval reaches
- *  that chat — so wherever the conversation happens is where it is answered,
- *  and the only surface that voices it. Read off the host ctx rather than kept
- *  here: nothing to clear, and a tree without the gateway row has none. */
+ *  the gateway service's own — the one its park relay asks before an approval
+ *  reaches that chat — so wherever the conversation happens is where it is
+ *  answered, and the only surface that voices it. Read off the host ctx rather
+ *  than kept here: nothing to clear, and a tree without the gateway row has
+ *  none. */
 function platformOwnsTurn(ctx: Context, sid: string): boolean {
-  const gateway = ctx.get('luckyGateway') as GatewayTurnsFace | undefined
-  return gateway?.turnTargetOf?.(sid) !== undefined
+  const gateway = ctx.get('gateway') as AgentGatewayService | undefined
+  return gateway?.turnTargetOf(sid) !== undefined
 }
 
 /** Apply a dsh-window model pick to the conversation lucky's windows are bound

@@ -7,7 +7,7 @@ export interface Tool {
   name: string
   description: string
   enabled: boolean
-  source: 'builtin' | 'skill' | 'mcp' | 'live2d'
+  source: 'builtin' | 'skill' | 'live2d' | 'agent' | 'mcp'
   mcpServer?: string
   /** A registration bridge honors the persisted switch. Engine-registered
    *  tools without one (dsh builtins, the memory tool) are read-only rows. */

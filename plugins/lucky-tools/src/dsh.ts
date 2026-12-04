@@ -1,18 +1,19 @@
 /** The tool contract's dsh side: projecting a `ToolDecl` onto dsh's
- *  `ctx.tools` registry, and keeping one plugin's registrations in step with
- *  the console's enable/disable store. Every `@lucky/dsh-tool-*` plugin goes
- *  through this module, so a tool plugin owns only its declarations and the
+ *  `ctx.tools` registry, and keeping one module's registrations in step with
+ *  the console's enable/disable store. Every child module of the tools plugin
+ *  goes through this file, so a tool module owns only its declarations and the
  *  projection has one implementation to fix.
  *
  *  What the tool IS on the dsh side is dsh's: the definition comes from dsh's
  *  own `defineTool`, which compiles the parameter schema, validates arguments
  *  before executing and guards the presenters, and the declaration already
  *  carries the parameter schema in dsh's own dialect. */
-import { Service, type Context } from '@deepseek-ai/cordis'
+import { type Context, Service } from '@deepseek-ai/cordis'
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { toolMeta, type ToolDecl, type ToolMeta } from './index.js'
+import { toolMeta, type ToolDecl, type ToolMeta } from '@lucky/tools'
+import type { ToolCatalog } from './index.js'
 import { enabledTools } from './tool-store.js'
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
@@ -69,8 +70,8 @@ function toDefinition(t: ToolDecl): ToolDefinition {
   })
 }
 
-/** One plugin's registered tools, kept in step with the tool store. A service,
- *  not a bus event: the tools route calls `sync()` after a toggle so a tool the
+/** One module's registered tools, kept in step with the tool store. A service,
+ *  not a bus event: the catalog calls `sync()` after a toggle so a tool the
  *  console switched off leaves the model-facing catalog now rather than at the
  *  next restart, and the route and this plugin can load different copies of
  *  lucky's own modules. */
@@ -98,13 +99,6 @@ class ToolSet extends Service {
     }
   }
 
-  /** The declared tools as name + description — where the console lists a row
-   *  from while the store has one switched off (an unregistered tool is absent
-   *  from the dsh registry, so the declarations are the only place left). */
-  list(): Array<{ name: string; description: string }> {
-    return this.declared.map(t => ({ name: t.name, description: t.description }))
-  }
-
   /** Drop every registration this set owns (fiber disposal). */
   stop(): void {
     for (const disposer of this.disposers.values()) disposer()
@@ -114,14 +108,30 @@ class ToolSet extends Service {
 
 /** Mount one tool set as an effect of the calling plugin's fiber: register
  *  what the store leaves enabled at apply, re-sync on every toggle, and drop
- *  the registrations when the fiber disposes. */
+ *  the registrations when the fiber disposes. The declarations are also
+ *  registered with the console's catalog, which is what lists and toggles the
+ *  rows. */
 export function mountToolSet(
   ctx: Context,
-  opts: { service: string; tools: readonly ToolDecl[]; label: string },
+  opts: {
+    service: string
+    tools: readonly ToolDecl[]
+    label: string
+    /** Console grouping source: `builtin` for backend tools, `live2d` for the
+     *  stage set. */
+    source: string
+    /** Whether the console toggle gates this set (default true). */
+    toggleable?: boolean
+  },
 ): void {
+  const catalog = ctx.get('toolCatalog') as ToolCatalog
   ctx.effect(() => {
     const set = new ToolSet(ctx, opts.service, opts.tools)
+    const untrack = catalog.track(opts.source, opts.tools, { toggleable: opts.toggleable, set })
     set.sync().catch((e: unknown) => { ctx.logger.warn(`${opts.label}: sync failed: ${String(e)}`) })
-    return () => { set.stop() }
+    return () => {
+      untrack()
+      set.stop()
+    }
   }, opts.label)
 }
