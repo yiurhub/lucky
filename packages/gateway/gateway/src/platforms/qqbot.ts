@@ -36,6 +36,11 @@ const log = logger('gateway:qqbot')
 const seenMessages = new Map<string, number>()
 const REST_BASE = 'https://api.sgroup.qq.com'
 const TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken'
+
+/** QQ's expired/invalid token answers (adapter.py: 401 + the documented codes). */
+function invalidToken(status: number, body: string): boolean {
+  return status === 401 || /AccessToken无效|AccessToken expired|11244|40011027/i.test(body)
+}
 const INTENTS = (1 << 25) | (1 << 30) | (1 << 12) | (1 << 26)
 const MAX_CONTENT_LENGTH = 4000
 /** Hermes qqbot/constants.py: an id stays suppressed for 5 minutes, and the
@@ -195,6 +200,8 @@ export class QQBotAdapter implements BasePlatformAdapter {
   private typingSentAt = new Map<string, number>()
   private accessToken: string | null = null
   private tokenExpiresAt = 0
+  /** Singleflight for token refreshes — one fetch serves every concurrent send. */
+  private tokenRefresh: Promise<boolean> | null = null
   private ws: WebSocket | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private seq: number | null = null
@@ -279,6 +286,15 @@ export class QQBotAdapter implements BasePlatformAdapter {
   }
 
   /** OAuth: POST getAppAccessToken {appId, clientSecret} -> access_token (adapter.py:426). */
+  /** A valid token, refreshed 60s before expiry (adapter.py:396 `_ensure_token`). */
+  private async ensureToken(): Promise<boolean> {
+    if (this.accessToken && Date.now() < this.tokenExpiresAt - 60_000) return true
+    if (!this.tokenRefresh) {
+      this.tokenRefresh = this.refreshToken().finally(() => { this.tokenRefresh = null })
+    }
+    return this.tokenRefresh
+  }
+
   private async refreshToken(): Promise<boolean> {
     try {
       const res = await fetch(TOKEN_URL, {
@@ -483,9 +499,8 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  passive msg_id and fall back to an active message once it lapses
    *  (adapter.py:2472). A reply longer than the cap is split, not cut. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content.trim() || !this.accessToken) {
-      return { success: !content.trim(), error: !this.accessToken ? 'no token' : undefined }
-    }
+    if (!content.trim()) return { success: true }
+    if (!(await this.ensureToken()) || !this.accessToken) return { success: false, error: 'no token' }
 
     const route = this.routeFor(chatId)
     if (route === null) return { success: false, error: this.notAChatId(chatId) }
@@ -573,7 +588,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
     caption?: string,
     metadata?: SendMetadata,
   ): Promise<SendResult> {
-    if (!this.accessToken) return { success: false, error: 'no token' }
+    if (!(await this.ensureToken()) || !this.accessToken) return { success: false, error: 'no token' }
     const route = this.routeFor(chatId)
     if (route === null) return { success: false, error: this.notAChatId(chatId) }
     if (route.type === 'guild') {
@@ -743,15 +758,25 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  `_api_request`): a non-2xx throws with the body inline — the biz_code
    *  matching above reads it from the message. */
   private async postUpload(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const res = await fetch(`${REST_BASE}${path}`, {
-      method: 'POST',
-      headers: { Authorization: `QQBot ${this.accessToken ?? ''}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
-    })
-    const text = await res.text()
-    if (!res.ok) throw new Error(`QQ ${res.status}: ${text.slice(0, 200)}`)
-    return JSON.parse(text) as Record<string, unknown>
+    for (let attempt = 0; ; attempt++) {
+      if (!(await this.ensureToken()) || !this.accessToken) throw new Error('no token')
+      const res = await fetch(`${REST_BASE}${path}`, {
+        method: 'POST',
+        headers: { Authorization: `QQBot ${this.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(FILE_UPLOAD_TIMEOUT_MS),
+      })
+      const text = await res.text()
+      if (!res.ok) {
+        if (attempt === 0 && invalidToken(res.status, text)) {
+          this.accessToken = null
+          this.tokenExpiresAt = 0
+          continue
+        }
+        throw new Error(`QQ ${res.status}: ${text.slice(0, 200)}`)
+      }
+      return JSON.parse(text) as Record<string, unknown>
+    }
   }
 
   /** Hermes `_with_retries` (chunked_upload.py:193-207): `retries` extra
@@ -804,20 +829,28 @@ export class QQBotAdapter implements BasePlatformAdapter {
   }
 
   private async postJson(path: string, body: Record<string, unknown>): Promise<SendResult> {
-    try {
-      const res = await fetch(`${REST_BASE}${path}`, {
-        method: 'POST',
-        headers: { Authorization: `QQBot ${this.accessToken ?? ''}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) {
-        const err = await res.text()
-        return { success: false, error: `QQ ${res.status}: ${err.slice(0, 200)}` }
+    for (let attempt = 0; ; attempt++) {
+      if (!(await this.ensureToken()) || !this.accessToken) return { success: false, error: 'no token' }
+      try {
+        const res = await fetch(`${REST_BASE}${path}`, {
+          method: 'POST',
+          headers: { Authorization: `QQBot ${this.accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        if (!res.ok) {
+          const err = await res.text()
+          if (attempt === 0 && invalidToken(res.status, err)) {
+            this.accessToken = null
+            this.tokenExpiresAt = 0
+            continue
+          }
+          return { success: false, error: `QQ ${res.status}: ${err.slice(0, 200)}` }
+        }
+        const json = (await res.json()) as { id?: string }
+        return { success: true, messageId: json.id }
+      } catch (e) {
+        return { success: false, error: errorMessage(e) }
       }
-      const json = (await res.json()) as { id?: string }
-      return { success: true, messageId: json.id }
-    } catch (e) {
-      return { success: false, error: errorMessage(e) }
     }
   }
 
