@@ -6,9 +6,9 @@ import { getApiBaseUrl, getSessionId } from './base'
  *  is wrong the moment the backend is pointed elsewhere (the desktop's
  *  `apiBaseUrl` is exactly that switch), and wrong on this origin the moment
  *  the port moves: the socket then silently connects to nothing. */
-export async function eventsSocketUrl(opts?: { sessionFilter?: boolean }): Promise<string> {
+export async function eventsSocketUrl(opts?: { sessionFilter?: boolean; sessionId?: string }): Promise<string> {
   const wsBase = (await getApiBaseUrl()).replace(/^http/, 'ws')
-  const sid = opts?.sessionFilter === false ? '' : await getSessionId().catch(() => '')
+  const sid = opts?.sessionId ?? (opts?.sessionFilter === false ? '' : await getSessionId().catch(() => ''))
   return sid
     ? `${wsBase}/api/v1/chat/events?sessionId=${encodeURIComponent(sid)}`
     : `${wsBase}/api/v1/chat/events`
@@ -25,7 +25,7 @@ export function connectEvents(
   onEvent: (event: string, payload: unknown) => void,
   onError: (e: Error) => void,
   signal?: AbortSignal,
-  opts?: { sessionFilter?: boolean; onState?: (state: ConnectionState) => void },
+  opts?: { sessionFilter?: boolean; sessionId?: string; onState?: (state: ConnectionState) => void },
 ): () => void {
   let closed = false
   let socket: WebSocket | null = null

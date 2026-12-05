@@ -95,7 +95,7 @@ function defaultHandler(event: string, payload: unknown): void {
     // Inject as a plain AI bubble. Empty payload is dropped silently.
     const text = extractText(payload)
     if (text) {
-      bubble.show(text)
+      bubble.show(text, 'text', { speak: false })
       bubble.done()
     }
     return
@@ -115,7 +115,7 @@ function defaultHandler(event: string, payload: unknown): void {
         ? `[background agent @${name} completed]\n${result}`
         : `[background agent @${name} completed]`
     if (text) {
-      bubble.show(text)
+      bubble.show(text, 'text', { speak: false })
       bubble.done()
     }
     return

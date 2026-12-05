@@ -49,9 +49,12 @@ export interface BubbleOpts {
   /** Raw HTML rendered as an animated bubble, bypassing the text stream.
    *  Routes through `chat:anime-bubble` to a standalone AI bubble. */
   anime?: string
+  /** Whether the pet's TTS speaks this bubble. One-shot system notices
+   *  (cron/task/background results) default to display-only. */
+  speak?: boolean
 }
 
-function writer(kind: BubbleKind, agent: string | null = null): BubbleWriter {
+function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts = {}): BubbleWriter {
   // Surface gate. The settings / agent-panel turn already patches its own
   // thread via PanelPart parts (see agents-panel.runStream), so the facade
   // is dead weight there — drop the chat:ai-* emits entirely to keep the
@@ -81,7 +84,7 @@ function writer(kind: BubbleKind, agent: string | null = null): BubbleWriter {
   if (kind !== 'text') {
     return { kind, push() {}, close() {} }
   }
-  bus.emit('chat:ai-start')
+  bus.emit('chat:ai-start', { speak: opts.speak !== false })
   // Tokens arrive far faster than the display can use them. Coalesce one
   // animation frame at a time: the markdown renderer and the overlay store
   // then update at most 60 times a second instead of once per token, which
@@ -117,7 +120,7 @@ export const bubble = {
       if (currentSurface === 'pet') bus.emit('chat:anime-bubble', { anime: opts.anime })
       return { kind, push() {}, close() {} }
     }
-    return writer(kind, agent)
+    return writer(kind, agent, opts)
   },
   /** Open a per-agent bubble for multi-agent streaming. Returns a writer
    *  that streams into a peer-specific bubble (identified by agentName).
@@ -133,7 +136,7 @@ export const bubble = {
       return
     }
     if (!text) return
-    const w = this.open(kind)
+    const w = this.open(kind, null, opts)
     w.push(text)
     w.close()
   },

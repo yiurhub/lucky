@@ -158,6 +158,12 @@ export default function App(): React.JSX.Element {
   /** The queue's raw offset where the current bubble's text starts. The queue
    *  spans the whole turn; each bubble reveal is sliced relative to this. */
   const [speechBase, setSpeechBase] = useState(0)
+  /** The bound session this window follows. The event socket carries it so the
+   *  backend drops other sessions' frames; the client re-checks anyway. */
+  const [eventSessionId, setEventSessionId] = useState('')
+  /** Whether the bubble currently opening belongs to the spoken conversation.
+   *  System notices from the event stream are display-only. */
+  const speakRef = useRef(true)
 
   // Voice input — hotkey-toggle offline Vosk dictation. Mic capture lives in
   // the hook; main owns the engine + model cache. Recognized text reaches the
@@ -614,8 +620,16 @@ export default function App(): React.JSX.Element {
   // them into the chat as AI bubbles via the same bus events the agent's
   // streamed reply uses. Override per-event via `registerHandler`.
   useEffect(() => {
+    void getSessionId().then(setEventSessionId).catch(() => {})
+  }, [])
+  useEffect(() => {
     return connectEvents(
       (event, payload) => {
+        // Other sessions are not this window's conversation: their frames must
+        // never reach the pet's handlers (or its TTS).
+        const p = payload as { sessionId?: string; parentSessionId?: string } | null
+        const sid = p?.sessionId ?? p?.parentSessionId
+        if (eventSessionId && sid && sid !== eventSessionId) return
         if (event === 'live2d.dispatch') {
           applyLive2dDispatch(payload)
           return
@@ -623,8 +637,10 @@ export default function App(): React.JSX.Element {
         dispatchServerEvent(event, payload)
       },
       (err) => { log.warn({ message: err.message }, 'stream error') },
+      undefined,
+      { sessionId: eventSessionId || undefined },
     )
-  }, [])
+  }, [eventSessionId])
 
   // Active-session changed — user picked a different session and main
   // broadcast `session:active-changed`. Drop the old session's bubble stack
@@ -635,6 +651,7 @@ export default function App(): React.JSX.Element {
     const onActiveChanged = async (payload: unknown): Promise<void> => {
       const p = payload as { sessionId?: string } | null
       if (!p?.sessionId) return
+      setEventSessionId(p.sessionId)
       try {
         // Paint the switch immediately: the transcript read can take seconds
         // on a long session, and the old session's stack must not linger.
@@ -829,16 +846,22 @@ export default function App(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    return bus.on('chat:ai-start', () => {
+    return bus.on('chat:ai-start', (p) => {
       dispatchChat({ type: 'ai-start' })
-      // Each bubble's reveal is relative to where its text begins in the
-      // turn's TTS stream — a multi-bubble reply otherwise revealed the last
-      // bubble's whole text because the queue's offsets were turn-global.
-      setSpeechBase(ttsQueue.rawOffset)
+      // The facade marks one-shot system notices (cron/task/background
+      // results) as display-only, so another session's result never speaks.
+      const speak = (p as { speak?: boolean } | null)?.speak !== false
+      speakRef.current = speak
+      if (speak) {
+        // Each bubble's reveal is relative to where its text begins in the
+        // turn's TTS stream — a multi-bubble reply otherwise revealed the last
+        // bubble's whole text because the queue's offsets were turn-global.
+        setSpeechBase(ttsQueue.rawOffset)
+      }
       // A turn whose first frame arrived without the local send path (a
       // resume/approval): hold the bubble at the loading dots until the
       // voice reaches its first segment.
-      setSpeechActive(true)
+      setSpeechActive(speak)
     })
   }, [dispatchChat])
 
@@ -940,6 +963,7 @@ export default function App(): React.JSX.Element {
     return bus.on('chat:ai-token', (t) => {
       if (typeof t !== 'string') return
       dispatchChat({ type: 'ai-token', token: t })
+      if (!speakRef.current) return
       // Stream the token into the TTS queue. The queue slices on
       // sentence boundaries, so the first sentence starts playing
       // while the LLM is still generating the second — playback

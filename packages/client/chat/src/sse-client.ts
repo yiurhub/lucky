@@ -354,7 +354,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
         if (frame.type === 'tips') {
           const d = frame.data as { content?: string; type?: string } | undefined
           if (d?.content && (d.type === 'error' || d.type === 'warning')) {
-            bubble.show(d.content)
+            bubble.show(d.content, 'text', { speak: false })
           }
           return
         }
