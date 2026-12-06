@@ -475,9 +475,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
         try {
           // QQ's multimedia CDN needs the bot token, or the download answers
           // non-200 (hermes `_qq_media_headers`, adapter.py:1829).
-          const res = await fetch(url, {
-            headers: this.accessToken ? { Authorization: `QQBot ${this.accessToken}` } : {},
-          })
+          const res = await this.fetchMedia(url)
           const raw = Buffer.from(await res.arrayBuffer())
           // QQ names a voice note `*.amr` and sends SILK: decoded here, so the
           // recognizer and the model both get audio something can read.
@@ -752,6 +750,25 @@ export class QQBotAdapter implements BasePlatformAdapter {
       throw new Error(`Invalid media source (looks like a placeholder): ${source}`)
     }
     return await readFile(source.replace(/^~(?=\/|$)/, process.env.USERPROFILE ?? process.env.HOME ?? ''))
+  }
+
+  /** QQ's media CDN with a fresh bot token; an invalid-token answer clears
+   *  the cache and retries once — the same rule as REST sends. */
+  private async fetchMedia(url: string): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      if (!(await this.ensureToken()) || !this.accessToken) throw new Error('no token')
+      const res = await fetch(url, { headers: { Authorization: `QQBot ${this.accessToken}` } })
+      if (!res.ok) {
+        const body = await res.text().catch(() => '')
+        if (attempt === 0 && invalidToken(res.status, body)) {
+          this.accessToken = null
+          this.tokenExpiresAt = 0
+          continue
+        }
+        throw new Error(`media ${res.status}: ${body.slice(0, 120)}`)
+      }
+      return res
+    }
   }
 
   /** Authenticated JSON POST for the upload endpoints (adapter.py:1290

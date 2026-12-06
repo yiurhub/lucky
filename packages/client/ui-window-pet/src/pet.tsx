@@ -850,7 +850,7 @@ export default function App(): React.JSX.Element {
       dispatchChat({ type: 'ai-start' })
       // The facade marks one-shot system notices (cron/task/background
       // results) as display-only, so another session's result never speaks.
-      const speak = (p as { speak?: boolean } | null)?.speak !== false
+      const speak = (p as { speak?: boolean } | null)?.speak === true
       speakRef.current = speak
       if (speak) {
         // Each bubble's reveal is relative to where its text begins in the

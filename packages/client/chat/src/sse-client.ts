@@ -121,7 +121,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
    *  the first token after a message_start closed the previous bubble. */
   const ensureBubble = (): BubbleWriter => {
     if (!writer) {
-      writer = bubble.open()
+      writer = bubble.open('text', null, { speak: true })
     }
     return writer
   }

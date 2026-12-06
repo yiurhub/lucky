@@ -84,7 +84,7 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
   if (kind !== 'text') {
     return { kind, push() {}, close() {} }
   }
-  bus.emit('chat:ai-start', { speak: opts.speak !== false })
+  bus.emit('chat:ai-start', { speak: opts.speak === true })
   // Tokens arrive far faster than the display can use them. Coalesce one
   // animation frame at a time: the markdown renderer and the overlay store
   // then update at most 60 times a second instead of once per token, which

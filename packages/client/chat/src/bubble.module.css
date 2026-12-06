@@ -377,11 +377,11 @@
 .ttsLiveText {
   background-image: linear-gradient(
     90deg,
-    var(--dsw-static-blue-600, #2563eb) 0%,
-    var(--dsw-static-blue-400, #60a5fa) 30%,
-    var(--dsw-static-blue-100, #dbeafe) 50%,
-    var(--dsw-static-blue-400, #60a5fa) 70%,
-    var(--dsw-static-blue-600, #2563eb) 100%
+    var(--lucky-static-blue-500) 0%,
+    var(--lucky-static-blue-400) 30%,
+    var(--lucky-static-blue-300) 50%,
+    var(--lucky-static-blue-400) 70%,
+    var(--lucky-static-blue-500) 100%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -399,6 +399,6 @@
     animation: none;
     background: none;
     -webkit-text-fill-color: currentColor;
-    color: var(--dsw-static-blue-500, #3b82f6);
+    color: var(--lucky-static-blue-500);
   }
 }
