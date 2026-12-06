@@ -95,6 +95,21 @@ const TYPING_DEBOUNCE_MS = 50_000
 /** Voice extensions routed to the voice kind inbound (adapter.py:83). */
 const VOICE_EXT = /\.(silk|amr|mp3|wav|ogg|m4a|aac|speex|flac)$/i
 
+/** Magic-byte image type: QQ's content_type can be absent or wrong, and the
+ *  host's image block needs a type it can actually admit (Hermes
+ *  `base_image_sniff.py` is the same check before its image cache). */
+function sniffImageMime(buf: Buffer): string | undefined {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png'
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+  if (buf.length >= 6) {
+    const head = buf.subarray(0, 6).toString('latin1')
+    if (head === 'GIF87a' || head === 'GIF89a') return 'image/gif'
+  }
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('latin1') === 'RIFF'
+    && buf.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp'
+  return undefined
+}
+
 /** Per-chat routing: c2c (DM) -> /v2/users/{openid}/messages; group
  *  (GROUP_AT_MESSAGE_CREATE) -> /v2/groups/{group_openid}/messages; guild
  *  channel (AT_MESSAGE_CREATE) -> the legacy /channels/{id}/messages. */
@@ -127,6 +142,10 @@ interface QQAttachment {
   url?: string
   filename?: string
   content_type?: string
+  /** QQ's own ASR transcript for a voice attachment. */
+  asr_refer_text?: string
+  /** A WAV rendition QQ offers for voice notes; preferred over SILK. */
+  voice_wav_url?: string
 }
 
 /** One part of an upload_prepare response (chunked_upload.py:67-71). */
@@ -461,26 +480,52 @@ export class QQBotAdapter implements BasePlatformAdapter {
           : ct.startsWith('video')
             ? 'video'
             : 'file'
+      const asr = kind === 'voice' && typeof a?.asr_refer_text === 'string'
+        ? a.asr_refer_text.trim()
+        : ''
+      const voiceHref = kind === 'voice' && typeof a?.voice_wav_url === 'string' ? a.voice_wav_url.trim() : ''
+      const voiceUrl = voiceHref.startsWith('//') ? `https:${voiceHref}` : voiceHref
       const att: InboundAttachment = {
         kind,
         ...(mediaType ? { mediaType } : {}),
         ...(name ? { name } : {}),
         ...(url ? { url } : {}),
+        ...(asr ? { transcript: asr } : {}),
       }
-      // Raster and voice bytes ride in-band: an image becomes a native image
-      // block, a voice note is what the inbound recognizer decodes — a media
-      // URL left for the model is a link nobody can open.
-      const pulls = kind === 'voice' || (kind === 'image' && mediaType !== undefined)
-      if (pulls && url) {
+      // Hermes caches every attachment, not just prints its URL: a link to
+      // QQ's token-guarded CDN is not something the model can open. Raster and
+      // voice become native blocks; files/videos ride as file inputs alongside
+      // the text. A platform transcript skips the local STT and needs no bytes.
+      const downloadUrl = voiceUrl || url
+      if (!asr && downloadUrl) {
         try {
           // QQ's multimedia CDN needs the bot token, or the download answers
           // non-200 (hermes `_qq_media_headers`, adapter.py:1829).
-          const res = await this.fetchMedia(url)
+          const res = await this.fetchMedia(downloadUrl)
           const raw = Buffer.from(await res.arrayBuffer())
-          // QQ names a voice note `*.amr` and sends SILK: decoded here, so the
-          // recognizer and the model both get audio something can read.
-          const buf = kind === 'voice' ? await silkToWav(raw) : raw
-          if (buf !== raw && name) att.name = `${name.replace(/\.[^.]+$/, '')}.wav`
+          let buf: Buffer = raw
+          if (kind === 'voice') {
+            // QQ names a voice note `*.amr` and sends SILK: decoded here, so
+            // the recognizer and the model both get audio something can read.
+            try {
+              buf = await silkToWav(raw)
+            } catch {
+              buf = raw
+            }
+            if (buf !== raw && name) att.name = `${name.replace(/\.[^.]+$/, '')}.wav`
+          }
+          if (kind === 'image') {
+            const sniffed = sniffImageMime(buf)
+            if (sniffed) {
+              att.kind = 'image'
+              att.mediaType = sniffed
+            } else {
+              // Not a raster the host can admit: the bytes still ride the turn
+              // as a file instead of becoming a broken image block.
+              att.kind = 'file'
+              delete att.mediaType
+            }
+          }
           if (buf.length && buf.length <= MAX_MEDIA_BYTES) att.data = buf.toString('base64')
         } catch {
           log.debug({ url }, 'attachment download failed — placeholder stays')

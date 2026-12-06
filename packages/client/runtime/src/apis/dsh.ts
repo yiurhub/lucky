@@ -13,7 +13,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
  * Source version: @deepseek-ai/dsh-host-apiproxy@0.1.0-rc.6
  */
 
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { getApiBaseUrl } from './base'
 
 /** dsh host info response from GET /api/v1/dsh/info */

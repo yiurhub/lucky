@@ -29,7 +29,7 @@
     "@lucky/util-core": "workspace:*"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-llm-pi-ai": "0.2.3-alpha.3"
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.3-alpha.4"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

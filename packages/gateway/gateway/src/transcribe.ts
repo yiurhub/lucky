@@ -36,7 +36,21 @@ export async function transcribeInbound(
   const transcripts: string[] = []
   let dropped = 0
   for (const a of attachments ?? []) {
-    if (a.kind !== 'voice' || !a.data) {
+    if (a.kind !== 'voice') {
+      rest.push(a)
+      continue
+    }
+    // QQ ships its own transcript; Hermes trusts it before running STT.
+    const given = typeof a.transcript === 'string' ? a.transcript.trim() : ''
+    if (given) {
+      if (isDuplicate?.(given)) {
+        dropped += 1
+        continue
+      }
+      notes.push(`"${given}"`)
+      continue
+    }
+    if (!a.data) {
       rest.push(a)
       continue
     }

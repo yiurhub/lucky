@@ -229,6 +229,8 @@ export interface InboundAttachment {
   name?: string
   data?: string
   url?: string
+  /** Platform-provided transcript (QQ `asr_refer_text`) — skips local STT. */
+  transcript?: string
 }
 
 /** An incoming message from a platform (the gateway's universal inbound
