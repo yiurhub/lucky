@@ -11,6 +11,7 @@ import type { TrayMenuItem } from '@lucky/contracts/tray.js'
 import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
 import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol, setRemoteBaseUrl } from './web-document.js'
+import { startLocalLive2d, stopLocalLive2d } from './local-live2d-server.js'
 import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, recompose, keepTopmost } from './window-control.js'
 import {
   registerWindow,
@@ -115,6 +116,11 @@ if (settings.remoteBaseUrl) {
   settings = { ...settings, apiBaseUrl: settings.remoteBaseUrl }
   setRemoteBaseUrl(settings.remoteBaseUrl)
 }
+/** Loopback origin for the Live2D model tree, or null when this install keeps
+ *  streaming the bytes from the backend. Started inside `whenReady` (it needs
+ *  no Electron API, but a failed listen must not hold up the first window) and
+ *  read twice: by the CSP below and by the preload, through the environment. */
+let localLive2dBase: string | null = null
 // Per-window drag target keyed by BrowserWindow.id — frozen at drag start
 // (position + size) so we never read getSize() back during moves. Reading
 // it back on every mousemove is what feeds the Windows DPI rounding drift
@@ -960,6 +966,23 @@ app
   .whenReady()
   .then(() => {
     log.info('whenReady entered')
+    // Model bytes from this machine when the user asked for it: the tree is
+    // the same one the backend reads, so the stage's first paint stops waiting
+    // on the uplink. Resolved before any window exists — the CSP and the
+    // preload both need the origin, and the window would otherwise load its
+    // first model against a policy that forbids it.
+    if (settings.live2dModelSource === 'local') {
+      return startLocalLive2d().then((base) => {
+        localLive2dBase = base
+        // The preload reads this (sandbox is off for every Lucky window), which
+        // is how the client module finds the local tree without an IPC round
+        // trip on the first-paint path.
+        if (base !== null) process.env.LUCKY_LIVE2D_LOCAL = base
+      })
+    }
+    return undefined
+  })
+  .then(() => {
     // An OS session end cannot wait for a dialog; dsh answers it as a force quit.
     if (process.platform !== 'win32') powerMonitor.on('shutdown', markSessionEnding)
 
@@ -970,6 +993,9 @@ app
     // whole surface in a packaged run. Must run before any window is created so
     // the first load already carries the header.
     const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
+    // The local model server is a second origin the stage reads textures and
+    // the moc3 from, so every directive that admits model bytes has to name it.
+    const localModel = localLive2dBase === null ? '' : ` ${localLive2dBase}`
     const csp = [
       "default-src 'self'",
       isDev
@@ -979,13 +1005,13 @@ app
       // The model's textures and the persona avatars come from the backend,
       // which is a different origin from the app scheme's document. Custom
       // provider icons may be data URLs or a pasted https image.
-      `img-src 'self' data: blob: https: ${settings.apiBaseUrl}`,
+      `img-src 'self' data: blob: https: ${settings.apiBaseUrl}${localModel}`,
       "font-src 'self' data:",
-      `media-src 'self' data: blob: ${settings.apiBaseUrl}`,
+      `media-src 'self' data: blob: ${settings.apiBaseUrl}${localModel}`,
       // Both loopback spellings: the backend now announces `127.0.0.1`, an
       // install upgrading from the `localhost` era still has that one stored,
       // and the two are different origins to the CSP.
-      "connect-src 'self' data: blob: ws: http://localhost:* http://127.0.0.1:* " + settings.apiBaseUrl,
+      "connect-src 'self' data: blob: ws: http://localhost:* http://127.0.0.1:* " + settings.apiBaseUrl + localModel,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -1213,6 +1239,9 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   quitConfirmation.dispose()
   disposeTray()
+  // The loopback model server holds a listening socket; releasing it here keeps
+  // a reloaded dev shell from leaking a port per restart.
+  stopLocalLive2d()
 })
 
 // Links render as target="_blank", which Electron's default turns into a

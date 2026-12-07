@@ -222,6 +222,17 @@ const api = {
 
 contextBridge.exposeInMainWorld('lucky', api)
 
+// ── Local Live2D model origin ─────────────────────────────────────
+// The shell serves `~/.lucky/live2d` over loopback when the user asked for
+// local model bytes; the client module reads this to keep the moc3 and its
+// textures off the backend's link. Unset means "use the backend's URL", which
+// is what a browser host and the default setting both get. Exposed before the
+// document's own scripts run, so the first model resolution already sees it.
+const localLive2d = process.env.LUCKY_LIVE2D_LOCAL
+if (typeof localLive2d === 'string' && localLive2d !== '') {
+  contextBridge.exposeInMainWorld('__luckyLive2dLocal', localLive2d)
+}
+
 // ── Native theme mirror ───────────────────────────────────────────
 // The theme presenter writes html[data-ds-theme-source]; forward it so
 // Electron's native chrome follows the app palette instead of the OS while

@@ -1,4 +1,5 @@
 import type { Live2DModelResources, ModelInfo } from '@lucky/contracts/types.js'
+import { localLive2dBase, localModelUrl } from './local-live2d'
 import { getApiBaseUrl } from './base'
 import { restGet } from './rest'
 
@@ -65,10 +66,15 @@ export async function live2dModel(
       `/api/v1/live2d/model?id=${encodeURIComponent(id)}${withResources ? '' : '&resources=0'}`,
     )
     // The route answers with a path so the client decides its own origin — the
-    // same document that serves it is the one the backend runs on.
-    return r === null
-      ? null
-      : { url: `${await getApiBaseUrl()}${r.url}`, resources: r.resources ?? { motions: [], expressions: [], parts: [] } }
+    // same document that serves it is the one the backend runs on. When this
+    // host serves the model tree itself, the path is re-rooted onto loopback
+    // and only the vocabulary still comes from the backend.
+    if (r === null) return null
+    const local = localLive2dBase()
+    const url = local === null
+      ? `${await getApiBaseUrl()}${r.url}`
+      : localModelUrl(local, id, r.url)
+    return { url, resources: r.resources ?? { motions: [], expressions: [], parts: [] } }
   })()
   modelMemo.set(key, { at: now, value })
   value.catch(() => { modelMemo.delete(key) })
