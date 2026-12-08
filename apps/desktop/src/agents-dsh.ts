@@ -70,13 +70,36 @@ function reRootAuthUrl(authUrl: string, baseUrl: string): string {
   } catch {
     return authUrl
   }
+  // The backend is on the machine this shell talks to. When the advertised
+  // authority is *any* private or loopback address — a host bound to a NIC, a
+  // NAT'd cloud VM — the client cannot reach it, and the only address it knows
+  // to be reachable is the one it just fetched from. So the rule is: keep the
+  // advertised port and token, take the authority from the backend.
   const host = target.hostname.replace(/^\[|\]$/gu, '')
-  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1'
-  // A backend that named a real authority already did this job; an install
-  // whose backend is itself loopback has nowhere to move.
-  if (!loopback || origin.hostname === target.hostname) return authUrl
+  if (host === origin.hostname) return authUrl
+  if (!isUnroutableHost(host)) return authUrl
   target.hostname = origin.hostname
   return target.toString()
+}
+
+/** RFC 1918 / loopback / link-local / CGNAT, plus the spellings a host uses for
+ *  itself. An advertised URL on one of these names a machine the client is not
+ *  on. */
+function isUnroutableHost(host: string): boolean {
+  if (host === 'localhost') return true
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host)
+  if (v4 !== null) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if (a === 127 || a === 10) return true
+    if (a === 192 && b === 168) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 169 && b === 254) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+    return false
+  }
+  // `::1`, `fe80::/10`, `fc00::/7` — the IPv6 equivalents.
+  const lower = host.toLowerCase()
+  return lower === '::1' || lower === '::' || /^fe[89ab]/u.test(lower) || /^f[cd]/u.test(lower)
 }
 
 /**
