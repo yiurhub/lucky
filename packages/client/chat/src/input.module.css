@@ -2,9 +2,9 @@
    renderer/style.css. Pet surfaces ride the --c-* legacy indirection
    (light fallbacks) plus whatever dsh alias tokens exist on body. */
 
-/* Pill-shaped frosted glass. No border-color change on focus — instead a
-   subtle accent halo, and a 1px lift in shadow. focus-within keeps the
-   ring alive while the user types. */
+/* Square card. The composer is a field, not a chip: the wrap and its textarea
+   carry no corner radius, so the input reads as a panel edge rather than a
+   pill. */
 .wrap {
   position: absolute;
   left: 50%;
@@ -14,7 +14,7 @@
   gap: 2px;
   background: var(--c-surface);
   border: 1px solid var(--c-edge);
-  border-radius: var(--r-pill);
+  border-radius: 0;
   padding: 0 14px;
   /* The card and its menu are ONE width — dsh's trigger menu is anchored edge
      to edge against the composer card, so a card narrower than the menu's rows
@@ -136,10 +136,8 @@
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  /* Default pill corner; when the wrap grows tall (multi-line content),
-     tighten the corner so it doesn't look like a pancake. */
-  border-radius: var(--r-md);
-  transition: border-radius var(--t-fast) var(--ease-out);
+  /* The field is square too — no corner to tighten when it grows. */
+  border-radius: 0;
 }
 .wrap textarea::-webkit-scrollbar {
   width: 0;
@@ -151,10 +149,10 @@
    wrap ≥46px is a reliable multi-line signal without measuring the
    textarea. */
 .wrap[data-multiline='true'] {
-  border-radius: var(--r-md);
+  border-radius: 0;
 }
 .wrap[data-multiline='true'] textarea {
-  border-radius: var(--r-md);
+  border-radius: 0;
 }
 .wrap input::placeholder,
 .wrap textarea::placeholder {
