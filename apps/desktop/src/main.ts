@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, Menu, globalShortcut, session, shell } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
+import { getApiPort } from '@lucky/settings/store.js'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import type {
   Settings,
@@ -59,13 +60,13 @@ import { scope } from './log.js'
 const log = scope('main')
 import { errorMessage } from '@lucky/util-core/errors.js'
 
-// Register the app scheme as privileged BEFORE app is ready — it is the origin
+// Register the app scheme as privileged BEFORE app is ready 鈥?it is the origin
 // every window's document comes from.
 //
-// `dsh-resource` is dsh's resource-address scheme (`dsh-resource://file/…`,
+// `dsh-resource` is dsh's resource-address scheme (`dsh-resource://file/鈥,
 // the protocol key is the URL host). This Electron's Chromium parses a
-// non-standard scheme's authority with an empty host — the dsh client then
-// reports every file resource as unavailable — so the scheme must be
+// non-standard scheme's authority with an empty host 鈥?the dsh client then
+// reports every file resource as unavailable 鈥?so the scheme must be
 // registered as standard. Nothing is served through it; the privilege only
 // fixes the parse, the same way dsh desktop's own app scheme is declared.
 protocol.registerSchemesAsPrivileged([
@@ -74,26 +75,26 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 // ANGLE backend selection. Default is D3D11 (set explicitly for clarity):
-// on the NVIDIA dGPU — where the app should be pinned via Windows Graphics
-// Settings ("high performance") — D3D11 is the standard path and composites
+// on the NVIDIA dGPU 鈥?where the app should be pinned via Windows Graphics
+// Settings ("high performance") 鈥?D3D11 is the standard path and composites
 // transparent windows correctly (bubble overlay included). The historical
 // `use-angle=gl` pin existed because this machine's AMD iGPU runs a 2020
 // driver whose D3D11 path crashes; but under WGL the GPU compositor never
 // presents a pure-DOM transparent window (the bubble overlay reports
-// visible + healthy DOM yet paints nothing — WebGL canvases like the pet
+// visible + healthy DOM yet paints nothing 鈥?WebGL canvases like the pet
 // still show). So: D3D11 on the dGPU fixes the bubbles. To fall back to the
 // old iGPU-safe GL pin, run with LUCKY_ANGLE=gl. The watchdog/blocklist
 // switches stay: they keep Chromium from disabling the GPU on flaky
 // hardware either way. Before ready.
 // Before any output: the Electron main process shares the launching console,
-// whose default code page mangles the `[backend] …` lines it forwards.
+// whose default code page mangles the `[backend] 鈥 lines it forwards.
 ensureUtf8Console()
 
 app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'd3d11')
 app.commandLine.appendSwitch('disable-gpu-watchdog')
 app.commandLine.appendSwitch('ignore-gpu-blocklist')
 
-// App identity for the Windows taskbar / Task Manager — without this the
+// App identity for the Windows taskbar / Task Manager 鈥?without this the
 // running app shows as "Electron". Safe to call before ready; does not
 // touch the userData path (unlike app.setName).
 app.setAppUserModelId('Lucky Live2D')
@@ -106,29 +107,54 @@ const PKG = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf
   name: string
 }
 
+/** Whether an origin points back at this machine. "Bundled backend" is exactly
+ *  this test, so a `baseUrl` the installer wrote as a loopback spelling keeps
+ *  the local lifecycle; anything else is a remote install. A hostname other
+ *  than `localhost` is treated as remote — a deployment that fronts the backend
+ *  with a LAN name is not this shell's to spawn. */
+function isLoopback(origin: string): boolean {
+  let host: string
+  try {
+    host = new URL(origin).hostname
+  } catch {
+    return true
+  }
+  const bare = host.replace(/^\[|\]$/gu, '')
+  return bare === 'localhost' || bare === '127.0.0.1' || bare === '::1' || bare === '0.0.0.0'
+}
+
 let mainWindow: BrowserWindow | null = null
 /** Auto-update loop, armed only in a packaged run. */
 let stopAutoUpdate: (() => void) | null = null
 let settings: Settings = loadSettings()
-// A remote install loads the web application from its configured origin and
-// never spawns the local backend; the shell itself is the only local part.
-if (settings.remoteBaseUrl) {
-  settings = { ...settings, apiBaseUrl: settings.remoteBaseUrl }
-  setRemoteBaseUrl(settings.remoteBaseUrl)
-}
+/** The one backend origin this shell talks to. A configured `baseUrl` (the
+ *  installer's remote.json, or the user's own edit) wins; otherwise it is the
+ *  bundled backend on the port the settings store names 鈥?the same read the
+ *  backend itself obeys, so a changed `config.api.port` cannot leave the shell
+ *  probing a port nobody binds, starting a second backend and then reaching
+ *  neither. Resolved once here: no other module keeps a copy to disagree. */
+const BASE_URL = settings.baseUrl ?? `http://127.0.0.1:${getApiPort()}`
+/** A `baseUrl` that is not this machine means a remote install: the shell loads
+ *  that origin's web application and never spawns a local backend. Loopback in
+ *  any spelling stays "bundled". */
+const REMOTE_ORIGIN = isLoopback(BASE_URL) ? null : BASE_URL
+if (REMOTE_ORIGIN !== null) setRemoteBaseUrl(REMOTE_ORIGIN)
+// The preload hands this to the renderer (sandbox is off), which is how the
+// client learns the origin without an IPC round trip on the first-paint path.
+process.env.LUCKY_BASE_URL = BASE_URL
 /** Loopback origin for the Live2D model tree, or null when this install keeps
  *  streaming the bytes from the backend. Started inside `whenReady` (it needs
  *  no Electron API, but a failed listen must not hold up the first window) and
  *  read twice: by the CSP below and by the preload, through the environment. */
 let localLive2dBase: string | null = null
-// Per-window drag target keyed by BrowserWindow.id — frozen at drag start
+// Per-window drag target keyed by BrowserWindow.id 鈥?frozen at drag start
 // (position + size) so we never read getSize() back during moves. Reading
 // it back on every mousemove is what feeds the Windows DPI rounding drift
 // loop (see moveToClamped); a transparent frameless window creeps larger
 // without the size freeze.
 const dragState = new Map<number, { x: number; y: number; w: number; h: number }>()
 
-// DevTools shortcut — installed on EVERY webContents from
+// DevTools shortcut 鈥?installed on EVERY webContents from
 // `web-contents-created`. Frameless / no-app-menu setups (and windows where a
 // modal has eaten focus) don't route Chromium's built-in Ctrl+Shift+I / F12 to
 // the focused webContents, so we hook before-input-event directly. Per-window
@@ -145,7 +171,7 @@ function hookDevtoolsShortcut(wc: Electron.WebContents): void {
   })
 }
 
-// Fullscreen click-through overlay above the pet — chat bubbles live in
+// Fullscreen click-through overlay above the pet 鈥?chat bubbles live in
 // their own OS window so a long reply can span the full screen width
 // without being clipped by the pet's small rect. Display-only, never steals focus.
 let bubbleOverlayWin: BrowserWindow | null = null
@@ -171,7 +197,7 @@ function makeOverlayVisibility(getWin: () => BrowserWindow | null): {
       const w = win()
       if (w && !w.isVisible()) {
         w.showInactive()
-        // Re-layer into the DWM z-order — a transparent click-through
+        // Re-layer into the DWM z-order 鈥?a transparent click-through
         // window shown via showInactive can sit un-composited until an
         // explicit moveTop() nudges Windows to paint it.
         w.moveTop()
@@ -193,7 +219,7 @@ const bubbleVis = makeOverlayVisibility(() => bubbleOverlayWin)
 const PET_REASSERT_MS = 10_000
 let petTimer: NodeJS.Timeout | null = null
 
-/** A transient surface owns the topmost band while it is on screen — the pet
+/** A transient surface owns the topmost band while it is on screen 鈥?the pet
  *  must not re-raise above its own flyout/dialog and bury it. */
 function surfaceOwnsTopmost(): boolean {
   return !!getWindow('ask')?.isVisible() || !!getWindow('approval')?.isVisible() || isFlyoutOpen()
@@ -205,7 +231,7 @@ function reassertPet(): void {
   if (!w.isVisible()) {
     w.showInactive()
     recompose(w)
-    log.info('pet window was hidden — re-shown')
+    log.info('pet window was hidden 鈥?re-shown')
     return
   }
   if (surfaceOwnsTopmost()) {
@@ -261,13 +287,13 @@ function createWindow(): void {
   void mainWindow.loadURL(appUrl({}))
   log.info(`renderer: ${appUrl({})}`)
   // A failed renderer load never reaches ready-to-show, so the window stays
-  // hidden with zero signal — this listener is the only trace it happened.
+  // hidden with zero signal 鈥?this listener is the only trace it happened.
   mainWindow.webContents.on('did-fail-load', (_e, errorCode, description, url) => {
-    if (errorCode === -3) return // ABORTED — routine navigation cancel
+    if (errorCode === -3) return // ABORTED 鈥?routine navigation cancel
     log.warn(`renderer load failed (${errorCode}): ${description} ${url}`)
   })
   mainWindow.webContents.on('did-finish-load', () => { log.info('did-finish-load') })
-  // Preload parse/throw — the exact failure class that silently kills the
+  // Preload parse/throw 鈥?the exact failure class that silently kills the
   // first paint. Without this hook it only surfaces as a missing show().
   mainWindow.webContents.on('preload-error', (_e, path, err) => {
     log.warn(`preload failed: ${path} ${err}`)
@@ -279,16 +305,16 @@ function createWindow(): void {
     log.warn(`render-process-gone: ${details.reason} exitCode=${details.exitCode}`)
   })
   mainWindow.on('ready-to-show', () => {
-    log.info('ready-to-show → show()')
+    log.info('ready-to-show 鈫?show()')
     mainWindow?.show()
     // A transparent frameless HWND gains nothing from show() alone on
-    // Windows — force one composed frame so the first paint is real.
+    // Windows 鈥?force one composed frame so the first paint is real.
     if (mainWindow) recompose(mainWindow)
     // Only once the first paint exists: the watchdog re-shows a window it
     // finds hidden, and a slow first load must not reveal a blank one.
     startPetWatchdog()
     // visible=true + sane bounds while the user sees nothing = the window
-    // IS on screen but paints nothing (transparent/empty) — the split
+    // IS on screen but paints nothing (transparent/empty) 鈥?the split
     // between "never shown" and "shown but physically invisible".
     log.info(
       `[boot] pet window shown, visible=${mainWindow?.isVisible()}, bounds=${JSON.stringify(mainWindow?.getBounds())}`,
@@ -312,7 +338,7 @@ function createWindow(): void {
   })
 
   // Suppress Electron's default context menu. The renderer's React
-  // onContextMenu opens the custom action panel — without this the OS
+  // onContextMenu opens the custom action panel 鈥?without this the OS
   // shows a generic black menu on top of it.
   mainWindow.webContents.on('context-menu', (e) => {
     e.preventDefault()
@@ -324,12 +350,12 @@ function createWindow(): void {
     mainWindow = null
     // Closing the pet exits the app. hideOnClose secondary windows (console,
     // agents) stay alive hidden, which would stop window-all-closed from
-    // firing — quit explicitly so before-quit marks quitting and the hidden
+    // firing 鈥?quit explicitly so before-quit marks quitting and the hidden
     // windows get destroyed instead of re-hidden, letting the process exit.
     if (process.platform !== 'darwin') app.quit()
   })
 
-  // Window sizing is renderer-driven via window:resizeToFit — the bubble
+  // Window sizing is renderer-driven via window:resizeToFit 鈥?the bubble
   // stack can grow up without being clipped at the top of the pet window.
   // Renderer chooses width = WINDOW_DEFAULTS.width (desktop-pet look) and
   // height = max(WINDOW_DEFAULTS.height, bubble + model + input).
@@ -362,7 +388,7 @@ function createWindow(): void {
   })
 
   // Whenever the pet window moves or resizes, the head's screen position
-  // changes — re-translate the held client anchor and push the new screen
+  // changes 鈥?re-translate the held client anchor and push the new screen
   // anchor to the bubble overlay so the stack follows the character.
   mainWindow.on('move', () => {
     sendBubbleAnchor()
@@ -374,14 +400,13 @@ function createWindow(): void {
   startCursorTracker()
 }
 
-// Last bubble snapshot the pet pushed — held so a replay can fire when the
+// Last bubble snapshot the pet pushed 鈥?held so a replay can fire when the
 // overlay finishes loading (it may mount after the first reply already streamed in).
 
 
 
-// Global cursor tracker — the pet follows the cursor anywhere on the virtual
-// desktop, not just inside its own window, so there is no "left the window →
-// reset gaze" path: the cursor is always somewhere on screen. Electron main
+// Global cursor tracker 鈥?the pet follows the cursor anywhere on the virtual
+// desktop, not just inside its own window, so there is no "left the window 鈫?// reset gaze" path: the cursor is always somewhere on screen. Electron main
 // has no global mouse-move event, so we poll screen.getCursorScreenPoint() on
 // a timer and forward changed positions to every live pet window, each tagged
 // with that window's own screen origin so the renderer can map the global
@@ -391,7 +416,7 @@ let lastCursorX = Number.NaN
 let lastCursorY = Number.NaN
 const CURSOR_POLL_MS = 33 // ~30Hz; the model's focus controller lerps, so this stays smooth without busy-polling.
 
-/** The windows that carry a stage — the pet's, and only the pet's. */
+/** The windows that carry a stage 鈥?the pet's, and only the pet's. */
 function livePetWindows(): BrowserWindow[] {
   return mainWindow && !mainWindow.isDestroyed() ? [mainWindow] : []
 }
@@ -431,7 +456,7 @@ function stopCursorTracker(): void {
 }
 
 // Create the fullscreen, transparent, click-through overlay that paints chat
-// bubbles above the pet's head. Idempotent — lives the whole app lifetime,
+// bubbles above the pet's head. Idempotent 鈥?lives the whole app lifetime,
 // fully transparent until the pet pushes messages.
 function createBubbleOverlay(): void {
   if (bubbleOverlayWin && !bubbleOverlayWin.isDestroyed()) return
@@ -458,7 +483,7 @@ function createBubbleOverlay(): void {
       // The overlay sits above the pet and covers the screen; Chromium's
       // occlusion tracker would otherwise flag the PET as occluded and
       // throttle its rAF loop to ~1Hz, which is the pipeline that pushes
-      // bubble updates — perceived as sluggish bubble streaming.
+      // bubble updates 鈥?perceived as sluggish bubble streaming.
       backgroundThrottling: false,
       preload: findPreloadScript(),
     },
@@ -466,12 +491,12 @@ function createBubbleOverlay(): void {
   // Display-only click-through: events pass straight through to windows
   // beneath WITHOUT being routed through this renderer. `forward: true` would
   // make the OS forward every mouse-move across the whole screen into this
-  // process (continuous IPC + hit-test work) for nothing — the bubble
+  // process (continuous IPC + hit-test work) for nothing 鈥?the bubble
   // surface has no mouse handlers, so there is nothing to receive them.
   bubbleOverlayWin.setIgnoreMouseEvents(true, { forward: false })
   // Pipe the overlay renderer's console into the main log. This window has
   // no DevTools shortcut, so without this a render error or a missed IPC
-  // event here is completely invisible — which is why "bubbles don't show"
+  // event here is completely invisible 鈥?which is why "bubbles don't show"
   // had no clue in the terminal.
   bubbleOverlayWin.webContents.on('console-message', (_e, level, message, line, source) => {
     const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log'
@@ -508,7 +533,7 @@ function sendBubbleAnchor(): void {
   const [ox, oy] = bubbleOverlayWin.getPosition()
   const [pw] = mainWindow.getSize()
   // Before the model reports its head, park the stack over the pet window's
-  // top centre — never the overlay's default screen centre.
+  // top centre 鈥?never the overlay's default screen centre.
   const anchor = lastHeadClient ?? { x: pw / 2, y: 24 }
   bubbleOverlayWin.webContents.send('bubble:anchor', {
     x: px + anchor.x - ox,
@@ -516,14 +541,14 @@ function sendBubbleAnchor(): void {
   })
 }
 
-// Re-bind a different sessionId to the pet window — settings follow, and the
+// Re-bind a different sessionId to the pet window 鈥?settings follow, and the
 // renderer re-reads the persona triple off the broadcast below.
 function rebindSession(newSessionId: string): void {
   settings = { ...settings, sessionId: newSessionId }
   saveSettings(settings)
   // The window's own state, not a file observation: the WebSocket carries
   // persona and config writes, but nothing announces "this window now follows
-  // another session". Every window hears it — the session id is global, and
+  // another session". Every window hears it 鈥?the session id is global, and
   // the console's session-keyed reads (effort, memory) follow it.
   for (const w of BrowserWindow.getAllWindows()) {
     if (w.isDestroyed()) continue
@@ -541,11 +566,11 @@ async function restoreRememberedSession(): Promise<void> {
   const bind = async (id: string): Promise<boolean> => {
     try {
       const res = await fetch(
-        `${settings.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(id)}/bind`,
+        `${BASE_URL}/api/v1/sessions/${encodeURIComponent(id)}/bind`,
         { method: 'POST' },
       )
       if (res.ok) return true
-      // A 404 is the store not answering yet — the log read is file-based, so
+      // A 404 is the store not answering yet 鈥?the log read is file-based, so
       // a retry rides out the boot race.
       log.warn(`restoring session ${id}: HTTP ${res.status}`)
       return false
@@ -563,7 +588,7 @@ async function restoreRememberedSession(): Promise<void> {
   if (restored) return
   const stale = settings.sessionId
   try {
-    const res = await fetch(`${settings.apiBaseUrl}/api/v1/sessions`)
+    const res = await fetch(`${BASE_URL}/api/v1/sessions`)
     const body = res.ok ? (await res.json()) as { data?: Array<{ id?: unknown; updatedAt?: unknown }> } : null
     const rows = (body?.data ?? []).filter(
       (row): row is { id: string; updatedAt?: number } => typeof row.id === 'string' && row.id !== '',
@@ -585,7 +610,7 @@ async function restoreRememberedSession(): Promise<void> {
 }
 
 function registerIpc(): void {
-  // Wrap every handler with error logging only — success traffic is too
+  // Wrap every handler with error logging only 鈥?success traffic is too
   // noisy on every mouse-move during dragging.
   // The handler's own params are the contract; the channel carries them
   // untyped, so the wrapper takes them erased (`never[]` accepts any
@@ -611,8 +636,8 @@ function registerIpc(): void {
 
   h('settings:get', () => settings)
 
-  // Desktop updates — the console's settings row drives dsh's explicit
-  // check → download → install lifecycle. Automatic checks never download.
+  // Desktop updates 鈥?the console's settings row drives dsh's explicit
+  // check 鈫?download 鈫?install lifecycle. Automatic checks never download.
   h('updates:status', () => getUpdateState())
   h('updates:check', () => checkForUpdates())
   h('updates:download', (version: string) => downloadUpdate(version))
@@ -620,7 +645,7 @@ function registerIpc(): void {
   h('updates:channel:get', () => getUpdateChannel())
   h('updates:channel:set', (next: string) => setUpdateChannel(next === 'stable' ? 'stable' : 'nightly'))
 
-  // Build info — version + platform + electron + node. Read from
+  // Build info 鈥?version + platform + electron + node. Read from
   // package.json once at startup; the renderer uses this for the About
   // panel so the version string never has to be typed twice.
   h('system:info', () => ({
@@ -634,10 +659,10 @@ function registerIpc(): void {
 
   // Zod-parsed default settings so the renderer can show "reset to default"
   // affordances without hardcoding any default value on its side.
-  // Re-parsed on every call — cheap, keeps the source of truth in one place.
+  // Re-parsed on every call 鈥?cheap, keeps the source of truth in one place.
 
 
-  // Generic window opener — pass the registered window name (matches
+  // Generic window opener 鈥?pass the registered window name (matches
   // WINDOW_PRESETS keys). Optional second arg opts the window into
   // alwaysOnTop; default is whatever the preset says (usually NOT on top).
   h('window:open', (name: unknown, opts?: { alwaysOnTop?: boolean | 'modal-panel' }) => {
@@ -647,15 +672,15 @@ function registerIpc(): void {
     return openWindow(name, opts ?? {})
   })
 
-  // Native folder picker — the upstream-clone "workspace / open folder"
+  // Native folder picker 鈥?the upstream-clone "workspace / open folder"
   // lane (GuidWorkspaceFootnote / GuidActionRow `/open`). Parent-less
   // so the dialog can anchor on the focused window from any caller.
-  // Native file picker — the upstream-clone attach / `@`-file lanes. Multi-
+  // Native file picker 鈥?the upstream-clone attach / `@`-file lanes. Multi-
   // select, any extension (the sendbox filters supported kinds later).
 
   // Move an arbitrary window by a relative delta. Seeds the per-window drag
   // target (position + size) from getPosition()/getSize() on the first
-  // move of a drag, then accumulates dx/dy without readback — the readback
+  // move of a drag, then accumulates dx/dy without readback 鈥?the readback
   // loop is the DPI rounding drift bug on Windows (see moveToClamped).
   // Size locked at drag start so it can't creep larger on every mousemove.
   function moveBy(win: BrowserWindow, dx: number, dy: number): void {
@@ -699,24 +724,23 @@ function registerIpc(): void {
 
   // personas:current resolves the persona bound to the live-config
   // session (`live2d-config.json.sessionId`, via sessionIdForSender's
-  // settings fallback — pet `?agent=` overrides still win per window).
+  // settings fallback 鈥?pet `?agent=` overrides still win per window).
   // The backend session fold (`boundPersona`) is the only authority: its
   // route 404s until the dsh phase materializes the session, and naming a
   // default here would put an unrelated character on the stage that nothing
-  // later corrects. Null means "not resolvable yet" — callers re-pull.
+  // later corrects. Null means "not resolvable yet" 鈥?callers re-pull.
 
-  // Persist the persona's avatar image — the renderer's Live2D head
+  // Persist the persona's avatar image 鈥?the renderer's Live2D head
   // close-up, captured from the persona editor preview canvas.
 
-  // ── Pet window lifecycle ── each agent can have its own pet window
+  // 鈹€鈹€ Pet window lifecycle 鈹€鈹€ each agent can have its own pet window
   //    on the desktop. The "main" agent always has one (created on app
   //    startup). Other agents get one on demand via pet:open. Closing
-  //    hides the window so the agent keeps existing — pet:close + the
+  //    hides the window so the agent keeps existing 鈥?pet:close + the
   //    settings toggle is the explicit way to retire it.
 
   // Pin the SENDER's window above everything (true) or surface it back into
-  // the taskbar / Alt+Tab order (false). Each window toggles its own frame —
-  // pet / bubble / voice / settings all call this and each gets the right one.
+  // the taskbar / Alt+Tab order (false). Each window toggles its own frame 鈥?  // pet / bubble / voice / settings all call this and each gets the right one.
   ipcMain.handle('window:setAlwaysOnTop', (e, on: boolean) => {
     try {
       const win = BrowserWindow.fromWebContents(e.sender)
@@ -738,7 +762,7 @@ function registerIpc(): void {
       log.error(`IPC window:setIgnoreMouseEvents -> throw: ${errorMessage(err)}`)
     }
   })
-  // Move the SENDER's window by a relative delta — so the pet and every
+  // Move the SENDER's window by a relative delta 鈥?so the pet and every
   // secondary window each move their own frame.
   ipcMain.handle('window:moveBy', (e, dx: number, dy: number) => {
     try {
@@ -757,7 +781,7 @@ function registerIpc(): void {
       log.error(`IPC window:dragEnd -> throw: ${errorMessage(err)}`)
     }
   })
-  // Close the SENDER's window — app quit follows window-all-closed below for
+  // Close the SENDER's window 鈥?app quit follows window-all-closed below for
   // the pet. Each secondary window closes its own frame.
   ipcMain.handle('window:close', (e) => {
     try {
@@ -782,8 +806,8 @@ function registerIpc(): void {
     }
   })
   // Frameless-window controls for the upstream-clone titlebar (min/max/restore).
-  // Each acts on the SENDER's own window so the agents panel — and any other
-  // frameless standard window — drives its own frame. The preload exposes these
+  // Each acts on the SENDER's own window so the agents panel 鈥?and any other
+  // frameless standard window 鈥?drives its own frame. The preload exposes these
   // as window.lucky.window.windowControls.{minimize,maximize,unmaximize,
   // isMaximized}; the maximize/restore transition is emitted back via
   // 'window:maximized-changed' (wired in window-registry) so the titlebar's
@@ -820,7 +844,7 @@ function registerIpc(): void {
     }
   })
 
-  // ── Native theme mirror ─────────────────────────────────────────
+  // 鈹€鈹€ Native theme mirror 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
   // The renderer's theme presenter publishes its preference on
   // html[data-ds-theme-source]; native chrome (title bars, dialogs) follows
   // it instead of the OS while the user pinned light or dark.
@@ -830,9 +854,9 @@ function registerIpc(): void {
     }
   })
 
-  // ── Cross-window chat mirror (pet → agents) ────────────────────
-  // ── Bubble overlay bridge ───────────────────────────────────────
-  // The pet window is the source of truth for chat — it pushes the
+  // 鈹€鈹€ Cross-window chat mirror (pet 鈫?agents) 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+  // 鈹€鈹€ Bubble overlay bridge 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+  // The pet window is the source of truth for chat 鈥?it pushes the
   // render-ready bubble list + head anchor, main forwards to the overlay.
   // Anchor arrives in PET client coords; main translates into overlay coords
   // (see sendBubbleAnchor) so the overlay needs no screen knowledge.
@@ -854,7 +878,7 @@ function registerIpc(): void {
     bubbleVis.hide()
     return true
   })
-  // ── Voice dictation (offline Whisper via sherpa-onnx) ──────────────
+  // 鈹€鈹€ Voice dictation (offline Whisper via sherpa-onnx) 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
   // The pet window owns the mic + AudioWorklet and streams 16 kHz mono PCM
   // here; the recognizer (@lucky/stt, reached through ./stt.ts) accumulates it and decodes on
   // stop, emitting voice:transcript / voice:listening / voice:status back to
@@ -871,7 +895,7 @@ function registerIpc(): void {
   ipcMain.handle('voice:models:remove', (_e, modelId: string) => removeVoiceModel(modelId))
   ipcMain.handle('voice:models:pause', (_e, modelId: string) => pauseVoiceDownload(modelId))
   ipcMain.handle('voice:models:resume', (e, modelId: string) => {
-    // Always start a fresh download — the partial on disk will be picked up
+    // Always start a fresh download 鈥?the partial on disk will be picked up
     // via Range. The state map only tracks an in-flight entry; once
     // paused/cancelled it's deleted and resume simply restarts ensureModel.
     void downloadVoiceModel(e.sender, modelId).catch(() => {
@@ -887,7 +911,7 @@ function registerIpc(): void {
     return true
   })
 
-  // Global hotkey registration (VTube Studio parity) — the renderer pushes
+  // Global hotkey registration (VTube Studio parity) 鈥?the renderer pushes
   // the active global-scope bindings on every settings change; main
   // unregisters the previous set then registers the new one via Electron's
   // `globalShortcut`. Each fire posts the action to the backend bus; the pet
@@ -910,7 +934,7 @@ function registerIpc(): void {
         const ok = globalShortcut.register(key, () => {
           const action = (b as { action?: Record<string, unknown> }).action
           if (!action) return
-          void fetch(`${settings.apiBaseUrl}/api/v1/live2d/dispatch`, {
+          void fetch(`${BASE_URL}/api/v1/live2d/dispatch`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(action),
@@ -918,7 +942,7 @@ function registerIpc(): void {
         })
         if (ok) registeredHotkeys.set(key, true)
       } catch {
-        /* invalid accelerator — skip */
+        /* invalid accelerator 鈥?skip */
       }
     }
   })
@@ -931,17 +955,17 @@ if (process.env.ELECTRON_RENDERER_URL) {
 
 /** Register the OS windows installed client plugins declare. Non-fatal: an
  *  unanswered manifest just means no plugin windows this launch. Presets are
- *  registered dynamically — the static preset table stays hand-authored. */
+ *  registered dynamically 鈥?the static preset table stays hand-authored. */
 async function registerPluginWindows(): Promise<void> {
   try {
-    const res = await fetch(`${settings.apiBaseUrl}/api/v1/client-plugins`, { signal: AbortSignal.timeout(10_000) })
+    const res = await fetch(`${BASE_URL}/api/v1/client-plugins`, { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const body = (await res.json()) as ClientPluginManifest
     for (const row of Array.isArray(body.plugins) ? body.plugins : []) {
       for (const w of row.windows ?? []) {
         // A plugin must not shadow a core window registered below.
         if (Object.hasOwn(WINDOW_PRESETS, w.id)) {
-          log.warn(`client plugin ${row.id}: window ${w.id} collides with a core preset — skipped`)
+          log.warn(`client plugin ${row.id}: window ${w.id} collides with a core preset 鈥?skipped`)
           continue
         }
         registerDynamicPreset(w.id, {
@@ -970,8 +994,7 @@ app
     // reads anyway, so serving it over loopback is strictly faster than
     // streaming it back and is never worse. `startLocalLive2d` answers null on
     // a machine with no tree (a browser-only install, a fresh profile), and the
-    // client then keeps the backend's URL. Resolved before any window exists —
-    // the CSP and the preload both need the origin, and a window that loaded
+    // client then keeps the backend's URL. Resolved before any window exists 鈥?    // the CSP and the preload both need the origin, and a window that loaded
     // first would fetch its model under a policy that forbids the origin.
     return startLocalLive2d().then((base) => {
       localLive2dBase = base
@@ -985,10 +1008,10 @@ app
     // An OS session end cannot wait for a dialog; dsh answers it as a force quit.
     if (process.platform !== 'win32') powerMonitor.on('shutdown', markSessionEnding)
 
-    // ── Content-Security-Policy ─────────────────────────────────────
+    // 鈹€鈹€ Content-Security-Policy 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
     // Lucky's own documents only: every window shares the default session, and
     // the agents view shows the dsh host's page, which carries an inline boot
-    // script and needs eval — a lucky CSP over that foreign document blanks the
+    // script and needs eval 鈥?a lucky CSP over that foreign document blanks the
     // whole surface in a packaged run. Must run before any window is created so
     // the first load already carries the header.
     const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
@@ -1004,13 +1027,13 @@ app
       // The model's textures and the persona avatars come from the backend,
       // which is a different origin from the app scheme's document. Custom
       // provider icons may be data URLs or a pasted https image.
-      `img-src 'self' data: blob: https: ${settings.apiBaseUrl}${localModel}`,
+      `img-src 'self' data: blob: https: ${BASE_URL}${localModel}`,
       "font-src 'self' data:",
-      `media-src 'self' data: blob: ${settings.apiBaseUrl}${localModel}`,
+      `media-src 'self' data: blob: ${BASE_URL}${localModel}`,
       // Both loopback spellings: the backend now announces `127.0.0.1`, an
       // install upgrading from the `localhost` era still has that one stored,
       // and the two are different origins to the CSP.
-      "connect-src 'self' data: blob: ws: http://localhost:* http://127.0.0.1:* " + settings.apiBaseUrl + localModel,
+      "connect-src 'self' data: blob: ws: http://localhost:* http://127.0.0.1:* " + BASE_URL + localModel,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -1042,7 +1065,7 @@ app
       })
     })
 
-    // Hide the OS-drawn application menu — Electron's default on Windows puts
+    // Hide the OS-drawn application menu 鈥?Electron's default on Windows puts
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.
     Menu.setApplicationMenu(null)
@@ -1059,7 +1082,7 @@ app
     registerWindow('agents', (preset, opts) => {
       const win = buildStandardWindow('agents', preset, opts)
       // Kick off dsh readiness polling + load
-      setupAgentsWindow(win, settings.apiBaseUrl)
+      setupAgentsWindow(win, BASE_URL)
       return win
     })
 
@@ -1085,13 +1108,13 @@ app
       openAgents: () => { openWindow('agents') },
       quit: () => { app.quit() },
       pluginMenu: async () => {
-        const res = await fetch(`${settings.apiBaseUrl}/api/v1/tray/menu`, { signal: AbortSignal.timeout(1500) })
+        const res = await fetch(`${BASE_URL}/api/v1/tray/menu`, { signal: AbortSignal.timeout(1500) })
         if (!res.ok) return []
         const body = await res.json() as { items?: TrayMenuItem[] }
         return Array.isArray(body.items) ? body.items : []
       },
       clickPluginItem: (id) => {
-        void fetch(`${settings.apiBaseUrl}/api/v1/tray/click`, {
+        void fetch(`${BASE_URL}/api/v1/tray/click`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id }),
@@ -1101,7 +1124,7 @@ app
         })
       },
     })
-    log.info(`lucky-live2d started, sessionId=${settings.sessionId}, apiBaseUrl=${settings.apiBaseUrl}`)
+    log.info(`lucky-live2d started, sessionId=${settings.sessionId}, baseUrl=${BASE_URL}`)
     // Warm up the heavy settings + agents windows in the background: each is
     // its own renderer process, so a first open would otherwise pay the full
     // chunk-load + React mount cost. Pre-creating them hidden means the first
@@ -1114,13 +1137,13 @@ app
     setTimeout(() => warmupWindow('agents'), 12_000)
 
     // The pet window is already on screen; the backend (and everything that
-    // depends on it) starts behind it — dsh's shape. The renderer paints its
+    // depends on it) starts behind it 鈥?dsh's shape. The renderer paints its
     // own connection state while the host comes up, so a slow boot delays data,
     // never the window. A spawned backend reports its listener bind over IPC;
     // an adopted or external one is polled.
     void (async () => {
-      if (!settings.remoteBaseUrl) {
-        await startBundledBackend(settings.apiBaseUrl)
+      if (REMOTE_ORIGIN === null) {
+        await startBundledBackend(BASE_URL)
         // The backend's active-session pointer is in-memory and starts empty;
         // this file's copy is what survives, so a supervised respawn re-binds.
         backendHost()?.onRespawnReady(() => { void restoreRememberedSession() })
@@ -1140,8 +1163,7 @@ app
   })
   .catch((e: unknown) => {
     // The cause, always: this is the only account of a boot that died before a
-    // window existed, and "app init failed" on its own left the operator —
-    // and the log — with nothing to act on.
+    // window existed, and "app init failed" on its own left the operator 鈥?    // and the log 鈥?with nothing to act on.
     log.error({ err: e }, 'app init failed')
   })
 
@@ -1210,14 +1232,13 @@ app.on('before-quit', (e) => {
       }
     }
     quitting = true
-    // Let hideOnClose windows die instead of re-hiding — without this a hidden
+    // Let hideOnClose windows die instead of re-hiding 鈥?without this a hidden
     // console/agents window would keep the process alive and the app would hang.
     markAppQuitting()
     quitConfirmation.dispose()
     // The backend gets a chance to put itself away FIRST: its embedded dsh host
     // binds a port of its own, and a killed process leaves it held for the next
-    // launch. A failed stop is a log fact, never a reason to trap the quit —
-    // dsh catches every cleanup failure and still re-issues app.quit().
+    // launch. A failed stop is a log fact, never a reason to trap the quit 鈥?    // dsh catches every cleanup failure and still re-issues app.quit().
     try {
       await stopBundledBackend()
     } catch (error) {
@@ -1247,8 +1268,8 @@ app.on('will-quit', () => {
 // popup BrowserWindow. Route every webContents' window.open (including the
 // agents window's dsh app) to the OS browser instead; anything not http(s)
 // is dropped rather than handed to the shell. The DevTools shortcut installs
-// here too, so every surface — every window, and the child WebContentsViews
-// that own the focus inside one — answers F12.
+// here too, so every surface 鈥?every window, and the child WebContentsViews
+// that own the focus inside one 鈥?answers F12.
 app.on('web-contents-created', (_e, wc) => {
   hookDevtoolsShortcut(wc)
   wc.setWindowOpenHandler(({ url }) => {
@@ -1258,7 +1279,7 @@ app.on('web-contents-created', (_e, wc) => {
 })
 
 // Any helper process dying (GPU, utility, renderer without a window hook)
-// — paired with render-process-gone for the invisible-window forensics.
+// 鈥?paired with render-process-gone for the invisible-window forensics.
 app.on('child-process-gone', (_e, details) => {
   if (isAppQuitting()) return
   log.warn(`child-process-gone (${details.type}): ${details.reason} exitCode=${details.exitCode}`)

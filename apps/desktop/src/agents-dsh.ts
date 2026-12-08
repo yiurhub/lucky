@@ -59,7 +59,7 @@ interface DshInfo {
  */
 function watchDshHost(
   win: BrowserWindow,
-  apiBaseUrl: string,
+  baseUrl: string,
   onReady: (url: string, port: number) => void,
 ): { port: () => number | null } {
   let current: DshHostState | null = null
@@ -69,7 +69,7 @@ function watchDshHost(
     let state: DshHostState | null = null
     let listening: number | null = null
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/dsh/info`)
+      const res = await fetch(`${baseUrl}/api/v1/dsh/info`)
       const info = res.ok ? ((await res.json()) as DshInfo) : null
       const p = info?.port ?? null
       if (info?.ready && typeof p === 'number' && p > 0) {
@@ -120,7 +120,7 @@ function watchDshHost(
  * This side owns the host watch that navigates the view, injects the theme
  * sheets the dsh frontend only consumes, and runs the theme token bridge.
  */
-export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void {
+export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
   // Prevent title changes from dsh (it sets document.title to session title)
   win.on('page-title-updated', (e) => {
     e.preventDefault()
@@ -159,7 +159,7 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
     agentsView = null
   })
 
-  const host = watchDshHost(win, apiBaseUrl, (url, listening) => {
+  const host = watchDshHost(win, baseUrl, (url, listening) => {
     port = listening
     if (view === null) {
       view = new WebContentsView({
@@ -188,7 +188,7 @@ export function setupAgentsWindow(win: BrowserWindow, apiBaseUrl: string): void 
     // into `sessions service unavailable` and empty file previews. Re-open the
     // backend's active session through dsh's own workspace bridge — the same
     // `__OPEN_SESSION__` seam the console uses for session clicks.
-    void openActiveSessionInView(view.webContents, apiBaseUrl)
+    void openActiveSessionInView(view.webContents, baseUrl)
   })
   port = host.port()
 }
@@ -486,10 +486,10 @@ function hashTokens(tokens: Record<string, string>): string {
 
 /** Open the backend's active session in the agents view through dsh's own
  *  workspace-open bridge once the page has booted it. */
-async function openActiveSessionInView(wc: WebContents, apiBaseUrl: string): Promise<void> {
+async function openActiveSessionInView(wc: WebContents, baseUrl: string): Promise<void> {
   let sessionId = ''
   try {
-    const res = await fetch(`${apiBaseUrl}/api/v1/sessions/active`)
+    const res = await fetch(`${baseUrl}/api/v1/sessions/active`)
     const body = res.ok ? (await res.json()) as { id?: unknown } : null
     if (typeof body?.id === 'string') sessionId = body.id
   } catch {

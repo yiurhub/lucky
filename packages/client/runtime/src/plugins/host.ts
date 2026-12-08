@@ -7,7 +7,7 @@
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type { ReactNode } from 'react'
 import type { ClientPluginManifest, ClientPluginManifestRow } from '@lucky/contracts/client-plugins.js'
-import { getApiBaseUrl } from '../stores/client-settings.js'
+import { getBackendUrl } from '../stores/client-settings.js'
 import createLog from '../logging.js'
 import { ExtensionRegistry } from './registry.js'
 import { slots } from './slots.js'
@@ -177,7 +177,7 @@ async function importBundle(url: string, cacheBust = false): Promise<void> {
 }
 
 async function fetchManifest(): Promise<ClientPluginManifestRow[]> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(new URL('/api/v1/client-plugins', base), { signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const body = (await res.json()) as ClientPluginManifest
@@ -220,7 +220,7 @@ async function loadThirdParty(
   const activated: Array<{ id: string; module: ClientPluginModule }> = []
   try {
     const rows = await fetchManifest()
-    const base = await getApiBaseUrl()
+    const base = await getBackendUrl()
     for (const row of rows) {
       try {
         await importBundle(new URL(row.url, base).href, cacheBust)

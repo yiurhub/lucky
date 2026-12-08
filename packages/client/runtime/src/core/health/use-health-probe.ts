@@ -13,10 +13,10 @@ const DEBOUNCE_MS = 300
 export function useHealthProbe(): void {
   const [, dispatchHealth] = useHealth()
   const [uiState] = useUI()
-  const apiBaseUrl = uiState.settings?.apiBaseUrl ?? ''
+  const baseUrl = uiState.settings?.baseUrl ?? ''
 
   useEffect(() => {
-    const base = apiBaseUrl.trim()
+    const base = baseUrl.trim()
     // Empty baseUrl → immediately mark offline; no socket, no polling.
     if (!base) {
       dispatchHealth({ type: 'resolved', state: 'offline', baseUrl: '', hostReady: false })
@@ -75,5 +75,5 @@ export function useHealthProbe(): void {
       window.clearTimeout(timer)
       off?.()
     }
-  }, [apiBaseUrl])
+  }, [baseUrl])
 }

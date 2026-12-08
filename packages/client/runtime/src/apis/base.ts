@@ -2,9 +2,9 @@
 // chat and agent SSE streams share, plus the two settings-owned reads — where
 // the backend lives and which session this client follows — re-exported here
 // because every `api/*` module reaches for them through this module.
-import { getApiBaseUrl, getSessionId, invalidateSessionCache } from '../stores/client-settings.js'
+import { getBackendUrl, getSessionId, invalidateSessionCache } from '../stores/client-settings.js'
 
-export { getApiBaseUrl, getSessionId, invalidateSessionCache as invalidateSettingsCache }
+export { getBackendUrl, getSessionId, invalidateSessionCache as invalidateSettingsCache }
 
 /** The session this window follows: its own `?agent=` when it has one (a
  *  per-agent pet window), otherwise the backend's active session. */

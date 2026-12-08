@@ -14,7 +14,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
  */
 
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
-import { getApiBaseUrl } from './base'
+import { getBackendUrl } from './base'
 
 /** dsh host info response from GET /api/v1/dsh/info */
 export interface DshInfo {
@@ -135,7 +135,7 @@ export interface SessionHistoryPage {
 
 /** Fetch dsh host info from lucky backend proxy */
 export async function getDshInfo(): Promise<DshInfo> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   try {
     const res = await fetch(`${base}/api/v1/dsh/info`)
     if (!res.ok) {
@@ -153,7 +153,7 @@ export async function getDshInfo(): Promise<DshInfo> {
  *  a lucky selector offers exactly the routes dsh can serve. `null` while the
  *  host is down (an unavailable catalog must not read as an empty one). */
 export async function getModelCatalog(): Promise<ModelCatalog | null> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   try {
     const res = await fetch(`${base}/api/v1/dsh/model-catalog`)
     if (!res.ok) return null

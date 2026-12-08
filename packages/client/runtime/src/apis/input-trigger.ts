@@ -1,7 +1,7 @@
 // Input-trigger completion proxies — '@' file/session + '/' command sources
 // for the pet chat input. Candidates pass through verbatim from the dsh
 // host (session candidates carry their canonical mention).
-import { getApiBaseUrl, getSessionId } from './base'
+import { getBackendUrl, getSessionId } from './base'
 
 export interface FileReferenceCandidate {
   path: string
@@ -31,7 +31,7 @@ export interface CommandDescriptor {
  *  `getSessionId()` is the same fallback `streamChat` applies to a chat body
  *  without an explicit `sessionId`. */
 async function listGet<T>(path: string, query: Record<string, string>, signal?: AbortSignal): Promise<T[]> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const params = new URLSearchParams({ sessionId: await getSessionId(), ...query })
   const res = await fetch(`${base}${path}?${params}`, { signal })
   if (!res.ok) throw new Error(`input-trigger ${path} ${res.status}`)

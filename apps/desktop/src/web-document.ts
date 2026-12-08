@@ -3,7 +3,7 @@
  *
  *  The scheme is what dsh's desktop uses in place of `file://`: a standard,
  *  secure origin the app owns, so its storage and CSP are the app's rather than
- *  a `file://` document's. The API is reached at an absolute URL (`apiBaseUrl`)
+ *  a `file://` document's. The API is reached at an absolute URL (`baseUrl`)
  *  from either origin, so nothing here forwards requests. */
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'

@@ -3,7 +3,7 @@
 // `from '@lucky/client-runtime/core/api-client.js'` imports keep working unchanged
 // during the open-webui directory-convention migration. New code should
 // import directly from '@lucky/client-runtime/apis/index.js'.
-export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from '../apis/base'
+export { getBackendUrl, getSessionId, invalidateSettingsCache } from '../apis/base'
 export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from '../apis/config'
 export { streamAttachedFrames, streamChat, type ChatRequest } from '../apis/chat'
 export { tts, readTTSStream, type TtsOptions, type TTSStream } from '../apis/tts'

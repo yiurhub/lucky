@@ -133,10 +133,12 @@ export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview
 
 export interface Settings {
   sessionId: string
-  apiBaseUrl: string
-  /** Remote lucky web origin; when set the desktop shell loads it and does not
-   *  spawn the local backend. */
-  remoteBaseUrl?: string
+  /** The one address this client talks to: the backend's origin. The shell
+   *  resolves it once — a configured remote origin, else the bundled backend's
+   *  loopback port — and a browser reads the origin that served the page. There
+   *  is no second field to disagree with it: "remote" is not a separate mode,
+   *  it is simply a `baseUrl` that is not loopback. */
+  baseUrl: string
   alwaysOnTop: boolean
   // TTS preferences live ENTIRELY on the renderer side — the backend's
   // ~/.lucky/config.json carries the engines, the voice registry and each

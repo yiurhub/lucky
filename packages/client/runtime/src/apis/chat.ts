@@ -1,7 +1,7 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 import type { AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes'
-import { friendlyErrorMessage, getApiBaseUrl, getSessionId } from './base'
+import { friendlyErrorMessage, getBackendUrl, getSessionId } from './base'
 
 /**
  * One chat turn over SSE. `resume` continues a paused turn after the
@@ -40,7 +40,7 @@ export interface ChatRequest {
  *  the background. Non-streaming on purpose — there is no continuation stream
  *  to read. */
 export async function resumeParkedTurn(sessionId: string, resume: ChatRequest['resume']): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   try {
     await fetch(`${base}/api/v1/chat`, {
       method: 'POST',
@@ -57,7 +57,7 @@ export async function resumeParkedTurn(sessionId: string, resume: ChatRequest['r
  *  to a scratch session whose answer never enters the active thread. The
  *  scratch session keeps the side Q&A out of the main conversation's context. */
 export async function askSideQuestion(question: string, scratchSessionId: string): Promise<string> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -77,7 +77,7 @@ export async function streamAttachedFrames(
   onFrame: (chunk: unknown) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   await fetchEventSource(`${base}/api/v1/chat/attach?sessionId=${encodeURIComponent(sessionId)}`, {
     method: 'GET',
     signal,
@@ -98,7 +98,7 @@ export async function streamChat(
   onError: (e: Error) => void,
   onControl?: (chunk: unknown) => void,
 ): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const sid = req.sessionId ?? (await getSessionId())
   const body: Record<string, unknown> = {
     sessionId: sid,

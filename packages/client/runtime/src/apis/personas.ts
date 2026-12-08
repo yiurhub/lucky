@@ -1,13 +1,13 @@
 // Personas API — the character catalog and CRUD over /api/v1/personas, plus
 // the avatar the panels render as an image.
 import type { Persona } from '@lucky/contracts/types.js'
-import { getApiBaseUrl, windowSessionId } from './base'
+import { getBackendUrl, windowSessionId } from './base'
 import { exportConfig } from './config'
 import { restGet, restWrite } from './rest'
 
 export async function listPersonas(): Promise<Persona[]> {
   const r = await restGet<{ personas: (Persona & { hasAvatar?: boolean })[] }>('/api/v1/personas')
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   // `avatar` is the route URL, not a data URL: the panels use it directly as an
   // <img src>, and a persona without one keeps its own placeholder.
   return (r?.personas ?? []).map(p =>

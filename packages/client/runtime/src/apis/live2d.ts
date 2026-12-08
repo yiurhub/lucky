@@ -1,6 +1,6 @@
 import type { Live2DModelResources, ModelInfo } from '@lucky/contracts/types.js'
 import { localLive2dBase, localModelUrl } from './local-live2d'
-import { getApiBaseUrl } from './base'
+import { getBackendUrl } from './base'
 import { restGet } from './rest'
 
 /** List the Live2D model directories the backend finds under ~/.lucky/live2d/.
@@ -9,7 +9,7 @@ import { restGet } from './rest'
  *  Electron main process's local IPC. Empty list on any failure — the
  *  dropdown just shows its default option. */
 export async function listLive2dModels(): Promise<ModelInfo[]> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   try {
     const res = await fetch(`${base}/api/v1/live2d/models`)
     if (!res.ok) throw new Error(`live2d models ${res.status}`)
@@ -24,7 +24,7 @@ export async function listLive2dModels(): Promise<ModelInfo[]> {
  *  the backend. Throws the backend's message rather than reporting an
  *  unreadable file as an empty prompt. */
 export async function getLive2dPrompt(): Promise<string> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/live2d/prompt`)
   const body = (await res.json().catch(() => ({}))) as { prompt?: string; error?: string }
   if (!res.ok) throw new Error(body.error ?? `live2d prompt ${res.status}`)
@@ -34,7 +34,7 @@ export async function getLive2dPrompt(): Promise<string> {
 /** Persist that text; an empty string clears the file (dsh then renders no
  *  instructions). Returns what the backend stored. */
 export async function setLive2dPrompt(prompt: string): Promise<string> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/live2d/prompt`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -72,7 +72,7 @@ export async function live2dModel(
     if (r === null) return null
     const local = localLive2dBase()
     const url = local === null
-      ? `${await getApiBaseUrl()}${r.url}`
+      ? `${await getBackendUrl()}${r.url}`
       : localModelUrl(local, id, r.url)
     return { url, resources: r.resources ?? { motions: [], expressions: [], parts: [] } }
   })()
@@ -100,7 +100,7 @@ export async function dispatchLive2D(payload: {
   file?: string
   mode?: 'replace' | 'stack'
 }): Promise<boolean> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   try {
     const res = await fetch(`${base}/api/v1/live2d/dispatch`, {
       method: 'POST',

@@ -20,7 +20,7 @@ import { useUIActions } from '@lucky/client-runtime/stores/index.js'
 import css from './backend-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { getSettings } from '@lucky/client-runtime/stores/index.js'
-import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
+import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
 import { exportConfig } from '@lucky/client-runtime/apis/config.js'
 import { animate, stagger } from 'animejs'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
@@ -63,7 +63,7 @@ export function BackendPanel(): React.JSX.Element {
   // where it looked, so a changed port is visible instead of guessed at.
   const [apiBase, setApiBase] = useState('')
   useEffect(() => {
-    void getApiBaseUrl().then(setApiBase).catch(() => undefined)
+    void getBackendUrl().then(setApiBase).catch(() => undefined)
   }, [])
   // One entrance motion for the body, replayed when the source flips: the
   // path chip, summary, section head and viewer rise in sequence instead of

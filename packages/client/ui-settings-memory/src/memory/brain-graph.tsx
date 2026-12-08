@@ -7,7 +7,7 @@
 // plus the count-up in the page header; prefers-reduced-motion is respected.
 
 import { useEffect, useId, useMemo, useState } from 'react'
-import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
+import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
 import { TextInput } from '@lucky/ui-primitives'
 import css from '../memory-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -111,7 +111,7 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const base = await getApiBaseUrl()
+          const base = await getBackendUrl()
           const res = await fetch(
             `${base}/api/v1/memory/search?session=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(q)}&limit=6`,
             { signal: controller.signal },

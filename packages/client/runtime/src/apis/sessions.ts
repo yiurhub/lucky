@@ -8,7 +8,7 @@ import type {
   SessionMessage,
   SessionStats as BaseSessionStats,
 } from '@lucky/session'
-import { getApiBaseUrl } from './base'
+import { getBackendUrl } from './base'
 import { setActiveSession } from '../stores/client-settings.js'
 import { openShellWindow, shell } from '../host.js'
 import { restGet, restWrite } from './rest'
@@ -22,7 +22,7 @@ export type SessionHistoryMessage = SessionMessage
 /** Fetch a session's full archived transcript. Best-effort — the caller
  *  maps roles into its own message model and tolerates a fetch failure. */
 export async function getSessionHistory(sessionId: string): Promise<SessionHistoryMessage[]> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/history`)
   if (!res.ok) throw new Error(`session history ${res.status}`)
   const body = (await res.json()) as { messages?: SessionHistoryMessage[] }
@@ -39,7 +39,7 @@ export async function getSessionMessages(
   sessionId: string,
   opts?: { limit?: number; before?: string; anchorMessageId?: string; contentMode?: 'compact' | 'full' },
 ): Promise<SessionMessagePage> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const qs = new URLSearchParams()
   if (opts?.limit !== undefined) qs.set('limit', String(opts.limit))
   if (opts?.before) qs.set('before', opts.before)
@@ -67,7 +67,7 @@ export type SessionStats = BaseSessionStats & { contextPressure?: SessionListIte
 /** Fetch a session's token stats. Used by the agents panel header badge;
  *  refreshed after each turn so the context-window meter stays current. */
 export async function getSessionStats(sessionId: string): Promise<SessionStats> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/stats`)
   if (!res.ok) throw new Error(`session stats ${res.status}`)
   return (await res.json()) as SessionStats
@@ -79,7 +79,7 @@ export type { SessionListItem }
 /** List existing sessions — used by the create-agent modal's "bind to an
  *  existing session" selector. Best-effort; a failed fetch returns []. */
 export async function listSessions(options: { stats?: boolean } = {}): Promise<SessionListItem[]> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions${options.stats === false ? '?stats=0' : ''}`)
   if (!res.ok) throw new Error(`sessions list ${res.status}`)
   const body = (await res.json()) as { object?: string; data?: SessionListItem[]; sessions?: SessionListItem[] }
@@ -91,7 +91,7 @@ export async function listSessions(options: { stats?: boolean } = {}): Promise<S
 /** Set the per-session model. Takes effect on the next invoke. Empty modelId
  *  clears the override so the session falls back to config primary. */
 export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/model`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -104,7 +104,7 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
  *  model's reasoning metadata, or "auto" to clear the override so the model
  *  default applies. Takes effect on the next invoke. */
 export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/effort`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -118,7 +118,7 @@ export async function setSessionEffort(sessionId: string, effort: string): Promi
  *  supported" rather than "not found". The message id is the session log's
  *  message id, which /history already returns. */
 export async function deleteSessionMessage(sessionId: string, msgId: string): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(
     `${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(msgId)}`,
     { method: 'DELETE' },
@@ -134,7 +134,7 @@ export async function deleteSessionMessage(sessionId: string, msgId: string): Pr
  *  makes it a no-op; a caller that gets false re-sends the edited text as a
  *  fresh turn once the backend can drop the old one. */
 export async function truncateSession(sessionId: string, fromMessageId: string): Promise<boolean> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/truncate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -151,7 +151,7 @@ export async function truncateSession(sessionId: string, fromMessageId: string):
 /** Replace one message's content in place (no rerun) - the edit "Save" path.
  *  Returns false while the backend's append-only log makes it a no-op. */
 export async function replaceSessionMessage(sessionId: string, msgId: string, content: string): Promise<boolean> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(
     `${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(msgId)}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) },

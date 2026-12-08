@@ -9,7 +9,7 @@
 // never by adapter type, so several instances of one platform are each
 // addressable.
 
-import { getApiBaseUrl } from './base'
+import { getBackendUrl } from './base'
 
 /** Live state of one instance: the id that addresses it plus the adapter type
  *  running it. */
@@ -103,7 +103,7 @@ const EMPTY_STATUS: GatewayStatusSnapshot = {
  *  while the dsh host boots — surfaced as data, not an error, so the page
  *  keeps rendering its offline state. */
 export async function gatewayStatus(): Promise<GatewayStatusSnapshot> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/gateway/status`)
   if (res.status === 503) return EMPTY_STATUS
   if (!res.ok) throw new Error(`gateway/status ${res.status}`)
@@ -112,7 +112,7 @@ export async function gatewayStatus(): Promise<GatewayStatusSnapshot> {
 
 /** Recent gateway log ring (last 200 entries). */
 export async function gatewayLogs(): Promise<GatewayLogEntry[]> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/gateway/logs`)
   if (res.status === 503) return []
   if (!res.ok) throw new Error(`gateway/logs ${res.status}`)
@@ -121,7 +121,7 @@ export async function gatewayLogs(): Promise<GatewayLogEntry[]> {
 }
 
 export async function gatewayConfig(): Promise<GatewayConfig> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/gateway/config`)
   if (!res.ok) throw new Error(`gateway/config ${res.status}`)
   return (await res.json()) as GatewayConfig
@@ -149,7 +149,7 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
 /** Persist the config (the plugin converts to the on-disk snake_case dialect) and
  *  reconnect every instance; the response carries the fresh status snapshot. */
 export async function saveGatewayConfig(cfg: GatewayConfig): Promise<{ ok: boolean; status: GatewayStatusSnapshot }> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const body = {
     platforms: Object.fromEntries(Object.entries(cfg.platforms).map(([k, v]) => [k, snakePlatform(v)])),
     session_reset: cfg.sessionReset,
@@ -165,7 +165,7 @@ export async function saveGatewayConfig(cfg: GatewayConfig): Promise<{ ok: boole
 
 /** Reconnect one instance (load config → connect just that entry). */
 export async function reconnectGatewayInstance(instanceId: string): Promise<{ ok: boolean; error?: string }> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/reconnect`, {
     method: 'POST',
   })
@@ -179,7 +179,7 @@ export async function setGatewaySession(
   instanceId: string,
   sessionId: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/session`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -195,7 +195,7 @@ export async function setGatewayCredential(
   slot: string,
   value: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(
     `${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/credentials/${encodeURIComponent(slot)}`,
     {
@@ -211,7 +211,7 @@ export async function setGatewayCredential(
  *  credential store through the plugin — what makes a saved secret visible
  *  again on a reopened form. Null while nothing is stored there. */
 export async function gatewayCredential(instanceId: string, slot: string): Promise<string | null> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(
     `${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/credentials/${encodeURIComponent(slot)}`,
   )
@@ -226,7 +226,7 @@ export async function gatewayCredential(instanceId: string, slot: string): Promi
  *  session and binds that. Nothing is archived: dsh's log is append-only, so
  *  the conversation started over from stays listed. */
 export async function resetGatewaySession(instanceId: string): Promise<{ ok: boolean; error?: string }> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/gateway/sessions/reset`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

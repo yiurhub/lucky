@@ -15,12 +15,10 @@ const log = scope('settings')
 export const SettingsSchema = z
   .object({
     sessionId: z.string().min(1).default('main'),
-    // The origin for a machine that has never chosen one: the port comes from
-    // the settings store — the same read the backend itself obeys, so a changed
-    // `config.api.port` cannot leave the shell probing a port nobody binds,
-    // starting a second backend and then reaching neither.
-    apiBaseUrl: z.string().url().default(() => `http://127.0.0.1:${getApiPort()}`),
-    remoteBaseUrl: z.string().url().optional(),
+    /** The backend origin, when this install does not run its own. Unset means
+     *  the bundled backend on the configured port — resolved once in `main.ts`
+     *  and never stored, so the file cannot disagree with what is in use. */
+    baseUrl: z.string().url().optional(),
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
@@ -48,8 +46,7 @@ export const SettingsSchema = z
 
 export const SettingsPatchSchema = z.object({
   sessionId: z.string().min(1).optional(),
-  apiBaseUrl: z.string().url().optional(),
-  remoteBaseUrl: z.string().url().optional(),
+  baseUrl: z.string().url().optional(),
   alwaysOnTop: z.boolean().optional(),
   ttsEnabled: z.boolean().optional(),
   autoPlayTTS: z.boolean().optional(),
@@ -80,7 +77,9 @@ function ensureDir(): void {
 
 /** Overlay the installer-owned origin on the raw settings. The remote file is
  *  authoritative when present (Windows NSIS writes it), otherwise a packaged
- *  shell reads the copy bundled beside the app (macOS/Linux shell-only). */
+ *  shell reads the copy bundled beside the app (macOS/Linux shell-only). It
+ *  writes the same one field the settings file uses — `baseUrl` — and still
+ *  accepts the older `remoteBaseUrl` spelling an existing install may carry. */
 function applyRemoteOverride(raw: Record<string, unknown>): void {
   const files = [REMOTE_FILE]
   // A macOS/Linux shell-only artifact carries its origin beside the app;
@@ -89,8 +88,12 @@ function applyRemoteOverride(raw: Record<string, unknown>): void {
   for (const file of files) {
     if (!existsSync(file)) continue
     try {
-      const remote = JSON.parse(readFileSync(file, 'utf-8')) as { remoteBaseUrl?: unknown }
-      if (typeof remote.remoteBaseUrl === 'string') raw.remoteBaseUrl = remote.remoteBaseUrl
+      const remote = JSON.parse(readFileSync(file, 'utf-8')) as {
+        baseUrl?: unknown
+        remoteBaseUrl?: unknown
+      }
+      const value = typeof remote.baseUrl === 'string' ? remote.baseUrl : remote.remoteBaseUrl
+      if (typeof value === 'string') raw.baseUrl = value
       return
     } catch {
       /* unreadable file — keep looking, then keep the local configuration */

@@ -222,12 +222,20 @@ const api = {
 
 contextBridge.exposeInMainWorld('lucky', api)
 
+// ── The backend origin ───────────────────────────────────────────
+// The shell resolves one address (a configured origin, else the bundled
+// backend's loopback port) and publishes it here; the client reads it instead
+// of keeping its own copy. Exposed before the document's own scripts run, so
+// the very first request already has it.
+const backendBase = process.env.LUCKY_BASE_URL
+if (typeof backendBase === 'string' && backendBase !== '') {
+  contextBridge.exposeInMainWorld('__luckyBaseUrl', backendBase)
+}
+
 // ── Local Live2D model origin ─────────────────────────────────────
-// The shell serves `~/.lucky/live2d` over loopback when the user asked for
-// local model bytes; the client module reads this to keep the moc3 and its
-// textures off the backend's link. Unset means "use the backend's URL", which
-// is what a browser host and the default setting both get. Exposed before the
-// document's own scripts run, so the first model resolution already sees it.
+// The shell serves `~/.lucky/live2d` over loopback so the moc3 and its
+// textures stay off the backend's link. Unset means this machine has no model
+// tree to serve and the client keeps the backend's URL.
 const localLive2d = process.env.LUCKY_LIVE2D_LOCAL
 if (typeof localLive2d === 'string' && localLive2d !== '') {
   contextBridge.exposeInMainWorld('__luckyLive2dLocal', localLive2d)

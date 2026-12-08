@@ -6,7 +6,7 @@ export interface HealthSnapshot {
    *  one resolves. */
   lastCheckedAt: number | null
   /** Last resolved baseUrl — kept so a stale snapshot from a previous
-   *  apiBaseUrl doesn't bleed into the next probe's render. */
+   *  baseUrl doesn't bleed into the next probe's render. */
   baseUrl: string | null
   /** The backend's own `host` verdict: whether the dsh host a session read
    *  needs has settled. `live` alone is not enough — the listener binds before

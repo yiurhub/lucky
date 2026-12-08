@@ -3,7 +3,7 @@
 // live in the window's own storage, so every host reads the same place and a
 // browser has one at all.
 //
-// The host fields (`apiBaseUrl`, `alwaysOnTop`) are not preferences: the
+// The host fields (`baseUrl`, `alwaysOnTop`) are not preferences: the
 // desktop shell owns them and a browser has neither, so they are read from and
 // written to the host bridge while the preference half stays local.
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
@@ -11,19 +11,29 @@ import type { Settings } from '@lucky/contracts/types.js'
 import { shell } from '../host.js'
 
 /** The half of `Settings` this store owns. */
-export type ClientSettings = Omit<Settings, 'sessionId' | 'apiBaseUrl' | 'remoteBaseUrl' | 'alwaysOnTop'>
+export type ClientSettings = Omit<Settings, 'sessionId' | 'baseUrl' | 'alwaysOnTop'>
 
 const KEY = 'lucky:settings'
-/** A browser has no shell settings file, so its remote origin lives here. */
-const REMOTE_KEY = 'lucky:remoteBaseUrl'
+/** A browser has no shell settings file, so its base origin lives here. */
+const BASE_KEY = 'lucky:baseUrl'
+/** Pre-rename key, still read once so an existing browser install keeps its
+ *  configured origin instead of falling back to its own page origin. */
+const LEGACY_BASE_KEY = 'lucky:remoteBaseUrl'
 const subscribers = new Set<() => void>()
 
-function localRemote(): string {
+function localBase(): string {
   try {
-    return localStorage.getItem(REMOTE_KEY) ?? ''
+    return localStorage.getItem(BASE_KEY) ?? localStorage.getItem(LEGACY_BASE_KEY) ?? ''
   } catch {
     return ''
   }
+}
+
+/** The origin the shell resolved for this window, published by the preload.
+ *  Absent in a browser, where the page's own origin is the backend. */
+function injectedBase(): string {
+  const injected = (globalThis as { __luckyBaseUrl?: unknown }).__luckyBaseUrl
+  return typeof injected === 'string' ? injected : ''
 }
 
 /** The shipped defaults, rebuilt per call so a caller can't mutate the store. */
@@ -88,7 +98,7 @@ export function subscribeClientSettings(cb: () => void): () => void {
 let hostCached: Partial<Settings> | null = null
 let hostSubscribed = false
 
-/** The host's half, or nothing in a browser. Cached: `getApiBaseUrl` runs on
+/** The host's half, or nothing in a browser. Cached: `getBackendUrl` runs on
  *  every request, and the host's own broadcast is what invalidates it. */
 async function hostSettings(): Promise<Partial<Settings>> {
   if (shell === null) return {}
@@ -103,23 +113,21 @@ async function hostSettings(): Promise<Partial<Settings>> {
   // `live2d-config.json`. Read them once into this origin's storage, so an
   // existing install keeps its presets; afterwards the store is the owner.
   if (localStorage.getItem(KEY) === null) {
-    const { sessionId, apiBaseUrl, remoteBaseUrl, alwaysOnTop, ...prefs } = hostCached
+    const { sessionId, baseUrl, alwaysOnTop, ...prefs } = hostCached
     void sessionId
-    void apiBaseUrl
-    void remoteBaseUrl
+    void baseUrl
     void alwaysOnTop
     if (Object.keys(prefs).length > 0) write({ ...defaultClientSettings(), ...prefs })
   }
   return hostCached
 }
 
-/** The backend's address. The desktop shell's own settings name it — the app
- *  can be pointed at a backend elsewhere — while a browser is served by the
- *  backend itself, so the page's origin is the answer. Read on its own rather
- *  than through `getSettings()`: every API call awaits this, and the session
- *  read below is a session-list fold, not something a request should queue on. */
-export async function getApiBaseUrl(): Promise<string> {
-  return localRemote() || (await hostSettings()).apiBaseUrl || location.origin
+/** The backend's origin. One address, resolved in this order: the origin this
+ *  window's host published (the shell resolves a configured remote origin or
+ *  its bundled loopback port), else a browser's own page origin, which is the
+ *  backend that served it. There is no second source to disagree with it. */
+export async function getBackendUrl(): Promise<string> {
+  return localBase() || injectedBase() || location.origin
 }
 
 /** The backend's active session. That flag is the only authority both hosts
@@ -168,7 +176,7 @@ export function setActiveSession(id: string): void {
 
 /** The session this client follows. */
 export async function getSessionId(): Promise<string> {
-  return resolveSessionId(await getApiBaseUrl())
+  return resolveSessionId(await getBackendUrl())
 }
 
 /** Drop the cached active session so the next read re-resolves it — a bind
@@ -181,8 +189,7 @@ export function invalidateSessionCache(): void {
 /** The whole view a panel renders: these preferences over the host's fields. */
 export async function getSettings(): Promise<Settings> {
   const host = await hostSettings()
-  const remoteBaseUrl = localRemote() || host.remoteBaseUrl
-  const apiBaseUrl = remoteBaseUrl || host.apiBaseUrl || location.origin
+  const baseUrl = await getBackendUrl()
   return {
     // Only the host's own half comes from the host. Everything else the shell
     // reports (its file's copy of the TTS presets, voice input, chat idle
@@ -193,29 +200,28 @@ export async function getSettings(): Promise<Settings> {
     alwaysOnTop: host.alwaysOnTop ?? false,
     ...clientSettings(),
     // Resolved last: the backend's active session outranks the host's record.
-    sessionId: await resolveSessionId(apiBaseUrl),
-    apiBaseUrl,
-    remoteBaseUrl,
+    sessionId: await resolveSessionId(baseUrl),
+    baseUrl,
   }
 }
 
 /** Persist a patch. Preference keys stay local; `alwaysOnTop` is the window's,
  *  so it goes to the host bridge — a browser has no window to pin. */
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const { alwaysOnTop, sessionId, apiBaseUrl, remoteBaseUrl, ...prefs } = patch
+  const { alwaysOnTop, sessionId, baseUrl, ...prefs } = patch
   void sessionId
   if (Object.keys(prefs).length > 0) write({ ...clientSettings(), ...prefs })
-  // Host-owned fields: the window pin, and the backend address the shell talks
-  // to. A browser has neither — its own origin is the backend it is served by.
+  // Host-owned fields: the window pin, and the backend origin the shell talks
+  // to. A browser has neither — its own origin is the backend it is served by,
+  // so an explicit origin there is a stored preference instead.
   if (shell !== null) {
     const host: Partial<Settings> = {}
     if (alwaysOnTop !== undefined) host.alwaysOnTop = alwaysOnTop
-    if (apiBaseUrl !== undefined) host.apiBaseUrl = apiBaseUrl
-    if (remoteBaseUrl !== undefined) host.remoteBaseUrl = remoteBaseUrl || undefined
+    if (baseUrl !== undefined) host.baseUrl = baseUrl
     if (Object.keys(host).length > 0) await shell.settings.update(host)
-  } else if (remoteBaseUrl !== undefined) {
-    if (remoteBaseUrl) localStorage.setItem(REMOTE_KEY, remoteBaseUrl)
-    else localStorage.removeItem(REMOTE_KEY)
+  } else if (baseUrl !== undefined) {
+    if (baseUrl) localStorage.setItem(BASE_KEY, baseUrl)
+    else localStorage.removeItem(BASE_KEY)
     for (const cb of subscribers) cb()
   }
   return getSettings()

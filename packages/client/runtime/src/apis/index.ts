@@ -1,7 +1,7 @@
 // Re-exports the per-domain API client modules under this directory.
 // Preferred over the legacy `renderer/core/api-client.ts` barrel —
 // add new domains here as a sibling file under apis/.
-export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from './base'
+export { getBackendUrl, getSessionId, invalidateSettingsCache } from './base'
 export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from './config'
 export { streamChat, type ChatRequest } from './chat'
 export { tts, readTTSStream, type TtsOptions, type TTSStream } from './tts'

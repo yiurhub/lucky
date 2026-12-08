@@ -6,7 +6,7 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 import type { AgentListItem, AgentStatus } from '@lucky/agent'
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes'
-import { friendlyErrorMessage, getApiBaseUrl } from './base'
+import { friendlyErrorMessage, getBackendUrl } from './base'
 
 /** The agent wire contract — status vocabulary included — is the backend's own
  *  declaration, taken by import rather than mirrored here. */
@@ -27,7 +27,7 @@ export async function listAgents(force = false): Promise<AgentRecord[]> {
   }
   if (agentsCache?.inflight) return agentsCache.inflight
   const inflight = (async (): Promise<AgentRecord[]> => {
-    const base = await getApiBaseUrl()
+    const base = await getBackendUrl()
     try {
       const res = await fetch(`${base}/api/v1/agents`)
       if (!res.ok) throw new Error(`agents list ${res.status}`)
@@ -63,7 +63,7 @@ export interface CreateAgentInput {
 }
 
 export async function createAgent(input: CreateAgentInput): Promise<AgentRecord> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -84,7 +84,7 @@ export async function createAgent(input: CreateAgentInput): Promise<AgentRecord>
 }
 
 export async function deleteAgent(name: string): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}`, { method: 'DELETE' })
   if (!res.ok && res.status !== 404) {
     const text = await res.text().catch(() => '')
@@ -97,7 +97,7 @@ export async function deleteAgent(name: string): Promise<void> {
  *  registry entry + def file; the session and its history are untouched. Used by
  *  the settings agent-management panel to rename the agent id. */
 export async function renameAgent(oldName: string, nextName: string): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(oldName)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -115,7 +115,7 @@ export async function renameAgent(oldName: string, nextName: string): Promise<vo
  *  title flips, so no URL or binding migration is needed. Pass null/empty to
  *  clear it and fall back to the derived firstPrompt. */
 export async function setAgentCustomTitle(name: string, title: string | null): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -131,7 +131,7 @@ export async function setAgentCustomTitle(name: string, title: string | null): P
 /** Pin / unpin a conversation (conversations.pinned parity — the backend
  *  persists it; no localStorage). */
 export async function setAgentPinned(name: string, pinned: boolean): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -143,7 +143,7 @@ export async function setAgentPinned(name: string, pinned: boolean): Promise<voi
 
 /** Persist a pinned row's drag order (extra.sortOrder parity). */
 export async function setAgentPinOrder(name: string, pinOrder: number): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -155,7 +155,7 @@ export async function setAgentPinOrder(name: string, pinOrder: number): Promise<
 
 /** Persist the assistants-page listing order (sort_order parity). */
 export async function setAgentSortOrder(name: string, sortOrder: number): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -168,7 +168,7 @@ export async function setAgentSortOrder(name: string, sortOrder: number): Promis
 /** Bind / clear the conversation workspace (conversation extra.workspace
  *  parity — persisted as the session's cwd, not localStorage). */
 export async function setAgentWorkspace(name: string, cwd: string | null): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}/cwd`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -181,7 +181,7 @@ export async function setAgentWorkspace(name: string, cwd: string | null): Promi
 /** Update an agent's name + description in one call (assistant-editor save).
  *  The backend PUT accepts both; the session/history are untouched. */
 export async function updateAgent(name: string, patch: { name?: string; description?: string }): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/agents/${encodeURIComponent(name)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -198,7 +198,7 @@ export async function updateAgent(name: string, patch: { name?: string; descript
  *  removing the agent — open-webui "New Chat" / Claude Code `/clear`. The
  *  agent row stays; its thread starts fresh on the next message. */
 export async function clearAgentContext(sessionId: string): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST' })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
@@ -310,7 +310,7 @@ export async function streamAgentMessage(
     content?: unknown[]
   },
 ): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const isContinue = !!opts?.continue
   const isResume = !!opts?.resume
   // No user-message id on the wire (Hermes/CC parity — the backend mints the

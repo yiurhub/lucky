@@ -1,5 +1,5 @@
 import { TTS_DEFAULTS } from '@lucky/contracts/app-config.js'
-import { getApiBaseUrl, windowSessionId } from './base'
+import { getBackendUrl, windowSessionId } from './base'
 import { restGet, restWrite } from './rest'
 
 export interface TTSStream {
@@ -49,7 +49,7 @@ export interface TtsOptions {
  *  through the engine and voice that character sounds with, the same
  *  resolution the gateway's voice replies get. */
 export async function tts(text: string, opts: TtsOptions): Promise<TTSStream> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const sessionId = await windowSessionId()
   // The timeout bounds the wait for the response HEADERS, not the body: the
   // body is a live stream the queue reads for the whole playback, so a signal

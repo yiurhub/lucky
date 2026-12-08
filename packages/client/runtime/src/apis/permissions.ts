@@ -5,7 +5,7 @@
 // loosely while the backend contract settles.
 import type { PermissionBehavior, PermissionRule } from '@lucky/permissions'
 import type { DshPresetSpec, PermissionModeState } from '@lucky/api-server/routes/org/permissions.js'
-import { getApiBaseUrl } from './base'
+import { getBackendUrl } from './base'
 
 export type { PermissionBehavior, PermissionRule }
 
@@ -21,7 +21,7 @@ export type PermissionRulesByLayer = Record<PermissionLayer, PermissionRule[]>
 export type { DshPresetSpec, PermissionModeState }
 
 export async function listPermissionRules(): Promise<PermissionRulesByLayer> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/permissions`)
   if (!res.ok) throw new Error(`permissions list ${res.status}`)
   const body = (await res.json()) as Partial<PermissionRulesByLayer>
@@ -44,7 +44,7 @@ export async function addPermissionRule(input: {
   layer: PermissionLayer
   index?: number
 }): Promise<{ ok: boolean; rule: PermissionRule; layer: PermissionLayer; count: number }> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/permissions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -58,7 +58,7 @@ export async function addPermissionRule(input: {
 }
 
 export async function deletePermissionRule(rule: PermissionRule, layer: PermissionLayer): Promise<void> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/permissions`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
@@ -86,7 +86,7 @@ export interface PermissionMatch {
 /** Test a tool call against the current rules. Returns `{ match: false }`
  *  when no rule matches (the tool would prompt). */
 export async function matchPermission(toolName: string, args: Record<string, unknown>): Promise<PermissionMatch> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/permissions/match`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -97,7 +97,7 @@ export async function matchPermission(toolName: string, args: Record<string, unk
 }
 
 export async function getPermissionMode(): Promise<PermissionModeState> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/permissions/mode`)
   if (!res.ok) throw new Error(`permission mode ${res.status}`)
   const body = (await res.json()) as Partial<PermissionModeState>
@@ -111,7 +111,7 @@ export async function getPermissionMode(): Promise<PermissionModeState> {
 
 /** Switch the dsh permission preset; returns the refreshed live state. */
 export async function setPermissionMode(preset: DshPreset): Promise<PermissionModeState> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/permissions/mode`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { animate } from 'animejs'
 import { useQuery } from '@tanstack/react-query'
-import { getApiBaseUrl } from '@lucky/client-runtime/apis/base.js'
+import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { Button, EmptyState, Icon, NavTabs, Skeleton, type NavItem } from '@lucky/ui-primitives'
@@ -28,7 +28,7 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 const m = makeScoped(css)
 
 async function fetchGraph(sid: string): Promise<MemoryGraphPayload> {
-  const base = await getApiBaseUrl()
+  const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/memory/graph?session=${encodeURIComponent(sid)}`)
   if (!res.ok) throw new Error(`memory/graph ${res.status}`)
   return (await res.json()) as MemoryGraphPayload
@@ -232,7 +232,7 @@ export function MemoryPanel(): React.JSX.Element {
   async function distill(): Promise<void> {
     setDistilling(true)
     try {
-      const base = await getApiBaseUrl()
+      const base = await getBackendUrl()
       const res = await fetch(`${base}/api/v1/memory/distill`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -4,7 +4,7 @@
 // desktop shell (which points its windows at the backend it spawned).
 import type { BackendEnvelope } from '@lucky/contracts/types.js'
 import { errorMessage } from '../utils/error-text.js'
-import { getApiBaseUrl } from './base'
+import { getBackendUrl } from './base'
 
 /** Backstop for every call — the backend's own bounds (MCP probe 15s, connect
  *  settle 30s) are the real limits; this guarantees a request that never
@@ -18,7 +18,7 @@ function failMessage(e: unknown): string {
 
 async function send(method: string, path: string, body?: unknown): Promise<Response | { error: string }> {
   try {
-    return await fetch(`${await getApiBaseUrl()}${path}`, {
+    return await fetch(`${await getBackendUrl()}${path}`, {
       method,
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),

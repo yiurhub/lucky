@@ -1,13 +1,13 @@
-import { getApiBaseUrl, getSessionId } from './base'
+import { getBackendUrl, getSessionId } from './base'
 
 /** The server-event socket's URL, resolved off the backend's own address.
  *
  *  Derive it — never spell the host out. A hardcoded `ws://127.0.0.1:14521`
  *  is wrong the moment the backend is pointed elsewhere (the desktop's
- *  `apiBaseUrl` is exactly that switch), and wrong on this origin the moment
+ *  `baseUrl` is exactly that switch), and wrong on this origin the moment
  *  the port moves: the socket then silently connects to nothing. */
 export async function eventsSocketUrl(opts?: { sessionFilter?: boolean; sessionId?: string }): Promise<string> {
-  const wsBase = (await getApiBaseUrl()).replace(/^http/, 'ws')
+  const wsBase = (await getBackendUrl()).replace(/^http/, 'ws')
   const sid = opts?.sessionId ?? (opts?.sessionFilter === false ? '' : await getSessionId().catch(() => ''))
   return sid
     ? `${wsBase}/api/v1/chat/events?sessionId=${encodeURIComponent(sid)}`
