@@ -8,8 +8,10 @@
  *  its origin here.
  *
  *  Set by the desktop preload (`window.__luckyLive2dLocal`). A browser tab has
- *  no such global and takes the backend URL unchanged, which is also what the
- *  `live2dModelSource: 'remote'` default does. */
+ *  no such global and takes the backend URL unchanged; so does a desktop shell
+ *  whose machine has no model tree to serve. There is no setting to opt out:
+ *  loopback is strictly faster than the same bytes over the wire, and the tree
+ *  is the one the backend reads anyway. */
 
 declare global {
   interface Window {

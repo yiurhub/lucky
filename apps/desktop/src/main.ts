@@ -966,21 +966,20 @@ app
   .whenReady()
   .then(() => {
     log.info('whenReady entered')
-    // Model bytes from this machine when the user asked for it: the tree is
-    // the same one the backend reads, so the stage's first paint stops waiting
-    // on the uplink. Resolved before any window exists — the CSP and the
-    // preload both need the origin, and the window would otherwise load its
-    // first model against a policy that forbids it.
-    if (settings.live2dModelSource === 'local') {
-      return startLocalLive2d().then((base) => {
-        localLive2dBase = base
-        // The preload reads this (sandbox is off for every Lucky window), which
-        // is how the client module finds the local tree without an IPC round
-        // trip on the first-paint path.
-        if (base !== null) process.env.LUCKY_LIVE2D_LOCAL = base
-      })
-    }
-    return undefined
+    // Model bytes from this machine, always: the tree is the one the backend
+    // reads anyway, so serving it over loopback is strictly faster than
+    // streaming it back and is never worse. `startLocalLive2d` answers null on
+    // a machine with no tree (a browser-only install, a fresh profile), and the
+    // client then keeps the backend's URL. Resolved before any window exists —
+    // the CSP and the preload both need the origin, and a window that loaded
+    // first would fetch its model under a policy that forbids the origin.
+    return startLocalLive2d().then((base) => {
+      localLive2dBase = base
+      // The preload reads this (sandbox is off for every Lucky window), which
+      // is how the client module finds the local tree without an IPC round
+      // trip on the first-paint path.
+      if (base !== null) process.env.LUCKY_LIVE2D_LOCAL = base
+    })
   })
   .then(() => {
     // An OS session end cannot wait for a dialog; dsh answers it as a force quit.

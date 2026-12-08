@@ -21,12 +21,6 @@ export const SettingsSchema = z
     // starting a second backend and then reaching neither.
     apiBaseUrl: z.string().url().default(() => `http://127.0.0.1:${getApiPort()}`),
     remoteBaseUrl: z.string().url().optional(),
-    /** Where the Live2D model *bytes* come from. `remote` keeps the shipped
-     *  behaviour: the moc3 and its textures stream from `apiBaseUrl`. `local`
-     *  serves the same `~/.lucky/live2d` tree over a loopback server, which is
-     *  what makes a remote backend usable on a thin uplink — the manifest and
-     *  vocabulary still come from the backend, the megabytes do not. */
-    live2dModelSource: z.enum(['remote', 'local']).default('remote'),
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
@@ -56,7 +50,6 @@ export const SettingsPatchSchema = z.object({
   sessionId: z.string().min(1).optional(),
   apiBaseUrl: z.string().url().optional(),
   remoteBaseUrl: z.string().url().optional(),
-  live2dModelSource: z.enum(['remote', 'local']).optional(),
   alwaysOnTop: z.boolean().optional(),
   ttsEnabled: z.boolean().optional(),
   autoPlayTTS: z.boolean().optional(),
