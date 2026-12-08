@@ -193,6 +193,12 @@ function hostArg(): string[] {
 /** Boot the dsh host and return the listening port + version.
  *  Idempotent: returns the same Promise on repeated calls. */
 export async function startDshHost(): Promise<{ port: number; version: string }> {
+  // Unconditional, before the cache check: a deployment debugging a bind
+  // problem needs to know whether this function ran at all, and a cached boot
+  // is exactly the case where nothing below prints.
+  process.stderr.write(
+    `[lucky] startDshHost entered (cached=${hostGlobal.cachedHost !== undefined}, env=${process.env.LUCKY_DSH_HOST ?? '<unset>'})\n`,
+  )
   if (hostGlobal.cachedHost) {
     const { port, version } = await hostGlobal.cachedHost
     return { port, version }
