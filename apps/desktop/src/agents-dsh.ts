@@ -48,6 +48,38 @@ interface DshInfo {
 }
 
 /**
+ * Re-root the host's tokened URL onto the machine the backend actually runs on.
+ *
+ * `/api/v1/dsh/info` reports the URL dsh advertises *to its own machine* — a
+ * loopback origin, because the host binds `127.0.0.1` there. A shell pointed at
+ * a remote backend copies that URL verbatim and would then load its own
+ * loopback, which is either nothing or the wrong dsh: the agents window comes
+ * up blank with the remote host's token. Swapping the authority keeps whatever
+ * the backend said about scheme, port and token, and only changes the machine.
+ *
+ * The port is preserved on purpose: a deployment that exposes dsh on its own
+ * port answers there, and one that fronts it with a proxy reports the origin it
+ * is reached through.
+ */
+function reRootAuthUrl(authUrl: string, baseUrl: string): string {
+  let target: URL
+  let origin: URL
+  try {
+    target = new URL(authUrl)
+    origin = new URL(baseUrl)
+  } catch {
+    return authUrl
+  }
+  const host = target.hostname.replace(/^\[|\]$/gu, '')
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1'
+  // A backend that named a real authority already did this job; an install
+  // whose backend is itself loopback has nowhere to move.
+  if (!loopback || origin.hostname === target.hostname) return authUrl
+  target.hostname = origin.hostname
+  return target.toString()
+}
+
+/**
  * Watch the backend's dsh host for this window's whole life and push the URL
  * its frame should load.
  *
@@ -74,7 +106,11 @@ function watchDshHost(
       const p = info?.port ?? null
       if (info?.ready && typeof p === 'number' && p > 0) {
         listening = p
-        state = { generation: info.generation ?? 0, url: info.authUrl || `http://127.0.0.1:${p}` }
+        // The advertised URL is the host's own loopback origin; re-root it onto
+        // the backend's machine so a remote install opens the remote dsh rather
+        // than a loopback that holds nothing.
+        const advertised = info.authUrl || `http://127.0.0.1:${p}`
+        state = { generation: info.generation ?? 0, url: reRootAuthUrl(advertised, baseUrl) }
       }
     } catch {
       /* backend not answering — the host went with it */

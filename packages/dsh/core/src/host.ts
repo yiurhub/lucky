@@ -176,6 +176,16 @@ function readDshVersion(): string {
   }
 }
 
+/** The dsh web flag family this boot passes up: only `--host`, and only when the
+ *  deployment asked for one. `LUCKY_DSH_HOST` is read from the layered env so an
+ *  install that serves the agents window to another machine can bind this
+ *  machine's own address; dsh still refuses wildcards, and an unset variable
+ *  leaves its loopback default untouched. */
+function hostArg(): string[] {
+  const host = (process.env.LUCKY_DSH_HOST ?? '').trim()
+  return host === '' ? [] : ['--host', host]
+}
+
 /** Boot the dsh host and return the listening port + version.
  *  Idempotent: returns the same Promise on repeated calls. */
 export async function startDshHost(): Promise<{ port: number; version: string }> {
@@ -198,7 +208,11 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         // No --port: dsh web's own default (the webStartup ?? 3080 bundle
         // expression) applies — a stable port across restarts, so surfaces
         // pointing at the host (agents iframe) never chase a moving target.
-        args: [],
+        // `--host` only when the deployment named one: dsh rejects wildcard
+        // binds and defaults to loopback, which is right for a desktop install
+        // and unreachable for a remote shell — the operator sets it to this
+        // machine's own address to serve the agents window off-box.
+        args: hostArg(),
       })
       const webServer = (ctx as { webServer?: { port?: number } }).webServer ?? ctx.get('webServer')
       const port = webServer?.port ?? 0
