@@ -183,7 +183,11 @@ function readDshVersion(): string {
  *  leaves its loopback default untouched. */
 function hostArg(): string[] {
   const host = (process.env.LUCKY_DSH_HOST ?? '').trim()
-  return host === '' ? [] : ['--host', host]
+  const args = host === '' ? [] : ['--host', host]
+  // Named in the boot log: a deployment that set the variable needs to see
+  // whether it reached dsh, because a typo silently leaves the host on loopback.
+  log.info({ args }, 'dsh web boot args')
+  return args
 }
 
 /** Boot the dsh host and return the listening port + version.
