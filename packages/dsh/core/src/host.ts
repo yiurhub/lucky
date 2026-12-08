@@ -184,9 +184,9 @@ function readDshVersion(): string {
 function hostArg(): string[] {
   const host = (process.env.LUCKY_DSH_HOST ?? '').trim()
   const args = host === '' ? [] : ['--host', host]
-  // Named in the boot log: a deployment that set the variable needs to see
-  // whether it reached dsh, because a typo silently leaves the host on loopback.
-  log.info({ args }, 'dsh web boot args')
+  // stderr, not the logger: this runs before the profile's logging is installed
+  // and a deployment debugging a bind problem needs one line it cannot miss.
+  process.stderr.write(`[lucky] dsh boot args: ${JSON.stringify(args)}\n`)
   return args
 }
 
