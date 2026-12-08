@@ -68,12 +68,14 @@ function MultiQuestionView({
   // there's only one choice to make.
   const isSingleNonMulti = questions.length === 1 && !questions[0].multiSelect
   // dsh ids: fall back to the question text when the loop supplied none.
-  const qid = (q: AskQuestion): string => q.id ?? q.question
+  // Tolerates a missing question: the submit tab indexes one past the end of
+  // the list, and a blank window is a worse failure than an empty draft.
+  const qid = (q: AskQuestion | undefined): string => q?.id ?? q?.question ?? ''
   type Draft = { selected: string[]; custom: string }
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => ({}))
   const [idx, setIdx] = useState(0)
 
-  const draftOf = (q: AskQuestion): Draft => drafts[qid(q)] ?? { selected: [], custom: '' }
+  const draftOf = (q: AskQuestion | undefined): Draft => drafts[qid(q)] ?? { selected: [], custom: '' }
   const setDraft = (q: AskQuestion, next: Draft): void => {
     setDrafts(d => ({ ...d, [qid(q)]: next }))
   }
@@ -151,7 +153,11 @@ function MultiQuestionView({
   const allAnswered = questions.every(q => answered(draftOf(q)))
   const currentQuestion = questions[idx]
   const isSubmitTab = !isSingleNonMulti && idx === questions.length
-  const currentDraft = draftOf(currentQuestion)
+  // On the submit tab `idx` is one past the end, so there is no question to take
+  // a draft from: reading one ran `qid(undefined)` and blanked the whole window
+  // on a multi-question ask's last step. The submit tab renders its own summary
+  // and never touches this draft.
+  const currentDraft = currentQuestion === undefined ? { selected: [], custom: '' } : draftOf(currentQuestion)
 
   return (
     <div className="ask-mq">
