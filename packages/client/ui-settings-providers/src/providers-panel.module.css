@@ -630,6 +630,19 @@
 /* Zero-height lazy boundary for the provider usage footer. */
 .cp-usage-sentinel { height: 1px; margin-top: -1px; }
 
+/* Provider cards carry model groups whose pill row may wrap; the shared
+   hit-card clamps every row to a fixed height and scroll-clips the info
+   column, which cut off the active default pill's highlight and badge.
+   Let a provider card size to its content and keep the info column visible. */
+:global(.hit-list.is-providers) :global(.hit-card) {
+  height: auto;
+  min-height: var(--hit-card-h, 168px);
+  contain-intrinsic-size: auto 168px;
+}
+:global(.hit-list.is-providers) :global(.hit-card-info) {
+  overflow-y: visible;
+}
+
 .providers-filter { width: 180px; }
 .providers-panel :global(.panel-page-head) { margin-bottom: 16px; }
 .providers-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }

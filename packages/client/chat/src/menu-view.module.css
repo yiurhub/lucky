@@ -33,8 +33,10 @@
   display: flex;
   flex-direction: column;
   border: 0;
-  --dsw-elevation-stroke-color: var(--lucky-alias-border-l1);
-  box-shadow: var(--lucky-elevation-prominent);
+  box-shadow:
+    0 0 0 0.5px var(--lucky-alias-border-l1),
+    0 3px 8px 0 color-mix(in srgb, var(--lucky-static-neutral-1000) 4%, transparent),
+    0 0 20px 0 color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent);
 }
 
 /* The hint covers content, not the scrollbar rail, and disappears once the
@@ -286,11 +288,10 @@
    app content sits behind the menu and Chromium renders no backdrop blur in
    it — so dsh's translucent fill alone reads see-through over the model. The
    surface keeps dsh's own machinery (MenuSurface's material, the elevation
-   shadow) and takes the fill dsh gives its transparent-window case: the
-   opaque base its macOS menu backing paints (`--lucky-alias-bg-base`, the
-   `.backing` rule in MenuSurface.module.css). Nothing else is restyled. */
-.menu {
-  --dsw-menu-surface-fill: var(--lucky-alias-bg-base);
+   shadow) and paints the material with the opaque base dsh gives its
+   transparent-window backing. */
+.menu > [aria-hidden='true'] {
+  background: var(--lucky-alias-bg-base);
 }
 
 /* Local a11y extension over the dsh sheet — upstream pulses the skeleton
