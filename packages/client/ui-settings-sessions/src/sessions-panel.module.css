@@ -148,6 +148,7 @@
   width: 300px;
   min-width: 0;
   height: var(--lucky-chart-bar-height, 72px);
+  min-height: 0;
   overflow: hidden;
 }
 .kind-bar {
@@ -165,10 +166,8 @@
 }
 .kind-chips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 4px 6px;
-  min-width: 0;
-  overflow: hidden;
 }
 .kind-chip {
   display: inline-flex;
@@ -184,14 +183,18 @@
   letter-spacing: 0.035em;
   white-space: nowrap;
 }
+.kind-chip-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
 .kind-system,
 .kind-compacted {
   color: var(--lucky-alias-label-secondary);
   background: var(--lucky-alias-bg-module-platform);
 }
 .kind-user {
-  color: var(--lucky-alias-state-success-primary);
-  background: var(--lucky-alias-state-success-tertiary);
+  color: var(--lucky-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
 }
 .kind-context {
   color: color-mix(
@@ -237,7 +240,7 @@
    tag's own background. */
 .kind-bar-seg.kind-system,
 .kind-bar-seg.kind-compacted { background: var(--lucky-alias-label-secondary); }
-.kind-bar-seg.kind-user { background: var(--lucky-alias-state-success-primary); }
+.kind-bar-seg.kind-user { background: var(--lucky-alias-state-business-primary); }
 .kind-bar-seg.kind-context {
   background: color-mix(
     in srgb,

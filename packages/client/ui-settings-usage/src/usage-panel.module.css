@@ -420,7 +420,6 @@
 }
 .usage-mini-stat:hover {
   border-color: var(--lucky-alias-state-business-tertiary);
-  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
 }
 .usage-mini-stat-head {
   display: flex;
