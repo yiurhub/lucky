@@ -145,7 +145,7 @@
   flex-direction: column;
   justify-content: center;
   gap: 8px;
-  width: 300px;
+  width: clamp(340px, 38vw, 400px);
   min-width: 0;
   height: var(--lucky-chart-bar-height, 72px);
   min-height: 0;
@@ -166,24 +166,27 @@
 }
 .kind-chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
 }
 .kind-chip {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   height: 19px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 4px;
   font-size: 10px;
   line-height: 16px;
   font-weight: 650;
-  letter-spacing: 0.035em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .kind-chip-count {
+  font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   opacity: 0.72;
 }
@@ -286,6 +289,7 @@
 .usage-ring circle { transition: stroke-dasharray var(--lucky-transition-duration) var(--lucky-ease-in-out), stroke var(--lucky-transition-duration) var(--lucky-ease-in-out); }
 @media (max-width: 720px) {
   .session-card { grid-template-columns: 1fr; }
+  .kind-bars { width: 100%; }
   /* The placeholder has to stack and re-pitch with the card it stands in for,
      or the loading list is a third of the height of the list that lands. */
   .session-card-sk {
