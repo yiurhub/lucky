@@ -175,7 +175,7 @@ export function ProviderPresetSelector({
             </div>
           ))}
         </div>
-      ) : presets.length > 0 ? (
+      ) : (
         <div className={sc('provider-preset-grid')}>
           <button
             type="button"
@@ -185,7 +185,9 @@ export function ProviderPresetSelector({
             <span className={sc('provider-preset-btn-glyph')} aria-hidden />
             <span className={sc('provider-preset-btn-name')}>自定义</span>
           </button>
-          {visible && visible.length === 0 ? (
+          {presets.length === 0 ? (
+            <span className={sc('provider-preset-empty')}>未检测到本机 cc-switch · 手动填写</span>
+          ) : visible && visible.length === 0 ? (
             <span className={sc('provider-preset-empty')}>没有匹配的服务商</span>
           ) : null}
           {visible
@@ -198,14 +200,14 @@ export function ProviderPresetSelector({
                 title={categoryHint(p.category)}
               >
                 <span className={sc('provider-preset-btn-glyph')} aria-hidden>
-                  <ProviderIcon icon={p.icon} name={p.name} color={p.iconColor} size={24} />
+                  <ProviderIcon icon={p.icon} iconUrl={p.iconUrl} name={p.name} color={p.iconColor} size={24} />
                 </span>
                 <span className={sc('provider-preset-btn-name')}>{p.name}</span>
               </button>
             ))
             : null}
         </div>
-      ) : null}
+      )}
 
       <p className={sc('provider-preset-hint')}>{categoryHint(category)}</p>
     </div>

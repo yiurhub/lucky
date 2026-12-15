@@ -330,7 +330,6 @@ export function ProviderAddModal({
   // Icon strip: collapsed to a single big icon by default; clicking it
   // reveals the search + icon grid inline below.
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
-  const iconPopRef = useRef<HTMLDivElement | null>(null)
   const iconFileRef = useRef<HTMLInputElement | null>(null)
 
   /** Turn a picked file into the provider's `icon` value. Inline (data URL) so
@@ -421,7 +420,7 @@ export function ProviderAddModal({
     if (preset) {
       setName(preset.id)
       setDisplayName(preset.name)
-      setIcon(preset.icon ?? '')
+      setIcon(preset.iconUrl ?? preset.icon ?? '')
       setIconColor(preset.iconColor ?? '')
       setCategory(preset.category ?? 'custom')
       setWebsiteUrl(preset.websiteUrl ?? '')
@@ -454,18 +453,6 @@ export function ProviderAddModal({
     reset(true)
   }
 
-  // Icon picker: click outside the trigger/panel closes it.
-  useEffect(() => {
-    if (!iconPickerOpen) return
-    const handle = (e: MouseEvent) => {
-      if (iconPopRef.current && !iconPopRef.current.contains(e.target as Node)) {
-        setIconPickerOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handle)
-    return () => { document.removeEventListener('mousedown', handle) }
-  }, [iconPickerOpen])
-
   // Re-seed the form on (a) a fresh open or (b) a meaningful change
   // in the editing target. STRING deps instead of the parent-
   // supplied object refs — the parent builds `{ id, displayName, ... }`
@@ -476,6 +463,8 @@ export function ProviderAddModal({
   // re-renders.
   useEffect(() => {
     if (!open) return
+    // A reopen always lands on the form, never mid-way through the icon chooser.
+    setIconPickerOpen(false)
     if (editing) {
       setSelectedPresetId(null)
       setName(editing.id)
@@ -513,7 +502,7 @@ export function ProviderAddModal({
       setSelectedPresetId(null)
       setName(catalogPick.providerId)
       setDisplayName(catalogPick.providerName)
-      setIcon(catalogPick.icon ?? '')
+      setIcon(catalogPick.iconUrl ?? catalogPick.icon ?? '')
       setIconColor(catalogPick.iconColor ?? '')
       setCategory(catalogPick.category ?? 'custom')
       setApiKeyField('ANTHROPIC_AUTH_TOKEN')
@@ -614,197 +603,188 @@ export function ProviderAddModal({
     >
       <div className="tce-layout">
         <div className="tce-edit">
-          {entryMode === 'custom' ? (
-            <ProviderPresetSelector
-              selectedPresetId={selectedPresetId}
-              category={category}
-              onPresetChange={handlePresetChange}
-            />
-          ) : null}
-          <div className="tce-strips">
-            <ChannelStrip
-              index="01"
-              label="Provider id"
-              hint="字母 / 数字 / . _ - · 全局唯一 · 编辑时不可改"
-              status={editing ? 'ok' : nameStatus}
-            >
-              <TextInput
-                value={name}
-                placeholder="anthropic"
-                onChange={setName}
-                className="is-mono"
-                disabled={!!editing}
-              />
-            </ChannelStrip>
-
-            <ChannelStrip
-              index="02"
-              label="显示名称"
-              hint="UI 上展示 · 留空使用 provider id"
-              status={displayName.trim() ? 'ok' : 'empty'}
-            >
-              <TextInput value={displayName} placeholder="Anthropic" onChange={setDisplayName} />
-            </ChannelStrip>
-
-            <ChannelStrip index="03" label="图标" status={icon.trim() ? 'ok' : 'empty'}>
-              {/* Default: a single big icon. Clicking it reveals the search +
-                  icon grid (IconPicker) inline below. */}
-              <div className={sc('tce-icon-picker')} ref={iconPopRef}>
-                <button
-                  type="button"
-                  className={sc('tce-icon-trigger')}
-                  onClick={() => { setIconPickerOpen(v => !v) }}
-                  title="选择图标"
-                  aria-label="选择图标"
-                >
-                  <ProviderIcon
-                    icon={icon.trim() || undefined}
-                    name={displayName.trim() || name.trim() || '?'}
-                    color={iconColor.trim() || undefined}
-                    size={36}
-                  />
-                </button>
-                {iconPickerOpen ? (
-                  <div className={sc('tce-icon-picker-panel')}>
-                    {/* Custom source: a local image (inline data URL) or a
-                        pasted image URL. Kept ahead of the registry grid so
-                        the first choice is the user's own art. */}
-                    <div className={sc('tce-icon-custom')}>
-                      <TextInput
-                        value={isCustomIconSource(icon) ? icon : ''}
-                        placeholder="图片 URL，或 data:image/…"
-                        onChange={setIcon}
-                        className="is-mono"
-                      />
-                      <div className={sc('tce-icon-custom-actions')}>
-                        <Button variant="secondary" onClick={() => { iconFileRef.current?.click() }}>
-                          上传图片
-                        </Button>
-                        <Button variant="ghost" onClick={() => { setIcon('') }}>
-                          清除
-                        </Button>
-                      </div>
-                      <input
-                        ref={iconFileRef}
-                        type="file"
-                        accept="image/*"
-                        hidden
-                        onChange={(e) => {
-                          pickIconFile(e.target.files?.[0])
-                          e.target.value = ''
-                        }}
-                      />
-                    </div>
-                    <IconPicker
-                      value={icon.trim() || undefined}
-                      onValueChange={(i) => {
-                        setIcon(i)
-                        setIconPickerOpen(false)
-                      }}
-                      color={iconColor.trim() || undefined}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            </ChannelStrip>
-
-            <ChannelStrip
-              index="04"
-              label="官网"
-              hint="服务商主页 · 可留空"
-              status={!websiteUrl.trim() ? 'empty' : websiteValid ? 'ok' : 'err'}
-            >
-              <TextInput value={websiteUrl} placeholder="https://…" onChange={setWebsiteUrl} className="is-mono" />
-            </ChannelStrip>
-
-            <ChannelStrip index="05" label="分类" hint={categoryHint(category)} status={category ? 'ok' : 'empty'}>
-              <Dropdown block value={category || 'custom'} onChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
-            </ChannelStrip>
-
-            <ChannelStrip
-              index="06"
-              label="Base URL"
-              hint={category === 'official' ? '官方默认端点 · 按需覆盖' : 'provider 的 API endpoint · 必须 http(s)://'}
-              status={baseStatus}
-            >
-              <TextInput
-                value={baseUrl}
-                placeholder="https://api.anthropic.com"
-                onChange={setBaseUrl}
-                className="is-mono"
-              />
-            </ChannelStrip>
-
-            <ChannelStrip
-              index="07"
-              label="API 协议"
-              hint="anthropic · openai_chat · openai_responses · gemini_native"
-              status="ok"
-            >
-              <Dropdown
-                block
-                value={api}
-                onChange={setApi}
-                items={API_OPTIONS}
-              />
-            </ChannelStrip>
-
-            <ChannelStrip
-              index="08"
-              label="API Key"
-              hint={
-                category === 'official'
-                  ? '官方服务商 · 可留空'
-                  : category === 'cloud_provider'
-                    ? '云服务商 · 可留空（托管账号认证）'
-                    : '保存到 ~/.lucky/providers.json'
-              }
-              status={apiKeyStatus}
-            >
-              <TextInput type="password" value={apiKey} placeholder="sk-..." onChange={setApiKey} className="is-mono" />
-            </ChannelStrip>
-
-            {api === 'anthropic' ? (
-              <ChannelStrip
-                index="09"
-                label="认证字段"
-                hint="anthropic 协议下 API Key 认证槽 · cc-switch 双认证"
-                status="ok"
-              >
-                <Dropdown block value={apiKeyField} onChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
-              </ChannelStrip>
-            ) : null}
-
-            <div className={sc('tce-strip is-empty')}>
-              <div className="tce-strip-rail" aria-hidden>
-                <span className="tce-strip-rail-index">10</span>
-              </div>
-              <div className="tce-strip-body">
-                <div className="tce-strip-head">
-                  <span className="tce-strip-label">Models</span>
-                  <span className={sc('tce-model-add-group')}>
-                    <Button variant="secondary" onClick={() => { setModels([...models, { ...EMPTY_MODEL }]) }}>
-                      <Icon name="plus" size={12} /> 添加 model
-                    </Button>
-                    <span className={`tce-strip-pill is-${modelsStatus}`}>
-                      <span className="tce-strip-pill-dot" aria-hidden />
-                      {modelsStatus === 'ok' ? 'READY' : modelsStatus === 'err' ? 'INVALID' : 'PENDING'}
-                    </span>
-                  </span>
+          {iconPickerOpen ? (
+            <div className={sc('tce-icon-picker')}>
+              <div className={sc('tce-icon-picker-head')}>
+                <div>
+                  <span className={sc('tce-icon-picker-eyebrow')}>ICON</span>
+                  <h3 className={sc('tce-icon-picker-title')}>选择图标</h3>
                 </div>
-                <div className={sc('tce-models')}>
-                  {models.map((m, idx) => (
-                    <ModelEditor
-                      key={idx}
-                      model={m}
-                      onChange={(next) => { setModels(models.map((x, i) => (i === idx ? next : x))) }}
-                      onRemove={models.length > 1 ? () => { setModels(models.filter((_, i) => i !== idx)) } : undefined}
-                    />
-                  ))}
-                </div>
+                <Button variant="secondary" onClick={() => { setIconPickerOpen(false) }}>
+                  返回表单
+                </Button>
               </div>
+              {/* Custom source: a local image (inline data URL) or a pasted
+                  image URL. Kept ahead of the registry grid so the first
+                  choice is the user's own art. */}
+              <div className={sc('tce-icon-custom')}>
+                <TextInput
+                  value={isCustomIconSource(icon) ? icon : ''}
+                  placeholder="图片 URL，或 data:image/…"
+                  onChange={setIcon}
+                  className="is-mono"
+                />
+                <div className={sc('tce-icon-custom-actions')}>
+                  <Button variant="secondary" onClick={() => { iconFileRef.current?.click() }}>
+                    上传图片
+                  </Button>
+                  <Button variant="ghost" onClick={() => { setIcon('') }}>
+                    清除
+                  </Button>
+                </div>
+                <input
+                  ref={iconFileRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    pickIconFile(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </div>
+              <IconPicker
+                value={icon.trim() || undefined}
+                onValueChange={(i) => {
+                  setIcon(i)
+                  setIconPickerOpen(false)
+                }}
+                color={iconColor.trim() || undefined}
+              />
             </div>
-          </div>
+          ) : (
+            <>
+              {entryMode === 'custom' ? (
+                <ProviderPresetSelector
+                  selectedPresetId={selectedPresetId}
+                  category={category}
+                  onPresetChange={handlePresetChange}
+                />
+              ) : null}
+              <div className="tce-strips">
+                <ChannelStrip
+                  index="01"
+                  label="Provider id"
+                  hint="字母 / 数字 / . _ - · 全局唯一 · 编辑时不可改"
+                  status={editing ? 'ok' : nameStatus}
+                >
+                  <TextInput
+                    value={name}
+                    placeholder="anthropic"
+                    onChange={setName}
+                    className="is-mono"
+                    disabled={!!editing}
+                  />
+                </ChannelStrip>
+
+                <ChannelStrip
+                  index="02"
+                  label="显示名称"
+                  hint="UI 上展示 · 留空使用 provider id"
+                  status={displayName.trim() ? 'ok' : 'empty'}
+                >
+                  <TextInput value={displayName} placeholder="Anthropic" onChange={setDisplayName} />
+                </ChannelStrip>
+
+                <ChannelStrip
+                  index="03"
+                  label="官网"
+                  hint="服务商主页 · 可留空"
+                  status={!websiteUrl.trim() ? 'empty' : websiteValid ? 'ok' : 'err'}
+                >
+                  <TextInput value={websiteUrl} placeholder="https://…" onChange={setWebsiteUrl} className="is-mono" />
+                </ChannelStrip>
+
+                <ChannelStrip index="04" label="分类" hint={categoryHint(category)} status={category ? 'ok' : 'empty'}>
+                  <Dropdown block value={category || 'custom'} onChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
+                </ChannelStrip>
+
+                <ChannelStrip
+                  index="05"
+                  label="Base URL"
+                  hint={category === 'official' ? '官方默认端点 · 按需覆盖' : 'provider 的 API endpoint · 必须 http(s)://'}
+                  status={baseStatus}
+                >
+                  <TextInput
+                    value={baseUrl}
+                    placeholder="https://api.anthropic.com"
+                    onChange={setBaseUrl}
+                    className="is-mono"
+                  />
+                </ChannelStrip>
+
+                <ChannelStrip
+                  index="06"
+                  label="API 协议"
+                  hint="anthropic · openai_chat · openai_responses · gemini_native"
+                  status="ok"
+                >
+                  <Dropdown
+                    block
+                    value={api}
+                    onChange={setApi}
+                    items={API_OPTIONS}
+                  />
+                </ChannelStrip>
+
+                <ChannelStrip
+                  index="07"
+                  label="API Key"
+                  hint={
+                    category === 'official'
+                      ? '官方服务商 · 可留空'
+                      : category === 'cloud_provider'
+                        ? '云服务商 · 可留空（托管账号认证）'
+                        : '保存到 ~/.lucky/providers.json'
+                  }
+                  status={apiKeyStatus}
+                >
+                  <TextInput type="password" value={apiKey} placeholder="sk-..." onChange={setApiKey} className="is-mono" />
+                </ChannelStrip>
+
+                {api === 'anthropic' ? (
+                  <ChannelStrip
+                    index="08"
+                    label="认证字段"
+                    hint="anthropic 协议下 API Key 认证槽 · cc-switch 双认证"
+                    status="ok"
+                  >
+                    <Dropdown block value={apiKeyField} onChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
+                  </ChannelStrip>
+                ) : null}
+
+                <div className={sc('tce-strip is-empty')}>
+                  <div className="tce-strip-rail" aria-hidden>
+                    <span className="tce-strip-rail-index">09</span>
+                  </div>
+                  <div className="tce-strip-body">
+                    <div className="tce-strip-head">
+                      <span className="tce-strip-label">Models</span>
+                      <span className={sc('tce-model-add-group')}>
+                        <Button variant="secondary" onClick={() => { setModels([...models, { ...EMPTY_MODEL }]) }}>
+                          <Icon name="plus" size={12} /> 添加 model
+                        </Button>
+                        <span className={`tce-strip-pill is-${modelsStatus}`}>
+                          <span className="tce-strip-pill-dot" aria-hidden />
+                          {modelsStatus === 'ok' ? 'READY' : modelsStatus === 'err' ? 'INVALID' : 'PENDING'}
+                        </span>
+                      </span>
+                    </div>
+                    <div className={sc('tce-models')}>
+                      {models.map((m, idx) => (
+                        <ModelEditor
+                          key={idx}
+                          model={m}
+                          onChange={(next) => { setModels(models.map((x, i) => (i === idx ? next : x))) }}
+                          onRemove={models.length > 1 ? () => { setModels(models.filter((_, i) => i !== idx)) } : undefined}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         <aside className="tce-preview">
@@ -816,6 +796,24 @@ export function ProviderAddModal({
             </span>
           </div>
 
+          {/* The provider icon lives here, first and large; clicking it swaps
+              the left column for the icon chooser. */}
+          <button
+            type="button"
+            className={sc('tce-preview-icon')}
+            onClick={() => { setIconPickerOpen(v => !v) }}
+            title="选择图标"
+            aria-label="选择图标"
+            aria-pressed={iconPickerOpen}
+          >
+            <ProviderIcon
+              icon={icon.trim() || undefined}
+              name={displayName.trim() || name.trim() || '?'}
+              color={iconColor.trim() || undefined}
+              size={56}
+            />
+          </button>
+
           <div className="tce-preview-block">
             <span className="tce-preview-label">ENGINE ID</span>
             {engineId ? (
@@ -826,14 +824,8 @@ export function ProviderAddModal({
           </div>
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">BRAND</span>
+            <span className="tce-preview-label">NAME</span>
             <span className={sc('tce-preview-brand')}>
-              <ProviderIcon
-                icon={icon.trim() || undefined}
-                name={displayName.trim() || name.trim() || '?'}
-                color={iconColor.trim() || undefined}
-                size={26}
-              />
               <span className="tce-preview-val">
                 {displayName.trim() || <span className="tce-preview-empty">（填写后显示）</span>}
               </span>

@@ -1,17 +1,18 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
-/** Pluggable install sources for Skills + MCP. Each source is a fetch-based
- *  adapter behind a uniform `search()` contract so the settings window can
- *  search/install across multiple registries, toggle built-ins on/off, and
- *  add custom ones. User overrides live in `~/.lucky/registries.json`;
- *  built-in defaults are defined in code and never persisted. Install is
- *  not centralised — skills download files in skill.ts, MCP writes the
- *  hit's `spec` via the mcp route. */
+/** Pluggable install sources for Skills + MCP + provider catalog search. Each
+ *  source is a fetch-based adapter behind a uniform `search()` contract so the
+ *  setting window can search/install across multiple registries, toggle
+ *  built-ins on/off, and add custom ones. Provider sources and their adapters
+ *  are registered by plugins (e.g. the builtin cc-switch plugin) through
+ *  `registerRegistrySource` / `registerRegistryAdapter`; the core ships only
+ *  the seam. User overrides live in `~/.lucky/registries.json`; built-in
+ *  defaults are defined in code and never persisted. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { McpServerSpec } from '@lucky/settings'
 import type { SkillAdapter, SkillSourceAdapter } from '@lucky/skill/sources/types.js'
-import { PROVIDER_PRESETS, CURATED_MODELS } from '@lucky/providers/presets.js'
+import type { ProviderPresetItem } from '@lucky/providers/presets.js'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('registry')
@@ -21,7 +22,7 @@ const TIMEOUT_MS = 30_000
 export type RegistryKind = 'skill' | 'mcp' | 'provider'
 
 export type McpAdapter = 'official' | 'catalog'
-export type AnyAdapter = SkillAdapter | McpAdapter | 'modelsdev' | 'openai' | 'anthropic' | 'presets'
+export type AnyAdapter = SkillAdapter | McpAdapter | 'openai' | 'anthropic'
 
 export interface RegistrySource {
   id: string
@@ -30,11 +31,12 @@ export interface RegistrySource {
   baseUrl: string
   /** true = code-defined default; false = user-added via registries.json */
   builtin: boolean
-  /** Selects which adapter parses search results / install fetches.
-   *  Provider: 'modelsdev' (default) | 'openai' | 'anthropic'.
-   *  Skill:    see {@link SkillAdapter} (default 'skillsh').
-   *  MCP:      see {@link McpAdapter} (default 'official'). */
-  adapter?: AnyAdapter
+  /** Selects which adapter parses search results / install fetches. The
+   *  adapter is registered by a plugin (or one of the code-defined rows in
+   *  {@link ADAPTER_CATALOG}).
+   *  Skill: see {@link SkillAdapter} (default 'skillsh').
+   *  MCP:   see {@link McpAdapter} (default 'official'). */
+  adapter?: AnyAdapter | (string & {})
 }
 
 export interface RegistryHit {
@@ -120,23 +122,6 @@ export const BUILTIN_SOURCES: readonly RegistrySource[] = [
     adapter: 'official',
   },
   { id: 'mcp-catalog', kind: 'mcp', name: 'Built-in MCP catalog', baseUrl: '', builtin: true, adapter: 'catalog' },
-  // ── Provider sources ───────────────────────────────────────────────
-  {
-    id: 'provider-presets',
-    kind: 'provider',
-    name: 'Provider presets',
-    baseUrl: '',
-    builtin: true,
-    adapter: 'presets',
-  },
-  {
-    id: 'models.dev',
-    kind: 'provider',
-    name: 'models.dev',
-    baseUrl: 'https://models.dev/api.json',
-    builtin: true,
-    adapter: 'modelsdev',
-  },
 ]
 
 /** One row of the adapter catalog served to the manage-sources UI (mirrors
@@ -155,15 +140,61 @@ export interface AdapterMeta {
 /** Static adapter directory — the source of truth the settings UI renders
  *  its adapter picker from, so the frontend list can't drift from what the
  *  adapters actually support. */
+/** One provider/model row of a provider source's searchable catalog. */
+export interface ProviderCatalogRow {
+  providerId: string
+  providerName: string
+  model: { id: string; name: string; input: string[]; toolCall?: boolean }
+  baseUrl: string
+  api: string
+  icon?: string
+  iconUrl?: string
+  iconColor?: string
+  category?: string
+  websiteUrl?: string
+}
+
+/** One provider source's deep preview row (the hub detail view). */
+export interface ProviderDetailRow {
+  providerName: string
+  baseUrl?: string
+  api?: string
+  docsUrl?: string
+  websiteUrl?: string
+  icon?: string
+  iconUrl?: string
+  iconColor?: string
+  model?: {
+    id: string
+    name: string
+    contextWindow?: number
+    maxTokens?: number
+    input?: string[]
+    output?: string[]
+    toolCall?: boolean
+    cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+  }
+  siblingModels: Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>
+}
+
 export interface RegistryAdapterRegistration {
   meta: AdapterMeta
   /** Generic search for any kind; skill adapters may also supply the install
    *  resolver through `skill`. */
   search?: (src: RegistrySource, query: string) => Promise<RegistryHit[]>
   skill?: SkillSourceAdapter
+  /** Provider quick-fill preset rows (the add-dialog template list). */
+  presets?: () => Promise<readonly ProviderPresetItem[]> | readonly ProviderPresetItem[]
+  /** Provider icon bytes for one preset slug. */
+  icon?: (slug: string) => { bytes: Uint8Array; contentType: string } | null
+  /** Provider model catalog rows for one source. */
+  catalog?: (src: RegistrySource, query: string) => Promise<readonly ProviderCatalogRow[]>
+  /** One provider's deep preview row for one source. */
+  detail?: (src: RegistrySource, providerId: string, modelId?: string) => Promise<ProviderDetailRow | null>
 }
 
 const registeredAdapters = new Map<string, RegistryAdapterRegistration>()
+const registeredSources = new Map<string, RegistrySource>()
 
 /** Register a plugin-provided install adapter. The catalog the sources UI
  *  reads is the code-defined set plus these rows, so a plugin can add a new
@@ -176,8 +207,25 @@ export function registerRegistryAdapter(reg: RegistryAdapterRegistration): () =>
   return () => { registeredAdapters.delete(reg.meta.id) }
 }
 
+/** Register a plugin-provided source (enabled by default, togglable in the
+ *  sources UI like a built-in). Returns an unregister function. */
+export function registerRegistrySource(source: RegistrySource): () => void {
+  registeredSources.set(source.id, { ...source, builtin: true })
+  return () => { registeredSources.delete(source.id) }
+}
+
 export function registryAdapterCatalog(): readonly AdapterMeta[] {
   return [...ADAPTER_CATALOG, ...[...registeredAdapters.values()].map(reg => reg.meta)]
+}
+
+/** One plugin-registered adapter by id (undefined for the code-defined rows). */
+export function getRegistryAdapter(id: string): RegistryAdapterRegistration | undefined {
+  return registeredAdapters.get(id)
+}
+
+/** Every plugin-registered adapter, for a route that aggregates their hooks. */
+export function registeredRegistryAdapters(): Array<[string, RegistryAdapterRegistration]> {
+  return [...registeredAdapters.entries()]
 }
 
 export const ADAPTER_CATALOG: readonly AdapterMeta[] = [
@@ -263,23 +311,6 @@ export const ADAPTER_CATALOG: readonly AdapterMeta[] = [
     searchable: false,
   },
   // ── Provider adapters ──────────────────────────────────────────────
-  {
-    id: 'presets',
-    kind: 'provider',
-    label: 'Provider presets',
-    sub: '内置 provider 预设',
-    baseUrlRequired: false,
-    searchable: false,
-  },
-  {
-    id: 'modelsdev',
-    kind: 'provider',
-    label: 'models.dev',
-    sub: 'models.dev JSON dump',
-    baseUrlRequired: true,
-    baseUrlPlaceholder: 'https://models.dev/api.json',
-    searchable: true,
-  },
   {
     id: 'openai',
     kind: 'provider',
@@ -396,13 +427,21 @@ async function saveDisk(d: RegistriesDisk): Promise<void> {
   await writeFile(REGISTRIES_FILE, JSON.stringify(d, null, 2))
 }
 
+/** Legacy provider rows written by older builds (models.dev dump source) are
+ *  ignored on read: no fetch, no error, and the file is never rewritten here. */
+function isLegacyProviderSource(s: Pick<RegistrySource, 'kind' | 'id' | 'adapter'>): boolean {
+  return s.kind === 'provider' && (s.id === 'models.dev' || s.adapter === 'modelsdev')
+}
+
 /** Effective sources for a kind = enabled built-ins + custom sources of that kind. */
 export async function effectiveSources(kind: RegistryKind): Promise<RegistrySource[]> {
   const d = await loadDisk()
   const disabled = new Set(d.disabled ?? [])
-  const builtins = BUILTIN_SOURCES.filter(s => s.kind === kind && !disabled.has(s.id))
+  const builtins = [...BUILTIN_SOURCES, ...registeredSources.values()]
+    .filter(s => s.kind === kind && !disabled.has(s.id))
   const customs = (d.custom ?? [])
     .filter(s => s.kind === kind && s.id && s.baseUrl)
+    .filter(s => !isLegacyProviderSource(s))
     .map(s => ({ ...s, builtin: false }))
   return [...builtins, ...customs]
 }
@@ -411,9 +450,10 @@ export async function effectiveSources(kind: RegistryKind): Promise<RegistrySour
 export async function listManageableSources(): Promise<Array<RegistrySource & { enabled: boolean }>> {
   const d = await loadDisk()
   const disabled = new Set(d.disabled ?? [])
-  const builtins = BUILTIN_SOURCES.map(s => ({ ...s, enabled: !disabled.has(s.id) }))
+  const builtins = [...BUILTIN_SOURCES, ...registeredSources.values()].map(s => ({ ...s, enabled: !disabled.has(s.id) }))
   const customs = (d.custom ?? [])
     .filter(s => s.id && s.baseUrl)
+    .filter(s => !isLegacyProviderSource(s))
     .map(s => ({ ...s, builtin: false, enabled: true }))
   return [...builtins, ...customs]
 }
@@ -434,7 +474,7 @@ export async function setManageableSources(sources: Array<RegistrySource & { ena
 /** Resolve a hub's baseUrl by source id (default skills.sh for skills). */
 export async function sourceBaseUrl(registryId?: string): Promise<string> {
   const d = await loadDisk()
-  const all = [...BUILTIN_SOURCES, ...(d.custom ?? [])]
+  const all = [...BUILTIN_SOURCES, ...registeredSources.values(), ...(d.custom ?? [])]
   const found = registryId ? all.find(s => s.id === registryId) : undefined
   return found?.baseUrl ?? BUILTIN_SOURCES[0].baseUrl
 }
@@ -626,44 +666,6 @@ function catalogMcpSearch(q: string): RegistryHit[] {
   })
 }
 
-// Provider adapter — modelsdev: GET {baseUrl} (the full catalog dump).
-function providerModelsdevSearch(_src: RegistrySource, _q: string): Promise<RegistryHit[]> {
-  // models.dev is a large JSON dump; the actual search is implemented by the
-  // frontend against the full catalog. For the registry search we just return
-  // the source itself as a "browse" entry.
-  return Promise.resolve([])
-}
-
-// Provider adapter — presets: in-memory search over PROVIDER_PRESETS +
-// CURATED_MODELS. No external I/O.
-function presetProviderSearch(src: RegistrySource, q: string): RegistryHit[] {
-  const query = q.trim().toLowerCase()
-  if (query.length < 2) {
-    return PROVIDER_PRESETS.map(p => ({
-      id: p.id,
-      identifier: `preset/${p.id}`,
-      registryId: src.id,
-      name: p.name,
-      description: `${p.baseUrl} · ${Object.hasOwn(CURATED_MODELS, p.id) ? CURATED_MODELS[p.id].length : 0} models`,
-      source: 'built-in presets',
-      trust: 'builtin' as const,
-    }))
-  }
-  return PROVIDER_PRESETS.filter((p) => {
-    const models = CURATED_MODELS[p.id] ?? []
-    const text = `${p.id} ${p.name} ${p.baseUrl} ${models.join(' ')}`.toLowerCase()
-    return text.includes(query)
-  }).map(p => ({
-    id: p.id,
-    identifier: `preset/${p.id}`,
-    registryId: src.id,
-    name: p.name,
-    description: `${p.baseUrl} · ${Object.hasOwn(CURATED_MODELS, p.id) ? CURATED_MODELS[p.id].length : 0} models`,
-    source: 'built-in presets',
-    trust: 'builtin' as const,
-  }))
-}
-
 // Aggregate search across all enabled sources of a kind.
 export interface SearchOutcome {
   results: RegistryHit[]
@@ -689,7 +691,7 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
 
   const jobs = sources.map(async (src): Promise<RegistryHit[]> => {
     try {
-      const adapter = src.adapter ?? (src.kind === 'skill' ? 'skillsh' : src.kind === 'mcp' ? 'official' : 'modelsdev')
+      const adapter = src.adapter ?? (src.kind === 'skill' ? 'skillsh' : src.kind === 'mcp' ? 'official' : '')
       let searchP: Promise<RegistryHit[]>
       const custom = registeredAdapters.get(adapter)
       if (custom?.search) {
@@ -706,19 +708,9 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
         }
         searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q)
       } else {
-        // openai/anthropic sources carry no searchable index of their own:
-        // their catalogs are read per source by the provider route's
-        // `fetchCatalogCached`, so the unified search returns nothing for them
-        // rather than pretending to have hits.
-        if (adapter !== 'presets' && adapter !== 'openai' && adapter !== 'anthropic' && adapter !== 'modelsdev') {
-          throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
-        }
-        searchP =
-          adapter === 'presets'
-            ? Promise.resolve(presetProviderSearch(src, q))
-            : adapter === 'openai' || adapter === 'anthropic'
-              ? Promise.resolve([])
-              : providerModelsdevSearch(src, q)
+        // Provider sources are plugin-defined adapters (registered above via
+        // registerRegistryAdapter) — core ships no provider search source.
+        throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
       }
       // Race the adapter against the per-source timeout.
       return await Promise.race([

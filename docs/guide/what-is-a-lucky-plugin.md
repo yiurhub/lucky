@@ -4,8 +4,8 @@ Lucky 有两套互不混用的插件体系。写扩展前先确认你要做哪�
 
 | | lucky-agent 插件 | dsh 插件 |
 |---|---|---|
-| 识别标记 | 包声明的 lucky 面：`lucky.client`、host 入口、`lucky.bundle.patch` | `dsh` 字段 / dsh profile 的 bundle patch |
-| 安装位置 | `~/.lucky/profiles/default` | dsh 自己的 profile |
+| 识别标记 | 包声明的 lucky 面：`lucky.client`、host 入口、`dsh.bundle.patch` | `dsh` 字段 / dsh profile 的 bundle patch |
+| 安装位置 | `$DSH_HOME/profiles/web（或 desktop）` | dsh 自己的 profile |
 | npm 搜索 | `keywords` 含 `lucky-agent`（仅搜索渠道，不是识别条件） | dsh 自己的发现渠道 |
 | 扩展对象 | Lucky 的窗口、页面、宿主服务、托盘 | dsh 的 Cordis 树 |
 | 本文档 | 是 | 否，见 dsh 文档 |
@@ -39,7 +39,7 @@ export function apply(ctx: Context): void {
 - **client 面孔**：浏览器 bundle，提供 console 页面、OS 窗口、宠物 surface/action/tool、slot 组件。
 - **host 面孔**：Node/Cordis 模块，跑在 backend 进程，访问 `ctx.lucky`、托盘、agent、sessions、personas。
 
-client-only 插件不需要 bundle patch；**host 面孔必须声明 `lucky.bundle.patch`**，因为宿主树通过 bundle patch 组合。两者都有时，`lucky.profile.bundles` 会把包名加进宿主树，client 文件由 `/api/v1/client-plugins` 发布。
+client-only 插件不需要 bundle patch；**host 面孔必须声明 `dsh.bundle.patch`**，因为宿主树通过 bundle patch 组合。两者都有时，`dsh.profile.bundles` 会把包名加进宿主树，client 文件由 `/api/v1/client-plugins` 发布。
 
 ## 能扩展什么
 

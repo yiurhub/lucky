@@ -154,7 +154,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       enabled: true,
       // The picker's options are the backend's own adapter catalog, so the
       // chosen value is always one of the ids the source contract accepts.
-      adapter: effectiveAdapter as ManageableSource['adapter'],
+      adapter: effectiveAdapter,
     }
     void persist([...mine, next])
     setDraft(EMPTY_DRAFT)

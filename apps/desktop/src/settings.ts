@@ -5,7 +5,6 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { z } from 'zod'
 import type { Settings } from '@lucky/contracts/types.js'
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
-import { getApiPort } from '@lucky/settings/store.js'
 import { scope } from './log.js'
 
 /** Every line this module writes carries its own scope, so a desktop

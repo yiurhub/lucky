@@ -90,5 +90,5 @@ ctx.effect(() => ctx.lucky.tray.register({
 
 - 用 tsc/tsup 构建到 `lib/index.js`（ESM 或 CJS）。
 - 运行时依赖（`@lucky/*`、`@deepseek-ai/*`）不要打进 bundle；宿主环境提供。
-- 包放 npm、绝对路径、tarball 或 git；插件管理器安装到 `~/.lucky/profiles/default` 并把包名写入 `lucky.profile.bundles`。
+- 包放 npm、绝对路径、tarball 或 git；插件管理器安装到 `$DSH_HOME/profiles/web（或 desktop）` 并把包名写入 `dsh.profile.bundles`。
 - 安装/卸载会触发宿主树 reload；不要假设进程重启。

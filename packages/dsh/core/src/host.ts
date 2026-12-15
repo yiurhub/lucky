@@ -14,7 +14,8 @@ import { connect } from 'node:net'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
-import { loadLayeredEnv, loadProfile } from '@deepseek-ai/dsh-app-boot'
+import { initProfile, loadLayeredEnv, loadProfile, loadProfileDirectory, removeLinkProjections, resolveProfileDir } from '@deepseek-ai/dsh-app-boot'
+import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 // Type-only, load-bearing: merges the `webserver/entry-url` event (and the
 // webServer service) into cordis's Context/Events maps.
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
@@ -22,6 +23,8 @@ import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { appAsset, appPackageJson } from '@lucky/util-core/app-paths.js'
+import { activeProfileName } from '@lucky/home-paths'
+import { migrateLegacyLuckyProfile } from '@lucky/plugin-manager'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -190,6 +193,29 @@ function hostArg(): string[] {
   return args
 }
 
+/** Resolve the profile this host boots, using dsh's own profile forms.
+ *  The desktop shell owns dsh's `desktop` profile — an application-owned
+ *  directory under the shared Harness home, initialized from the official
+ *  web template's bundles and loaded directly (dsh desktop's design,
+ *  `apps/desktop-host`). The browser-facing web head boots dsh's ordinary
+ *  `web` profile through `loadProfile`. Both live at
+ *  `$DSH_HOME/profiles/<web|desktop>` and receive lucky's one-time legacy
+ *  plugin migration before the bundle layers are read. */
+function resolveBootProfile(installAnchor: string): {
+  name: 'desktop' | 'web'
+  profile: ReturnType<typeof loadProfile>
+} {
+  const name = activeProfileName()
+  const dir = resolveProfileDir(name)
+  initProfile(dir, PROFILE_TEMPLATES.web.bundles)
+  migrateLegacyLuckyProfile(dir)
+  removeLinkProjections(dir)
+  const profile = name === 'web'
+    ? loadProfile('lucky', 'web', installAnchor)
+    : loadProfileDirectory('lucky', dir, installAnchor)
+  return { name, profile }
+}
+
 /** Boot the dsh host and return the listening port + version.
  *  Idempotent: returns the same Promise on repeated calls. */
 export async function startDshHost(): Promise<{ port: number; version: string }> {
@@ -209,10 +235,10 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // The profile loads against lucky's own package as the install anchor,
       // dsh's shape for an application that owns its plugin set.
       const installAnchor = appPackageJson()
-      const profile = loadProfile('lucky', 'web', installAnchor)
+      const { name: profileName, profile } = resolveBootProfile(installAnchor)
       const { ctx } = await runProfile({
         environment: loadLayeredEnv('dsh'),
-        profile: 'web',
+        profile: profileName,
         resolvedProfile: { profile, installAnchor },
         patchFiles: [bundlePatch()],
         // No --port: dsh web's own default (the webStartup ?? 3080 bundle

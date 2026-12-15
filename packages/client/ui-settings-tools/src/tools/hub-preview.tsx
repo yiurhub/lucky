@@ -46,8 +46,7 @@ interface Props {
   kind: 'skill' | 'mcp' | 'provider'
   hit: PreviewHit
   /** provider: the source tab the hit came from, so the preview reads the
-   *  same catalog (a custom mirror stays source-faithful instead of
-   *  falling back to the default models.dev builtin). */
+   *  same catalog (a custom mirror stays source-faithful). */
   sourceId?: string
   /** skill/mcp: install through the search surface's own handler. */
   onInstall?: (hit: RegistryHit) => Promise<void>
@@ -220,7 +219,7 @@ export function PreviewModal({
   const mcpImg = reg && data?.kind === 'mcp' ? mcpIcon(data) : null
   const brandImg = mcpImg && mcpImg !== iconFailed ? mcpImg : null
   const tile = cat ? (
-    <ProviderIcon icon={cat.icon} name={cat.providerName} color={cat.iconColor} size={40} />
+    <ProviderIcon icon={cat.icon} iconUrl={cat.iconUrl} name={cat.providerName} color={cat.iconColor} size={40} />
   ) : brandImg ? (
     // Decorative: the entry's name sits beside the chip, so an alt repeat
     // would only make the screen reader say it twice.

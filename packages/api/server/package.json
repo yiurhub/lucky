@@ -28,6 +28,7 @@
     "@deepseek-ai/dsh-file-reference": "catalog:",
     "@deepseek-ai/dsh-jobs": "catalog:",
     "@deepseek-ai/dsh-permission-presets": "catalog:",
+    "@deepseek-ai/dsh-plugin-manager": "catalog:",
     "@deepseek-ai/dsh-schedule": "catalog:",
     "@deepseek-ai/dsh-session-reference": "catalog:",
     "@deepseek-ai/dsh-settings": "catalog:",

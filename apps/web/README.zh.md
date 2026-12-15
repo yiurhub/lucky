@@ -4,7 +4,7 @@
 
 Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`），由后端在 `http://127.0.0.1:5173` 提供 —— 这个端口一直是本应用 dev server 用的，现在也是 web 头的，`/api` 同源。`lucky web` 启动该后端、打印 URL、交给默认浏览器——不涉及 Electron。桌面壳经它自有的 `lucky-app://` 协议提供这**同一份** `dist/`，所以两个宿主跑的是同一份文档。
 
-应用是一个共享的 `index.html` 入口：启动一个 cordis Context，并从插件注册表解析窗口。桌宠、`console`、`agents`、`flyout`、`ask`、`approval`、`bubbles` 都是 `packages/client/ui-window-*` 下的内置插件包，控制台页面是 `packages/client/ui-settings-*` 插件；vite 构建把每个声明 `lucky.client` 的包组合成一份虚拟清单。未知的 `?window=` 是已安装 lucky-agent 插件的窗口，已安装插件从 `~/.lucky/profiles/default` profile 加载。`ask.html` 与 `approval.html` 是独立的轻量入口，让这两个弹窗跳过共享 chunk。重型 vendor（pixi、CodeMirror、图表、shiki）按窗口切分，一个窗口只下载它真正 import 的部分。
+应用是一个共享的 `index.html` 入口：启动一个 cordis Context，并从插件注册表解析窗口。桌宠、`console`、`agents`、`flyout`、`ask`、`approval`、`bubbles` 都是 `packages/client/ui-window-*` 下的内置插件包，控制台页面是 `packages/client/ui-settings-*` 插件；vite 构建把每个声明 `lucky.client` 的包组合成一份虚拟清单。未知的 `?window=` 是已安装 lucky-agent 插件的窗口，已安装插件从当前 lucky profile（`$DSH_HOME/profiles/web` 或 `$DSH_HOME/profiles/desktop`）加载。`ask.html` 与 `approval.html` 是独立的轻量入口，让这两个弹窗跳过共享 chunk。重型 vendor（pixi、CodeMirror、图表、shiki）按窗口切分，一个窗口只下载它真正 import 的部分。
 
 ## 开发
 

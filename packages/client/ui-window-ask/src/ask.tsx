@@ -157,7 +157,9 @@ function MultiQuestionView({
   // a draft from: reading one ran `qid(undefined)` and blanked the whole window
   // on a multi-question ask's last step. The submit tab renders its own summary
   // and never touches this draft.
-  const currentDraft = currentQuestion === undefined ? { selected: [], custom: '' } : draftOf(currentQuestion)
+  const currentDraft = (currentQuestion as (typeof questions)[number] | undefined) === undefined
+    ? { selected: [], custom: '' }
+    : draftOf(currentQuestion)
 
   return (
     <div className="ask-mq">

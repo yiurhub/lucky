@@ -86,7 +86,7 @@ export function AboutPanel(): React.JSX.Element {
             <span className="skills-zone-eyebrow">RUNTIME</span>
           </div>
           <div className="ui-group">
-            <DataRow label="服务地址" value={s?.remoteBaseUrl || s?.apiBaseUrl || '—'} />
+            <DataRow label="服务地址" value={s?.baseUrl ?? '—'} />
             <DataRow label="当前 session" value={s?.sessionId ?? '—'} />
             <DataRow label="当前 persona" value={p ? `${p.name} (${p.id})` : '—'} />
             <DataRow label="角色音色" value={p?.voice ?? '—'} />

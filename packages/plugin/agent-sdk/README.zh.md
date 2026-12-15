@@ -9,17 +9,15 @@ kind: "package-reference"
 
 ## 概要
 
-`@lucky/agent-sdk` 是 lucky-agent 插件的类型契约。宿主插件是一个从 lucky profile 加载的 Cordis 插件（`apply` / `inject`），通过 `ctx.lucky` 读取产品服务（`config`、`events`、`log`、`agent`、`sessions`、`personas`）。浏览器半边导出 `./client`，从 `@lucky/client-runtime` 重导出 client 插件模块、控制台页面、窗口与注册表类型。一个包可以同时带两半；`lucky-agent` 关键词和 `lucky.client` 清单同时约束它们。
+`@lucky/agent-sdk` 是 lucky-agent 插件的类型契约。宿主插件是声明 `dsh.bundle.patch` 的 dsh 行包；它的行注入 `lucky`，通过 `ctx.lucky`（`config`、`events`、`log`、`agent`、`sessions`、`personas`、`adapters`、`tray`）读取产品服务。像 `@lucky/cc-switch` 这样的内置插件通过 `ctx.lucky.adapters` 注册 registry 来源与适配器。浏览器半边导出 `./client`，从 `@lucky/client-runtime` 重导出 client 插件模块、控制台页面、窗口与注册表类型。`lucky-agent` 关键词和 `lucky.client` 清单同时约束两边。
 
 ## 使用
 
 ```ts
-export default {
-  name: 'my-plugin',
-  apply(ctx) {
-    ctx.lucky.log.info('my-plugin loaded')
-    ctx.effect(() => ctx.lucky.events.on('session:active-changed', () => { /* ... */ }))
-  },
+export const inject = ['lucky']
+export function apply(ctx) {
+  ctx.lucky.log.info('my-plugin loaded')
+  ctx.effect(() => ctx.lucky.events.on('session:active-changed', () => { /* ... */ }))
 }
 ```
 

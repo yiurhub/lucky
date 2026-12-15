@@ -109,12 +109,9 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
         </FormRow>
       </FormSection>
 
-      <FormSection title="连接" hint="本机后端地址（只读）">
-        <FormRow label="API 地址">
-          <code className={m('config-form-code')}>{settings.apiBaseUrl}</code>
-        </FormRow>
-        <FormRow label="远程地址">
-          <code className={m('config-form-code')}>{settings.remoteBaseUrl ?? '—'}</code>
+      <FormSection title="连接" hint="当前后端地址（只读）">
+        <FormRow label="服务地址">
+          <code className={m('config-form-code')}>{settings.baseUrl ?? '—'}</code>
         </FormRow>
       </FormSection>
     </div>

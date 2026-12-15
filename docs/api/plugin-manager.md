@@ -13,7 +13,7 @@
 }
 ```
 
-包按 lucky 声明面识别：`lucky.client.platform = "web"` 且导出 `./client`、Node host 入口（`exports["."]` 或 `main`）、或 `lucky.bundle.patch`——与 dsh 按 manifest 识别 bundle 相同，不依赖标签。`lucky-agent` 关键词只用于 npm 搜索。`enabled` 表示 bundle 是否在 `lucky.profile.bundles` 中选中（无 bundle patch 的包恒为 true）。
+包按 lucky 声明面识别：`lucky.client.platform = "web"` 且导出 `./client`、Node host 入口（`exports["."]` 或 `main`）、或 `dsh.bundle.patch`——与 dsh 按 manifest 识别 bundle 相同，不依赖标签。`lucky-agent` 关键词只用于 npm 搜索。`enabled` 表示 bundle 是否在 `dsh.profile.bundles` 中选中（无 bundle patch 的包恒为 true）。
 
 ## 检查
 
@@ -59,7 +59,7 @@
 
 `POST /api/v1/plugins/select` `{ "id": "...", "enabled": true }`
 
-只改 profile `package.json` 的 `lucky.profile.bundles`，不动包；随后重载 host 插件树。返回 `{ enabled }`。无 bundle patch 的包没有可选状态。
+只改 profile `package.json` 的 `dsh.profile.bundles`，不动包；随后重载 host 插件树。返回 `{ enabled }`。无 bundle patch 的包没有可选状态。
 
 ## 卸载 / 更新
 
@@ -103,7 +103,7 @@
 
 ## 失败语义
 
-- 400：非法 spec、构建许可过期、非插件包（没有 `lucky.client`、host 入口或 `lucky.bundle.patch`）、host 入口缺少 bundle patch。
+- 400：非法 spec、构建许可过期、非插件包（没有 `lucky.client`、host 入口或 `dsh.bundle.patch`）、host 入口缺少 bundle patch。
 - 404：版本/托盘 id 不存在。
 - 500：pnpm 失败、校验失败、宿主 reload 失败。
 - 安装校验失败会回滚依赖和 bundle 列表。

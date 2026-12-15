@@ -779,9 +779,9 @@ const ProviderHitCard = memo(function ProviderHitCard({
     >
       {/* Brand icon rides bare (no chip); the generic fallback glyph keeps
           the neutral chip behind it so it stays visible on the row. */}
-      {hit.icon ? (
+      {hit.icon || hit.iconUrl ? (
         <span className="hit-card-icon hit-card-icon--bare" aria-hidden>
-          <ProviderIcon icon={hit.icon} name={hit.providerName} color={hit.iconColor} size={28} />
+          <ProviderIcon icon={hit.icon} iconUrl={hit.iconUrl} name={hit.providerName} color={hit.iconColor} size={28} />
         </span>
       ) : (
         <span className="hit-card-icon hit-card-icon--bare" aria-hidden>

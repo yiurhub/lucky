@@ -30,6 +30,8 @@ export interface CatalogHit {
   baseUrl: string
   api: string
   icon?: string
+  /** Absolute URL of a source-served icon (cc-switch), resolved by the API layer. */
+  iconUrl?: string
   iconColor?: string
   category?: string
   websiteUrl?: string

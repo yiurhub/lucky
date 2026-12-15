@@ -18,7 +18,7 @@ import {
   IconPlusOutlineRegular,
   IconRefreshOutlineRegular,
   IconWarningOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
 import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, useAdaptiveCount } from '@lucky/ui-primitives'
 import {
   listPermissionRules,

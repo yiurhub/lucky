@@ -90,7 +90,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/routes/core/config.ts`](src/routes/core/config.ts) | Read and targeted write of `~/.lucky/config.json` for the settings UI |
 | [`src/routes/core/registry.ts`](src/routes/core/registry.ts) | Install sources, unified across skills and MCP |
 | [`src/routes/core/model.ts`](src/routes/core/model.ts) | Configured models with context window and max output tokens |
-| [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | Provider CRUD over the dsh settings store, plus the models.dev catalog |
+| [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | Provider CRUD over the dsh settings store, plus the cc-switch preset/catalog routes |
 | [`src/routes/core/usage.ts`](src/routes/core/usage.ts) | The usage aggregate over `~/.lucky/usage.db`, and the dashboard's wire shapes |
 | [`src/routes/core/dsh.ts`](src/routes/core/dsh.ts) | Host info (port, version, `generation`, the tokened URL) and `POST /restart` |
 | [`src/routes/core/client-plugins.ts`](src/routes/core/client-plugins.ts) | Lucky-plugin discovery under `~/.lucky/plugins/` (browser extensions of Lucky's own windows; not dsh plugin packages), plus each package's `exports["./client"]` bundle |

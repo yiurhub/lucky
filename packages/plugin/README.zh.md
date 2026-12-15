@@ -9,12 +9,12 @@ kind: "package-group"
 
 ## 概要
 
-这里的包管理 `lucky-agent` 插件——扩展 Lucky 的窗口、页面、宠物表面和后端服务的包。它们不是 dsh 插件：dsh 插件声明 `dsh` 字段并组合 dsh 树；这些包声明 `lucky` 字段并安装在 `~/.lucky/profiles/default` 下。两套生态共享 Cordis 插件形态，但清单和包管理器从不混用。
+这里的包管理 `lucky-agent` 插件——扩展 Lucky 的窗口、页面、宠物表面和后端服务的包。它们安装在当前 dsh profile（`$DSH_HOME/profiles/web` 或 `$DSH_HOME/profiles/desktop`，沿用 dsh 的 profile 形态），宿主半边是 dsh bundle patch（`dsh.bundle.patch`），浏览器半边是 `lucky.client`。安装、卸载、更新和 bundle 选中都走 dsh 的 `PluginManager`；本域负责读取 lucky 声明面、搜索 npm 以及迁移旧版 lucky profile 根。
 
 ## 包
 
 | 包 | 职责 |
 |---|---|
-| [`manager/`](manager/README.md) | 在 pnpm 插件根里安装、卸载、更新、查版本和搜索 `lucky-agent` 包 |
+| [`manager/`](manager/README.md) | 从当前 dsh profile 读取 lucky 声明面、搜索 npm、迁移旧插件根 |
 | [`agent-sdk/`](agent-sdk/README.md) | 类型化作者契约：宿主服务与浏览器插件表面 |
-| [`host/`](host/README.md) | 从默认 profile 启动宿主半边，并在安装/卸载/更新后重建 |
+| [`host/`](host/README.md) | 在 dsh 宿主树上提供 `ctx.lucky` 并桥接 plugin-manager 事件 |

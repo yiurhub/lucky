@@ -1900,11 +1900,9 @@ html[data-window='ask'] .ui-tab.active::after {
    Console window shell
    ============================================================================ */
 
-/* Standard Titlebar height (html level so any overlay scope resolves it;
-   the portaled modal mask offsets its top edge below the window chrome). */
-html[data-window='console'] {
-  --shell-titlebar-h: 36px;
-}
+/* Any in-window titlebar height is published at runtime on the root as
+   `--ui-titlebar-h` by Titlebar itself (measured, 0 when no titlebar is
+   mounted). No window hardcodes a chrome offset in CSS. */
 
 /* ---- Console chrome: the titlebar is the shared `Titlebar` (standard
    variant, .ui-titlebar--standard in style.css). The shell fills the

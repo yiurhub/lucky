@@ -1,5 +1,5 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
-// Providers — CRUD over the dsh settings provider store + models.dev catalog browse.
+// Providers — CRUD over the dsh settings provider store + provider catalog browse.
 
 import { join } from 'path'
 import { Hono } from 'hono'
@@ -19,8 +19,14 @@ import {
 } from '@lucky/providers'
 import { codingPlanUsageFor } from '@lucky/providers/coding-plan.js'
 import { queryProviderUsage } from '@lucky/providers/usage-query.js'
-import { effectiveSources } from '@lucky/registry'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
+import {
+  effectiveSources,
+  getRegistryAdapter,
+  registeredRegistryAdapters,
+  type ProviderDetailRow,
+  type RegistryAdapterRegistration,
+} from '@lucky/registry'
 import {
   PROVIDER_API_KEY_FIELDS,
   PROVIDER_CATEGORIES,
@@ -96,8 +102,20 @@ app.get('/', async (c) => {
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
-// ponytail: every page re-runs the local filter over the cached dump; the
-// ~5MB models.dev download itself now rides fetchCatalogCached's TTL.
+/** Contextual URL for a plugin-served provider icon (route below). */
+function iconUrl(adapterId: string, slug: string): string {
+  return `/api/v1/providers/presets/icon/${encodeURIComponent(adapterId)}/${encodeURIComponent(slug)}`
+}
+
+/** A preset row with its source's icon URL attached when the adapter serves
+ *  icons and the row names an icon slug. */
+function decoratePreset(adapterId: string, adapter: RegistryAdapterRegistration, preset: ProviderPresetItem): ProviderPresetItem {
+  if (preset.iconUrl !== undefined || preset.icon === undefined || adapter.icon === undefined) return preset
+  return { ...preset, iconUrl: iconUrl(adapterId, preset.icon) }
+}
+
+// ponytail: every page re-runs the registry hook filter; built-in /v1/models
+// sources ride fetchCatalogCached's TTL, plugin sources answer in-process.
 const CATALOG_PAGE = 60
 app.get('/catalog', async (c) => {
   const q = c.req.query('q') ?? ''
@@ -118,41 +136,31 @@ app.get('/catalog', async (c) => {
     api: string
     source: string
     icon?: string
+    iconUrl?: string
     iconColor?: string
     category?: string
     websiteUrl?: string
   }> = []
 
   for (const src of sources) {
-    const adapter = src.adapter ?? 'modelsdev'
+    const adapterId = src.adapter ?? ''
+    const reg = adapterId === '' ? undefined : getRegistryAdapter(adapterId)
     try {
-      if (adapter === 'presets') {
-        // Presets: search in-memory over PROVIDER_PRESETS + CURATED_MODELS
-        const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@lucky/providers/presets.js')
-        const query = q.trim().toLowerCase()
-        for (const p of PROVIDER_PRESETS) {
-          const models = CURATED_MODELS[p.id] ?? []
-          const text = `${p.id} ${p.name} ${models.join(' ')}`.toLowerCase()
-          if (query.length >= 2 && !text.includes(query)) continue
-          for (const m of models) {
-            allResults.push({
-              providerId: p.id,
-              providerName: p.name,
-              model: { id: m, name: m, input: ['text'] as string[], toolCall: true },
-              baseUrl: p.baseUrl,
-              api: p.api,
-              source: src.id,
-              ...(p.icon ? { icon: p.icon } : {}),
-              ...(p.iconColor ? { iconColor: p.iconColor } : {}),
-              ...(p.category ? { category: p.category } : {}),
-              ...(p.websiteUrl ? { websiteUrl: p.websiteUrl } : {}),
-            })
-          }
+      if (reg?.catalog !== undefined) {
+        // Plugin-registered provider source: its catalog hook owns the rows.
+        const rows = await reg.catalog(src, q)
+        for (const row of rows) {
+          allResults.push({
+            ...row,
+            source: src.id,
+            ...(row.iconUrl === undefined && row.icon !== undefined && reg.icon !== undefined
+              ? { iconUrl: iconUrl(adapterId, row.icon) }
+              : {}),
+          })
         }
-      } else {
-        // External catalog (models.dev, openai, anthropic) — TTL-cached
-        // single-flight fetch, so page 2+ never re-downloads the dump.
-        const catalog = await fetchCatalogCached(src.baseUrl, adapter as 'modelsdev' | 'openai' | 'anthropic')
+      } else if (adapterId === 'openai' || adapterId === 'anthropic') {
+        // Built-in /v1/models sources — TTL-cached single-flight fetch.
+        const catalog = await fetchCatalogCached(src.baseUrl, adapterId === 'openai' ? 'openai' : 'anthropic')
         const filtered = searchCatalog(catalog, q)
         for (const e of filtered) {
           allResults.push({ ...e, source: src.id })
@@ -170,22 +178,28 @@ app.get('/catalog', async (c) => {
 
 /** One provider (+ optional pinned model) deep preview — the hub detail
  *  view's data. `source` resolves through the provider sources; missing
- *  falls back to the models.dev built-in. */
+ *  picks the first enabled source. A plugin adapter's `detail` hook wins;
+ *  the built-in `/v1/models` adapters fall back to `catalogDetail`. */
 app.get('/catalog/detail', async (c) => {
   const providerId = c.req.query('provider') ?? ''
   if (!providerId) return c.json({ error: 'Missing ?provider= query param' }, 400)
   const modelId = c.req.query('model') || undefined
   const sourceId = c.req.query('source') || undefined
   const sources = await effectiveSources('provider')
-  const src =
-    (sourceId ? sources.find(s => s.id === sourceId) : undefined) ??
-    sources.find(s => s.id === 'models.dev') ??
-    sources.at(0)
+  const src = (sourceId ? sources.find(s => s.id === sourceId) : undefined) ?? sources.at(0)
   if (!src) return c.json({ error: 'No provider source available' }, 404)
+  const adapterId = src.adapter ?? ''
+  const reg = adapterId === '' ? undefined : getRegistryAdapter(adapterId)
   try {
-    const detail = await catalogDetail(src, providerId, modelId)
+    const detail: ProviderDetailRow | import('@lucky/providers').ProviderDetail | null =
+      reg?.detail !== undefined
+        ? await reg.detail(src, providerId, modelId)
+        : await catalogDetail(src, providerId, modelId)
     if (!detail) return c.json({ error: 'Not found' }, 404)
-    return c.json({ preview: { kind: 'provider', providerId, ...detail } })
+    const decorated = detail.iconUrl === undefined && detail.icon !== undefined && reg?.icon !== undefined
+      ? { ...detail, iconUrl: iconUrl(adapterId, detail.icon) }
+      : detail
+    return c.json({ preview: { kind: 'provider', providerId, ...decorated } })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }
@@ -199,7 +213,8 @@ app.get('/sources', async (c) => {
 })
 
 /** Unified provider search — fans out across all enabled provider sources
- *  (presets + modelsdev + custom), same pattern as /skills/search and /mcp/search. */
+ *  through their plugin-registered adapters, same pattern as /skills/search
+ *  and /mcp/search. */
 app.get('/search', async (c) => {
   const q = c.req.query('q') ?? ''
   if (q.trim().length < 2) return c.json({ results: [] })
@@ -208,25 +223,31 @@ app.get('/search', async (c) => {
   return c.json({ results, error: errors.length ? errors.join('; ') : undefined })
 })
 
-/** Provider presets — the built-in quick-fill table for the add-provider
- *  dialog (cc-switch's `*ProviderPresets.ts` port). Provider-level: each entry
- *  carries the fields the form needs plus the curated model list, so the
- *  frontend can fill the whole form from one click without a catalog query. */
+/** Provider presets — quick-fill rows for the add-provider dialog, aggregated
+ *  from every plugin-registered provider adapter with a `presets` hook. Lucky
+ *  core ships no preset table of its own. */
 app.get('/presets', async (c) => {
-  const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@lucky/providers/presets.js')
-  return c.json({
-    presets: PROVIDER_PRESETS.map((p): ProviderPresetItem => ({
-      id: p.id,
-      name: p.name,
-      baseUrl: p.baseUrl,
-      api: p.api,
-      ...(p.icon ? { icon: p.icon } : {}),
-      ...(p.iconColor ? { iconColor: p.iconColor } : {}),
-      ...(p.category ? { category: p.category } : {}),
-      ...(p.websiteUrl ? { websiteUrl: p.websiteUrl } : {}),
-      ...(p.apiKeyField ? { apiKeyField: p.apiKeyField } : {}),
-      models: CURATED_MODELS[p.id] ?? [],
-    })),
+  const presets: ProviderPresetItem[] = []
+  for (const [id, reg] of registeredRegistryAdapters()) {
+    if (reg.meta.kind !== 'provider' || reg.presets === undefined) continue
+    try {
+      for (const preset of await reg.presets()) presets.push(decoratePreset(id, reg, preset))
+    } catch {
+      /* a failing plugin source must not take the dialog down */
+    }
+  }
+  return c.json({ presets })
+})
+
+/** One preset icon by source adapter and slug, served by the plugin adapter's
+ *  `icon` hook. */
+app.get('/presets/icon/:source/:slug', (c) => {
+  const reg = getRegistryAdapter(c.req.param('source'))
+  const icon = reg?.icon?.(c.req.param('slug'))
+  if (!icon) return c.json({ error: 'Icon not found' }, 404)
+  return c.body(new Uint8Array(icon.bytes), 200, {
+    'Content-Type': icon.contentType,
+    'Cache-Control': 'public, max-age=86400',
   })
 })
 

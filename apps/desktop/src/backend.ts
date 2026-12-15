@@ -303,7 +303,15 @@ class BackendHost {
     // IPC stdio is the lifecycle channel.
     const spawned = spawn(node, [...this.plan.nodeFlags, this.plan.entry, 'web', '--no-open'], {
       cwd: this.plan.cwd,
-      env: process.env,
+      // Packaged installs carry immutable sources; the composition overlay
+      // turns dsh's source watcher off from this flag instead of polling a
+      // tree that cannot change. LUCKY_DESKTOP marks the desktop shell as the
+      // host so its dsh host boots the desktop profile form, not the web one.
+      env: {
+        ...process.env,
+        LUCKY_DESKTOP: '1',
+        ...(app.isPackaged ? { LUCKY_PACKAGED: '1' } : {}),
+      },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = spawned

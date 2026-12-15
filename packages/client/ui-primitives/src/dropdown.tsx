@@ -55,12 +55,24 @@ export interface DropdownProps<V extends string = string> {
   /** In multi mode, allow Enter to add the typed text as a custom value
    *  even if it doesn't match any item. */
   allowCustom?: boolean
+  /** Element Plus `fitInputWidth` semantics: pin the panel to the trigger's
+   *  exact width. Off by default — the panel floors at the trigger width
+   *  (`min-width`) and grows to fit its content. */
+  fitInputWidth?: boolean
+  /** Horizontal anchoring: 'start' (default) aligns the panel's left edge
+   *  with the trigger; 'end' aligns its right edge (Element Plus placement
+   *  `bottom-end`). A panel that would overflow the viewport right edge
+   *  flips to 'end' on its own. */
+  align?: 'start' | 'end'
 }
 
 interface PanelPos {
   top: number
   left: number
-  width: number
+  /** Trigger width — the panel's floor (`min-width`), Element Plus default. */
+  minWidth: number
+  /** Exact width, set only when `fitInputWidth` is on. */
+  width?: number
   openUp: boolean
 }
 
@@ -82,6 +94,8 @@ export function Dropdown<V extends string = string>({
   onToggle,
   maxTags = 3,
   allowCustom = false,
+  fitInputWidth = false,
+  align = 'start',
 }: DropdownProps<V>): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState('')
@@ -120,16 +134,36 @@ export function Dropdown<V extends string = string>({
         : spaceAbove >= measured && spaceAbove > spaceBelow
           ? true
           : false
+    // Clamp against the width the panel will actually occupy: the trigger
+    // when pinned, otherwise its own (already mounted) or content floor.
+    const panelWidth = fitInputWidth
+      ? r.width
+      : (panelRef.current?.getBoundingClientRect().width ?? Math.max(r.width, 240))
+    // Right-anchor when asked or when left-anchoring would spill past the
+    // viewport's right edge (Element Plus popper overflow flip).
+    const rightAlign = align === 'end' || r.left + panelWidth > window.innerWidth - margin
+    const left = rightAlign
+      ? Math.max(margin, Math.min(r.right - panelWidth, window.innerWidth - panelWidth - margin))
+      : Math.min(r.left, Math.max(margin, window.innerWidth - panelWidth - margin))
     setPos({
       top: openUp ? r.top - margin : r.bottom + margin,
-      left: Math.min(r.left, Math.max(margin, window.innerWidth - r.width - margin)),
-      width: r.width,
+      left,
+      minWidth: r.width,
+      ...(fitInputWidth ? { width: r.width } : {}),
       openUp,
     })
   }
   useLayoutEffect(() => {
     if (open) recompute()
-  }, [open])
+  }, [open, fitInputWidth, align])
+  // Once the panel mounts, re-measure its real height/width so a content-sized
+  // panel clamps and flips against what it actually occupies.
+  const positioned = pos !== null
+  useLayoutEffect(() => {
+    if (open && positioned) recompute()
+    // Re-run only when the panel transitions into existence, never on every
+    // pos state write (that would loop).
+  }, [open, positioned])
 
   /** Coalesce rapid scroll/resize into one reposition per animation frame. */
   function scheduleRecompute(): void {
@@ -245,17 +279,14 @@ export function Dropdown<V extends string = string>({
           ref={panelRef}
           className={`ui-dropdown-panel${pos.openUp ? ' is-open-up' : ''}`}
           role="listbox"
-          style={
-            pos.openUp
-              ? ({
-                bottom: window.innerHeight - pos.top,
-                left: pos.left,
-                width: pos.width,
-                minWidth: 240,
-                position: 'fixed',
-              })
-              : ({ top: pos.top, left: pos.left, width: pos.width, minWidth: 240, position: 'fixed' })
-          }
+          style={{
+            ...(pos.openUp ? { bottom: window.innerHeight - pos.top } : { top: pos.top }),
+            left: pos.left,
+            ...(pos.width !== undefined ? { width: pos.width } : {}),
+            minWidth: pos.minWidth,
+            maxWidth: 'calc(100vw - 16px)',
+            position: 'fixed',
+          }}
         >
           {filtered.length === 0 ? (
             <div className="ui-dropdown-empty">{searchable && filter ? `没有匹配「${filter}」` : '无可选项'}</div>

@@ -29,7 +29,7 @@ Every consumer reads providers and models through the merged view rather than fr
 
 ### When to choose it
 
-Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a models.dev catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). The preset table is static data — a consumer that only needs picker rows imports `presets.js` and nothing else.
+Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a provider catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). Preset rows and icons come from the installed cc-switch app binary when present (`cc-switch.js`), falling back to the static `presets.js` table.
 
 ### Mount and configure
 
@@ -55,8 +55,8 @@ The package takes no configuration of its own. What it reads and writes:
 - **CRUD with write-through.** `addProvider(name, payload)` / `updateProvider(name, payload)` parse the payload through `ProvidersRecordSchema` (a `ZodError` on bad input, `Provider "x" already exists` on a duplicate), commit to the snapshot, notify listeners, then call the seam. `deleteProvider(name)` removes the row and calls the seam's `remove`, which unsets the engine's section entry.
 - **Change notification.** `providersVersion()` is a monotonic mutation counter the API caches fold into their keys (the legacy file mtime is gone with `providers.json`); `onStoreChange(cb)` subscribes to programmatic writes and engine-seam refreshes alike.
 - **The authenticated probe.** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` tries `<base>/models`, retries `<base>/v1/models` when the base is not already a `/v1` path, parses `data[].id` (or `models[]`), and returns `{ok:true, models, resolvedBaseUrl}` or `{ok:false, error}` — it never throws, so the wizard can warn and fall back to manual entry. Auth headers follow the protocol: `Authorization: Bearer` (or `x-api-key` for an Anthropic provider whose `apiKeyField` is not `ANTHROPIC_AUTH_TOKEN`), `x-goog-api-key` for native Gemini, and no auth header at all when there is no key.
-- **The catalog.** `fetchCatalog(baseUrl, adapter, signal)` normalizes models.dev, OpenAI and Anthropic sources into one shape; `fetchCatalogCached` adds a 1-hour in-memory TTL and single-flight (failures are never cached); `searchCatalog(catalog, query)` filters locally; `catalogToProvider(providerId, provider, modelId)` builds the add-form prefill (modalities, cost, context window, tool-call flag); `catalogDetail(source, providerId, modelId?)` assembles one provider preview, capped at 50 sibling models.
-- **The preset table.** `PROVIDER_PRESETS` (the cc-switch port: id, endpoint, protocol, env-var hint, key field, brand art, category), `CURATED_MODELS` (the static fallback list per provider when a live probe fails), `getPreset(id)`, and `ROUTE_PRESET_ALIAS` (host route id → the curated preset carrying that route's brand facts).
+- **The catalog.** `fetchCatalog(baseUrl, adapter, signal)` normalizes OpenAI and Anthropic `/v1/models` custom sources into one shape; `fetchCatalogCached` adds a 1-hour in-memory TTL and single-flight (failures are never cached); `searchCatalog(catalog, query)` filters locally; `catalogToProvider(providerId, provider, modelId)` builds the add-form prefill (modalities, cost, context window, tool-call flag); `catalogDetail(source, providerId, modelId?)` assembles one provider preview (cc-switch presets first, built-in presets as fallback, then the cached custom dump), capped at 50 sibling models.
+- **The preset table.** `PROVIDER_PRESETS` (the cc-switch port: id, endpoint, protocol, env-var hint, key field, brand art, category), `CURATED_MODELS` (the static fallback list per provider when a live probe fails), `getPreset(id)`, and `ROUTE_PRESET_ALIAS` (host route id → the curated preset carrying that route's brand facts). `ccSwitchPresets()` reads the installed cc-switch binary (`%LOCALAPPDATA%\Programs\CC Switch\cc-switch.exe` or `CC_SWITCH_EXE`), decodes its Brotli JS chunks in memory with a safe literal parser, extracts only whitelisted preset fields and dedupes by name; `ccSwitchIcon(slug)` resolves its inline SVG and embedded image assets.
 - **Coding-plan quota.** `detectCodingPlanProvider(baseUrl)` maps a configured endpoint to one of eight providers by ordered substring; `getCodingPlanQuota(creds, signal)` queries it and returns `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`. `codingPlanUsageFor(baseUrl)` returns the `usage_script` row (`templateType: 'token_plan'`, empty `code`) to seed on a freshly added provider so it queries with no setup.
 - **Account balance.** `detectBalanceProvider(baseUrl)` maps a configured endpoint to one of six vendors by ordered substring; `getBalance(baseUrl, apiKey, signal)` queries that vendor's fixed balance endpoint with the provider's own key and returns usage rows directly.
 - **Scripted usage.** `queryProviderUsage(provider, script, signal)` dispatches: the `token_plan` template is answered by the native coding-plan query, `balance` by the native balance query, and every other template runs the provider's own JS. `executeUsageScript` is the executor, with the URL validators (`validateBaseUrl`, `validateRequestUrl`, `isLoopbackHost`) and `UsageTransientError` separating retryable transport failures from on-screen deterministic ones.
@@ -93,9 +93,10 @@ The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profil
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The snapshot, the engine bridge (`initProvidersBridge`), the merged view, CRUD, the `/models` probe, the models.dev catalog and its cache |
+| [`src/index.ts`](src/index.ts) | The snapshot, the engine bridge (`initProvidersBridge`), the merged view, CRUD, the `/models` probe, the custom `/v1/models` catalog and its cache |
 | [`src/key-ref.ts`](src/key-ref.ts) | The credential-ref convention (`deriveKeyRef`) both this package and the adapter use |
 | [`src/presets.ts`](src/presets.ts) | The curated preset table, the curated model fallback lists, `getPreset`, `ROUTE_PRESET_ALIAS` |
+| [`src/cc-switch.ts`](src/cc-switch.ts) | The installed cc-switch binary extractor: safe JS-literal parser, preset mapper, icon lookup and mtime-keyed cache |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | The eight coding-plan providers: detection, per-vendor response parsing, the Volcengine SigV4 signing, `getCodingPlanQuota` |
 | [`src/balance.ts`](src/balance.ts) | The six balance vendors: detection, per-vendor response parsing, `getBalance` |
 | [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — native coding-plan and balance queries vs. the provider's own script — and the usage-row shape |
@@ -118,7 +119,7 @@ The adapter-shipped rows ride the seam too, as `readOnly: true` rows: registered
 
 ### Catalog access
 
-`fetchCatalog` takes `modelsdev | openai | anthropic` and normalizes either shape into a provider→models map; the `/v1/models`-style adapters carry ids only, so their entries have no pricing or window fields and the user fills them in. `fetchCatalogCached` keys one entry per `adapter:baseUrl` with `CATALOG_TTL_MS` (1 hour) and single-flight, because models.dev's dump is megabytes; a failed fetch is never cached. `catalogDetail` answers from the curated table for the `presets` adapter (no network) and from the cached dump otherwise, preferring the first absolute URL among each provider's doc/docs, website, and icon/logo fields.
+`fetchCatalog` takes `openai | anthropic` and normalizes the `/v1/models` response into a provider→models map; those adapters carry ids only, so their entries have no pricing or window fields and the user fills them in. `fetchCatalogCached` keys one entry per `adapter:baseUrl` with `CATALOG_TTL_MS` (1 hour) and single-flight; a failed fetch is never cached. `catalogDetail` answers from cc-switch presets (built-in table fallback) for the `presets` adapter with no network, and from the cached dump for openai/anthropic sources, preferring the first absolute URL among each provider's doc/docs, website, and icon/logo fields.
 
 ### Usage queries and the script sandbox
 
@@ -139,7 +140,7 @@ The Volcengine path is a control-plane OpenAPI call signed with the account's Ac
 - [`api/routes/core/provider.ts`](../../api/server/src/routes/core/provider.ts) — the HTTP surface: list, catalog, catalog detail, sources, search, presets, CRUD, `/usage`, `/usage/test`, `/default`.
 - [`api/routes/core/model.ts`](../../api/server/src/routes/core/model.ts) — `GET /api/v1/models`, served off the merged view and versioned by `providersVersion()`.
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — `Provider` / `Model` / `UsageScript` schemas, `TEMPLATE_TYPES`, `CODING_PLAN_PROVIDERS`, `PROVIDER_CATEGORIES`, `PROVIDER_API_KEY_FIELDS`.
-- [`registry/index.ts`](../../registry/registry/src/index.ts) — the registry sources (`presets`, `modelsdev`, `openai`, `anthropic`) a catalog route resolves against.
+- [`registry/index.ts`](../../registry/registry/src/index.ts) — the registry sources (`presets`, `openai`, `anthropic`) a catalog route resolves against.
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) — the consumer that resolves a model per session and writes the usage row.
 - [`usage/usage/README.md`](../../usage/usage/README.md) — the ledger that stores what a resolved model costs.
 

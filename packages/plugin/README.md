@@ -9,12 +9,12 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Packages here manage `lucky-agent` plugins — packages that extend Lucky's windows, pages, pet surfaces and backend services. They are not dsh plugins: dsh plugins declare the `dsh` field and compose the dsh tree; these declare the `lucky` field and are installed under `~/.lucky/profiles/default`. The two ecosystems share the Cordis plugin shape but never mix their manifests or their package managers.
+Packages here manage `lucky-agent` plugins — packages that extend Lucky's windows, pages, pet surfaces and backend services. They live in the active dsh profile under `$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop` (dsh's profile forms); the host half is a dsh bundle patch (`dsh.bundle.patch`) and the browser half is `lucky.client`. Installation, removal, updates and bundle selection use dsh's `PluginManager`; this domain reads the lucky faces, searches npm and migrates the retired lucky profile roots.
 
 ## Packages
 
 | Package | Role |
 |---|---|
-| [`manager/`](manager/README.md) | Install, remove, update, version-lookup and search `lucky-agent` packages in the pnpm plugin root |
+| [`manager/`](manager/README.md) | Read lucky faces from the active dsh profile, search npm, migrate legacy plugin roots |
 | [`agent-sdk/`](agent-sdk/README.md) | The typed authoring contract: host services and the browser plugin surfaces |
-| [`host/`](host/README.md) | Boots the host half from the default profile and rebuilds it after an install/remove/update |
+| [`host/`](host/README.md) | Provides `ctx.lucky` on the dsh host tree and bridges plugin-manager events |

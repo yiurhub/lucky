@@ -12,7 +12,13 @@ import '@lucky/ui-theme/system.css'
 import './style.css'
 import '@lucky/chat/generative-ui/gu.css'
 import { BUILTIN_PLUGIN_INFO, BUILTIN_PLUGINS } from 'virtual:lucky-client-plugins'
-import { StandardWindowFrame } from '@lucky/ui-window/frame.js'
+
+// Only plugin-declared windows fall through to the standard chrome; the pet
+// and every built-in window mount their own. Keep react-query and the frame
+// out of the shared boot graph for them.
+const StandardWindowFrame = React.lazy(() =>
+  import('@lucky/ui-window/frame.js').then(m => ({ default: m.StandardWindowFrame })),
+)
 
 const { createRoot } = ReactDOMClient
 
@@ -80,6 +86,10 @@ void pluginBoot.then(() => {
   createRoot(target).render(
     win.chrome === 'none'
       ? win.render(params)
-      : <StandardWindowFrame>{win.render(params)}</StandardWindowFrame>,
+      : (
+        <React.Suspense fallback={null}>
+          <StandardWindowFrame>{win.render(params)}</StandardWindowFrame>
+        </React.Suspense>
+      ),
   )
 })

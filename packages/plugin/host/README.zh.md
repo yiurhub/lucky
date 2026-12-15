@@ -1,5 +1,5 @@
 ---
-description: "从默认 profile 启动 lucky-agent 宿主插件树，并在安装/卸载/更新后重载。"
+description: "在 dsh 宿主树上提供 ctx.lucky，并把 dsh 的 plugin-manager 事件转发到 lucky 的事件总线。"
 kind: "package-reference"
 ---
 
@@ -9,10 +9,8 @@ kind: "package-reference"
 
 ## 概要
 
-`@lucky/plugin-host` 是 lucky-agent 插件运行时的宿主半边。它读取默认 profile 里已安装的包，把每个带 Node 入口的包挂成同一个 Cordis Context 上的插件，并提供 `ctx.lucky`（config、events、log、agent、sessions、personas）。安装、卸载、更新后调用 `reloadLuckyPlugins()`，先销毁运行中的插件 fiber，再按当前 profile 重新启动——与浏览器内核给 client 半边的生命周期一致。
+`@lucky/plugin-host` 是在 dsh 宿主树上提供 lucky 宿主插件服务 `ctx.lucky`（config、events、log、agent、sessions、personas、adapters、tray）的 dsh 行。它还把 dsh 的 `plugin-manager/install-state`、`plugin-manager/install-log` 与 `plugin-manager/changed` 事件转发到 lucky 的事件总线，让控制台的实时安装日志与 `plugins:changed` 刷新走同一条 socket。
 
 ## 使用
 
-bootstrap 的 `plugins` 阶段调用 `bootLuckyPlugins()`。插件管理路由在成功的安装/卸载/更新后调用 `reloadLuckyPlugins()`。`getPluginContext()` 暴露活的树，供需要它的宿主服务读取。
-
-宿主插件包带 `lucky-agent` 关键词和 Node 入口（`exports["."]` 或 `main`）；同一个包也可以声明 `lucky.client` 和 `exports["./client"]`，在一次安装里同时携带浏览器半边。
+lucky bundle patch 把它挂成 `lucky-host` 行。宿主插件是声明 `dsh.bundle.patch` 的 dsh 行包，其行通过 `inject: ['lucky']` 注入并经由 `ctx.lucky` 注册。已安装的 lucky 插件由 dsh 自己的 profile loader 组合，安装/更新/选中走 dsh 的 `PluginManager`。

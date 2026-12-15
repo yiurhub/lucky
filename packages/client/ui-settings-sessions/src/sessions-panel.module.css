@@ -313,7 +313,7 @@
      wants and none it does not. The 100vh arm caps against the backdrop's
      padded box, so a short window scrolls this body rather than letting the
      card poke past the mask. */
-  height: min(480px, calc(100vh - var(--shell-titlebar-h, 0px) - 48px));
+  height: min(480px, calc(100vh - var(--ui-titlebar-h, 0px) - 48px));
   display: flex;
   flex-direction: column;
 }
@@ -409,7 +409,7 @@
 .delete-session-modal {
   display: flex;
   flex-direction: column;
-  height: min(560px, calc(100vh - var(--shell-titlebar-h, 0px) - 48px));
+  height: min(560px, calc(100vh - var(--ui-titlebar-h, 0px) - 48px));
   /* Wider than the confirm-sized default, and FIXED: the body unmounts the
      instant the dialog starts closing, and a content-sized card would snap
      narrow under the mask while it fades out. */

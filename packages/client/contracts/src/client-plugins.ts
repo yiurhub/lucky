@@ -1,7 +1,7 @@
 /** The Lucky-plugin manifest the backend publishes and both shells consume:
  *  the browser bundles a window loads, and the OS windows a plugin declares.
- *  A Lucky plugin (`~/.lucky/profiles/default/`) extends lucky's own windows; it is not
- *  a dsh plugin package, which composes the dsh tree instead. */
+ *  A Lucky plugin lives in the active dsh profile (`$DSH_HOME/profiles/web/`
+ *  or `$DSH_HOME/profiles/desktop/`) and extends lucky's own windows. */
 
 /** One OS window a plugin package declares (package.json `lucky.windows`). */
 export interface ClientPluginWindowSpec {

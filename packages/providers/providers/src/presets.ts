@@ -1,5 +1,6 @@
-/** Provider preset table + curated model fallback. Used by the `lucky init`
- *  onboarding flow and the
+/** Provider preset table + curated model fallback. The runtime default source
+ *  is the installed cc-switch app's embedded presets (`cc-switch.ts`); this
+ *  table is the fallback and gap-filler, also used by the `lucky init` onboarding flow and the
  *  `/api/v1/providers/catalog` browse source (`src/api/routes/core/provider.ts`).
  *
  *  Base set is cc-switch's provider presets, unioned across its app families
@@ -70,6 +71,10 @@ export interface ProviderPresetItem extends Pick<
   'id' | 'name' | 'baseUrl' | 'api' | 'icon' | 'iconColor' | 'category' | 'websiteUrl' | 'apiKeyField'
 > {
   models: readonly string[]
+  /** Backend URL of the preset's icon when the source serves one (cc-switch). */
+  iconUrl?: string
+  /** Which preset source produced the row when both sources are merged. */
+  source?: 'cc-switch' | 'builtin'
 }
 
 /** Order = picker order. Tier 1: the providers lucky actually runs by default

@@ -8,7 +8,7 @@
  *  per-rendering root attributes and keep each artwork as one reusable symbol.
  */
 
-import { ICON_SYMBOLS } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ICON_SYMBOLS } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 /** Root attributes that size or label one rendering, not the reusable artwork. */

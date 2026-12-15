@@ -42,14 +42,14 @@
 | `exports["./client"]` | client 面孔 | 浏览器 bundle 的默认导出路径；必须是字符串或含 `default` 的对象 |
 | `lucky.client.platform` | client 面孔 | 目前只接受 `web` |
 | `exports["."]` / `main` | host 面孔 | 宿主 Cordis 入口；ESM 或 CJS 均可 |
-| `lucky.bundle.patch` | host 面孔必填 | 一个或多个 patch 文件；管理器拒绝“有 host 入口但没有 bundle patch”的包 |
+| `dsh.bundle.patch` | host 面孔必填 | 一个或多个 patch 文件；管理器拒绝“有 host 入口但没有 bundle patch”的包 |
 | `lucky.windows` | 可选 | OS 窗口声明；`id/title/width/height` 必填 |
 | `peerDependencies.react` | client 建议 | 使用 require 表的 React 时声明 18.x |
 
 ## 三种包形态
 
 1. **client-only**：`lucky.client` + `exports["./client"]`。不进入宿主树。
-2. **host-only**：host 入口 + `lucky.bundle.patch`。没有浏览器 bundle。
+2. **host-only**：host 入口 + `dsh.bundle.patch`。没有浏览器 bundle。
 3. **both**：两个入口都有；安装后同时进入宿主树和窗口 manifest。
 
 ## 宿主 bundle patch
@@ -62,8 +62,8 @@ host 面孔必须让宿主树知道如何加载自己。最小 patch：
       name: lucky-plugin-example
 ```
 
-- 行名从 profile 根解析；包安装在 `~/.lucky/profiles/default/node_modules`。
-- 组合顺序：`lucky.profile.bundles` 中的 bundle patch（按 profile 顺序）→ profile 的 `cordis.patch.yml` → home 的 `~/.lucky/cordis.patch.yml`。
+- 行名从 profile 根解析；包安装在 `$DSH_HOME/profiles/web（或 desktop）/node_modules`。
+- 组合顺序：`dsh.profile.bundles` 中的 bundle patch（按 profile 顺序）→ profile 的 `cordis.patch.yml` → home 的 `~/.lucky/cordis.patch.yml`。
 - 这是 dsh 的 Loader/Include 语义，不是 Lucky 自创的配置格式。
 
 ## 管理器校验
@@ -71,9 +71,9 @@ host 面孔必须让宿主树知道如何加载自己。最小 patch：
 安装时管理器会：
 
 - 解析 spec（npm / 绝对路径 / tarball / git），拒绝相对路径和非法 registry 名。
-- 执行 pnpm，记录依赖与 `lucky.profile.bundles`。
+- 执行 pnpm，记录依赖与 `dsh.profile.bundles`。
 - 读取安装后的 `package.json`，要求：
-  - 至少一个 client 入口、host 入口或 bundle patch（`lucky.client` / host 入口 / `lucky.bundle.patch`）；
+  - 至少一个 client 入口、host 入口或 bundle patch（`lucky.client` / host 入口 / `dsh.bundle.patch`）；
   - host 入口必须伴随 bundle patch。
 - 校验失败会回滚依赖并清理 bundle 列表。
 

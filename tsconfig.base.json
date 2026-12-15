@@ -5,6 +5,9 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts": ["./types/dsh-client-ui-primitives.d.ts"]
+    }
   }
 }

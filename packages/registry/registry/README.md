@@ -60,7 +60,7 @@ Built-in definitions are never persisted, so a source shipped in code always kee
 - **Search** — `search(kind, q)` returns `{ results, errors }`: every enabled source of that kind queried in parallel, deduplicated by `identifier`, higher trust rank winning.
 - **Source resolution** — `effectiveSources(kind)` (what a search will actually query), `sourceBaseUrl(registryId?)` (the base URL a hub id resolves to, defaulting to the first built-in), and `resolveSkillAdapter(src)` (the skill adapter a custom source selected).
 - **Source management** — `listManageableSources()` and `setManageableSources(rows)` for the settings window.
-- **The catalogs** — `BUILTIN_SOURCES` (seven skill, two MCP and two provider sources), `BUILTIN_MCP_ENTRIES` (the curated MCP servers shipped inline), and `ADAPTER_CATALOG`, the static adapter directory the UI renders its adapter picker from so the frontend list cannot drift from what the code supports.
+- **The catalogs** — `BUILTIN_SOURCES` (seven skill, two MCP and one provider source), `BUILTIN_MCP_ENTRIES` (the curated MCP servers shipped inline), and `ADAPTER_CATALOG`, the static adapter directory the UI renders its adapter picker from so the frontend list cannot drift from what the code supports.
 - **The contracts** — `RegistrySource`, `RegistryHit`, `AdapterMeta`, `McpServerDetail`, `SearchOutcome`, `RegistryKind`, `McpAdapter`, `AnyAdapter`, and `TRUST_RANK`.
 - **MCP detail** — `mcpOfficialDetail(src, id)` and `mcpCatalogDetail(id)` map a server onto the preview face; install writes through the MCP route into the agent layer, never into lucky's own config.
 
@@ -82,7 +82,7 @@ The observable behavior is fully covered in [Use this package](#use-this-package
 
 The package separates three things cheaply. A **source** is a row of configuration (id, kind, baseUrl, enabled, adapter). An **adapter** is the code that talks to it, selected by that row. And the **overrides** are a two-key file on disk. Everything else follows: search is a fan-out over sources, a new adapter is one entry in `ADAPTER_CATALOG` plus its implementation, and the UI's source list is derived rather than stored.
 
-The default adapter per kind is applied at query time (`skillsh` for skills, `official` for MCP, `modelsdev` for providers), so a source row without an adapter is still usable, and a custom source that names an adapter the code does not know gets no error — it gets the default.
+The default adapter per kind is applied at query time (`skillsh` for skills, `official` for MCP, `presets` for providers), so a source row without an adapter is still usable. Provider adapters beyond `presets` plug in through `registerRegistryAdapter`; a legacy provider row naming the removed `modelsdev` adapter (or a `models.dev` id) is ignored on read — no fetch, no crash, and the file is not rewritten.
 
 ### Source map
 
@@ -100,8 +100,8 @@ The default adapter per kind is applied at query time (`skillsh` for skills, `of
 | `github`, `skillsh`, `claude-marketplace`, `clawhub`, `lobehub`, `well-known`, `url` | skill | Implementations in `@lucky/skill`, imported dynamically |
 | `official` | mcp | `{baseUrl}/v0/servers` — paged, `isLatest` kept, capped at four pages of fifty |
 | `catalog` | mcp | In-memory filter over `BUILTIN_MCP_ENTRIES` |
-| `presets` | provider | In-memory search over the built-in presets and their curated model lists |
-| `modelsdev`, `openai`, `anthropic` | provider | Return no hits — the provider route fetches each source's dump with `fetchCatalogCached` and filters it there with `searchCatalog`, never through `search` |
+| `presets` | provider | In-memory search over the installed cc-switch presets (name + baseUrl + models), falling back to the built-in preset table when cc-switch is absent |
+| `openai`, `anthropic` | provider | Catalog-only `/v1/models` adapters: the provider route fetches them with `fetchCatalogCached` and filters locally with `searchCatalog`; `search('provider', …)` rejects them unless a plugin registers an adapter through `registerRegistryAdapter` |
 
 ### MCP spec derivation
 
@@ -131,7 +131,7 @@ None — no prompt surface. A registry hit reaches the model only after it is in
 
 These limits define when the router is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **Provider search is split across processes, by design** — the `openai` and `anthropic` sources carry no searchable index of their own and the models.dev catalog is a dump the provider route fetches and filters on the backend, so all three adapters contribute no hits to the fan-out by design: a provider source's catalog is read per source by the provider route's `fetchCatalogCached` and filtered by its `searchCatalog`, not through `search`. A backend caller of `search('provider', …)` therefore sees only the presets, and the two halves are not reconciled anywhere.
+- **Provider search and the model catalog remain two paths** — `search('provider', …)` answers from the `presets` adapter (cc-switch data, built-in fallback) plus plugin-registered adapters; a custom `openai` / `anthropic` source has no searchable index and is read by the provider route's `/catalog` with `fetchCatalogCached` and `searchCatalog` instead. Future provider sources extend search through `registerRegistryAdapter`, not this package's source table.
 - **No result cache** — every call re-queries every enabled source with a 15-second per-source budget; a slow or rate-limited source is paid for on each search, and there is no last-good list to fall back on.
 - **Failures are reported, not retried** — a source that errors or times out contributes an error string or nothing at all; the caller gets a partial list and no per-source completeness signal.
 - **Trust is the only dedupe criterion** — among equal-trust duplicates the first settled result wins, so which source produced a hit can change between calls.

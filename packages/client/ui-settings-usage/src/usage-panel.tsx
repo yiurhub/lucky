@@ -94,13 +94,15 @@ export function UsagePanel(): React.JSX.Element {
           <p className={m('usage-page-sub')}>tokens · 缓存命中 · cost</p>
         </div>
         <div className={m('usage-filter-row')}>
-          {/* 范围 — cc-switch 同款胶囊：rounded track + active 高亮 pill（与底部 tabs 一致） */}
-          <div className={m('usage-range-capsule')} role="group" aria-label="范围">
+          {/* 范围 — 与底部 tabs 同一胶囊组件/样式（rounded track + active 高亮 pill） */}
+          <div className={m('usage-tabs-capsule')} role="tablist" aria-label="时间范围">
             {TREND_TABS.map(t => (
               <button
                 key={t.value}
                 type="button"
-                className={m(`usage-range-trigger${range === t.value ? ' is-active' : ''}`)}
+                role="tab"
+                aria-selected={range === t.value}
+                className={m(`usage-tabs-trigger${range === t.value ? ' is-active' : ''}`)}
                 onClick={() => { setRange(t.value) }}
               >
                 {t.label}
@@ -108,7 +110,7 @@ export function UsagePanel(): React.JSX.Element {
             ))}
           </div>
           <div className={m('usage-session-drop')}>
-            <Dropdown value={scope} onChange={setScope} items={sessionOptions} />
+            <Dropdown value={scope} onChange={setScope} items={sessionOptions} align="end" />
           </div>
         </div>
       </div>

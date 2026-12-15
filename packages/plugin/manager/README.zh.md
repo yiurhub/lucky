@@ -1,5 +1,5 @@
 ---
-description: "在 ~/.lucky/profiles/default 这个 pnpm 根里安装、卸载、更新和搜索 lucky-agent 插件包。"
+description: "读取当前 dsh profile 里的 lucky-agent 插件、在 npm 上搜索 lucky-agent 标签，并把旧 lucky 插件根迁移进 dsh profile。"
 kind: "package-reference"
 ---
 
@@ -9,16 +9,14 @@ kind: "package-reference"
 
 ## 概要
 
-管理 Lucky 自己的插件根：扩展 Lucky 窗口/页面/宠物表面的包。根目录是一个 pnpm 项目，所以安装、卸载、更新、lockfile 和传递依赖都遵循 pnpm 的版本模型——与 dsh 管理 profile 插件是同一套设计。包按 lucky 声明面识别（`lucky.client.platform = "web"` 且有 `./client` 导出、Node host 入口、或 `lucky.bundle.patch`），就像 dsh 按 manifest 而不是标签识别 bundle；`lucky-agent` 关键词只用于 npm 搜索。
+从当前 dsh profile（浏览器 web head 用 `$DSH_HOME/profiles/web`，桌面壳用 `$DSH_HOME/profiles/desktop`）里读取 lucky 插件。lucky 插件就是普通 profile 包，声明 lucky 声明面（带 `exports["./client"]` 的 `lucky.client`、Node 宿主入口，或 `dsh.bundle.patch` 宿主面）；`lucky-agent` 关键词只是 npm 搜索通道。安装、卸载、更新和 bundle 选中都归 dsh 自己的 `PluginManager`；本包只负责为控制台解析 lucky 声明面、搜索 npm，以及把旧版 lucky 插件根一次性并入 dsh profile。
 
 ## 使用
 
-`listPlugins()` 读取根清单，收编已经放在根下的本地包目录，并把每个依赖解析到浏览器入口、host 入口和 bundle patch（以及 bundle 是否被选中）。`inspectPlugin(spec)` 在安装前读取本地 manifest，或通过 profile 里的 `pnpm view` 查询 registry 名——dsh 的 inspect 形态。`installPlugin(spec, requestId?)` 接受 dsh 的规格形式——registry 名/范围、绝对目录、git URL、tarball URL/HTTP——通过 `plugin-manager:install-log` / `install-state` 流式输出 pnpm 运行，并在返回前校验 lucky 声明面。`setPluginEnabled(id, enabled)` 只改 `lucky.profile.bundles` 的选中状态，不动包。`removePlugin(id)`、`updatePlugin(id?)`、`listVersions(id)` 和 `searchPlugins(query)` 补全生命周期。`packages/api/server/src/routes/core/plugins.ts` 里的路由暴露同一组函数。
+`listPlugins()` 读取当前 profile 清单，把每个 lucky 依赖解析成浏览器入口、宿主入口和 bundle patch，并报告其 bundle 是否在 `dsh.profile.bundles` 中被选中。`pluginRootPath()` 返回当前 profile 目录。`searchPlugins(query)` 在 npm registry 搜索 `lucky-agent`。`migrateLegacyLuckyProfile(targetDir)` 把已废弃的 `~/.lucky/profiles/{default,web,desktop}` 与 `~/.lucky/plugins` 根的依赖和 bundle 选中项并入 dsh profile，跑一次 pnpm，然后删除旧根。
+
+`packages/api/server/src/routes/core/plugins.ts` 的生命周期路由直接调用 dsh 的 `PluginManager`。
 
 ## 实现
 
-根清单是 `~/.lucky/profiles/default/package.json`。`file:`/`link:` 依赖从根解析，其余依赖从 `node_modules` 解析。命令经 shell 执行，因为 Windows 要通过 `pnpm.cmd` 找到 pnpm；每个参数都会转义，每个规格都会在进入 pnpm 前解析。安装时校验失败的包会用 `pnpm remove` 回滚。
-
-## 已知限制
-
-安装、卸载、更新各是一次 HTTP 调用；安装通过事件 socket 流式输出 pnpm 日志与状态，卸载/更新返回捕获的输出。后端发出 `plugins:changed` 后，打开的窗口会自动重载已安装插件。
+profile 布局、bundle 选中和包安装都沿用 dsh（`readProfileManifest` / `writeProfileManifest`、`dsh.profile.bundles`、`dsh.bundle.patch`）。`file:`/`link:` 依赖从 profile 根解析，其余依赖从 profile 的 `node_modules` 解析。

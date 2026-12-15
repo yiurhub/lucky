@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
+import { OPTIONAL_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { BACKEND_RUNTIME_FILES, electronAppDir, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { desktopRuntimeFileExclusion } from './runtime-file-policy.js'
 
@@ -90,6 +91,34 @@ function deployClosure(filter: string): void {
   })
 }
 
+/** Packaging profiles. `full` (default) ships every dsh capability; `slim`
+ *  drops the optional bundles no shipped composition mounts and the LibreOffice
+ *  runtime office-kit imports only when a conversion starts. Opt-in because
+ *  those are user-facing features. */
+const PACKAGE_PROFILE = process.env.LUCKY_PACKAGE_PROFILE ?? 'full'
+if (PACKAGE_PROFILE !== 'full' && PACKAGE_PROFILE !== 'slim') {
+  throw new Error('desktop package: LUCKY_PACKAGE_PROFILE must be "full" or "slim"')
+}
+
+/** Remove the packages only the slim profile omits. A missing optional bundle
+ *  is a supported state — the profile resolver skips a declared-but-absent
+ *  dependency — and office-kit reports Kit as unavailable at conversion time. */
+function stripSlim(): void {
+  const names = [
+    '@deepseek-ai/libreoffice-kit',
+    '@deepseek-ai/libreoffice-kit-win32-x64',
+    ...OPTIONAL_BUNDLES,
+  ]
+  let removed = 0
+  for (const name of names) {
+    const dir = join(BACKEND, 'node_modules', ...name.split('/'))
+    if (!existsSync(dir)) continue
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 120 })
+    removed++
+  }
+  console.log(`slim profile: removed ${removed} optional packages`)
+}
+
 /** The backend runtime tree. The app package gets ONE home — under node_modules
  *  — so the plugins' bare `lucky/dist/*` import resolves by ordinary node
  *  lookup, the spawn entry and the profile's heal anchor name the same
@@ -115,6 +144,7 @@ async function stageBackend(): Promise<void> {
   // walks for — the workspace keeps them there too, so both layouts resolve
   // the same root.
   cpSync(join(MONOREPO_ROOT, '.agents'), join(BACKEND, '.agents'), { recursive: true })
+  if (PACKAGE_PROFILE === 'slim') stripSlim()
   prune(join(BACKEND, 'node_modules'))
   rmSync(DEPLOY, { recursive: true, force: true, maxRetries: 10, retryDelay: 120 })
 }

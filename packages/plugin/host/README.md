@@ -1,5 +1,5 @@
 ---
-description: "Boots the lucky-agent host plugin tree from the default profile and reloads it after install/remove/update."
+description: "Provides ctx.lucky on the dsh host tree and relays dsh's plugin-manager events onto lucky's bus."
 kind: "package-reference"
 ---
 
@@ -9,10 +9,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/plugin-host` is the host half of the lucky-agent plugin runtime. It reads the default profile's installed packages, mounts every package with a Node entry as a Cordis plugin on one context, and provides `ctx.lucky` (config, events, log, agent, sessions, personas). Install, remove and update call `reloadLuckyPlugins()`, which disposes the running plugin fibers and boots the current profile again — the same lifecycle the browser kernel gives the client half.
+`@lucky/plugin-host` is the dsh row that provides lucky's host plugin service, `ctx.lucky` (config, events, log, agent, sessions, personas, adapters, tray), on the dsh host tree. It also relays dsh's `plugin-manager/install-state`, `plugin-manager/install-log` and `plugin-manager/changed` events onto lucky's event bus so the console's live install log and `plugins:changed` refresh ride the same socket.
 
 ## Use this package
 
-The bootstrap `plugins` phase calls `bootLuckyPlugins()`. The plugin manager routes call `reloadLuckyPlugins()` after a successful install/remove/update. `getPluginContext()` exposes the live tree for a host service that needs it.
-
-A host plugin package carries the `lucky-agent` keyword and a Node entry (`exports["."]` or `main`); a package may also declare `lucky.client` and `exports["./client"]` to carry a browser half under the same install.
+The lucky bundle patch mounts it as the `lucky-host` row. Host plugins are dsh rows whose packages declare `dsh.bundle.patch`; their rows `inject: ['lucky']` and register through `ctx.lucky`. Installed lucky plugins are composed by dsh's own profile loader, and installs/updates/selection go through dsh's `PluginManager`.

@@ -17,7 +17,7 @@ import {
   IconDarkOutlineMedium,
   IconFollowsystemOutlineMedium,
   IconLightOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
@@ -390,7 +390,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const personaCount = personasState.list.length
   // The remote web origin wins when one is configured: that is the server the
   // windows and plugins actually come from, not the local API beside it.
-  const apiBase = s?.remoteBaseUrl || s?.apiBaseUrl || ''
+  const apiBase = s?.baseUrl ?? ''
   // True once `apiBase` is set — feeds the hero backend tone and
   // the GroupRow pill so configured backends read as "live" rather
   // than the neutral tech stub.
@@ -505,14 +505,16 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           label="远程地址"
           hint="留空使用当前本机服务；填写后桌面重启并从该地址加载，不再启动本机后端。"
           status="REMOTE"
-          statusTone={s?.remoteBaseUrl ? 'live' : 'muted'}
+          statusTone={s?.baseUrl ? 'live' : 'muted'}
         >
           <TextInput
             id="cfg-remoteBase"
-            defaultValue={s?.remoteBaseUrl ?? ''}
+            defaultValue={s?.baseUrl ?? ''}
             placeholder="https://lucky.example.com"
             onBlur={(e) => {
-              patch('remoteBaseUrl', e.currentTarget.value.trim())
+              const value = e.currentTarget.value.trim()
+              if (!/^https?:\/\//.test(value)) return
+              patch('baseUrl', value)
               invalidateSettingsCache()
             }}
           />

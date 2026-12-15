@@ -408,7 +408,7 @@ export function PluginsPanel(): React.JSX.Element {
         </div>
         <p className={css.note} role="note">
           <Icon name="alert-triangle" size={14} />
-          <span>只安装你信任的插件；安装会以你的权限运行。host 面还需 lucky.bundle.patch。</span>
+          <span>只安装你信任的插件；安装会以你的权限运行。host 面还需 dsh.bundle.patch。</span>
         </p>
 
         {directSpec ? (

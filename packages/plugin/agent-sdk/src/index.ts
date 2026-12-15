@@ -9,7 +9,7 @@ import type * as events from '@lucky/events'
 import type { LuckyConfig, Persona } from '@lucky/settings/store.js'
 import type { TrayMenuItem } from '@lucky/contracts/tray.js'
 import type { ScopedLogger } from '@lucky/util-core/logger.js'
-import type { RegistryAdapterRegistration } from '@lucky/registry'
+import type { RegistryAdapterRegistration, RegistrySource } from '@lucky/registry'
 
 /** The services every lucky-agent host plugin reads through `ctx.lucky`. */
 export interface LuckyHost {
@@ -33,6 +33,9 @@ export interface LuckyHost {
    *  beside the built-ins. Unregister on plugin disposal. */
   readonly adapters: {
     register(registration: RegistryAdapterRegistration): () => void
+    /** Register a plugin-provided source row; enabled by default beside the
+     *  built-ins. Unregister on plugin disposal. */
+    registerSource(source: RegistrySource): () => void
   }
   /** The desktop tray's right-click menu; rows are read on every open. */
   readonly tray: {

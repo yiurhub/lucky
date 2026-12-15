@@ -104,6 +104,6 @@ function factory(require: (specifier: string) => unknown) {
 - 底部导航出现 Example 页面；
 - 托盘右键出现 Example Ping；
 - `/api/v1/plugins` 行同时有 `file` 与 `hostEntry`；
-- `lucky.profile.bundles` 含包名。
+- `dsh.profile.bundles` 含包名。
 
 卸载会同时移除 client bundle 与 host 行，host tree reload。

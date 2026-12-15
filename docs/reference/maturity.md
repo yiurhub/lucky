@@ -7,7 +7,7 @@
 | 表面 | 状态 | 说明 |
 |---|---|---|
 | Cordis 宿主树（Loader/Include/patch overlay） | **稳定** | 按 dsh 方式组合；profile、bundle patch、热 reload 已用真实 host 插件验证 |
-| Profile / bundle patch | **稳定** | `~/.lucky/profiles/default`；组合顺序固定 |
+| Profile / bundle patch | **稳定** | `$DSH_HOME/profiles/web（或 desktop）`；组合顺序固定 |
 | 热加载范围 | **部分** | 已安装的 client/host 插件可在 `plugins:changed` 后 dispose/reapply；内置页面/窗口是构建期 roster，需要重建 web + 窗口 reload，不是 Cordis fiber 热插拔 |
 | 插件管理器（安装/卸载/更新/版本/来源） | **稳定（有环境前提）** | pnpm 12 在 Windows 上有已知 node_modules 问题；包校验/回滚/allowBuilds 已测 |
 | Client Cordis kernel | **Beta** | Context、effect 归属、热重载可用；bundle 协议仍是低层脚本 |

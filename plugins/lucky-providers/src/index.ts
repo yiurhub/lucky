@@ -65,12 +65,25 @@ function sideRows(provider: Provider): Model[] {
   return provider.models.filter(m => !chat.has(m.id))
 }
 
+/** A sidecar row with no facts at all — the empty record a delete leaves on
+ *  disk. It must never surface as a provider (it would reappear on restart). */
+function isEmptyRow(provider: Provider | undefined): boolean {
+  return provider !== undefined
+    && provider.models.length === 0
+    && !provider.baseUrl
+    && !provider.icon
+    && !provider.iconColor
+}
+
 /** The whole sidecar. Unreadable reads as empty — a broken file must not cost
- *  the providers the section still carries. */
+ *  the providers the section still carries. Empty tombstone rows from earlier
+ *  deletes are dropped so they stop resurrecting as ghost providers. */
 function loadSide(): Record<string, Provider> {
   try {
     const raw: unknown = JSON.parse(readFileSync(SIDE_FILE, 'utf-8'))
-    return raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
+    const side = raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
+    for (const [key, row] of Object.entries(side)) if (isEmptyRow(row)) Reflect.deleteProperty(side, key)
+    return side
   } catch {
     return {}
   }
@@ -87,12 +100,13 @@ function saveSide(side: Record<string, Provider>): void {
 /** Persist the rows the section cannot carry for one provider. A custom icon
  *  is provider-level and the section profile never carries it, so the sidecar
  *  keeps the row alive even when it holds no non-chat models; the credential
- *  stays in the credential store, never in this file. */
+ *  stays in the credential store, never in this file. An empty row (a delete)
+ *  removes the sidecar entry instead of writing a ghost. */
 function writeSidecar(key: string, provider: Provider): void {
   const side = loadSide()
   const rows = sideRows(provider)
   const keepsOwnRow = rows.length > 0 || Boolean(provider.icon) || Boolean(provider.iconColor)
-  if (!keepsOwnRow && desiredProfile(key, provider)) Reflect.deleteProperty(side, key)
+  if (isEmptyRow(provider) || (!keepsOwnRow && desiredProfile(key, provider))) Reflect.deleteProperty(side, key)
   else side[key] = { ...provider, apiKey: '', models: rows.length > 0 ? rows : provider.models }
   saveSide(side)
 }
@@ -309,10 +323,14 @@ class DshProviders extends Service implements AgentProvidersService {
     await this.write(id, row)
   }
 
-  /** Today's delete: the section row is unset and the conventional ref is left
-   *  with the empty-key placeholder, exactly as a write of an empty profile. */
+  /** Delete: the sidecar entry goes, the section row is unset, and the
+   *  conventional ref keeps the empty-key placeholder (a write of an empty
+   *  profile would otherwise leave an empty row behind on the sidecar). */
   async remove(id: string): Promise<void> {
-    await this.write(id, { id, baseUrl: '', apiKey: '', api: 'openai_chat', models: [] })
+    const side = loadSide()
+    Reflect.deleteProperty(side, id)
+    saveSide(side)
+    await this.writeProfile(id, { baseUrl: '', apiKey: '', api: 'openai_chat', models: [] })
   }
 
   async setApiKey(id: string, value: string): Promise<void> {

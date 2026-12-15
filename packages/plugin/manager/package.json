@@ -1,7 +1,7 @@
 {
   "name": "@lucky/plugin-manager",
   "version": "0.1.0",
-  "description": "@lucky/plugin-manager — install, remove, update and search lucky-agent plugins in the lucky plugin root",
+  "description": "@lucky/plugin-manager — reads lucky-agent faces from dsh's active profile, searches the npm lucky-agent channel, and migrates legacy lucky roots",
   "type": "module",
   "exports": {
     ".": {
@@ -21,12 +21,11 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-atomic-write": "catalog:",
+    "@deepseek-ai/dsh-app-boot": "catalog:",
+    "@deepseek-ai/dsh-home-paths": "catalog:",
     "@lucky/contracts": "workspace:*",
-    "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",
-    "@lucky/util-core": "workspace:*",
-    "yaml": "^2.9.1"
+    "@lucky/util-core": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

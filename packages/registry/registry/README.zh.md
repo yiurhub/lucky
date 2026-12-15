@@ -60,7 +60,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 - **搜索**—— `search(kind, q)` 返回 `{ results, errors }`：该类下所有启用的来源并行查询，按 `identifier` 去重，信任度更高者胜出。
 - **来源解析**—— `effectiveSources(kind)`（搜索实际会查询哪些来源）、`sourceBaseUrl(registryId?)`（某个 hub id 解析出的 base URL，默认取第一个内置来源），以及 `resolveSkillAdapter(src)`（自定义来源所选的技能适配器）。
 - **来源管理**—— 供设置窗口使用的 `listManageableSources()` 与 `setManageableSources(rows)`。
-- **目录**—— `BUILTIN_SOURCES`（七个技能来源、两个 MCP 来源与两个 provider 来源）、`BUILTIN_MCP_ENTRIES`（随包内置的精选 MCP server），以及 `ADAPTER_CATALOG`——UI 渲染适配器选择器所用的静态目录，使前端清单不会与代码实际支持的能力脱节。
+- **目录**—— `BUILTIN_SOURCES`（七个技能来源、两个 MCP 来源与一个 provider 来源）、`BUILTIN_MCP_ENTRIES`（随包内置的精选 MCP server），以及 `ADAPTER_CATALOG`——UI 渲染适配器选择器所用的静态目录，使前端清单不会与代码实际支持的能力脱节。
 - **契约**—— `RegistrySource`、`RegistryHit`、`AdapterMeta`、`McpServerDetail`、`SearchOutcome`、`RegistryKind`、`McpAdapter`、`AnyAdapter` 与 `TRUST_RANK`。
 - **MCP 详情**—— `mcpOfficialDetail(src, id)` 与 `mcpCatalogDetail(id)` 把 server 映射为预览界面；安装经 MCP 路由写入 agent 层，不写 lucky 自己的配置。
 
@@ -82,7 +82,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 本包以极低的成本分离了三件事。**来源**是配置的一行（id、kind、baseUrl、enabled、adapter）。**适配器**是与之对话的代码，由该行选出。**覆盖项**是磁盘上一个只有两个键的文件。其余一切由此推出：搜索是对来源的扇出，新增适配器等于 `ADAPTER_CATALOG` 中的一行加上它的实现，而 UI 的来源清单是推导出来的而不是存储的。
 
-分类别的默认适配器在查询时套用（技能为 `skillsh`，MCP 为 `official`，provider 为 `modelsdev`），因此没有 adapter 的来源行依然可用；自定义来源若指定了代码不认识的 adapter 也不会报错——它会拿到默认值。
+分类别的默认适配器在查询时套用（技能为 `skillsh`，MCP 为 `official`，provider 为 `presets`），因此没有 adapter 的来源行依然可用。`presets` 之外的 provider 适配器通过 `registerRegistryAdapter` 接入；旧安装残留的 provider 行若指向已移除的 `modelsdev` 适配器（或 `models.dev` id），读取时会被忽略——不抓取、不崩溃，也不改写文件。
 
 ### 源码地图
 
@@ -100,8 +100,8 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 | `github`、`skillsh`、`claude-marketplace`、`clawhub`、`lobehub`、`well-known`、`url` | skill | 实现位于 `@lucky/skill`，动态 import |
 | `official` | mcp | `{baseUrl}/v0/servers`——分页，保留 `isLatest`，最多四页、每页五十条 |
 | `catalog` | mcp | 对 `BUILTIN_MCP_ENTRIES` 的内存过滤 |
-| `presets` | provider | 对内置预设及其精选模型列表的内存搜索 |
-| `modelsdev`、`openai`、`anthropic` | provider | 不返回任何命中——provider 路由用 `fetchCatalogCached` 抓取每个来源的转储，并在那里用 `searchCatalog` 过滤，从不走 `search` |
+| `presets` | provider | 对已安装 cc-switch 预置（名称 + baseUrl + 模型）的内存搜索，cc-switch 缺失时回退到内置预置表 |
+| `openai`、`anthropic` | provider | 仅供目录使用的 `/v1/models` 适配器：provider 路由用 `fetchCatalogCached` 抓取并用 `searchCatalog` 本地过滤；除非插件经 `registerRegistryAdapter` 注册，否则 `search('provider', …)` 会拒绝它们 |
 
 ### MCP spec 推导
 
@@ -131,7 +131,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 这些限制界定了路由器何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
-- **provider 搜索按设计被拆到两个进程**—— `openai` 与 `anthropic` 来源自身没有可搜索的索引，models.dev 目录则是一份由 provider 路由在后端抓取并过滤的转储，因此这三个适配器按设计不对扇出贡献任何命中：provider 来源的目录由 provider 路由的 `fetchCatalogCached` 逐来源读取、由其 `searchCatalog` 过滤，而不走 `search`。因此后端的 `search('provider', …)` 调用只会看到预设，两个半场之间没有任何地方做对账。
+- **provider 搜索与模型目录仍是两条路径**—— `search('provider', …)` 由 `presets` 适配器（cc-switch 数据，缺失时回退内置表）加插件注册的适配器回答；自定义 `openai` / `anthropic` 来源自身没有可搜索索引，由 provider 路由的 `/catalog` 用 `fetchCatalogCached` 与 `searchCatalog` 读取。未来的 provider 来源通过 `registerRegistryAdapter` 扩展搜索，而不是修改本包的来源表。
 - **没有结果缓存**——每次调用都以 15 秒的每来源预算重新查询所有启用来源；缓慢或受限的来源每次搜索都要重新付出代价，也没有可回退的最近可用清单。
 - **失败只报告、不重试**——出错或超时的来源要么贡献一条错误字符串、要么什么都不贡献；调用方得到的是部分清单，没有任何按来源的完整性信号。
 - **查重只看信任度**——同为相同信任度的重复项中，最先落定的结果胜出，因此一个命中的产出方可能在不同调用之间变化。

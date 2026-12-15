@@ -18,6 +18,7 @@
 # a web-runtime key — dsh's connection row reads ctx.webStartup directly.
 - id: web-runtime
   config:
+    publicUrl: !!js ctx.webStartup.publicUrl
     openBrowser: false
     printUrl: true
     surfaceContext: true
@@ -50,7 +51,26 @@
       - cache
       - data
 
+# The web composition's client transport stat-polls every client bundle every
+# 500 ms. A packaged install's tree cannot change, so the poll backs off to
+# hourly; the graph and configuration event stream stays mounted.
+- id: client-hmr
+  config:
+    pollIntervalMs: !!js "process.env.LUCKY_PACKAGED === '1' ? 3600000 : 500"
+
 - insert:
+    # Provides ctx.lucky (config, events, agent, sessions, personas, adapters,
+    # tray) on the dsh host tree — the service lucky-agent plugin bundle rows
+    # inject. Also relays dsh's plugin-manager events onto lucky's bus.
+    - id: lucky-host
+      name: '@lucky/plugin-host'
+
+    # Lucky builtin provider source plugin: reads the locally installed
+    # cc-switch app and registers presets, catalog and icons on @lucky/registry
+    # through ctx.lucky. Lucky core ships only the seam.
+    - id: lucky-cc-switch
+      name: '@lucky/cc-switch'
+
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh
     # ecosystem visibility).
     - id: lucky-tools

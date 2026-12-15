@@ -44,12 +44,12 @@ export async function startLocalLive2d(): Promise<string | null> {
     return null
   }
   const root = resolve(MODEL_ROOT)
-  const server = createServer((req, res) => serve(req, res, root))
+  const server = createServer((req, res) => { serve(req, res, root) })
   await new Promise<void>((done, fail) => {
     server.once('error', fail)
     // Port 0: the OS picks a free one, so two shells never collide on a fixed
     // port and nothing has to be reserved for this feature.
-    server.listen(0, '127.0.0.1', () => done())
+    server.listen(0, '127.0.0.1', () => { done() })
   })
   const address = server.address()
   if (address === null || typeof address === 'string') {

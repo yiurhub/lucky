@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 /**
- * Provider store + models.dev catalog.
+ * Provider store + provider catalog.
  *
  * The durable facts belong to the connected agent engine: its provider
  * profiles (dsh's `llm-pi-ai` settings section), its credential store and its
@@ -14,14 +14,14 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  * `loadConfig().models.providers` remains a read-only seed merged at access
  * time. `~/.lucky/provider-models.json` is the adapter's sidecar for the rows
  * its provider section cannot carry; it is read here as one more merge source.
- * Catalog fetches go through `fetchCatalogCached` (TTL + single-flight), so a
- * models.dev refresh is shared rather than re-downloaded per request.
+ * Custom `/v1/models` catalog fetches go through `fetchCatalogCached` (TTL +
+ * single-flight), so a refresh is shared rather than re-downloaded per request.
  */
 import { existsSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { getAgentRuntimeInfo } from '@lucky/agent-runtime'
 import type { AgentContext, AgentProviderRow, AgentProvidersService } from '@lucky/agent-contract'
-import { getPreset, CURATED_MODELS } from './presets.js'
+import { getPreset } from './presets.js'
 import { deriveKeyRef } from './key-ref.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
@@ -39,11 +39,18 @@ const STORE_FILE = join(getLuckyDir(), 'providers.json')
 const SIDE_FILE = join(getLuckyDir(), 'provider-models.json')
 
 /** The whole sidecar. Unreadable reads as empty — a broken file must not cost
- *  the providers the engine still carries. */
+ *  the providers the engine still carries. Empty tombstone rows from earlier
+ *  deletes are dropped so they never surface as ghost providers. */
 function loadSide(): Record<string, Provider> {
   try {
     const raw: unknown = JSON.parse(readFileSync(SIDE_FILE, 'utf-8'))
-    return raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
+    const side = raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
+    for (const [key, row] of Object.entries(side)) {
+      if (row.models.length === 0 && !row.baseUrl && !row.icon && !row.iconColor) {
+        Reflect.deleteProperty(side, key)
+      }
+    }
+    return side
   } catch {
     return {}
   }
@@ -536,8 +543,8 @@ export async function fetchProviderModels(
   }
 }
 
-// ── Catalog (models.dev) ─────────────────────────────────────────────
-/** Per-model cost shape from models.dev (USD per 1M tokens). */
+// ── Catalog (custom /v1/models sources) ──────────────────────────────
+/** Per-model cost shape (USD per 1M tokens). */
 interface CatalogCost {
   input?: number
   output?: number
@@ -594,19 +601,18 @@ async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
   return res.json()
 }
 
-/** Per-adapter fetcher. Returns a normalized `Catalog` regardless of the
- *  source's native shape. The /v1/models endpoints only return model IDs —
- *  no cost or context-window info — so the resulting Catalog entries have
- *  empty pricing/window fields; the user fills those in via the add modal.
- *  The internal timeout abort merges with an optional caller signal. */
+/** Per-adapter fetcher. Returns a normalized `Catalog` for an OpenAI/Anthropic
+ *  `/v1/models` source. Those endpoints only return model IDs — no cost or
+ *  context-window info — so the resulting entries have empty pricing/window
+ *  fields; the user fills those in via the add modal. The internal timeout
+ *  abort merges with an optional caller signal. */
 export async function fetchCatalog(
   baseUrl: string,
-  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev',
+  adapter: 'openai' | 'anthropic',
   signal?: AbortSignal,
 ): Promise<Catalog> {
   const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS)
   const c = signal ? AbortSignal.any([signal, timeout]) : timeout
-  if (adapter === 'modelsdev') return (await fetchOnce(baseUrl, c)) as Catalog
   const r = (await fetchOnce(baseUrl, c)) as { data?: Array<{ id: string; display_name?: string }> }
   const rows = (r.data ?? []).filter(m => m.id)
   const models: Record<string, CatalogModel> = {}
@@ -616,10 +622,10 @@ export async function fetchCatalog(
 }
 
 // ── Catalog cache ────────────────────────────────────────────────────
-// models.dev's dump is ~5MB; /catalog and the detail route share one entry
-// per adapter:baseUrl instead of re-downloading per request. In-memory TTL +
-// single-flight (the remote has no mtime, so file-mtime caching doesn't
-// apply) — same pattern as the github skill adapter's index cache.
+// /catalog and the detail route share one entry per adapter:baseUrl instead of
+// re-fetching per request. In-memory TTL + single-flight (a remote list has no
+// mtime, so file-mtime caching doesn't apply) — same pattern as the github
+// skill adapter's index cache.
 const CATALOG_TTL_MS = 3600_000
 const catalogCache = new Map<string, { ts: number; catalog: Catalog }>()
 const catalogInflight = new Map<string, Promise<Catalog>>()
@@ -629,7 +635,7 @@ const catalogInflight = new Map<string, Promise<Catalog>>()
  *  refetches. */
 export async function fetchCatalogCached(
   baseUrl: string,
-  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev',
+  adapter: 'openai' | 'anthropic',
   signal?: AbortSignal,
 ): Promise<Catalog> {
   const key = `${adapter}:${baseUrl}`
@@ -656,7 +662,7 @@ export interface CatalogEntry {
     cost?: Provider['models'][number]['cost']
     contextWindow?: number
     maxTokens?: number
-    /** Input + output modalities, mirrored from models.dev verbatim.
+    /** Input + output modalities, mirrored from the catalog source verbatim.
      *  Frontend's catalog-search renders these as pills so the user
      *  can see which modalities a hit supports before adding it. */
     input: string[]
@@ -670,7 +676,7 @@ export interface CatalogEntry {
 /** Convert one (provider, model) catalog entry to a "preview payload"
  *  the add form can pre-fill. Pulls modalities through to the schema
  *  (image/audio/video/etc.) — the universal schema accepts whatever
- *  models.dev reports. */
+ *  the source reports. */
 export function catalogToProvider(
   providerId: string,
   p: CatalogProvider,
@@ -758,6 +764,8 @@ export interface ProviderDetail {
   docsUrl?: string
   websiteUrl?: string
   icon?: string
+  /** Backend-relative URL of a source-served icon (cc-switch extraction). */
+  iconUrl?: string
   iconColor?: string
   model?: {
     id: string
@@ -775,33 +783,20 @@ export interface ProviderDetail {
 // Sibling rows are navigation, not data — the list is capped.
 const SIBLING_MODEL_CAP = 50
 
-/** One provider's deep preview row for a catalog source. Presets assemble
- *  from the curated table (no network); catalog adapters pull the provider
- *  node out of the cached dump. Null when the source doesn't know the id. */
+/** One provider's deep preview row for the code-defined `/v1/models` catalog
+ *  adapters: openai/anthropic pull the provider node out of their cached dump
+ *  (no network on read). Plugin-registered provider adapters supply their own
+ *  detail hook and are dispatched by the route before this fallback; unknown
+ *  or removed adapters answer null without fetching. */
 export async function catalogDetail(
   src: RegistrySource,
   providerId: string,
   modelId?: string,
 ): Promise<ProviderDetail | null> {
-  if (src.adapter === 'presets') {
-    const preset = getPreset(providerId)
-    if (!preset) return null
-    return {
-      providerName: preset.name,
-      baseUrl: preset.baseUrl,
-      api: preset.api,
-      ...(preset.docUrl ? { docsUrl: preset.docUrl } : {}),
-      ...(preset.websiteUrl ? { websiteUrl: preset.websiteUrl } : {}),
-      ...(preset.icon ? { icon: preset.icon } : {}),
-      ...(preset.iconColor ? { iconColor: preset.iconColor } : {}),
-      ...(modelId ? { model: { id: modelId, name: modelId } } : {}),
-      siblingModels: (CURATED_MODELS[preset.id] ?? []).slice(0, SIBLING_MODEL_CAP).map(id => ({ id, name: id })),
-    }
-  }
-  const catalog = await fetchCatalogCached(
-    src.baseUrl,
-    (src.adapter ?? 'modelsdev') as 'modelsdev' | 'openai' | 'anthropic',
-  )
+  const adapter = src.adapter
+  if (adapter !== 'openai' && adapter !== 'anthropic') return null
+  const api: 'openai' | 'anthropic' = adapter === 'openai' ? 'openai' : 'anthropic'
+  const catalog = await fetchCatalogCached(src.baseUrl, api)
   const p = catalog[providerId]
   if (!p) return null
   const absUrl = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u)

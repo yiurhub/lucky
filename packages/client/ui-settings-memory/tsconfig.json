@@ -1,5 +1,8 @@
 {
   "compilerOptions": {
+    "paths": {
+      "@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts": ["../../../types/dsh-client-ui-primitives.d.ts"]
+    },
     "target": "ES2022",
     "strict": true,
     "esModuleInterop": true,
@@ -10,6 +13,7 @@
     "moduleResolution": "Bundler",
     "isolatedModules": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "vite/client"],
     "jsx": "react-jsx",

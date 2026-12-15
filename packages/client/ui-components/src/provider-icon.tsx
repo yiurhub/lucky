@@ -13,6 +13,9 @@ import { getIcon, hasIcon, getIconMetadata, getIconUrl, isUrlIcon } from './icon
 export interface ProviderIconProps {
   /** Registry icon name (e.g. "anthropic", "deepseek"). */
   icon?: string
+  /** Image source served by the app (e.g. a cc-switch-extracted icon URL).
+   *  Wins over the local registry copy when present. */
+  iconUrl?: string
   /** Provider name — used for the fallback initials + title. */
   name: string
   /** Explicit tint; overrides the registry defaultColor. */
@@ -27,7 +30,7 @@ const join = (cls: Array<string | undefined>): string => cls.filter(Boolean).joi
 
 /** A custom image source (picked file / pasted URL) rather than a registry key. */
 export function isCustomIconSource(icon: string): boolean {
-  return /^(?:data:image\/|blob:|https?:\/\/)/i.test(icon)
+  return /^(?:data:image\/|blob:|https?:\/\/|\/api\/)/i.test(icon)
 }
 
 /** Two-character monogram for a brand we hold no art for. The initials of the
@@ -56,6 +59,7 @@ export function monogramHue(name: string): number {
 
 export function ProviderIcon({
   icon,
+  iconUrl: explicitIconUrl,
   name,
   color,
   size = 32,
@@ -63,14 +67,16 @@ export function ProviderIcon({
   showFallback = true,
 }: ProviderIconProps): React.JSX.Element | null {
   const iconSvg = useMemo(() => {
+    if (explicitIconUrl) return ''
     if (icon && !isUrlIcon(icon) && hasIcon(icon)) return getIcon(icon)
     return ''
-  }, [icon])
+  }, [icon, explicitIconUrl])
   const iconUrl = useMemo(() => {
+    if (explicitIconUrl) return explicitIconUrl
     if (!icon) return ''
     if (isUrlIcon(icon)) return getIconUrl(icon)
     return isCustomIconSource(icon) ? icon : ''
-  }, [icon])
+  }, [icon, explicitIconUrl])
 
   const sizeStyle = useMemo(() => {
     const v = typeof size === 'number' ? `${size}px` : size

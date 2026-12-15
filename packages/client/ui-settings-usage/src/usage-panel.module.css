@@ -34,43 +34,6 @@
   flex-wrap: wrap;
   gap: 8px;              /* cc-switch gap-2 */
 }
-/* Height is the system's control size — one control tall (36px, the session
-   dropdown's own .ui-dropdown-trigger beside it): 1px border + 3px padding +
-   28px pill lands exactly on 36. The look stays the capsule's own (cc-switch's
-   rounded track / rounded pills), never a second pill shape. */
-.usage-range-capsule {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  height: 36px;
-  border-radius: 8px;
-  background: var(--lucky-alias-bg-skeleton);
-  border: 1px solid var(--lucky-alias-border-l1);
-}
-.usage-range-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 0;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--lucky-alias-label-tertiary);
-  background: transparent;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.usage-range-trigger:hover { color: var(--lucky-alias-label-primary); }
-.usage-range-trigger.is-active {
-  background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-static-neutral-00);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
-}
 .usage-session-drop { flex: 0 0 200px; width: 200px; min-width: 0; }
 .usage-session-drop :global(.ui-dropdown) { display: flex; width: 100%; max-width: 100%; min-width: 0; }
 .usage-session-drop :global(.ui-dropdown-trigger) { width: 100%; min-width: 0; }

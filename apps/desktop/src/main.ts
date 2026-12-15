@@ -406,7 +406,8 @@ function createWindow(): void {
 
 
 // Global cursor tracker 鈥?the pet follows the cursor anywhere on the virtual
-// desktop, not just inside its own window, so there is no "left the window 鈫?// reset gaze" path: the cursor is always somewhere on screen. Electron main
+// desktop, not just inside its own window, so there is no "left the window →
+// reset gaze" path: the cursor is always somewhere on screen. Electron main
 // has no global mouse-move event, so we poll screen.getCursorScreenPoint() on
 // a timer and forward changed positions to every live pet window, each tagged
 // with that window's own screen origin so the renderer can map the global
@@ -740,7 +741,8 @@ function registerIpc(): void {
   //    settings toggle is the explicit way to retire it.
 
   // Pin the SENDER's window above everything (true) or surface it back into
-  // the taskbar / Alt+Tab order (false). Each window toggles its own frame 鈥?  // pet / bubble / voice / settings all call this and each gets the right one.
+  // the taskbar / Alt+Tab order (false). Each window toggles its own frame  —
+  // pet / bubble / voice / settings all call this and each gets the right one.
   ipcMain.handle('window:setAlwaysOnTop', (e, on: boolean) => {
     try {
       const win = BrowserWindow.fromWebContents(e.sender)
@@ -994,7 +996,8 @@ app
     // reads anyway, so serving it over loopback is strictly faster than
     // streaming it back and is never worse. `startLocalLive2d` answers null on
     // a machine with no tree (a browser-only install, a fresh profile), and the
-    // client then keeps the backend's URL. Resolved before any window exists 鈥?    // the CSP and the preload both need the origin, and a window that loaded
+    // client then keeps the backend's URL. Resolved before any window exists  —
+    // the CSP and the preload both need the origin, and a window that loaded
     // first would fetch its model under a policy that forbids the origin.
     return startLocalLive2d().then((base) => {
       localLive2dBase = base
@@ -1238,7 +1241,8 @@ app.on('before-quit', (e) => {
     quitConfirmation.dispose()
     // The backend gets a chance to put itself away FIRST: its embedded dsh host
     // binds a port of its own, and a killed process leaves it held for the next
-    // launch. A failed stop is a log fact, never a reason to trap the quit 鈥?    // dsh catches every cleanup failure and still re-issues app.quit().
+    // launch. A failed stop is a log fact, never a reason to trap the quit  —
+    // dsh catches every cleanup failure and still re-issues app.quit().
     try {
       await stopBundledBackend()
     } catch (error) {

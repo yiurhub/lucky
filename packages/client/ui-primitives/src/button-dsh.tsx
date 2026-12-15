@@ -3,8 +3,13 @@
 // the shared primitives barrel (pulled in by the lightweight ask /
 // approval entries) stays dsh-free.
 
-import { Button as DshButtonBase } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button as DshButtonBase } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { installIconSprite } from './icon-sprite.js'
+
+// The sprite is dsh artwork, so it rides with the first dsh component this
+// document loads — not with the window boot the theme plugin used to charge.
+void installIconSprite()
 
 type DshButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'variant'> & {
   variant?: 'primary' | 'ghost' | 'outline' | 'toolbar'

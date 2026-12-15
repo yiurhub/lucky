@@ -7,7 +7,7 @@
 // boots renders the offline state, never an error page.
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
 import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import {
   gatewayConfig,

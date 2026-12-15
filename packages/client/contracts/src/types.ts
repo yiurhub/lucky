@@ -115,6 +115,8 @@ export interface ProviderPreview {
   /** Preset icon-registry name or absolute http(s) URL; the frontend falls
    *  back to a letter tile when it can't resolve the value. */
   icon?: string
+  /** Backend-relative URL of a source-served icon (cc-switch extraction). */
+  iconUrl?: string
   iconColor?: string
   model?: {
     id: string
@@ -137,8 +139,10 @@ export interface Settings {
    *  resolves it once — a configured remote origin, else the bundled backend's
    *  loopback port — and a browser reads the origin that served the page. There
    *  is no second field to disagree with it: "remote" is not a separate mode,
-   *  it is simply a `baseUrl` that is not loopback. */
-  baseUrl: string
+   *  it is simply a `baseUrl` that is not loopback. Optional: the desktop
+   *  settings file omits it for a bundled install, and the shell resolves the
+   *  effective origin at boot. */
+  baseUrl?: string
   alwaysOnTop: boolean
   // TTS preferences live ENTIRELY on the renderer side — the backend's
   // ~/.lucky/config.json carries the engines, the voice registry and each

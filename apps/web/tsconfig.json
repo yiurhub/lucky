@@ -5,13 +5,15 @@
     "moduleResolution": "Bundler",
     "isolatedModules": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "jsx": "react-jsx",
     "verbatimModuleSyntax": false,
     "allowSyntheticDefaultImports": true,
     "paths": {
-      "@web/*": ["./src/*"]
+      "@web/*": ["./src/*"],
+      "@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts": ["../../types/dsh-client-ui-primitives.d.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],

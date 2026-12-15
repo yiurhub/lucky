@@ -6,7 +6,6 @@ import {
   registryAdapterCatalog,
   listManageableSources,
   setManageableSources,
-  type RegistrySource,
 } from '@lucky/registry'
 import { invalidate } from '@lucky/bootstrap/cache.js'
 
@@ -35,7 +34,7 @@ app.put('/', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
-  await setManageableSources(parsed.data.sources as Array<RegistrySource & { enabled: boolean }>)
+  await setManageableSources(parsed.data.sources)
   invalidate('registries:manageable')
   return c.json({ sources: await listManageableSources() })
 })

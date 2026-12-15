@@ -126,8 +126,8 @@ async function hostSettings(): Promise<Partial<Settings>> {
  *  window's host published (the shell resolves a configured remote origin or
  *  its bundled loopback port), else a browser's own page origin, which is the
  *  backend that served it. There is no second source to disagree with it. */
-export async function getBackendUrl(): Promise<string> {
-  return localBase() || injectedBase() || location.origin
+export function getBackendUrl(): Promise<string> {
+  return Promise.resolve(localBase() || injectedBase() || location.origin)
 }
 
 /** The backend's active session. That flag is the only authority both hosts

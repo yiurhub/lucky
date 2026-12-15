@@ -9,6 +9,16 @@ import type {
   RegistrySource,
 } from '@lucky/contracts/types.js'
 import { restEnvelope, restGet, restWrite } from './rest'
+import { getBackendUrl } from './base'
+
+/** Resolve a backend-relative asset path (the cc-switch icon route) against
+ *  the backend origin: a desktop window's document origin is `lucky-app://`,
+ *  so a bare `/api/...` path would not reach the backend. */
+function assetUrl(base: string, path?: string): string | undefined {
+  if (!path) return undefined
+  if (/^(?:https?:|data:|blob:)/i.test(path)) return path
+  return `${base}${path.startsWith('/') ? '' : '/'}${path}`
+}
 
 /** One provider's model row — the fields the panels read. */
 export interface ProviderModel {
@@ -69,6 +79,7 @@ export async function providerCatalog(
     baseUrl: string
     api: string
     icon?: string
+    iconUrl?: string
     iconColor?: string
     category?: string
     websiteUrl?: string
@@ -91,11 +102,39 @@ export async function providerCatalog(
   if (sourceId) params.set('source', sourceId)
   if (typeof opts.limit === 'number') params.set('limit', String(opts.limit))
   if (typeof opts.offset === 'number') params.set('offset', String(opts.offset))
-  return restGet(`/api/v1/providers/catalog?${params.toString()}`)
+  const r = await restGet<{
+    results: {
+      providerId: string
+      providerName: string
+      baseUrl: string
+      api: string
+      icon?: string
+      iconUrl?: string
+      iconColor?: string
+      category?: string
+      websiteUrl?: string
+      model: {
+        id: string
+        name: string
+        input: string[]
+        output?: string[]
+        cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+        contextWindow?: number
+        maxTokens?: number
+        toolCall: boolean
+      }
+    }[]
+    total?: number
+    error?: string
+    source?: string
+  }>(`/api/v1/providers/catalog?${params.toString()}`)
+  if (!r) return r
+  const base = await getBackendUrl()
+  return { ...r, results: r.results.map(row => ({ ...row, iconUrl: assetUrl(base, row.iconUrl) ?? (row.iconUrl ?? undefined) })) }
 }
 
 /** Deep preview of one catalog provider (+ optional pinned model). */
-export function providerCatalogDetail(
+export async function providerCatalogDetail(
   providerId: string,
   modelId?: string,
   sourceId?: string,
@@ -103,7 +142,13 @@ export function providerCatalogDetail(
   const params = new URLSearchParams({ provider: providerId })
   if (modelId) params.set('model', modelId)
   if (sourceId) params.set('source', sourceId)
-  return restEnvelope<ProviderPreview>(`/api/v1/providers/catalog/detail?${params.toString()}`)
+  const r = await restEnvelope<ProviderPreview>(`/api/v1/providers/catalog/detail?${params.toString()}`)
+  if (!r.ok) return r
+  const base = await getBackendUrl()
+  return {
+    ok: true,
+    data: r.data.iconUrl ? { ...r.data, iconUrl: assetUrl(base, r.data.iconUrl) ?? r.data.iconUrl } : r.data,
+  }
 }
 
 export async function providerSources(): Promise<RegistrySource[]> {
@@ -116,7 +161,10 @@ export async function searchProviders(q: string): Promise<RegistryHit[]> {
   return r?.results ?? []
 }
 
-/** Built-in provider presets — the add dialog's quick-fill table. */
+/** Provider presets — the add dialog's quick-fill table from the plugin
+ *  provider sources. A preset's `iconUrl` is resolved against the backend
+ *  origin so the image loads from a desktop window's `lucky-app://` document
+ *  too. */
 export async function providerPresets(): Promise<
   {
     id: string
@@ -124,14 +172,33 @@ export async function providerPresets(): Promise<
     baseUrl: string
     api: string
     icon?: string
+    iconUrl?: string
     iconColor?: string
     category?: string
     websiteUrl?: string
     models: string[]
   }[]
 > {
-  const r = await restGet<{ presets: never[] }>('/api/v1/providers/presets')
-  return r?.presets ?? []
+  const r = await restGet<{
+    presets: {
+      id: string
+      name: string
+      baseUrl: string
+      api: string
+      icon?: string
+      iconUrl?: string
+      iconColor?: string
+      category?: string
+      websiteUrl?: string
+      models: string[]
+    }[]
+  }>('/api/v1/providers/presets')
+  const presets = r?.presets ?? []
+  const base = await getBackendUrl()
+  return presets.map((p) => {
+    const resolved = assetUrl(base, p.iconUrl)
+    return resolved === undefined ? p : { ...p, iconUrl: resolved }
+  })
 }
 
 export function addProvider(name: string, body: ProviderBody) {

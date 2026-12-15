@@ -4,7 +4,7 @@
 
 - `package.json` 是否含 `keywords: ["lucky-agent"]`？
 - 是否有 client 入口、host 入口或 bundle patch 三者之一？
-- 安装是否真的写入 `~/.lucky/profiles/default/package.json` 的 dependencies？
+- 安装是否真的写入 `$DSH_HOME/profiles/web（或 desktop）/package.json` 的 dependencies？
 - 查 backend 日志的 `plugin-manager` / `lucky-plugins` scope。
 
 ## `module "..." is not in the plugin module table`
@@ -22,9 +22,9 @@ factory 返回的对象缺少 `apply`，或 client 文件是 `export default` �
 ## Host 插件不生效
 
 - host 入口是否在 `exports["."]` 或 `main`？
-- 是否声明 `lucky.bundle.patch` 且文件存在？
+- 是否声明 `dsh.bundle.patch` 且文件存在？
 - patch 的 `name` 是否能从 profile 根解析？
-- 包是否在 `lucky.profile.bundles` 中？
+- 包是否在 `dsh.profile.bundles` 中？
 - 看 `plugins:changed` 后是否 reload；失败会进 `failed` 列表。
 
 ## JSX 报 `React is not defined`

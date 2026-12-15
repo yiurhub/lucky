@@ -200,17 +200,6 @@ export async function setup(): Promise<void> {
       },
       'booting',
     ],
-    // Lucky's own host plugin tree. It is independent of the dsh tree and
-    // fails soft per plugin: a broken install must not take the backend down.
-    [
-      'plugins',
-      async () => {
-        const { bootLuckyPlugins } = await import('@lucky/plugin-host')
-        const result = await bootLuckyPlugins()
-        if (result.failed.length > 0) log.warn({ failed: result.failed }, 'lucky host plugins failed')
-      },
-      'booting',
-    ],
     // No agent-compile phase: turns run on the dsh host's own loop
     // (src/dsh/loop.ts drives ctx.agents), and scheduled work is dsh-native
     // (session schedules + the job_* tools).

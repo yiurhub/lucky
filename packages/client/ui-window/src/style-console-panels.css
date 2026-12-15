@@ -366,13 +366,15 @@
    Copy of the dsh primitives' Modal.module.css: full-viewport mask
    (--lucky-alias-bg-mask-1 + --lucky-mask-blur), r24 layer-2 dialog with
    elevation-prominent; sections carry their own paddings.
-   The mask's top edge offsets below the window chrome — the titlebar
-   (drag region + min/max/close) stays interactive while a modal is
-   open. `--shell-titlebar-h` is declared at html[data-window] level
-   (style-console.css); windows without chrome resolve it to 0. */
+   The mask covers the full viewport. When the document mounts an in-window
+   titlebar, that bar publishes its measured height as `--ui-titlebar-h`
+   (titlebar.tsx) and the mask starts below it so the drag region and
+   window controls stay interactive; a browser tab or a native-chrome
+   window mounts no titlebar, so the variable is unset and the mask
+   reaches the top edge. */
 .ui-modal-backdrop {
   position: fixed;
-  top: var(--shell-titlebar-h, 0px);
+  top: var(--ui-titlebar-h, 0px);
   left: 0;
   right: 0;
   bottom: 0;
@@ -1557,7 +1559,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
 .voice-modal {
   display: flex;
   flex-direction: column;
-  height: min(560px, calc(100vh - var(--shell-titlebar-h, 0px) - 48px));
+  height: min(560px, calc(100vh - var(--ui-titlebar-h, 0px) - 48px));
 }
 .voice-modal .ui-modal-body {
   flex: 1;
@@ -5872,11 +5874,10 @@ input[type='number'] { -moz-appearance: textfield; }
   display: flex;
   flex-direction: column;
   gap: 0;
-  border: 1px solid color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 8%, transparent);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
   overflow: hidden;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--lucky-static-neutral-00) 55%, transparent) 0%, rgba(248,250,253,0.45) 100%);
+  background: var(--lucky-alias-bg-layer-1);
 }
 
 /* Single channel strip — 2-col grid: rail + body */
@@ -5884,11 +5885,11 @@ input[type='number'] { -moz-appearance: textfield; }
   display: grid;
   grid-template-columns: 36px 1fr;
   gap: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 6%, transparent);
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .tce-strip:last-child { border-bottom: 0; }
-.tce-strip.is-ok    { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.04%, transparent); }
+.tce-strip.is-ok    { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 4%, transparent); }
 .tce-strip.is-err   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 4%, transparent); }
 
 /* Rail — narrow vertical column with the strip's index */
@@ -5897,8 +5898,8 @@ input[type='number'] { -moz-appearance: textfield; }
   align-items: flex-start;
   justify-content: center;
   padding: 12px 0;
-  border-right: 1px solid color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 8%, transparent);
-  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 2%, transparent);
+  border-right: 1px solid var(--lucky-alias-border-l1);
+  background: color-mix(in srgb, var(--lucky-alias-bg-layer-2) 55%, transparent);
 }
 .tce-strip-rail-index {
   font-family: var(--lucky-font-family-code);
@@ -5943,9 +5944,9 @@ input[type='number'] { -moz-appearance: textfield; }
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 6%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-label-tertiary) 10%, transparent);
   color: var(--lucky-alias-label-tertiary);
-  border: 1px solid color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 10%, transparent);
+  border: 1px solid var(--lucky-alias-border-l1);
 }
 .tce-strip-pill-dot {
   width: 5px;
@@ -5954,13 +5955,13 @@ input[type='number'] { -moz-appearance: textfield; }
   background: var(--lucky-alias-label-tertiary);
 }
 .tce-strip-pill.is-ok {
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.14%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 14%, transparent);
   color: var(--lucky-alias-state-business-primary);
-  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.45%, transparent);
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
 }
 .tce-strip-pill.is-ok .tce-strip-pill-dot {
   background: var(--lucky-alias-state-business-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.18%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent);
 }
 .tce-strip-pill.is-err {
   background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
@@ -6027,19 +6028,18 @@ input[type='number'] { -moz-appearance: textfield; }
    Anchors the success burst+sparkles at its center, mirroring the
    way persona mounts them inside `.psn-portrait-frame`. */
 .tce-preview {
-  position: relative;
+  /* Sticky: the form scrolls, the live summary stays in view. */
+  position: sticky;
+  top: 0;
+  align-self: start;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 14px 14px 16px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--lucky-static-neutral-00) 95%, transparent) 0%, rgba(238,243,249,0.85) 100%);
-  border: 1px solid var(--lucky-alias-border-l2);
+  background: var(--lucky-alias-bg-layer-3);
+  border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 4%, transparent),
-    0 6px 18px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent);
+  box-shadow: var(--lucky-shadow-lv2);
 }
 .tce-preview-head {
   display: flex;
@@ -6047,7 +6047,7 @@ input[type='number'] { -moz-appearance: textfield; }
   justify-content: space-between;
   gap: 10px;
   padding-bottom: 8px;
-  border-bottom: 1px dashed color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.32%, transparent);
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
 }
 .tce-preview-eyebrow {
   font-family: var(--lucky-font-family);
@@ -6072,9 +6072,12 @@ input[type='number'] { -moz-appearance: textfield; }
 .tce-preview-led-dot.is-on {
   background: var(--lucky-alias-state-business-primary);
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.20%, transparent),
-    0 0 8px color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.55%, transparent);
+    0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-business-primary) 20%, transparent),
+    0 0 8px color-mix(in srgb, var(--lucky-alias-state-business-primary) 55%, transparent);
   animation: tce-led-pulse 1.6s var(--lucky-ease-in-out) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tce-preview-led-dot.is-on { animation: none; }
 }
 @keyframes tce-led-pulse {
   0%, 100% { opacity: 1; }
@@ -6097,7 +6100,7 @@ input[type='number'] { -moz-appearance: textfield; }
   flex-direction: column;
   gap: 3px;
   padding: 6px 0;
-  border-bottom: 1px dashed color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 8%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--lucky-alias-border-l1) 70%, transparent);
   min-width: 0;
 }
 .tce-preview-block:last-child { border-bottom: 0; }
@@ -6117,15 +6120,13 @@ input[type='number'] { -moz-appearance: textfield; }
   font-size: 13px;
   font-weight: 600;
   color: var(--lucky-alias-state-business-primary);
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.35%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 35%, transparent);
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   letter-spacing: 0.01em;
   word-break: break-all;
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 50%, transparent),
-    0 0 12px color-mix(in srgb, var(--lucky-alias-state-business-primary) 0.18%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent);
 }
 .tce-preview-id-empty,
 .tce-preview-empty {

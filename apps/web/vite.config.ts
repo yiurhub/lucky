@@ -74,6 +74,16 @@ function clientPlugins(): Plugin {
   }
 }
 
+/** Match a node_modules module id against `/`-separated path fragments —
+ *  Rolldown passes forward-slash ids, but normalize for Windows callers. */
+function chunkTest(...fragments: string[]): (id: string) => boolean {
+  return id => {
+    if (!id.includes('node_modules')) return false
+    const path = id.replace(/\\/gu, '/')
+    return fragments.some(fragment => path.includes(fragment))
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,
   base: './',
@@ -133,57 +143,41 @@ export default defineConfig(({ mode }) => ({
         approval: resolve(import.meta.dirname, 'approval.html'),
       },
       output: {
-        // Vendor split copied 1:1 from upstream; lucky-specific libs (pixi,
-        // echarts/recharts, markdown-it, shiki, react-json-view) slotted into
-        // the same pattern. A window only loads the vendors it imports.
-        manualChunks(id: string) {
-          if (!id.includes('node_modules')) return undefined
-          if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react'
-          // dsh client packages — the console window's component/token source.
-          // Isolated so ask/approval entries that don't import them never pay
-          // for the bundle.
-          if (id.includes('/@deepseek-ai/')) return 'vendor-dsh'
-          if (
-            id.includes('/react-markdown/') ||
-            id.includes('/remark-') ||
-            id.includes('/rehype-') ||
-            id.includes('/unified/') ||
-            id.includes('/mdast-') ||
-            id.includes('/hast-') ||
-            id.includes('/micromark') ||
-            id.includes('/markdown-it/')
-          ) {
-            return 'vendor-markdown'
-          }
-          if (id.includes('/highlight.js/') || id.includes('/shiki/') || id.includes('/refractor/')) {
-            return 'vendor-highlight'
-          }
-          if (
-            id.includes('/codemirror/') ||
-            id.includes('/@codemirror/') ||
-            id.includes('/@uiw/react-codemirror/') ||
-            id.includes('/@lezer/')
-          ) {
-            return 'vendor-editor'
-          }
-          if (id.includes('/katex/')) return 'vendor-katex'
-          if (id.includes('/@icon-park/')) return 'vendor-icons'
-          if (id.includes('/diff2html/')) return 'vendor-diff'
-          // Live2D — pet only; isolated so non-pet windows never load it.
-          if (id.includes('/pixi.js/') || id.includes('/pixi-live2d-display/') || id.includes('/@pixi/')) {
-            return 'vendor-pixi'
-          }
-          // Rollup's CJS interop helper file must NOT land inside vendor-pixi:
-          // any chunk importing it from there would execute the whole pixi
-          // chunk in every window (Cubism 2 runtime crash, blank UI). Match ONLY
-          // the helper file — CJS proxy modules carry '?commonjs-' queries and
-          // MUST stay with their importers.
-          if (id.endsWith('commonjsHelpers.js')) return 'vendor-cjs'
-          if (id.includes('/echarts/') || id.includes('/zrender/') || id.includes('/recharts/')) {
-            return 'vendor-charts'
-          }
-          if (id.includes('/@uiw/react-json-view/')) return 'vendor-json'
-          return undefined
+        // Non-recursive groups can form circular chunks; Rolldown's remedy is
+        // strict module execution order (Vite already sets entry signatures
+        // off for app builds).
+        strictExecutionOrder: true,
+        // Vendor split. Rolldown's legacy manualChunks callback captured a
+        // group's dependencies recursively, so the chart group owned React and
+        // every window statically loaded echarts/recharts at boot. Explicit
+        // groups with a priority and no recursive capture keep each vendor in
+        // its own chunk; a window loads only what its own graph imports.
+        advancedChunks: {
+          groups: [
+            // The CJS interop helper must stay out of every vendor chunk: a
+            // chunk importing it from vendor-pixi would execute the whole pixi
+            // chunk in every window (Cubism 2 runtime crash, blank UI).
+            { name: 'vendor-cjs', test: (id: string) => id.endsWith('commonjsHelpers.js'), priority: 1000, includeDependenciesRecursively: false },
+            { name: 'vendor-react', test: chunkTest('/react-dom/', '/react/'), priority: 100, includeDependenciesRecursively: false },
+            // Cordis is the window kernel's runtime, so it boots with every
+            // window; dsh's client UI is not, and stays out of the boot graph.
+            { name: 'vendor-cordis', test: chunkTest('/@deepseek-ai/cordis/', '/@deepseek-ai/cordis-plugin-', '/@deepseek-ai/cosmokit/'), priority: 95, includeDependenciesRecursively: false },
+            // The stores' only dsh runtime dependency is the tiny crypto util;
+            // keeping it out of the UI-primitives chunk is what lets a window
+            // boot without dsh's markdown/KaTeX/shiki tree.
+            { name: 'vendor-dsh-util', test: chunkTest('/@deepseek-ai/dsh-util-'), priority: 92, includeDependenciesRecursively: false },
+            { name: 'vendor-dsh', test: chunkTest('/@deepseek-ai/'), priority: 90, includeDependenciesRecursively: false },
+            { name: 'vendor-editor', test: chunkTest('/codemirror/', '/@codemirror/', '/@uiw/react-codemirror/', '/@lezer/'), priority: 70, includeDependenciesRecursively: false },
+            { name: 'vendor-highlight', test: chunkTest('/highlight.js/', '/shiki/', '/refractor/'), priority: 70, includeDependenciesRecursively: false },
+            { name: 'vendor-charts', test: chunkTest('/echarts/', '/zrender/', '/recharts/'), priority: 70, includeDependenciesRecursively: false },
+            { name: 'vendor-markdown', test: chunkTest('/react-markdown/', '/remark-', '/rehype-', '/unified/', '/mdast-', '/hast-', '/micromark', '/markdown-it/'), priority: 60, includeDependenciesRecursively: false },
+            // Live2D — pet only; isolated so non-pet windows never load it.
+            { name: 'vendor-pixi', test: chunkTest('/pixi.js/', '/pixi-live2d-display/', '/@pixi/'), priority: 60, includeDependenciesRecursively: false },
+            { name: 'vendor-katex', test: chunkTest('/katex/'), priority: 50, includeDependenciesRecursively: false },
+            { name: 'vendor-icons', test: chunkTest('/@icon-park/'), priority: 50, includeDependenciesRecursively: false },
+            { name: 'vendor-json', test: chunkTest('/@uiw/react-json-view/'), priority: 50, includeDependenciesRecursively: false },
+            { name: 'vendor-diff', test: chunkTest('/diff2html/'), priority: 40, includeDependenciesRecursively: false },
+          ],
         },
       },
     },

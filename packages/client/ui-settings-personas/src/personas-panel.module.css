@@ -244,7 +244,7 @@
   /* Fill the console below its own titlebar — the window chrome stays
      visible, but the preview is not boxed into the modal body. */
   position: fixed;
-  top: var(--shell-titlebar-h, 0px);
+  top: var(--ui-titlebar-h, 0px);
   right: 0;
   bottom: 0;
   left: 0;

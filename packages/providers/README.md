@@ -24,7 +24,7 @@ The provider family is where lucky decides what models exist, where they are rea
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`providers/`](providers/README.md) | The provider store and its dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the models.dev catalog, the curated presets, and the coding-plan and scripted usage queries | — (plain module: `getEffectiveProviders()`, `getEffectiveModelConfig()`, `addProvider()` / `updateProvider()` / `deleteProvider()`, `queryProviderUsage()`) |
+| [`providers/`](providers/README.md) | The provider store and its dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the provider catalog, the cc-switch/built-in presets, and the coding-plan and scripted usage queries | — (plain module: `getEffectiveProviders()`, `getEffectiveModelConfig()`, `addProvider()` / `updateProvider()` / `deleteProvider()`, `queryProviderUsage()`) |
 
 No package in this family registers a Cordis service: they are workspace modules imported by name from a subpath (`@lucky/providers`, `/presets.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The dsh-side surface is the settings section and credential store the store bridges into, not a `ctx` key of lucky's.
 
@@ -35,7 +35,7 @@ No package in this family registers a Cordis service: they are workspace modules
 
 - [Provider package reference](providers/README.md) — the store, the bridge, the catalog and the usage queries in full.
 - [`settings/`](../settings/settings/src/schemas.ts) — the `Provider` / `Model` / `UsageScript` schemas and the `config.json` defaults a seed row comes from.
-- [`registry/`](../registry/registry/src/index.ts) — the registry sources (`presets`, `modelsdev`, `openai`, `anthropic`) the catalog routes resolve against.
+- [`registry/`](../registry/registry/src/index.ts) — the registry sources (`presets`, `openai`, `anthropic`) the catalog routes resolve against.
 - [`usage/`](../usage/usage/README.md) — the ledger that prices a resolved model row per call.
 - [`api/routes/core/provider.ts`](../api/server/src/routes/core/provider.ts) — the HTTP surface over this package, including `/usage` and `/usage/test`.
 

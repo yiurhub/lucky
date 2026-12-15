@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选择它
 
-需要有效 provider/model 列表、provider 的 `/models` 探针、models.dev 目录浏览、或用量/coding-plan 查询时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置表是静态数据——只需要选择器行的消费者直接导入 `presets.js` 即可。
+需要有效 provider/model 列表、provider 的 `/models` 探针、provider 目录浏览、或用量/coding-plan 查询时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置行与图标在本地安装了 cc-switch 应用时取自其二进制（`cc-switch.js`），否则回退到静态的 `presets.js` 表。
 
 ### 挂载与配置
 
@@ -55,8 +55,8 @@ kind: "package-reference"
 - **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），提交到快照、通知监听者，然后调用接缝。`deleteProvider(name)` 删除该行并调用接缝的 `remove`，由它 unset 引擎的 section 条目。
 - **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key（`providers.json` 已不存在，不再用文件 mtime）；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
 - **带认证的探针。** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` 先试 `<base>/models`，base 不是 `/v1` 路径时重试 `<base>/v1/models`，解析 `data[].id`（或 `models[]`），返回 `{ok:true, models, resolvedBaseUrl}` 或 `{ok:false, error}`——它从不抛错，向导可以告警并回退到手工输入。认证头跟随协议：`Authorization: Bearer`（Anthropic 且 `apiKeyField` 不是 `ANTHROPIC_AUTH_TOKEN` 时用 `x-api-key`）、原生 Gemini 用 `x-goog-api-key`、没有密钥时完全不带认证头。
-- **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 models.dev、OpenAI、Anthropic 三种来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览，兄弟模型上限 50。
-- **预置表。** `PROVIDER_PRESETS`（cc-switch 移植：id、endpoint、protocol、env-var 提示、key field、品牌图、category）、`CURATED_MODELS`（探针失败时按 provider 的静态回退列表）、`getPreset(id)`、`ROUTE_PRESET_ALIAS`（宿主路由 id → 携带该路由品牌事实的预置）。
+- **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读 cc-switch 预置，缺失时回退内置预置表；openai/anthropic 读缓存转储），兄弟模型上限 50。
+- **预置表。** `PROVIDER_PRESETS`（cc-switch 移植：id、endpoint、protocol、env-var 提示、key field、品牌图、category）、`CURATED_MODELS`（探针失败时按 provider 的静态回退列表）、`getPreset(id)`、`ROUTE_PRESET_ALIAS`（宿主路由 id → 携带该路由品牌事实的预置）。`ccSwitchPresets()` 读取已安装的 cc-switch 二进制（`%LOCALAPPDATA%\Programs\CC Switch\cc-switch.exe` 或 `CC_SWITCH_EXE`），用安全的字面量解析器在内存中解码其 Brotli JS 分块，只抽取白名单预置字段并按名称去重；`ccSwitchIcon(slug)` 解析其内联 SVG 与内嵌图片资源。
 - **Coding-plan 配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回新添加 provider 时应播种的 `usage_script` 行（`templateType: 'token_plan'`、空 `code`），无需配置即可查询。
 - **账户余额。** `detectBalanceProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到六个厂商之一；`getBalance(baseUrl, apiKey, signal)` 用 provider 自己的密钥查询该厂商固定余额端点，直接返回用量行。
 - **脚本化用量。** `queryProviderUsage(provider, script, signal)` 分派：`token_plan` 模板由原生 coding-plan 查询回答，`balance` 由原生余额查询回答，其余模板运行 provider 自己的 JS。`executeUsageScript` 是执行器，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
@@ -93,9 +93,10 @@ kind: "package-reference"
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 快照、引擎桥（`initProvidersBridge`）、合并视图、CRUD、`/models` 探针、models.dev 目录及其缓存 |
+| [`src/index.ts`](src/index.ts) | 快照、引擎桥（`initProvidersBridge`）、合并视图、CRUD、`/models` 探针、自定义 `/v1/models` 目录及其缓存 |
 | [`src/key-ref.ts`](src/key-ref.ts) | credential-ref 约定（`deriveKeyRef`），本包与适配器共用 |
 | [`src/presets.ts`](src/presets.ts) | 精选预置表、精选模型回退列表、`getPreset`、`ROUTE_PRESET_ALIAS` |
+| [`src/cc-switch.ts`](src/cc-switch.ts) | 已安装 cc-switch 二进制提取器：安全 JS 字面量解析、预置映射、图标解析与按 mtime 缓存的缓存 |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | 八个 coding-plan provider：识别、按厂商解析响应、Volcengine SigV4 签名、`getCodingPlanQuota` |
 | [`src/balance.ts`](src/balance.ts) | 六个余额厂商：识别、按厂商解析响应、`getBalance` |
 | [`src/usage-query.ts`](src/usage-query.ts) | 分派器——原生 coding-plan/余额查询 vs provider 自己的脚本——以及用量行形状 |
@@ -118,7 +119,7 @@ kind: "package-reference"
 
 ### 目录访问
 
-`fetchCatalog` 接受 `modelsdev | openai | anthropic`，把任一形状归一为 provider→models 映射；`/v1/models` 风格的适配器只带 id，因此其条目没有价格或窗口字段，由用户补填。`fetchCatalogCached` 以 `adapter:baseUrl` 为 key，带 `CATALOG_TTL_MS`（1 小时）与 single-flight，因为 models.dev 的转储是 MB 级；失败的拉取永不缓存。`catalogDetail` 对 `presets` 适配器直接用精选表（无网络），否则用缓存转储，并在 provider 的 doc/docs、website、icon/logo 字段中取第一个绝对 URL。
+`fetchCatalog` 接受 `openai | anthropic`，把 `/v1/models` 响应归一为 provider→models 映射；这类适配器只带 id，因此其条目没有价格或窗口字段，由用户补填。`fetchCatalogCached` 以 `adapter:baseUrl` 为 key，带 `CATALOG_TTL_MS`（1 小时）与 single-flight；失败的拉取永不缓存。`catalogDetail` 对 `presets` 适配器读 cc-switch 预置（缺失时回退内置表，无网络），对 openai/anthropic 来源用缓存转储，并在 provider 的 doc/docs、website、icon/logo 字段中取第一个绝对 URL。
 
 ### 用量查询与脚本沙箱
 
@@ -139,7 +140,7 @@ Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，�
 - [`api/routes/core/provider.ts`](../../api/server/src/routes/core/provider.ts)—— HTTP 表面：list、catalog、catalog detail、sources、search、presets、CRUD、`/usage`、`/usage/test`、`/default`。
 - [`api/routes/core/model.ts`](../../api/server/src/routes/core/model.ts) —— `GET /api/v1/models`，基于合并视图，按 `providersVersion()` 版本化。
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) —— `Provider` / `Model` / `UsageScript` schema、`TEMPLATE_TYPES`、`CODING_PLAN_PROVIDERS`、`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
-- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 路由解析的 registry 来源（`presets`、`modelsdev`、`openai`、`anthropic`）。
+- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 路由解析的 registry 来源（`presets`、`openai`、`anthropic`）。
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) —— 按会话解析模型并写入 usage 行的消费者。
 - [`usage/usage/README.zh.md`](../../usage/usage/README.zh.md) —— 记录已解析模型成本的账本。
 

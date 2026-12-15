@@ -882,7 +882,7 @@ export const openapiSpec = {
     '/api/v1/providers/catalog': {
       get: {
         tags: ['Providers'],
-        summary: 'Search the models.dev catalog',
+        summary: 'Search provider model catalogs (plugin-registered provider sources)',
         operationId: 'providerCatalog',
         parameters: [
           { name: 'q', in: 'query', schema: { type: 'string' } },
@@ -926,9 +926,30 @@ export const openapiSpec = {
     '/api/v1/providers/presets': {
       get: {
         tags: ['Providers'],
-        summary: 'Built-in provider presets',
+        summary: 'Provider presets (aggregated from plugin-registered provider sources)',
         operationId: 'providerPresets',
         responses: { '200': jsonResponse('Presets.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/providers/presets/icon/{source}/{slug}': {
+      get: {
+        tags: ['Providers'],
+        summary: 'Preset icon bytes from a plugin provider source',
+        operationId: 'providerPresetIcon',
+        parameters: [
+          { name: 'source', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'slug', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': {
+            description: 'Icon bytes.',
+            content: {
+              'image/svg+xml': { schema: { type: 'string', format: 'binary' } },
+              'image/png': { schema: { type: 'string', format: 'binary' } },
+            },
+          },
+          '404': errorResponse,
+        },
       },
     },
 
@@ -1871,7 +1892,7 @@ export const openapiSpec = {
       get: {
         tags: ['Plugins'],
         summary: 'Installed lucky-agent plugins',
-        description: 'Packages declaring a lucky face (`lucky.client`, a host entry, or a `lucky.bundle.patch`) under the `~/.lucky/profiles/default` pnpm root, resolved to their browser entries.',
+        description: 'Packages declaring a lucky face (`lucky.client`, a host entry, or a `dsh.bundle.patch`) in the active dsh profile (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`), resolved to their browser entries.',
         operationId: 'listPlugins',
         responses: { '200': jsonResponse('The installed plugins and the profile root.', { type: 'object' }) },
       },
@@ -1890,7 +1911,7 @@ export const openapiSpec = {
       post: {
         tags: ['Plugins'],
         summary: 'Select or deselect one installed bundle',
-        description: 'Updates the profile’s `lucky.profile.bundles` selection without touching the package, then rebuilds the host tree.',
+        description: 'Updates the active profile’s `dsh.profile.bundles` selection through dsh’s PluginManager without touching the package.',
         operationId: 'selectPluginBundle',
         requestBody: {
           required: true,
@@ -1940,7 +1961,7 @@ export const openapiSpec = {
       get: {
         tags: ['Plugins'],
         summary: 'Pending dependency build approvals',
-        description: 'The `allowBuilds` keys pnpm skipped and the user has not decided yet.',
+        description: 'The build-script names of the last install dsh reported as pending approval.',
         operationId: 'listPendingBuilds',
         responses: { '200': jsonResponse('Pending build script names.', { type: 'object' }) },
       },
@@ -1949,7 +1970,7 @@ export const openapiSpec = {
       post: {
         tags: ['Plugins'],
         summary: 'Allow dependency build scripts',
-        description: 'Writes `allowBuilds: true` for the named packages, then reruns the profile install.',
+        description: 'Retries the pending install with dsh’s `approvedBuilds` set to the named packages.',
         operationId: 'approvePendingBuilds',
         requestBody: {
           required: true,
@@ -1984,7 +2005,7 @@ export const openapiSpec = {
       post: {
         tags: ['Plugins'],
         summary: 'Install a lucky-agent plugin',
-        description: 'Accepts a registry name, absolute directory, git URL, or tarball URL; runs pnpm in the plugin root.',
+        description: 'Accepts a registry name, absolute directory, git URL, or tarball URL; installs and selects the bundle through dsh’s PluginManager.',
         operationId: 'installPlugin',
         requestBody: {
           required: true,
@@ -2021,7 +2042,7 @@ export const openapiSpec = {
       post: {
         tags: ['Plugins'],
         summary: 'Update lucky-agent plugins',
-        description: 'Updates one plugin, or every installed plugin when `id` is omitted.',
+        description: 'Updates one plugin to the newest compatible bundle version through dsh’s PluginManager.',
         operationId: 'updatePlugin',
         requestBody: {
           required: false,
@@ -2049,7 +2070,7 @@ export const openapiSpec = {
         summary: 'Installed client-plugin manifest',
         description:
           'One row per package declaring `lucky.client.platform = "web"` under the repo plugins tree or ' +
-          '`~/.lucky/profiles/default/`, with the same-origin bundle path and any OS windows it declares.',
+          'the active dsh profile (`$DSH_HOME/profiles/web/` or `$DSH_HOME/profiles/desktop/`), with the same-origin bundle path and any OS windows it declares.',
         operationId: 'listClientPlugins',
         responses: {
           '200': jsonResponse('The manifest.', {
