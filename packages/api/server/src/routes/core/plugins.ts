@@ -1,18 +1,16 @@
-/** Lucky plugin lifecycle over dsh's PluginManager on the active profile
- *  (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`). dsh owns the
- *  profile manifest, the pnpm run, build-script approval and bundle reloads;
- *  this route only maps them onto lucky's console contract and returns the
- *  lucky plugin faces from `@lucky/plugin-manager`. */
+/** Plugin lifecycle over dsh's PluginManager on the active profile
+ *  (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`): the list is
+ *  dsh's own `listBundles()` records and every action is a PluginManager call;
+ *  this route only carries them to lucky's console over HTTP. */
 import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import type {
   ChangeResult,
   PluginInstallRequestId,
   PluginManager,
-  PluginSpecInspection,
 } from '@deepseek-ai/dsh-plugin-manager'
 import { getAgentContext, isAgentRuntimeReady, restartAgentRuntime } from '@lucky/agent-runtime'
-import { listPlugins, pluginRootPath, searchPlugins, type InstalledPlugin } from '@lucky/plugin-manager'
+import { pluginRootPath, searchPlugins } from '@lucky/plugin-manager'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -60,41 +58,21 @@ async function applyOutcome(result: ChangeResult): Promise<void> {
   }
 }
 
-function inspectionOf(
-  spec: string,
-  insp: PluginSpecInspection,
-  installed: InstalledPlugin | undefined,
-): Record<string, unknown> {
-  if (insp.status === 'refused') {
-    return { spec, client: false, host: false, bundle: false, installed: false, problem: insp.problem, error: insp.reason }
+app.get('/api/v1/plugins', async (c) => {
+  try {
+    const bundles = await (await manager()).listBundles({})
+    return c.json({ bundles, root: pluginRootPath() })
+  } catch (error) {
+    const { status, message } = failure(error, 'plugin list failed')
+    return c.json({ error: message }, status)
   }
-  const problem = insp.bundle === false ? 'not-a-bundle' : undefined
-  return {
-    spec,
-    ...(insp.name === undefined ? {} : { name: insp.name }),
-    ...(insp.version === undefined ? {} : { version: insp.version }),
-    ...(insp.description === undefined ? {} : { description: insp.description }),
-    client: installed?.file !== undefined,
-    host: installed?.hostEntry !== undefined,
-    bundle: insp.bundle === true || installed?.bundlePatches !== undefined,
-    installed: installed !== undefined,
-    ...(problem === undefined ? {} : { problem }),
-  }
-}
-
-app.get('/api/v1/plugins', (c) => {
-  return c.json({ plugins: listPlugins(), root: pluginRootPath() })
 })
 
-/** One spec's facts before install — the search dialog inspects a hit (or a
- *  typed path/git/tarball) before it offers the install button. */
+/** One spec's facts before install — dsh's own inspect answer. */
 app.get('/api/v1/plugins/inspect', async (c) => {
   const spec = c.req.query('spec') ?? ''
   try {
-    const insp = await (await manager()).inspect(spec)
-    const name = insp.status === 'accepted' ? insp.name : undefined
-    const installed = name === undefined ? undefined : listPlugins().find(row => row.id === name)
-    return c.json({ inspection: inspectionOf(spec, insp, installed) })
+    return c.json({ inspection: await (await manager()).inspect(spec) })
   } catch (error) {
     const { status, message } = failure(error, 'plugin inspect failed')
     return c.json({ error: message }, status)
@@ -175,8 +153,7 @@ app.post('/api/v1/plugins/install', async (c) => {
     }
     pendingInstall = null
     await applyOutcome(result)
-    const plugin = listPlugins().find(row => row.id === result.bundle) ?? null
-    return c.json({ output: outputOf(result), plugin, pendingBuilds: [] })
+    return c.json({ output: outputOf(result), bundle: result.bundle ?? null, pendingBuilds: [] })
   } catch (error) {
     const { status, message } = failure(error, 'plugin install failed')
     return c.json({ error: message }, status)
@@ -225,8 +202,7 @@ app.get('/api/v1/plugins/versions', async (c) => {
   try {
     const listed = await (await manager()).listVersions(id)
     if (listed.status === 'refused') {
-      const installed = listPlugins().find(row => row.id === id)?.version ?? null
-      return c.json({ error: `${listed.problem}: ${listed.reason}`, installed, versions: [], latest: installed })
+      return c.json({ error: `${listed.problem}: ${listed.reason}` }, 400)
     }
     const versions = listed.versions.map(version => version.version).reverse()
     return c.json({ installed: listed.installed, versions, latest: versions.at(-1) ?? null })

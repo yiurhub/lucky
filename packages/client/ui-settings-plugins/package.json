@@ -29,7 +29,9 @@
     "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-settings": "workspace:*",
     "animejs": "^4.5.0",
-    "react": "^18.3.1"
+    "react": "^18.3.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "catalog:",
+    "@deepseek-ai/dsh-client-ui-primitives": "catalog:"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

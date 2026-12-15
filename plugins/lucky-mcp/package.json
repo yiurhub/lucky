@@ -23,7 +23,6 @@
     "@lucky/agent-contract": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
-  "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"

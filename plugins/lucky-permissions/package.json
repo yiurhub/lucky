@@ -23,7 +23,6 @@
     "@deepseek-ai/dsh-settings": "0.3.0-rc.2",
     "@deepseek-ai/dsh-user-approval": "0.3.0-rc.2"
   },
-  "isLuckyPlugin": true,
   "dsh": {
     "client": {
       "platform": "web"

@@ -37,6 +37,7 @@ import type { UsageScript } from '@lucky/settings'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, reloadConfig, writeConfig } from '@lucky/settings/store.js'
 import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
+import { dispatch, EVENTS } from '@lucky/events'
 
 const app = new Hono()
 const CONFIG_FILE = join(getLuckyDir(), 'config.json')
@@ -305,6 +306,7 @@ app.post('/', async (c) => {
     const p = addProvider(name, provider)
     writeUsageConfig(name, usage)
     invalidate(LIST_KEY)
+    dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true, provider: p }, 201)
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 409)
@@ -325,6 +327,7 @@ app.put('/:name', async (c) => {
     // edit of that provider. The usage panel has its own endpoint to change it.
     if (meta?.usage_script) writeUsageConfig(name, meta.usage_script)
     invalidate(LIST_KEY)
+    dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true, provider: p })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 404)
@@ -337,6 +340,7 @@ app.delete('/:name', (c) => {
     deleteProvider(name)
     writeUsageConfig(name, undefined)
     invalidate(LIST_KEY)
+    dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 404)
@@ -398,6 +402,7 @@ app.post('/:name/default', async (c) => {
   // what moves the global default.
   const primary = await setGlobalDefaultModel(`${name}/${parsed.data.modelId}`)
   invalidate(LIST_KEY)
+  dispatch(EVENTS.CONFIG_CHANGED)
   return c.json({ ok: true, primary })
 })
 

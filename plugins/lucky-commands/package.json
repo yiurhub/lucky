@@ -25,7 +25,6 @@
     "@deepseek-ai/schemastery": "catalog:",
     "@lucky/agent-contract": "workspace:*"
   },
-  "isLuckyPlugin": true,
   "dsh": {
     "client": {
       "platform": "web"

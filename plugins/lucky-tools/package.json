@@ -27,7 +27,6 @@
     "@lucky/tools": "workspace:*",
     "lucky": "workspace:*"
   },
-  "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"

@@ -11,10 +11,9 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
-import { initProfile, loadLayeredEnv, loadProfile, loadProfileDirectory, removeLinkProjections, resolveProfileDir } from '@deepseek-ai/dsh-app-boot'
+import { initProfile, loadLayeredEnv, loadProfile, loadProfileDirectory, readProfileManifest, removeLinkProjections, resolveProfileDir, writeProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 // Type-only, load-bearing: merges the `webserver/entry-url` event (and the
 // webServer service) into cordis's Context/Events maps.
@@ -22,7 +21,7 @@ import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { appAsset, appPackageJson } from '@lucky/util-core/app-paths.js'
+import { appPackageJson } from '@lucky/util-core/app-paths.js'
 import { activeProfileName } from '@lucky/home-paths'
 import { migrateLegacyLuckyProfile } from '@lucky/plugin-manager'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
@@ -155,14 +154,21 @@ export function setDshBootHook(boot: () => Promise<void>): void {
   hostGlobal.boot = boot
 }
 
-/** The lucky bundle patch file — composition rows applied as an official
- *  `--patch` overlay, never a profile layer. Lives in a `plugins/` dir above
- *  the app package: the workspace root in dev, the app dir itself in the
- *  packaged backend bundle. */
-function bundlePatch(): string {
-  const path = appAsset(join('plugins', 'lucky-bundle', 'cordis.patch.yml'))
-  if (!path) throw new Error('lucky-bundle cordis.patch.yml not found above the app package')
-  return path
+/** Lucky's own composition bundle: its patch rows (lucky-host, cc-switch,
+ *  tools, providers, …) ride dsh's profile bundle design like any other
+ *  bundle, selected in the active profile's `dsh.profile.bundles`. */
+const LUCKY_BUNDLE = '@lucky/dsh-bundle'
+
+/** Select lucky's composition bundle in a profile manifest, once. */
+function ensureLuckyBundle(dir: string): void {
+  const manifest = readProfileManifest('lucky', dir)
+  const profile = manifest.dsh?.profile ?? {}
+  const bundles = profile.bundles ?? []
+  if (bundles.includes(LUCKY_BUNDLE)) return
+  writeProfileManifest(dir, {
+    ...manifest,
+    dsh: { ...manifest.dsh, profile: { ...profile, bundles: [...bundles, LUCKY_BUNDLE] } },
+  })
 }
 
 /** Read the dsh version from the boot core's own manifest (dsh CLI parity:
@@ -209,6 +215,7 @@ function resolveBootProfile(installAnchor: string): {
   const dir = resolveProfileDir(name)
   initProfile(dir, PROFILE_TEMPLATES.web.bundles)
   migrateLegacyLuckyProfile(dir)
+  ensureLuckyBundle(dir)
   removeLinkProjections(dir)
   const profile = name === 'web'
     ? loadProfile('lucky', 'web', installAnchor)
@@ -240,7 +247,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         environment: loadLayeredEnv('dsh'),
         profile: profileName,
         resolvedProfile: { profile, installAnchor },
-        patchFiles: [bundlePatch()],
+        patchFiles: [],
         // No --port: dsh web's own default (the webStartup ?? 3080 bundle
         // expression) applies — a stable port across restarts, so surfaces
         // pointing at the host (agents iframe) never chase a moving target.

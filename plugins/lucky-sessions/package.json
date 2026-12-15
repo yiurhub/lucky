@@ -26,7 +26,6 @@
     "@lucky/util-core": "workspace:*",
     "zod": "3.25.76"
   },
-  "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"

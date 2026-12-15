@@ -24,7 +24,6 @@
     "@lucky/memory": "workspace:*",
     "@lucky/persona": "workspace:*"
   },
-  "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"

@@ -20,7 +20,6 @@
     "@lucky/providers": "workspace:*",
     "@lucky/registry": "workspace:*"
   },
-  "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"

@@ -1891,8 +1891,8 @@ export const openapiSpec = {
     '/api/v1/plugins': {
       get: {
         tags: ['Plugins'],
-        summary: 'Installed lucky-agent plugins',
-        description: 'Packages declaring a lucky face (`lucky.client`, a host entry, or a `dsh.bundle.patch`) in the active dsh profile (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`), resolved to their browser entries.',
+        summary: 'Plugin bundles from the dsh PluginManager',
+        description: 'dsh `PluginManager.listBundles()` for the active dsh profile (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`): installed, built-in and official bundles with their rows, availability and enablement.',
         operationId: 'listPlugins',
         responses: { '200': jsonResponse('The installed plugins and the profile root.', { type: 'object' }) },
       },

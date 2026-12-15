@@ -25,7 +25,6 @@
     "@lucky/persona": "workspace:*",
     "@lucky/settings": "workspace:*"
   },
-  "isLuckyPlugin": true,
   "license": "MIT",
   "publishConfig": {
     "access": "public"
