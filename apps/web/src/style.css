@@ -337,7 +337,7 @@ html[data-window='ask'] {
   font-size: 11.5px;
   font-weight: 500;
   padding: 4px 10px;
-  border-radius: var(--lucky-radius-md);
+  border-radius: 6px;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
