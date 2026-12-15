@@ -68,6 +68,27 @@ function clientPlugins(): Plugin {
           : ''
         info.push(`  { id: ${JSON.stringify(manifest.name)}${version}${description} }`)
       }
+      // Lucky's builtin server plugin packages (`plugins/lucky-*`): their
+      // manifests carry `isLuckyPlugin`; only metadata is listed here.
+      const serverPlugins = join(repo, 'plugins')
+      for (const entry of readdirSync(serverPlugins, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const manifestPath = join(serverPlugins, entry.name, 'package.json')
+        if (!existsSync(manifestPath)) continue
+        this.addWatchFile(manifestPath)
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+          name?: unknown
+          version?: unknown
+          description?: unknown
+          isLuckyPlugin?: unknown
+        }
+        if (typeof manifest.name !== 'string' || manifest.isLuckyPlugin !== true) continue
+        const version = typeof manifest.version === 'string' ? `, version: ${JSON.stringify(manifest.version)}` : ''
+        const description = typeof manifest.description === 'string'
+          ? `, description: ${JSON.stringify(manifest.description)}`
+          : ''
+        info.push(`  { id: ${JSON.stringify(manifest.name)}${version}${description} }`)
+      }
       return `export const BUILTIN_PLUGINS = [\n${entries.sort().join(',\n')}\n]\n`
         + `export const BUILTIN_PLUGIN_INFO = [\n${info.sort().join(',\n')}\n]\n`
     },
