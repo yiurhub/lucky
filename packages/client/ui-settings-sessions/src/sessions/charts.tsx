@@ -68,7 +68,7 @@ export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null
  *  `--lucky-alias-border-l3` track / `--lucky-alias-label-tertiary` fill pair —
  *  dsh's meter has no colour thresholds, so the arc never changes hue.
  *
- *  The rendered size stays a card layout value (`--c-chart-ring-size`, a
+ *  The rendered size stays a card layout value (`--lucky-chart-ring-size`, a
  *  straight scale of the 14-unit system) rather than dsh's composer-sized
  *  14px. The percentage is drawn as a sibling element, not inside the SVG,
  *  so the ring itself stays free of text at any scale.

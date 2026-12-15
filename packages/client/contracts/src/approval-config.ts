@@ -4,7 +4,7 @@
 // validation + opener tracking) and the approval window renderer both
 // import these schemas so the wire shape can't drift between the two.
 //
-// The window reuses the renderer's shared `--c-*` palette — no
+// The window reuses the renderer's shared `--lucky-*` palette — no
 // approval-local colours live here. Only the IPC payload contracts and the
 // window geometry (kept here so WINDOW_PRESETS.approval and the renderer
 // agree on size) are owned by this module.

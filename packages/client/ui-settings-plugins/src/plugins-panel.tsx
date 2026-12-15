@@ -1,22 +1,28 @@
 // 插件 — 只列 lucky 自己的插件：已安装的 lucky-agent 插件与 lucky 内置插件。
-// 页面、卡片、标签、开关与弹窗直接使用 dsh 的 PluginManagerPage CSS 模块和
-// dsh 的 UI primitives，列表数据来自 lucky 的插件路由（profile 的 lucky 面
-// + 内置插件），不展示 dsh 官方 bundle 或 lucky 的 dsh 插件行。
+// 页面、卡片、标签、开关和添加插件弹窗都直接使用 dsh 的
+// PluginManagerPage CSS 模块与 dsh UI primitives（与 dsh 的安装向导同一套
+// 结构与类名），不另造弹窗样式；列表数据来自 lucky 的插件路由。
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, stagger } from 'animejs'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import {
   Button,
+  IconCheckCircleFillRegular,
+  IconChevronDownOutlineRegular,
+  IconChevronLeftOutlineMedium,
+  IconCloseOutlineMedium,
   IconPlusOutlineRegular,
   IconRefreshOutlineRegular,
   IconTrashOutlineRegular,
   IconWarningOutlineRegular,
-  Input,
   Modal,
   PluginArtworkDefault,
+  StateDot,
   Switch,
   Tag,
+  TerminalBlock,
+  type TerminalBlockLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
 import dshCss from '@deepseek-ai/dsh-client-ui-plugin-manager/src/client/PluginManagerPage.module.css'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
@@ -77,6 +83,25 @@ interface Versions {
   installed: string | null
   versions: string[]
   latest: string | null
+}
+
+type InstallPhase = 'spec' | 'running' | 'done' | 'failed'
+
+const TERMINAL_LABELS: TerminalBlockLabels = {
+  commandLine: line => `第 ${line} 行命令`,
+  signal: signal => `信号 ${signal}`,
+  exitCode: code => `退出码 ${code}`,
+  noExitCode: '无退出码',
+  running: '安装中',
+  failed: '失败',
+  done: '完成',
+  copy: '复制',
+  copied: '已复制',
+  noOutput: '没有输出',
+  collapseAria: '收起输出',
+  collapse: '收起',
+  expandAria: hidden => `展开隐藏的 ${hidden} 行`,
+  expand: hidden => `展开 ${hidden} 行`,
 }
 
 function errorText(e: unknown): string {
@@ -192,6 +217,27 @@ function BuiltinCard({
   )
 }
 
+function SubjectBlock({
+  spec,
+  name,
+  version,
+  description,
+}: {
+  spec: string
+  name?: string
+  version?: string
+  description?: string
+}): React.JSX.Element {
+  return (
+    <div className={dshCss.subject} data-install-subject={spec}>
+      <p className={dshCss.subjectName}>{name ?? spec}</p>
+      {description === undefined || description === '' ? null : <p className={dshCss.subjectDesc}>{description}</p>}
+      {version === undefined ? null : <p className={dshCss.subjectMeta}>版本 {version}</p>}
+      <p className={dshCss.subjectSpec}>{spec}</p>
+    </div>
+  )
+}
+
 export function PluginsPanel(): React.JSX.Element {
   const clientBuiltins = getBuiltinPluginInfo()
   const pageRef = useRef<HTMLDivElement | null>(null)
@@ -203,7 +249,9 @@ export function PluginsPanel(): React.JSX.Element {
   const [hits, setHits] = useState<SearchRow[] | null>(null)
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [inspectedSpec, setInspectedSpec] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [phase, setPhase] = useState<InstallPhase>('spec')
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [pendingUninstall, setPendingUninstall] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [installState, setInstallState] = useState('')
@@ -276,39 +324,131 @@ export function PluginsPanel(): React.JSX.Element {
     }
   }
 
-  const inspect = (value: string): Promise<void> => run(async () => {
-    const body = await restGet<{ inspection?: Inspection; error?: string }>(
-      `/api/v1/plugins/inspect?spec=${encodeURIComponent(value)}`,
-    )
-    if (body === null) throw new Error('检查失败')
-    if (body.error !== undefined) throw new Error(body.error)
-    setInspectedSpec(value)
-    setInspection(body.inspection ?? null)
-  })
+  const openModal = (): void => {
+    setInspection(null)
+    setInspectedSpec('')
+    setHits(null)
+    setQuery('')
+    setError('')
+    setOutput('')
+    setBuilds([])
+    setDetailsOpen(false)
+    setPhase('spec')
+    setModalOpen(true)
+  }
 
-  const install = (value: string): Promise<void> => run(async () => {
+  const closeModal = (): void => {
+    setModalOpen(false)
+    setPhase('spec')
+    setInspection(null)
+    setInspectedSpec('')
+    setHits(null)
+    setQuery('')
+    setError('')
+    setOutput('')
+    setDetailsOpen(false)
+  }
+
+  const inspect = async (value: string): Promise<void> => {
+    setBusy(true)
+    setError('')
+    try {
+      const body = await restGet<{ inspection?: Inspection; error?: string }>(
+        `/api/v1/plugins/inspect?spec=${encodeURIComponent(value)}`,
+      )
+      if (body === null) throw new Error('检查失败')
+      if (body.error !== undefined) throw new Error(body.error)
+      setInspectedSpec(value)
+      setInspection(body.inspection ?? null)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const discover = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    try {
+      const body = await restGet<{ plugins?: SearchRow[]; error?: string }>(
+        `/api/v1/plugins/search?q=${encodeURIComponent(query)}`,
+      )
+      if (body === null) throw new Error('搜索失败')
+      if (body.error !== undefined) throw new Error(body.error)
+      setHits(Array.isArray(body.plugins) ? body.plugins : [])
+      setInspection(null)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitSpec = async (): Promise<void> => {
+    const value = query.trim()
+    if (value === '' || busy) return
+    if (isDirectSpec(value)) await inspect(value)
+    else await discover()
+  }
+
+  const install = async (value: string): Promise<void> => {
     const requestId = randomUUID()
     requestRef.current = requestId
+    setBusy(true)
+    setError('')
+    setOutput('')
+    setBuilds([])
+    setDetailsOpen(false)
     setInstallState('installing')
-    const res = await restWrite<InstallResult>('POST', '/api/v1/plugins/install', { spec: value, requestId })
-    if (!res.ok) throw new Error(res.error)
-    setOutput(prev => (prev === '' ? (res.data.output ?? '') : prev))
-    setBuilds(res.data.pendingBuilds ?? [])
-    setInspection(null)
-    setQuery('')
-    setHits(null)
-  })
+    setPhase('running')
+    try {
+      const res = await restWrite<InstallResult>('POST', '/api/v1/plugins/install', { spec: value, requestId })
+      if (!res.ok) {
+        setError(res.error ?? '安装失败')
+        setPhase('failed')
+        return
+      }
+      setOutput(prev => (prev === '' ? (res.data.output ?? '') : prev))
+      const pending = res.data.pendingBuilds ?? []
+      setBuilds(pending)
+      setPhase(pending.length > 0 ? 'failed' : 'done')
+      await refresh()
+    } catch (e) {
+      setError(errorText(e))
+      setPhase('failed')
+    } finally {
+      setBusy(false)
+      setInstallState('')
+    }
+  }
+
+  const allowBuilds = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    try {
+      const res = await restWrite<BuildsResult>('POST', '/api/v1/plugins/allow-builds', { names: builds })
+      if (!res.ok) {
+        setError(res.error ?? '安装失败')
+        setPhase('failed')
+        return
+      }
+      setOutput(prev => (res.data.output === undefined || res.data.output === '' ? prev : res.data.output))
+      const pending = res.data.pendingBuilds ?? []
+      setBuilds(pending)
+      setPhase(pending.length > 0 ? 'failed' : 'done')
+      await refresh()
+    } catch (e) {
+      setError(errorText(e))
+      setPhase('failed')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const select = (id: string, enabled: boolean): Promise<void> => run(async () => {
     const res = await restWrite<{ enabled?: boolean; error?: string }>('POST', '/api/v1/plugins/select', { id, enabled })
     if (!res.ok) throw new Error(res.error)
-  })
-
-  const allowBuilds = (): Promise<void> => run(async () => {
-    const res = await restWrite<BuildsResult>('POST', '/api/v1/plugins/allow-builds', { names: builds })
-    if (!res.ok) throw new Error(res.error)
-    setOutput(res.data.output ?? '')
-    setBuilds(res.data.pendingBuilds ?? [])
   })
 
   const remove = (id: string): Promise<void> => run(async () => {
@@ -333,21 +473,30 @@ export function PluginsPanel(): React.JSX.Element {
     ].join('\n\n'))
   })
 
-  const discover = (): Promise<void> => run(async () => {
-    const body = await restGet<{ plugins?: SearchRow[] }>(
-      `/api/v1/plugins/search?q=${encodeURIComponent(query)}`,
-    )
-    if (body === null) throw new Error('搜索失败')
-    setHits(Array.isArray(body.plugins) ? body.plugins : [])
-    setInspection(null)
-  })
-
   const builtinIds = new Set(builtins.map(row => row.id))
   const builtinRows: BuiltinPlugin[] = [
     ...builtins,
     ...clientBuiltins.filter(row => !builtinIds.has(row.id)),
   ]
   const directSpec = isDirectSpec(query.trim())
+  const accepted = inspection?.status === 'accepted'
+  const installProblem = inspection?.status === 'refused'
+    ? `问题：${inspection.problem ?? ''}${inspection.reason === undefined ? '' : ` · ${inspection.reason}`}`
+    : inspection?.bundle === false
+      ? '该包未声明 dsh.bundle.patch，不能作为插件安装。'
+      : null
+  const wizardHeading = phase === 'running' ? '正在安装' : phase === 'done' ? '安装完成' : '安装失败'
+
+  const subject = inspectedSpec === ''
+    ? null
+    : (
+      <SubjectBlock
+        spec={inspectedSpec}
+        name={inspection?.name}
+        version={inspection?.version}
+        description={inspection?.description}
+      />
+    )
 
   return (
     <div ref={pageRef} className={`${dshCss.page} ${css.pageFit}`} data-plugin-panel>
@@ -373,7 +522,7 @@ export function PluginsPanel(): React.JSX.Element {
             size="sm"
             disabled={busy}
             icon={<IconPlusOutlineRegular size={13} />}
-            onClick={() => { setSearchOpen(true) }}
+            onClick={openModal}
           >
             添加插件
           </Button>
@@ -381,19 +530,19 @@ export function PluginsPanel(): React.JSX.Element {
       </header>
 
       {builds.length === 0 ? null : (
-        <div className={css.approval} role="group" aria-label="安装脚本需要许可">
-          <span className={css.approvalTitle}>安装脚本需要许可</span>
-          <p className={css.approvalText}>这些包包含安装脚本，pnpm 尚未执行。</p>
-          <div className={css.approvalChips}>
-            {builds.map(name => <Tag key={name} tone="outline">{name}</Tag>)}
-          </div>
-          <p className={css.approvalText}>
+        <section className={dshCss.approval} role="group" aria-label="安装脚本需要许可">
+          <h3 className={dshCss.approvalTitle}>安装脚本需要许可</h3>
+          <p className={dshCss.approvalText}>这些包包含安装脚本，pnpm 尚未执行。</p>
+          <ul className={dshCss.approvalList}>
+            {builds.map(name => <li key={name}><code>{name}</code></li>)}
+          </ul>
+          <p className={dshCss.approvalCaution}>
             允许后，脚本会以你的权限在这里运行，许可会保存在当前 profile。只允许你信任的包。
           </p>
-          <Button variant="primary" size="sm" disabled={busy} onClick={() => void allowBuilds()}>
+          <Button variant="primary" className={dshCss.wide} disabled={busy} onClick={() => void allowBuilds()}>
             允许这些脚本并重试
           </Button>
-        </div>
+        </section>
       )}
 
       <div className={dshCss.installedPanel}>
@@ -433,126 +582,239 @@ export function PluginsPanel(): React.JSX.Element {
       </div>
 
       {error === '' ? null : (
-        <p className={css.failure} role="alert">
+        <p className={dshCss.status} role="alert">
           <IconWarningOutlineRegular size={14} />
           <span>{error}</span>
         </p>
       )}
-      {output === '' ? null : <pre className={css.log}>{output}</pre>}
+      {output === '' ? null : <pre className={dshCss.installLocation}>{output}</pre>}
+
+      {phase === 'spec' && accepted ? (
+        <Modal
+          open={modalOpen}
+          title="安装插件"
+          closeLabel="关闭"
+          className={dshCss.installDialog}
+          onClose={closeModal}
+          footer={(
+            <>
+              <Button variant="outline" onClick={() => { setInspection(null) }}>返回</Button>
+              <Button
+                variant="primary"
+                disabled={busy || inspection.bundle === false}
+                onClick={() => { void install(inspectedSpec) }}
+              >
+                安装
+              </Button>
+            </>
+          )}
+        >
+          <div className={dshCss.installBody} data-install-phase="idle">
+            {subject}
+            {installProblem === null ? null : <p className={dshCss.inputError} role="alert">{installProblem}</p>}
+          </div>
+        </Modal>
+      ) : null}
 
       <Modal
-        open={searchOpen}
+        open={modalOpen && phase === 'spec' && !accepted}
         title="添加插件"
         closeLabel="关闭"
-        onClose={() => { setSearchOpen(false); setInspection(null) }}
-      >
-        <div className={css.modalBody}>
-          <div className={css.searchBar}>
-            <Input
-              className={css.searchInput}
-              value={query}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setQuery(e.currentTarget.value) }}
-              placeholder="搜索 npm 上的 lucky-agent 包，或输入本地目录 / git URL / tarball"
-              aria-label="搜索插件"
-            />
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void discover() }}>搜索</Button>
+        description="从 npm 搜索 lucky-agent 插件，或输入本地目录 / git URL / tarball。"
+        className={dshCss.installDialog}
+        contentClassName={dshCss.installContent}
+        onClose={closeModal}
+        footer={(
+          <div className={dshCss.installFooter}>
+            <p className={dshCss.installSafety} role="note">
+              <IconWarningOutlineRegular size={14} aria-hidden="true" />
+              <span className={dshCss.installSafetyText}>
+                <span>只安装你信任的插件；安装会以你的权限运行。</span>
+                <span>host 面需声明 dsh.bundle.patch。</span>
+              </span>
+            </p>
+            <Button
+              variant="primary"
+              className={dshCss.wide}
+              disabled={busy || query.trim() === ''}
+              aria-busy={busy}
+              onClick={() => { void submitSpec() }}
+            >
+              {directSpec ? '检查' : '搜索'}
+            </Button>
           </div>
-          <p className={css.note} role="note">
-            <IconWarningOutlineRegular size={14} />
-            <span>只安装你信任的插件；安装会以你的权限运行。host 面需声明 dsh.bundle.patch。</span>
-          </p>
+        )}
+      >
+        <div className={dshCss.installBody}>
+          <div className={dshCss.installField}>
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              placeholder="搜索 npm 上的 lucky-agent 包，或输入本地目录 / git URL / tarball"
+              disabled={busy}
+              aria-label="插件来源"
+              onChange={(event) => { setQuery(event.currentTarget.value) }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && query.trim() !== '' && !busy) void submitSpec()
+              }}
+            />
+          </div>
+          {error === '' ? null : <p className={dshCss.inputError} role="alert">{error}</p>}
+          {installProblem === null ? null : <p className={dshCss.inputError} role="alert">{installProblem}</p>}
 
-          {directSpec ? (
-            <ul className={dshCss.cards}>
-              <li className={`${dshCss.card} ${dshCss.cardLink}`}>
-                <div className={dshCss.cardHead}>
-                  <span className={dshCss.cardIcon} aria-hidden="true"><PluginArtworkDefault size={30} /></span>
-                  <div className={dshCss.cardMain}>
-                    <div className={dshCss.titleRow}><span className={dshCss.cardTitle}>安装来源</span></div>
-                    <span className={dshCss.cardDesc}>{query.trim()}</span>
+          {directSpec && query.trim() !== '' ? (
+            <div className={dshCss.guide} data-install-guide>
+              <ol className={dshCss.guideList}>
+                <li className={dshCss.guideItem}>
+                  <div className={dshCss.guideMain}>
+                    <span className={dshCss.guideTitle}>安装来源</span>
+                    <span className={dshCss.guideExample}>{query.trim()}</span>
                   </div>
-                  <div className={dshCss.cardEnd}>
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => { void inspect(query.trim()) }}>
-                      检查
-                    </Button>
-                  </div>
-                </div>
-              </li>
-            </ul>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => { void inspect(query.trim()) }}>
+                    检查
+                  </Button>
+                </li>
+              </ol>
+            </div>
           ) : null}
 
           {hits === null ? null : hits.length === 0 ? (
-            <p className={dshCss.empty}>没有找到带 lucky-agent 的包。</p>
+            <p className={dshCss.installLocation}>没有找到带 lucky-agent 的包。</p>
           ) : (
-            <ul className={dshCss.cards}>
-              {hits.map(hit => (
-                <li key={hit.id} className={`${dshCss.card} ${dshCss.cardLink}`}>
-                  <div className={dshCss.cardHead}>
-                    <span className={dshCss.cardIcon} aria-hidden="true"><PluginArtworkDefault size={30} /></span>
-                    <div className={dshCss.cardMain}>
-                      <div className={dshCss.titleRow}>
-                        <span className={dshCss.cardTitle}>{hit.id}</span>
-                        <Tag tone="quiet" className={dshCss.statusTag}>v{hit.version}</Tag>
-                      </div>
-                      {hit.description === undefined ? null : <span className={dshCss.cardDesc}>{hit.description}</span>}
-                    </div>
-                    <div className={dshCss.cardEnd}>
-                      <Button size="sm" variant="primary" disabled={busy} onClick={() => { void inspect(hit.id) }}>
-                        检查
-                      </Button>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {inspection === null ? null : (
-            <ul className={dshCss.cards}>
-              <li className={`${dshCss.card} ${dshCss.cardLink}`}>
-                <div className={dshCss.cardHead}>
-                  <span className={dshCss.cardIcon} aria-hidden="true"><PluginArtworkDefault size={30} /></span>
-                  <div className={dshCss.cardMain}>
-                    <div className={dshCss.titleRow}>
-                      <span className={dshCss.cardTitle}>{inspection.name ?? inspectedSpec}</span>
-                      {inspection.version === undefined ? null : (
-                        <Tag tone="quiet" className={dshCss.statusTag}>v{inspection.version}</Tag>
+            <div className={dshCss.guide} data-install-guide>
+              <ol className={dshCss.guideList}>
+                {hits.map(hit => (
+                  <li key={hit.id} className={dshCss.guideItem}>
+                    <div className={dshCss.guideMain}>
+                      <span className={dshCss.guideTitle}>
+                        {hit.id}
+                        <span className={dshCss.guideExampleLabel}> · v{hit.version}</span>
+                      </span>
+                      {hit.description === undefined ? null : (
+                        <span className={dshCss.guideExample}>{hit.description}</span>
                       )}
-                      {inspection.status === 'accepted' && inspection.bundle !== false
-                        ? <Tag tone="info" className={dshCss.statusTag}>bundle</Tag>
-                        : null}
                     </div>
-                    {inspection.description === undefined ? null : (
-                      <span className={dshCss.cardDesc}>{inspection.description}</span>
-                    )}
-                    <span className={dshCss.cardDesc}>
-                      {inspection.status === 'refused'
-                        ? `问题：${inspection.problem ?? ''}${inspection.reason === undefined ? '' : ` · ${inspection.reason}`}`
-                        : inspection.bundle === false ? '该包未声明 dsh.bundle.patch，不能作为插件安装。' : inspectedSpec}
-                    </span>
-                  </div>
-                  <div className={dshCss.cardEnd}>
-                    <Button size="sm" disabled={busy} onClick={() => { setInspection(null) }}>取消</Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={busy || inspection.status === 'refused' || inspection.bundle === false}
-                      onClick={() => { void install(inspectedSpec).finally(() => { setSearchOpen(false) }) }}
-                    >
-                      安装
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => { void inspect(hit.id) }}>
+                      检查
                     </Button>
-                  </div>
-                </div>
-              </li>
-            </ul>
+                  </li>
+                ))}
+              </ol>
+            </div>
           )}
+        </div>
+      </Modal>
 
-          {installState === '' && output === '' ? null : (
-            <>
-              <p className={css.note} role="status">{installState || '完成'}</p>
-              {output === '' ? null : <pre className={css.log}>{output}</pre>}
-            </>
-          )}
+      <Modal
+        open={modalOpen && phase !== 'spec'}
+        title={wizardHeading}
+        headless
+        className={dshCss.installDialog}
+        onClose={closeModal}
+      >
+        <div className={dshCss.wizard} data-install-phase={phase}>
+          <div className={dshCss.wizardHead}>
+            {phase === 'done' ? <span /> : (
+              <button
+                type="button"
+                className={dshCss.wizardBack}
+                disabled={phase === 'running'}
+                onClick={() => { setPhase('spec'); setInspection(null); setOutput(''); setBuilds([]); setError('') }}
+              >
+                <IconChevronLeftOutlineMedium aria-hidden="true" />
+                <span>编辑</span>
+              </button>
+            )}
+            <button type="button" className={dshCss.wizardClose} aria-label="关闭" onClick={closeModal}>
+              <IconCloseOutlineMedium size={14} />
+            </button>
+          </div>
+          <div className={dshCss.wizardScroll}>
+            <div className={dshCss.wizardHero}>
+              <span
+                className={dshCss.wizardIcon}
+                data-state={phase === 'running' ? 'ongoing' : phase === 'done' ? 'done' : 'error'}
+                aria-hidden="true"
+              >
+                {phase === 'running'
+                  ? <StateDot state="ongoing" size={28} />
+                  : phase === 'done'
+                    ? <IconCheckCircleFillRegular size={28} />
+                    : <IconWarningOutlineRegular size={28} />}
+              </span>
+              <h2 className={dshCss.wizardTitle} role={phase === 'failed' ? 'alert' : 'status'}>{wizardHeading}</h2>
+              {phase === 'failed' && error !== '' ? <p className={dshCss.wizardSub}>{error}</p> : null}
+              {phase === 'running' ? (
+                <p className={dshCss.wizardSub}>{installState === 'installing' ? '正在执行 pnpm…' : '正在应用变更…'}</p>
+              ) : null}
+              {phase === 'done' ? <p className={dshCss.wizardSub}>插件已安装并启用。</p> : null}
+            </div>
+
+            {subject}
+
+            {phase === 'failed' && builds.length > 0 ? (
+              <section className={dshCss.approval} role="group" aria-label="安装脚本需要许可" data-install-approval>
+                <h3 className={dshCss.approvalTitle}>安装脚本需要许可</h3>
+                <p className={dshCss.approvalText}>这些包包含安装脚本，pnpm 尚未执行。</p>
+                <ul className={dshCss.approvalList}>
+                  {builds.map(name => <li key={name}><code>{name}</code></li>)}
+                </ul>
+                <p className={dshCss.approvalCaution}>
+                  允许后，脚本会以你的权限在这里运行，许可会保存在当前 profile。只允许你信任的包。
+                </p>
+                <Button variant="primary" className={dshCss.wide} disabled={busy} onClick={() => void allowBuilds()}>
+                  允许这些脚本并重试
+                </Button>
+              </section>
+            ) : null}
+
+            <div className={dshCss.wizardFoot}>
+              <button
+                type="button"
+                className={dshCss.detailsToggle}
+                aria-expanded={detailsOpen}
+                onClick={() => { setDetailsOpen(open => !open) }}
+              >
+                <span>{detailsOpen ? '隐藏详情' : '查看详情'}</span>
+                <IconChevronDownOutlineRegular className={dshCss.detailsChevron} aria-hidden="true" />
+              </button>
+              {phase === 'failed' && builds.length === 0 && inspectedSpec !== '' ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className={dshCss.footAction}
+                  disabled={busy}
+                  onClick={() => { void install(inspectedSpec) }}
+                >
+                  重试
+                </Button>
+              ) : null}
+            </div>
+
+            {detailsOpen ? (
+              <div className={dshCss.detailsBody}>
+                <div className={dshCss.run}>
+                  <TerminalBlock
+                    command={`pnpm add ${inspectedSpec}`}
+                    output={output}
+                    running={phase === 'running'}
+                    exitCode={phase === 'running' ? undefined : phase === 'done' ? 0 : 1}
+                    maxLines={12}
+                    labels={TERMINAL_LABELS}
+                    className={dshCss.terminal}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+          {phase === 'done'
+            ? (
+              <Button variant="primary" className={dshCss.wide} onClick={closeModal}>
+                关闭
+              </Button>
+            )
+            : null}
         </div>
       </Modal>
 
@@ -560,13 +822,14 @@ export function PluginsPanel(): React.JSX.Element {
         open={pendingUninstall !== null}
         title={pendingUninstall === null ? '' : `卸载 ${pendingUninstall}？`}
         closeLabel="关闭"
+        description="卸载后它提供的能力会立即消失。"
         onClose={() => { setPendingUninstall(null) }}
         footer={(
-          <div className={css.modalFooter}>
-            <Button variant="outline" size="sm" onClick={() => { setPendingUninstall(null) }}>取消</Button>
+          <>
+            <Button variant="outline" onClick={() => { setPendingUninstall(null) }}>取消</Button>
             <Button
               variant="primary"
-              size="sm"
+              className={dshCss.dangerButton}
               onClick={() => {
                 const id = pendingUninstall
                 setPendingUninstall(null)
@@ -575,11 +838,9 @@ export function PluginsPanel(): React.JSX.Element {
             >
               卸载
             </Button>
-          </div>
+          </>
         )}
-      >
-        <p className={css.confirmText}>卸载后它提供的能力会立即消失。</p>
-      </Modal>
+      />
     </div>
   )
 }

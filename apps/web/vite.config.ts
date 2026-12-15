@@ -36,6 +36,7 @@ function clientPlugins(): Plugin {
   const virtualId = 'virtual:lucky-client-plugins'
   const resolved = `\0${virtualId}`
   const repo = resolve(import.meta.dirname, '../..')
+  let builtinRows: Array<{ id: string; version?: string; description?: string }> = []
   return {
     name: 'lucky:client-plugins',
     resolveId(id) {
@@ -46,6 +47,7 @@ function clientPlugins(): Plugin {
       const root = join(repo, 'packages/client')
       const entries: string[] = []
       const info: string[] = []
+      builtinRows = []
       for (const entry of readdirSync(root, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue
         const manifestPath = join(root, entry.name, 'package.json')
@@ -67,7 +69,17 @@ function clientPlugins(): Plugin {
           ? `, description: ${JSON.stringify(manifest.description)}`
           : ''
         info.push(`  { id: ${JSON.stringify(manifest.name)}${version}${description} }`)
+        builtinRows.push({
+          id: manifest.name,
+          ...(typeof manifest.version === 'string' ? { version: manifest.version } : {}),
+          ...(typeof manifest.description === 'string' ? { description: manifest.description } : {}),
+        })
       }
+      this.emitFile({
+        type: 'asset',
+        fileName: 'builtin-plugins.json',
+        source: JSON.stringify([...builtinRows].sort((a, b) => a.id.localeCompare(b.id))),
+      })
       return `export const BUILTIN_PLUGINS = [\n${entries.sort().join(',\n')}\n]\n`
         + `export const BUILTIN_PLUGIN_INFO = [\n${info.sort().join(',\n')}\n]\n`
     },

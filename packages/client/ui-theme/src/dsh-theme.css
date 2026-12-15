@@ -1,85 +1,27 @@
 /* ================================================================
    dsh Design System — Lucky Windows Integration
    ================================================================
-   Loads the official @deepseek-ai/dsh-client-ui-theme token sheets
-   and projects the dsh semantic palette onto Lucky's legacy --c-*
-   custom properties so every existing component rides the dsh theme
-   without per-file edits.
+   Loads the official @deepseek-ai/dsh-client-ui-theme token sheets and
+   projects them onto Lucky's `--lucky-alias-*` vocabulary. dsh tokens
+   live on `body` (light) and `body[data-ds-dark-theme]` (dark), so every
+   Lucky window reads the same semantic aliases the dsh web UI reads.
 
-   Why this approach:
-   - dsh tokens live on `body` (light) and `body[data-ds-dark-theme]`
-     (dark overrides) — same cascade as the dsh web UI.
-   - Community theme plugins override alias tokens inline on `body`;
-     because our --c-* vars = var(--lucky-alias-*) indirections, those
-     overrides flow through automatically.
-   - Layout structure (sizes, positioning, pet-specific geometry)
-     stays untouched — only colour / shadow / typography tokens are
-     retuned to the dsh system.
-   ================================================================ */
-
-/* The dsh token sheets themselves are prepended to this file by the
+   The dsh token sheets themselves are prepended to this file by the
    `lucky:dsh-token-sheets` build plugin (vite.config.ts) — dsh ships them as
    strings inlined into the theme package's client bundle rather than as
    stylesheets. Everything below is Lucky's own map onto them. */
 
-/* ── Compatibility layer: Lucky → dsh token map ────────────────
-   The console/ask/approval sheets consume `--lucky-*` tokens
-   directly; this map only re-binds the legacy `--c-*` / `--ink-*`
-   / `--mac-*` names still referenced by style.css rules shared
-   with the pet window (which keeps the style.css originals).
-   Light mode defaults (on `body`); dark overrides follow below. */
-
+/* Console/ask/approval windows still consume the legacy --ink-* / --mac-* /
+   --font-* / --t-* indirections; bind them to the dsh-backed lucky tokens. */
 html[data-window='console'] body,
 html[data-window='ask'] body,
 html[data-window='approval'] body {
-  /* — Surface / background — */
-  --c-bg: var(--lucky-alias-bg-base);
-  --c-surface: var(--lucky-alias-bg-layer-1);
-  --c-surface-text: var(--lucky-alias-label-primary);
-  --c-surface-text-muted: var(--lucky-alias-label-secondary);
-  --c-surface-hover: var(--lucky-alias-interactive-bg-hover);
-
-  /* — Edges / borders — */
-  --c-edge: var(--lucky-alias-border-l2);
-  --c-edge-soft: var(--lucky-alias-border-l1);
-
-  /* — Text — */
-  --c-text: var(--lucky-alias-label-primary);
-  --c-text-muted: var(--lucky-alias-label-secondary);
-  --c-text-dim: var(--lucky-alias-label-tertiary);
-
-  /* — Accent / brand — */
-  --c-accent: var(--lucky-alias-state-business-primary);
-  --c-accent-soft: var(--lucky-alias-state-business-tertiary);
-  --c-accent-glow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
-
-  /* — Status / semantic — */
-  --c-danger: var(--lucky-alias-state-error-primary);
-  --c-ok: var(--lucky-alias-state-success-primary);
-
-  /* — Role accents (muted palette from dsh static) — */
-  --c-role-user:      var(--lucky-static-blue-500);
-  --c-role-assistant: var(--lucky-static-deepseek-500);
-  --c-role-tool:      var(--lucky-static-green-500);
-  --c-role-system:    var(--lucky-static-neutral-500);
-
-  /* Bubble fill/text/shadow keep the legacy system.css values — the dsh
-     specific-bubble tint changed the pet bubble's background color. */
-
-  /* — Icon — */
-  --c-icon: var(--lucky-alias-label-primary);
-
-  /* — Shadow — */
-  --c-surface-shadow: var(--lucky-shadow-lv2);
-  --c-surface-inset: none;
-
   /* — Ink palette (cargo manifest / inspector) — */
   --ink-deep:    var(--lucky-alias-label-primary);
   --ink-paper:   var(--lucky-alias-bg-layer-1);
   --ink-paper-3: var(--lucky-alias-bg-layer-3);
   --ink-rule:    var(--lucky-alias-border-l2);
   --ink-mute:    var(--lucky-alias-label-tertiary);
-
 
   /* — Typography — */
   --font-base: var(--lucky-font-family);
@@ -102,38 +44,17 @@ html[data-window='approval'] body {
   --mac-hairline: var(--lucky-alias-border-l1);
   --mac-card: var(--lucky-alias-bg-layer-1);
 
-  /* — Console theme tokens — */
-
   /* — Motion — use dsh upstream base variables — */
   --t-instant: var(--lucky-transition-duration-fast);
   --t-fast: var(--lucky-transition-duration);
   --t-base: var(--lucky-transition-duration);
   --ease-out: var(--lucky-ease-in-out);
-
 }
-
-/* ── Dark mode overrides ───────────────────────────────────────
-   dsh uses `body[data-ds-dark-theme]` as the dark selector.
-   All alias tokens defined above automatically pick up dark
-   values because the cascade from design-platform.css sets
-   them on this selector.  Only tokens that reference
-   --lucky-static-* values directly need explicit dark retunes. */
-
-html[data-window='console'] body[data-ds-dark-theme],
-html[data-window='ask'] body[data-ds-dark-theme],
-html[data-window='approval'] body[data-ds-dark-theme] {
-  /* Static-value role accents — lighten for dark mode */
-  --c-role-user:      var(--lucky-static-blue-400);
-  --c-role-assistant: var(--lucky-static-deepseek-400);
-  --c-role-tool:      var(--lucky-static-green-400);
-  --c-role-system:    var(--lucky-static-neutral-400);
-}
-
 
 /* ── Body base style reset ─────────────────────────────────────
-   dsh tokens are defined on `body`.  Ensure body takes the full
-   viewport and uses the dsh base font.  Pet window keeps its
-   transparent background via html[data-window=''] rules.         */
+   dsh tokens are defined on `body`. Ensure body takes the full
+   viewport and uses the dsh base font. The pet window keeps its
+   transparent background via the rule below. */
 
 html, body {
   height: 100%;

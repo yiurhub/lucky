@@ -3,13 +3,13 @@
    ----------------------------------------------------------------------------
    DESIGN SYSTEM: all visual tokens (colours, typography, shadows, motion)
    come from the dsh design system via `./dsh-theme.css`, which imports
-   @deepseek-ai/dsh-client-ui-theme and maps --c-* / --ink-* / --letterpress-*
+   @deepseek-ai/dsh-client-ui-theme and maps --lucky-* / --ink-* / --letterpress-*
    legacy tokens to --lucky-alias-* semantic aliases on `body`.
 
    This file contains component rules and layout/sizing tokens.
    Visual token definitions live in dsh-theme.css — never add colour /
    shadow / font-family literals here; always reference --lucky-alias-*
-   tokens or the --c-* indirection variables (which resolve to dsh).
+   tokens or the --lucky-* indirection variables (which resolve to dsh).
 
    Community theme plugins: theme overrides from dsh community plugins
    propagate to all Lucky windows via the token bridge in agents-dsh.ts
@@ -186,7 +186,7 @@ html[data-window='ask'] {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: var(--c-text-muted);
+  color: var(--lucky-alias-label-secondary);
   font-size: 12px;
   text-align: center;
   padding: 16px;
@@ -232,15 +232,15 @@ html[data-window='ask'] {
 ============================================================================ */
 .menu {
   position: absolute;
-  background: var(--c-surface);
-  color: var(--c-surface-text);
+  background: var(--lucky-alias-bg-layer-1);
+  color: var(--lucky-alias-label-primary);
   border-radius: var(--r-lg);
   padding: 8px 0;
   min-width: 180px;
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
-  border: 1px solid var(--c-edge);
-  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
+  border: 1px solid var(--lucky-alias-border-l2);
+  box-shadow: var(--lucky-shadow-lv2);
   font-size: 14px;
   pointer-events: auto;
   animation: menu-in var(--t-fast) var(--ease-spring);
@@ -260,10 +260,10 @@ html[data-window='ask'] {
   white-space: nowrap;
   transition: background var(--t-instant) var(--ease-out);
 }
-.menu-item:hover { background: var(--c-surface-hover); }
+.menu-item:hover { background: var(--lucky-alias-interactive-bg-hover); }
 .menu-divider {
   height: 1px;
-  background: var(--c-edge-soft);
+  background: var(--lucky-alias-border-l1);
   margin: 4px 0;
 }
 .menu-indicator { margin-left: auto; opacity: 0.7; }
@@ -303,7 +303,7 @@ html[data-window='ask'] {
   background: transparent;
   border-radius: 8px;
   cursor: pointer;
-  color: var(--c-icon);
+  color: var(--lucky-static-neutral-00);
   padding: 0;
   margin: 0;
   flex-shrink: 0;
@@ -403,14 +403,14 @@ html[data-window='ask'] {
 .flyout-card {
   min-width: 168px;
   max-width: 220px;
-  background: var(--c-surface);
-  color: var(--c-surface-text);
+  background: var(--lucky-alias-bg-layer-1);
+  color: var(--lucky-alias-label-primary);
   border-radius: var(--r-md);
   padding: 6px;
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
-  border: 1px solid var(--c-edge);
-  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
+  border: 1px solid var(--lucky-alias-border-l2);
+  box-shadow: var(--lucky-shadow-lv2);
   pointer-events: auto;
   font-size: 11.5px;
   display: flex;
@@ -429,7 +429,7 @@ html[data-window='ask'] {
   width: 100%;
   border: 0;
   background: transparent;
-  color: var(--c-surface-text);
+  color: var(--lucky-alias-label-primary);
   font: inherit;
   font-size: 12px;
   text-align: left;
@@ -439,20 +439,20 @@ html[data-window='ask'] {
   white-space: nowrap;
   transition: background var(--t-instant) var(--ease-out), color var(--t-instant) var(--ease-out);
 }
-.flyout-item:hover { background: var(--c-surface-hover); }
-.flyout-item.current { color: var(--c-accent); }
+.flyout-item:hover { background: var(--lucky-alias-interactive-bg-hover); }
+.flyout-item.current { color: var(--lucky-alias-state-business-primary); }
 .flyout-item-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--c-surface-text-muted);
+  background: var(--lucky-alias-label-secondary);
   opacity: 0.5;
   flex-shrink: 0;
 }
-.flyout-item.current .flyout-item-dot { background: var(--c-accent); opacity: 1; }
+.flyout-item.current .flyout-item-dot { background: var(--lucky-alias-state-business-primary); opacity: 1; }
 
 .flyout-empty {
-  color: var(--c-surface-text-muted);
+  color: var(--lucky-alias-label-secondary);
   padding: 10px 8px;
   text-align: center;
   font-size: 11.5px;
@@ -470,7 +470,7 @@ html[data-window='ask'] {
 }
 .models-flyout-section + .models-flyout-section {
   margin-top: 6px;
-  border-top: 1px solid var(--c-line, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--lucky-alias-border-l2, rgba(255, 255, 255, 0.08));
   padding-top: 6px;
 }
 .models-flyout-head {
@@ -482,11 +482,11 @@ html[data-window='ask'] {
   font-size: 9.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--c-text-dim);
+  color: var(--lucky-alias-label-tertiary);
 }
 .models-flyout-count {
   font-size: 9px;
-  color: var(--c-text-mute);
+  color: var(--lucky-alias-label-secondary);
 }
 .models-flyout-item {
   width: 100%;
@@ -504,17 +504,17 @@ html[data-window='ask'] {
   width: 22px;
   height: 22px;
   border-radius: 4px;
-  border: 1px solid var(--c-line);
+  border: 1px solid var(--lucky-alias-border-l2);
   background: transparent;
-  color: var(--c-text-mute);
+  color: var(--lucky-alias-label-secondary);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
   transition: color .15s ease, border-color .15s ease;
 }
 .models-flyout-stack:hover {
-  color: var(--c-accent);
-  border-color: var(--c-accent);
+  color: var(--lucky-alias-state-business-primary);
+  border-color: var(--lucky-alias-state-business-primary);
 }
 
 /* TTS row: label | value-chip | control (slider/toggle) all on one
@@ -528,10 +528,10 @@ html[data-window='ask'] {
   border-radius: var(--r-sm);
   transition: background var(--t-instant) var(--ease-out);
 }
-.flyout-row:hover { background: var(--c-surface-hover); }
+.flyout-row:hover { background: var(--lucky-alias-interactive-bg-hover); }
 .flyout-row-label {
   font-size: 11px;
-  color: var(--c-text-muted);
+  color: var(--lucky-alias-label-secondary);
   flex-shrink: 0;
   min-width: 36px;
 }
@@ -539,7 +539,7 @@ html[data-window='ask'] {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
-  color: var(--c-text-dim);
+  color: var(--lucky-alias-label-tertiary);
   min-width: 32px;
   text-align: right;
   flex-shrink: 0;
@@ -573,7 +573,7 @@ html[data-window='ask'] {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: var(--c-surface);
+  background: var(--lucky-alias-bg-layer-1);
   border-radius: var(--r-xl);
   user-select: text;
   -webkit-app-region: no-drag;
@@ -581,7 +581,7 @@ html[data-window='ask'] {
 }
 
 /* Approval + ask windows are opaque (the BrowserWindow sets
-   `transparent: false`); force a solid surface so the rgba `--c-surface`
+   `transparent: false`); force a solid surface so the rgba `--lucky-alias-bg-layer-1`
    shared with settings doesn't bleed the OS background through. Both
    ride the dsh composer-card fill (`--lucky-specific-input-major`), which
    the dark-mode sheet re-tunes automatically. */
@@ -607,7 +607,7 @@ html[data-window='ask'] .window-shell {
   padding: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--c-text);
+  color: var(--lucky-alias-label-primary);
   display: flex;
   flex-direction: column;
   -webkit-app-region: no-drag;
@@ -1170,12 +1170,12 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--toast-radius);
-  background: var(--c-surface);
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
-  border: 1px solid var(--c-edge);
-  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
-  color: var(--c-text);
+  background: var(--lucky-alias-bg-layer-1);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
+  border: 1px solid var(--lucky-alias-border-l2);
+  box-shadow: var(--lucky-shadow-lv2);
+  color: var(--lucky-alias-label-primary);
   font-size: 12.5px;
   line-height: 1.45;
   overflow: hidden;
@@ -1189,7 +1189,7 @@ html[data-window='approval'] .approval-root.is-closing {
 .toast-icon {
   flex-shrink: 0;
   margin-top: 1px;
-  color: var(--c-accent);
+  color: var(--lucky-alias-state-business-primary);
 }
 /* Success variant — green check with a quick springy pop so a completed
    install reads as a win, not a notice. */
@@ -1220,9 +1220,9 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .toast-retry {
   align-self: flex-end;
-  border: 1px solid var(--c-accent);
-  background: var(--c-accent-soft);
-  color: var(--c-surface-text);
+  border: 1px solid var(--lucky-alias-state-business-primary);
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-label-primary);
   padding: 3px 12px;
   border-radius: var(--r-pill);
   font: inherit;
@@ -1234,7 +1234,7 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .toast-retry:hover { filter: brightness(0.97); }
 .toast-retry:focus-visible {
-  outline: 2px solid var(--c-accent);
+  outline: 2px solid var(--lucky-alias-state-business-primary);
   outline-offset: 2px;
 }
 /* Progress bar — thin hairline track, gradient fill that shimmers left →
@@ -1244,12 +1244,12 @@ html[data-window='approval'] .approval-root.is-closing {
 .toast-progress {
   height: 4px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, transparent);
   overflow: hidden;
 }
 .toast-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--c-accent), var(--port-cyan), var(--c-accent));
+  background: linear-gradient(90deg, var(--lucky-alias-state-business-primary), var(--port-cyan), var(--lucky-alias-state-business-primary));
   background-size: 200% 100%;
   animation: toast-progress-shimmer 1.4s linear infinite;
   transition: width var(--t-base) var(--ease-out);
@@ -1263,8 +1263,8 @@ html[data-window='approval'] .approval-root.is-closing {
    surface with regular toasts but adds a dashed accent border so the
    user reads it as a system-level event, not an error. */
 .toast--compaction {
-  border: 1px dashed color-mix(in srgb, var(--port-cyan) 55%, var(--c-edge));
-  background: color-mix(in srgb, var(--port-cyan) 4%, var(--c-surface));
+  border: 1px dashed color-mix(in srgb, var(--port-cyan) 55%, var(--lucky-alias-border-l2));
+  background: color-mix(in srgb, var(--port-cyan) 4%, var(--lucky-alias-bg-layer-1));
 }
 .toast--compaction .toast-icon { color: var(--port-cyan); }
 .toast-progress--compaction {
@@ -1319,7 +1319,7 @@ html[data-window='approval'] .approval-root.is-closing {
   cursor: pointer;
   border-radius: 3px;
 }
-.toast-expand:hover { background: var(--c-edge); }
+.toast-expand:hover { background: var(--lucky-alias-border-l2); }
 @media (prefers-reduced-motion: reduce) {
   /* The two shimmer loops and the success pop are pure movement. The
      fill also drops its width transition: the compaction bar's
@@ -1530,7 +1530,7 @@ html[data-window='approval'] .approval-root.is-closing {
      editor-frame) don't butt up against the section's hairline
      divider or the modal's inner edge. */
   padding: 14px 4px 12px;
-  border-bottom: 1px solid var(--c-edge-soft);
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
   animation: ui-section-in var(--t-base) var(--ease-out) both;
 }
 .ui-section:last-child {
@@ -1557,23 +1557,23 @@ html[data-window='approval'] .approval-root.is-closing {
   font-family: var(--font-base);
   font-size: 11px;
   font-weight: 500;
-  color: var(--c-text-dim);
+  color: var(--lucky-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
 .ui-section-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--c-text);
+  color: var(--lucky-alias-label-primary);
   letter-spacing: 0;
   flex: 1;
   margin: 0;
 }
-.ui-section-trailing { font-size: 10.5px; color: var(--c-text-dim); }
+.ui-section-trailing { font-size: 10.5px; color: var(--lucky-alias-label-tertiary); }
 .ui-section-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ui-section-hint {
   font-size: 10.5px;
-  color: var(--c-text-dim);
+  color: var(--lucky-alias-label-tertiary);
   line-height: 1.4;
   margin: 0;
 }
@@ -1583,13 +1583,13 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-field-label {
   font-size: 13px;
   font-weight: 500;
-  color: var(--c-text);
+  color: var(--lucky-alias-label-primary);
   letter-spacing: 0;
   pointer-events: none;
 }
 .ui-field-control { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .ui-field-control > .ui-code-editor { flex: 1 1 320px; align-self: stretch; }
-.ui-field-hint { font-size: 10.5px; color: var(--c-text-dim); line-height: 1.4; margin: 0; }
+.ui-field-hint { font-size: 10.5px; color: var(--lucky-alias-label-tertiary); line-height: 1.4; margin: 0; }
 
 /* ---- Inputs (shared focus ring) ----
    Single-line controls share `--s-control` so `.ui-input` and
@@ -1602,8 +1602,8 @@ html[data-window='approval'] .approval-root.is-closing {
   flex: 1;
   width: 100%;
   background: #ffffff;
-  border: 1px solid var(--c-edge-soft);
-  color: var(--c-text);
+  border: 1px solid var(--lucky-alias-border-l1);
+  color: var(--lucky-alias-label-primary);
   border-radius: var(--r-sm);
   padding: 6px 10px;
   font: inherit;
@@ -1611,7 +1611,7 @@ html[data-window='approval'] .approval-root.is-closing {
   outline: 0;
   min-width: 0;
   min-height: var(--s-control);
-  accent-color: var(--c-accent);
+  accent-color: var(--lucky-alias-state-business-primary);
   -webkit-appearance: none;
   appearance: none;
   transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
@@ -1623,9 +1623,9 @@ html[data-window='approval'] .approval-root.is-closing {
   resize: vertical;
   min-height: 96px;
 }
-.ui-input:hover, .ui-textarea:hover, .ui-select:hover { border-color: var(--c-edge); }
+.ui-input:hover, .ui-textarea:hover, .ui-select:hover { border-color: var(--lucky-alias-border-l2); }
 .ui-input:focus, .ui-textarea:focus, .ui-select:focus {
-  border-color: var(--c-accent);
+  border-color: var(--lucky-alias-state-business-primary);
 }
 .ui-select {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23666' stroke-width='1.2' fill='none' stroke-linecap='round'/></svg>");
@@ -1674,20 +1674,20 @@ html[data-window='approval'] .approval-root.is-closing {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--c-text);
+  color: var(--lucky-alias-label-primary);
   cursor: pointer;
 }
 .ui-toggle-row input[type='checkbox'] {
   width: 16px;
   height: 16px;
-  accent-color: var(--c-accent);
+  accent-color: var(--lucky-alias-state-business-primary);
   cursor: pointer;
 }
 .ui-toggle.on .ui-toggle-knob { transform: translateX(12px); }
 .ui-toggle.disabled { opacity: 0.45; cursor: default; }
 .ui-toggle-label {
   font-size: 11px;
-  color: var(--c-text-muted);
+  color: var(--lucky-alias-label-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1695,7 +1695,7 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-slider { display: flex; align-items: center; gap: 8px; width: 100%; }
 .ui-slider input[type="range"] {
   flex: 1;
-  accent-color: var(--c-accent);
+  accent-color: var(--lucky-alias-state-business-primary);
   height: 4px;
   cursor: pointer;
   min-width: 0;
@@ -1706,7 +1706,7 @@ html[data-window='approval'] .approval-root.is-closing {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
-  color: var(--c-text-muted);
+  color: var(--lucky-alias-label-secondary);
 }
 
 /* ---- Button + Link ---- */
@@ -1727,21 +1727,21 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-btn:active { transform: translateY(0) scale(0.97); }
 .ui-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
 .ui-btn.primary {
-  background: var(--c-accent);
+  background: var(--lucky-alias-state-business-primary);
   color: #fff;
   box-shadow: 0 1px 3px rgba(0, 113, 227, 0.25);
 }
 .ui-btn.primary:hover:not(:disabled) { filter: brightness(1.05); }
 .ui-btn.secondary {
   background: #ffffff;
-  color: var(--c-text);
-  border-color: var(--c-edge);
+  color: var(--lucky-alias-label-primary);
+  border-color: var(--lucky-alias-border-l2);
 }
 .ui-btn.secondary:hover:not(:disabled) { background: rgba(0, 0, 0, 0.03); }
-.ui-btn.secondary:active:not(:disabled) { background: var(--c-accent-soft); }
-.ui-btn.danger { background: var(--c-danger); color: #fff; }
-.ui-btn.ghost { background: transparent; color: var(--c-text-muted); }
-.ui-btn.ghost:hover:not(:disabled) { background: var(--c-surface-hover); }
+.ui-btn.secondary:active:not(:disabled) { background: var(--lucky-alias-state-business-tertiary); }
+.ui-btn.danger { background: var(--lucky-alias-state-error-primary); color: #fff; }
+.ui-btn.ghost { background: transparent; color: var(--lucky-alias-label-secondary); }
+.ui-btn.ghost:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 /* Compact — fixed 28px height (macOS header-button size) so buttons
    align flush with the 28px search/field controls they sit beside. */
 .ui-btn.compact {
@@ -1768,7 +1768,7 @@ html[data-window='approval'] .approval-root.is-closing {
   padding: 0;
   margin: 0;
   font: inherit;
-  color: var(--c-accent);
+  color: var(--lucky-alias-state-business-primary);
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition: opacity var(--t-fast) var(--ease-out);

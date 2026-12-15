@@ -43,7 +43,7 @@ const { mode, tokens } = useOptionalTheme();   // 窗口需要时，在 React �
 
 ### What `@lucky/ui-theme` gives you
 
-- **`dsh-theme.css`** —— token 表（base、corner-shape、design-platform、focus、onboarding、scrollbar、gradient-shadow-text、shiki）以及 Lucky 对 `--c-*`、`--ink-*`、`--mac-*` 和字体/动效别名的兼容映射。
+- **`dsh-theme.css`** —— token 表（base、corner-shape、design-platform、focus、onboarding、scrollbar、gradient-shadow-text、shiki）以及 Lucky 对 `--ink-*`、`--mac-*` 和字体/动效别名的兼容映射。
 - **`applyDshTheme()`** —— 读取存储的模式（`system` 跟随 `prefers-color-scheme`），设置或清除 `body[data-ds-dark-theme]`，并设置 `color-scheme` 让表单控件跟随。
 - **`applyTheme(mode)`** —— 同上，但用显式模式而非存储值。
 - **`connectDshThemeBridge()`** —— 订阅主进程从 dsh 页面转发来的覆写，并内联重新应用到本窗口的 `body`。
@@ -102,7 +102,7 @@ dsh 不发布可供链接的 token 样式表 —— `ui-theme/src/client/styles.
 
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
-- **兼容映射是迁移疤痕** —— `--c-*`、`--ink-*`、`--mac-*` 之所以存在，是因为面板早于 dsh token。每一条都是一个最终应被改写为其所别名的 `--lucky-*` token 的名字。
+- **兼容映射是迁移疤痕** —— `--ink-*`、`--mac-*` 之所以存在，是因为面板早于 dsh token。每一条都是一个最终应被改写为其所别名的 `--lucky-*` token 的名字。
 - **模式按窗口存在 `localStorage`** —— 每个窗口读写同一个键，靠 storage 事件保持一致。读不到它的窗口会静默回退到 `system`。
 - **桥依赖 agents 窗口** —— 覆写是从 dsh 页面的计算样式采样的，因此社区主题只在该窗口存在时才能到达 Lucky 的窗口。
 - **token 拼写错误是静默的** —— 拼错的 `--lucky-*` 名字解析为空并渲染成无样式；没有任何东西校验名字是否存在于 token 表中。

@@ -1,5 +1,5 @@
 /* Pet bubble card (bubble-overlay window) — moved from renderer/style.css.
-   Visual tokens ride the --c-* indirection layer (pet surfaces keep the
+   Visual tokens ride the --lucky-* indirection layer (pet surfaces keep the
    legacy light fallbacks; dsh-theme.css gates its dsh alias remap to
    console/ask/approval bodies). Layout + keyframes are component-local. */
 
@@ -13,9 +13,9 @@
   line-height: 1.5;
   /* Glass material: gradient fill + layered shadow + 1px white inset
      highlight. No solid border — the edge reads as a translucent edge. */
-  background: var(--c-bubble-fill);
-  color: var(--c-bubble-text);
-  box-shadow: var(--c-bubble-shadow);
+  background: var(--lucky-bubble-fill);
+  color: var(--lucky-alias-label-primary);
+  box-shadow: var(--lucky-bubble-shadow);
   word-wrap: break-word;
   overflow-wrap: anywhere;
   transition: opacity var(--t-base) var(--ease-out);
@@ -78,7 +78,7 @@
 }
 .trailDot {
   display: block;
-  background: var(--c-bubble-fill);
+  background: var(--lucky-bubble-fill);
   border-radius: 50%;
   flex-shrink: 0;
   box-shadow:
@@ -177,7 +177,7 @@
   opacity: 0.85;
 }
 .text a {
-  color: var(--c-accent);
+  color: var(--lucky-alias-state-business-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
   word-break: break-all;
@@ -255,7 +255,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--c-text-muted);
+  background: var(--lucky-alias-label-secondary);
   /* Soft halo behind each dot — the same ink, half-spread, so the dot
      reads as a glowing seed rather than a hard pixel. */
   box-shadow: 0 0 6px color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
@@ -296,7 +296,7 @@
 :global(.ta-name) {
   font-size: 12px;
   font-weight: 500;
-  color: var(--c-text-muted);
+  color: var(--lucky-alias-label-secondary);
   line-height: 1.2;
   opacity: 0;
 }
@@ -317,7 +317,7 @@
   height: 4px;
   margin-left: -0.75px;
   border-radius: 1px;
-  background: var(--c-text-muted);
+  background: var(--lucky-alias-label-secondary);
   opacity: 0.25;
   transform-origin: 50% 8px;
   transform: rotate(calc(30deg * var(--i, 0)));
@@ -341,7 +341,7 @@
 :global(.ta-ring),
 :global(.ta-check) {
   fill: none;
-  stroke: var(--c-ok);
+  stroke: var(--lucky-alias-state-success-primary);
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;

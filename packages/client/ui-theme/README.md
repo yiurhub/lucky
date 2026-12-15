@@ -43,7 +43,7 @@ Every Lucky window loads it — pet, console, ask, approval, flyout, bubbles. Th
 
 ### What `@lucky/ui-theme` gives you
 
-- **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, focus, onboarding, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--c-*`, `--ink-*`, `--mac-*` and the typography/motion aliases.
+- **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, focus, onboarding, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--ink-*`, `--mac-*` and the typography/motion aliases.
 - **`applyDshTheme()`** — read the stored mode (`system` follows `prefers-color-scheme`), set or clear `body[data-ds-dark-theme]`, set `color-scheme` so form controls follow, and publish `html[data-ds-theme-source]` for Electron's native theme mirror.
 - **`applyTheme(mode)`** — the same, for an explicit mode rather than the stored one.
 - **`plugin.ts`** — the built-in client plugin behind `ctx.theme`: `get()`, `set(mode)`, `subscribe(fn)`. It starts the OS-preference and cross-window listeners as fiber effects; `@lucky/theme-sync` installs the backend read/write face.
@@ -103,7 +103,7 @@ None — this package is presentation. It composes no prompt text and registers 
 
 These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **The compatibility map is a migration scar** — `--c-*`, `--ink-*` and `--mac-*` exist because panels predate the dsh tokens. Every entry is a name that should eventually be rewritten to the `--lucky-*` token it aliases.
+- **The compatibility map is a migration scar** — `--ink-*` and `--mac-*` exist because panels predate the dsh tokens. Every entry is a name that should eventually be rewritten to the `--lucky-*` token it aliases.
 - **Mode lives in `localStorage` per window** — every window reads and writes the same key, and the storage event is what keeps them in step. A window that fails to read it silently falls back to `system`.
 - **The bridge depends on the agents window** — the overrides are sampled from the dsh page's computed style, so a community theme reaches Lucky's windows only while that window exists.
 - **Token typos are silent** — a misspelled `--lucky-*` name resolves to nothing and renders unstyled; nothing validates the names against the sheets.

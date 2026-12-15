@@ -1,5 +1,5 @@
 /* Pet input pill + voice meter + @mention popover — moved from
-   renderer/style.css. Pet surfaces ride the --c-* legacy indirection
+   renderer/style.css. Pet surfaces ride the --lucky-* legacy indirection
    (light fallbacks) plus whatever dsh alias tokens exist on body. */
 
 /* Pill-shaped frosted glass. No border-color change on focus — instead a
@@ -12,8 +12,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-edge);
+  background: var(--lucky-alias-bg-layer-1);
+  border: 1px solid var(--lucky-alias-border-l2);
   border-radius: var(--r-pill);
   padding: 0 14px;
   /* The card and its menu are ONE width — dsh's trigger menu is anchored edge
@@ -25,7 +25,7 @@
      textarea still auto-grows vertically up to its max-height. */
   width: min(264px, calc(100% - 16px));
   min-height: 36px;
-  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
+  box-shadow: var(--lucky-shadow-lv2);
   transition:
     opacity var(--t-base) var(--ease-out),
     transform var(--t-base) var(--ease-spring),
@@ -43,8 +43,8 @@
 /* Focus: no border-color change (would clash with the glass edge) — just
    a soft accent halo and a hair more shadow. */
 .wrap:focus-within {
-  border-color: var(--c-edge);
-  box-shadow: var(--c-surface-shadow), var(--c-surface-inset), var(--c-accent-glow);
+  border-color: var(--lucky-alias-border-l2);
+  box-shadow: var(--lucky-shadow-lv2), 0 0 0 3px var(--lucky-alias-state-business-tertiary);
 }
 /* Listening: the field is being driven by the mic stream. A STATIC accent
    ring marks the state — the animated signal lives in .voice-pulse, whose
@@ -53,10 +53,9 @@
    (the user can still focus the textarea to copy the draft). */
 .wrap.isListening {
   --voice-accent: var(--lucky-alias-state-business-primary, var(--port-cyan));
-  border-color: color-mix(in srgb, var(--voice-accent) 45%, var(--c-edge));
+  border-color: color-mix(in srgb, var(--voice-accent) 45%, var(--lucky-alias-border-l2));
   box-shadow:
-    var(--c-surface-shadow),
-    var(--c-surface-inset),
+    var(--lucky-shadow-lv2),
     0 0 0 1px color-mix(in srgb, var(--voice-accent) 55%, transparent),
     0 0 12px 0 color-mix(in srgb, var(--voice-accent) 45%, transparent);
 }
@@ -65,11 +64,10 @@
    ring — deliberately calmer than the listening accent so the two states
    never read alike. No motion: the state is static. */
 .wrap:global(.blocked) {
-  border-color: color-mix(in srgb, var(--c-surface-text-muted) 30%, var(--c-edge));
+  border-color: color-mix(in srgb, var(--lucky-alias-label-secondary) 30%, var(--lucky-alias-border-l2));
   box-shadow:
-    var(--c-surface-shadow),
-    var(--c-surface-inset),
-    0 0 0 1px color-mix(in srgb, var(--c-surface-text-muted) 28%, transparent);
+    var(--lucky-shadow-lv2),
+    0 0 0 1px color-mix(in srgb, var(--lucky-alias-label-secondary) 28%, transparent);
 }
 /* Keep the paw's own muted token instead of the UA's GreyText, so the
    paused text stays legible on the glass. `blocked` is applied as a
@@ -77,7 +75,7 @@
    would be hashed here and match nothing. */
 .wrap:global(.blocked) textarea,
 .wrap:global(.blocked) textarea::placeholder {
-  color: var(--c-surface-text-muted);
+  color: var(--lucky-alias-label-secondary);
 }
 /* Spectrum pulse — one bar per voice-band bin, written per frame by the
    chat input's rAF driver. transform/opacity only: no layout, no paint. */
@@ -114,7 +112,7 @@
   outline: 0;
   font: inherit;
   font-size: 12.5px;
-  color: var(--c-surface-text);
+  color: var(--lucky-alias-label-primary);
   background: transparent;
   min-height: 22px;
   /* No focus outline on the inner control — the wrap handles focus. */
@@ -156,7 +154,7 @@
 }
 .wrap input::placeholder,
 .wrap textarea::placeholder {
-  color: var(--c-surface-text-muted);
+  color: var(--lucky-alias-label-secondary);
 }
 /* Claim seat (dsh InputBar's claim affordances, projected onto a textarea):
    the claimed token wears an accent band — the layer sits over the glyphs and
@@ -183,7 +181,7 @@
   color: transparent;
 }
 .claimGhost {
-  color: var(--lucky-alias-label-caption, var(--c-surface-text-muted));
+  color: var(--lucky-alias-label-caption, var(--lucky-alias-label-secondary));
 }
 
 /* dsh's menu seat (InputBar's .overlayAnchor): a zero-height box pinned to the
@@ -202,7 +200,7 @@
 .stop {
   border: 0;
   background: transparent;
-  color: var(--c-surface-text-muted);
+  color: var(--lucky-alias-label-secondary);
   font-size: 12px;
   cursor: pointer;
   padding: 0 4px;
@@ -213,7 +211,7 @@
     transform var(--t-fast) var(--ease-out);
 }
 .stop:hover {
-  color: var(--c-danger);
+  color: var(--lucky-alias-state-error-primary);
   transform: scale(1.15);
 }
 

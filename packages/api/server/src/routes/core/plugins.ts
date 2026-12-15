@@ -4,6 +4,8 @@
  *  never dsh bundles or lucky's dsh-side plugin rows; install/remove/update
  *  run through dsh's PluginManager. */
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { Hono } from 'hono'
 import type {
   ChangeResult,
@@ -15,6 +17,7 @@ import { pluginRootPath, searchPlugins, listPlugins } from '@lucky/plugin-manage
 import { builtinLuckyPlugins } from '@lucky/plugin-host'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
+import { webDistRoot } from './web.js'
 
 const log = logger('plugin-manager')
 const app = new Hono()
@@ -60,8 +63,43 @@ async function applyOutcome(result: ChangeResult): Promise<void> {
   }
 }
 
+interface BuiltinPlugin {
+  id: string
+  version?: string
+  description?: string
+}
+
+/** Every built-in lucky plugin: host-side built-ins mounted by lucky's plugin
+ *  host plus the browser built-ins composed into the web build (the roster the
+ *  vite build emits beside the web dist). */
+function builtinPlugins(): BuiltinPlugin[] {
+  const rows: BuiltinPlugin[] = [...builtinLuckyPlugins()]
+  const seen = new Set(rows.map(row => row.id))
+  const roster = join(webDistRoot(), 'builtin-plugins.json')
+  if (existsSync(roster)) {
+    try {
+      const parsed = JSON.parse(readFileSync(roster, 'utf8')) as unknown
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const row = item as Partial<BuiltinPlugin>
+          if (typeof row.id !== 'string' || seen.has(row.id)) continue
+          seen.add(row.id)
+          rows.push({
+            id: row.id,
+            ...(typeof row.version === 'string' ? { version: row.version } : {}),
+            ...(typeof row.description === 'string' ? { description: row.description } : {}),
+          })
+        }
+      }
+    } catch (e) {
+      log.warn({ err: errorMessage(e) }, 'builtin plugin roster read failed')
+    }
+  }
+  return rows
+}
+
 app.get('/api/v1/plugins', (c) => {
-  return c.json({ plugins: listPlugins(), root: pluginRootPath(), builtins: builtinLuckyPlugins() })
+  return c.json({ plugins: listPlugins(), root: pluginRootPath(), builtins: builtinPlugins() })
 })
 
 /** One spec's facts before install — dsh's own inspect answer. */

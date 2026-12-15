@@ -1,110 +1,17 @@
-/* Lucky's system theme globals: the root token scale and global typography.
-   dsh's own token sheets plus the --c-* / --ink-* / --letterpress-* alias map
-   live in dsh-theme.css; this file is the single home for the app-level
-   fallback tokens and the document-root theme rules. */
+/* Lucky's system theme globals: the root layout/effect tokens and global
+   typography. Colour, radius, shadow and font tokens come from the dsh
+   token alias sheets on `body` (see dsh-theme.css); this file only holds
+   lucky-window geometry and effect tokens dsh has no equivalent for. */
 
 :root {
-  /* ── LEGACY FALLBACK TOKENS ──────────────────────────────────────
-     All visual tokens (colour, typography, shadow) are OVERRIDDEN on
-     `body` by dsh-theme.css, which imports @deepseek-ai/dsh-client-ui-theme
-     and re-binds these --c-* / --ink-* / --letterpress-* variables to
-     --lucky-alias-* semantic aliases.
-
-     The definitions below are kept as fallback defaults for surfaces
-     that don't inherit from body (e.g. detached shadow DOM), but the
-     active visual theme always comes from the dsh design system.
-
-     LAYOUT tokens (sizing, spacing, radius values, pet-specific
-     geometry) stay here — dsh provides colour/typography/shadow only,
-     not component geometry.
-     ──────────────────────────────────────────────────────────────── */
-
-  /* ---- Color tokens (fallback defaults — overridden by dsh on body) ---- */
-  --c-bg: transparent;
-
-  /* Surface — near-opaque white with a faint cool tint. macOS cards
-     and shells read as solid paper, not candy glass. */
-  --c-surface: rgba(255, 255, 255, 0.92);
-  --c-surface-blur: blur(16px) saturate(150%);
-  --c-surface-text: #1d1d1f;
-  --c-surface-text-muted: #6e6e73;
-  --c-surface-hover: rgba(0, 0, 0, 0.04);
-
-  /* Chart sizing — single source of truth so kind-bars / usage-ring /
-     future cards stay consistent. Bump here when the metric needs to
-     grow, not per-component. */
-  --c-chart-bar-height: 72px;
-
-  /* Dropdown panel — solid (non-frosted) so the list reads as a real
-     surface over the settings shell. The trigger itself keeps the
-     frosted surface tokens above; only the floating panel is opaque. */
-  --c-dropdown-panel-bg: #ffffff;
-  --c-chart-ring-size: 56px;
-  --c-chart-ring-radius: 22;
-
-  /* The hairline edge of every surface — a faint dark rule, the macOS
-     separator language (replaces the old white-glass highlight). */
-  --c-edge: rgba(0, 0, 0, 0.10);
-  --c-edge-soft: rgba(0, 0, 0, 0.06);
-  --c-usage-warn: #c08030;
-
-  /* Skeleton placeholder — soft gray block + moving white sheen.
-     Tokenised so every loading state matches its surface. */
-  --c-skeleton: rgba(46, 52, 64, 0.07);
-  --c-skeleton-sheen: rgba(255, 255, 255, 0.55);
-
-  /* macOS-calmer shadow: a tight 1px contact + one soft lift. No inner
-     top-highlight — mac cards are flat paper, not glass. */
-  --c-surface-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.04),
-    0 8px 24px rgba(0, 0, 0, 0.08);
-  --c-surface-inset: none;
-
-  /* Accent — macOS system blue. Reserved for active/selected indicators
-     and focus. Body chrome does NOT use this. */
-  --c-accent: #0071e3;
-  --c-accent-soft: rgba(0, 113, 227, 0.14);
-  --c-accent-glow: 0 0 0 3px rgba(0, 113, 227, 0.22);
-
-  /* AI bubble fill — gradient cool grey → very pale blue. No border;
-     depth via shadow + inset top-highlight. */
-  --c-bubble-fill: linear-gradient(135deg, #ffffff 0%, #eef3f9 100%);
-  --c-bubble-text: var(--c-text);
-  --c-bubble-shadow:
+  --lucky-surface-blur: blur(16px) saturate(150%);
+  --lucky-chart-bar-height: 72px;
+  --lucky-chart-ring-size: 56px;
+  --lucky-chart-ring-radius: 22;
+  --lucky-bubble-fill: linear-gradient(135deg, #ffffff 0%, #eef3f9 100%);
+  --lucky-bubble-shadow:
     0 6px 20px rgba(0, 0, 0, 0.18),
     0 1px 0 rgba(255, 255, 255, 0.7) inset;
-
-  /* Glyph color for action-panel icons — white with a soft dark drop
-     shadow so they read on any desktop background. */
-  --c-icon: #ffffff;
-
-  --c-text: #1d1d1f;
-  --c-text-muted: #6e6e73;
-  --c-text-dim: #86868b;
-
-  /* Danger / destructive — macOS system red. */
-  --c-danger: #d70015;
-  --c-danger-soft: rgba(215, 0, 21, 0.12);
-  /* Success / positive — macOS system green. */
-  --c-ok: #34c759;
-  --c-ok-soft: rgba(52, 199, 89, 0.14);
-  /* Warning / partial — macOS system amber. */
-  --c-warning: #ff9f0a;
-  --c-warning-soft: rgba(255, 159, 10, 0.16);
-
-  /* ---- Role accent (§10.1.2) ----
-     Each role gets a muted hue from the same cool palette, picked
-     so they read distinctly in a stack without any single one
-     shouting. Used for the session-message left border + avatar
-     + tool-tag chip. Single source of truth — no hex literals
-     in the SessionDetail styles. */
-  --c-role-user:      #6a8fc7;
-  --c-role-assistant: #9a7fc7;
-  --c-role-tool:      #6a9f7a;
-  --c-role-system:    #9aa3b3;
-  --c-role-soft:      rgba(0, 0, 0, 0.04);
-
-
 
   /* ---- Bubble sizing ----
      Single source of truth for the chat bubble's max height. The
@@ -174,7 +81,7 @@
   /* ---- Letterpress palette (Ask window only) ----
      Warm cream paper + deep ink + aged gilt + crimson stamp. Replaces
      the candy-cyan accent for the Ask window specifically; the rest
-     of the renderer keeps --c-accent untouched. Scoped names so a
+     of the renderer keeps --lucky-alias-state-business-primary untouched. Scoped names so a
      future swap is single-file. WCAG checks (against #faf5ed paper):
        #1c1d22 ink          → 14.5:1  ✓ AAA body
        #6e6e78 ink-mute     →  4.5:1  ✓ AA  body
@@ -197,14 +104,14 @@
      Used by the MCP add modal and (later) any "shipping" surfaces.
      --ink-* are grayscale inks; --port-* are the four stamp inks.
      Paper is warm off-white to match a real airway bill. */
-  --ink-deep:    var(--c-text);          /* deep ink — aliases to macOS primary text */
-  --ink-mid:     var(--c-text-muted);
+  --ink-deep:    var(--lucky-alias-label-primary);          /* deep ink — aliases to macOS primary text */
+  --ink-mid:     var(--lucky-alias-label-secondary);
   --ink-paper:   #f5f5f5;          /* warm-neutral paper backing */
   --ink-paper-2: #ebebeb;          /* paper edge / fold */
   --ink-paper-3: #d8d8d8;
-  --ink-rule:    var(--c-edge);
-  --ink-faded:   var(--c-text-dim);
-  --ink-mute:    var(--c-text-dim);
+  --ink-rule:    var(--lucky-alias-border-l2);
+  --ink-faded:   var(--lucky-alias-label-tertiary);
+  --ink-mute:    var(--lucky-alias-label-tertiary);
   --port-red:    #a83a2b;          /* invalid / declined */
   --port-green:  #3a8c5f;          /* ready / cleared */
   --port-cyan:   #2a8db3;          /* live telemetry dot */

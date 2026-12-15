@@ -1,6 +1,6 @@
 // Theme-derived chart chrome. The settings window is a light macOS surface
 // themed by CSS tokens, so "system theme" here means: the primary
-// data hue is the user's accent (--c-accent), and every neutral reads the same `--c-*`
+// data hue is the user's accent (--lucky-alias-state-business-primary), and every neutral reads the same `--lucky-*`
 // custom properties the rest of the UI uses. Chart options memoize on the
 // returned object, so switching accent re-themes the charts in place.
 
@@ -9,11 +9,11 @@ import { useMemo } from 'react'
 export interface ChartTheme {
   /** Primary data hue — the user's theme accent (tokens line, heatmap ramp). */
   accent: string
-  /** Positive hue — `--c-ok` (cache hits, hit rate). */
+  /** Positive hue — `--lucky-alias-state-success-primary` (cache hits, hit rate). */
   ok: string
-  /** Warning hue — `--c-warning` (input miss / cache write). */
+  /** Warning hue — `--lucky-alias-state-warn-primary` (input miss / cache write). */
   warning: string
-  /** Danger hue — `--c-danger` (4th categorical hue for the trend). */
+  /** Danger hue — `--lucky-alias-state-error-primary` (4th categorical hue for the trend). */
   danger: string
   /** Axis / tick label colour. */
   textDim: string
@@ -32,17 +32,17 @@ export interface ChartTheme {
 export function useChartTheme(): ChartTheme {
   return useMemo(
     () => {
-      const s = getComputedStyle(document.documentElement)
+      const s = getComputedStyle(document.body)
       const v = (name: string, fb: string) => s.getPropertyValue(name).trim() || fb
       return {
-        accent: v('--c-accent', '#0071e3'),
-        ok: v('--c-ok', '#34c759'),
-        warning: v('--c-warning', '#ff9f0a'),
-        danger: v('--c-danger', '#d70015'),
-        textDim: v('--c-text-dim', '#86868b'),
-        textMuted: v('--c-text-muted', '#6e6e73'),
-        grid: v('--c-edge-soft', 'rgba(0,0,0,0.06)'),
-        surface: v('--c-surface', '#ffffff'),
+        accent: v('--lucky-alias-state-business-primary', '#0071e3'),
+        ok: v('--lucky-alias-state-success-primary', '#34c759'),
+        warning: v('--lucky-alias-state-warn-primary', '#ff9f0a'),
+        danger: v('--lucky-alias-state-error-primary', '#d70015'),
+        textDim: v('--lucky-alias-label-tertiary', '#86868b'),
+        textMuted: v('--lucky-alias-label-secondary', '#6e6e73'),
+        grid: v('--lucky-alias-border-l1', 'rgba(0,0,0,0.06)'),
+        surface: v('--lucky-alias-bg-layer-1', '#ffffff'),
       }
     },
     [/* No deps — re-computed on render, cheap */],

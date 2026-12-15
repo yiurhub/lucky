@@ -40,7 +40,7 @@ esbuild 使用了 automatic JSX，但 IIFE 顶层没有 React。改成 `--jsx=tr
 
 ## 主题色不对
 
-- 是否用了 `--c-*` 旧令牌？新插件用 `--dsw-alias-*`。
+- 是否用了旧令牌？新插件用 `--lucky-alias-*` / `--dsw-alias-*`。
 - 是否把令牌声明到 `html` 而不是 `body`？
 - 暗色下是否检查了 `body[data-ds-dark-theme]` 的覆盖？
 

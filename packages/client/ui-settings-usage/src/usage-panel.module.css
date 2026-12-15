@@ -191,7 +191,7 @@
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-sm);        /* cc-switch rounded-lg = 8px */
   background: var(--lucky-alias-bg-layer-1);
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   overflow: hidden;
@@ -300,7 +300,7 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
@@ -414,13 +414,13 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
   min-width: 0;
   transition: border-color var(--lucky-transition-duration) var(--lucky-ease-in-out), box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .usage-mini-stat:hover {
   border-color: var(--lucky-alias-state-business-tertiary);
-  box-shadow: none, 0 0 0 3px var(--lucky-alias-state-business-tertiary);
+  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
 }
 .usage-mini-stat-head {
   display: flex;
@@ -456,7 +456,7 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
 }
 .usage-hit-head {
   display: flex;
@@ -498,7 +498,7 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);        /* cc-switch rounded-xl = 12px */
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }

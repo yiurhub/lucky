@@ -20,7 +20,7 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
@@ -139,7 +139,7 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: none, var(--lucky-shadow-lv2);
+  box-shadow: var(--lucky-shadow-lv2);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   min-width: 0;

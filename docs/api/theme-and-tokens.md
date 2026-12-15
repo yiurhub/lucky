@@ -37,7 +37,7 @@ Lucky 的组件使用 Lucky 的全局词汇 `--lucky-*`；默认实现是 dsh �
 |---|---|---|
 | `--lucky-*` | lucky 全局词汇（别名到 dsh 默认实现） | 组件首选 |
 | `--dsw-*` / `--ds-*` | dsh 原始令牌 | 默认实现；dsh 自带组件（如 Button）直接读它们 |
-| `--c-*` / `--ink-*` / `--macos-*` | lucky 旧映射 | 仅部分窗口/旧组件；新插件不要用 |
+| `--ink-*` / `--macos-*` | lucky 旧映射 | 仅部分窗口/旧组件；新插件不要用 |
 
 完整的当前令牌名称清单见 [令牌参考](/reference/tokens) 与 `LUCKY_TOKEN_MAP`。
 

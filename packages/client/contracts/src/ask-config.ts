@@ -7,8 +7,8 @@
 // schema for ask.
 //
 // The ask window reuses the renderer's shared color system
-// (`renderer/style.css` defines `--c-surface`, `--c-surface-text`,
-// `--c-accent`, `--c-text-muted`, etc.) — no ask-local palette is
+// (`renderer/style.css` defines `--lucky-alias-bg-layer-1`, `--lucky-alias-label-primary`,
+// `--lucky-alias-state-business-primary`, `--lucky-alias-label-secondary`, etc.) — no ask-local palette is
 // declared here. This module owns what's actually ask-specific:
 // IPC payload validation, window geometry + chrome, anchor policy,
 // motion timings, typography sizing, and user-visible copy.
@@ -146,11 +146,11 @@ export interface AskBehaviorConfig {
 // ─── Style tokens ───────────────────────────────────────────────────────
 
 /** Ask-specific typography + sizing. Color is intentionally absent
- *  — the ask window reuses the renderer's shared `--c-*` palette
+ *  — the ask window reuses the renderer's shared `--lucky-*` palette
  *  (defined in `renderer/style.css`) so the pet, settings, flyout,
  *  ask, and bubble windows all live on ONE color card. The stylesheet
- *  reads `var(--c-surface)` / `var(--c-surface-text)` / `var(--c-accent)`
- *  / `var(--c-text-muted)` directly; nothing ask-local overrides them. */
+ *  reads `var(--lucky-alias-bg-layer-1)` / `var(--lucky-alias-label-primary)` / `var(--lucky-alias-state-business-primary)`
+ *  / `var(--lucky-alias-label-secondary)` directly; nothing ask-local overrides them. */
 export interface AskStyleTokens {
   /** Display serif stack for question, options, numerals, ornaments. */
   fontLetterpress: string
@@ -329,7 +329,7 @@ export function mergeAskConfig(base: AskConfig, override?: Partial<AskConfig>): 
  *  The renderer applies these to the ask window's root element on
  *  mount via `style.setProperty`. The stylesheet ONLY consumes these
  *  for ask-specific tuning (typography, motion timings, line clamps);
- *  color reads go straight to the shared `--c-*` tokens in
+ *  color reads go straight to the shared `--lucky-*` tokens in
  *  `renderer/style.css`. */
 export interface AskCssVars {
   // motion timings (ms)
@@ -353,7 +353,7 @@ export interface AskCssVars {
  *  `element.style.setProperty`. Pixel values get a `px` suffix where
  *  the CSS expects a length; everything else passes through as-is.
  *  Colors are deliberately NOT emitted — the stylesheet reads the
- *  shared `--c-*` tokens directly. */
+ *  shared `--lucky-*` tokens directly. */
 export function askConfigToCssVars(c: AskConfig): AskCssVars {
   return {
     '--ask-option-stagger': `${c.behavior.optionStaggerMs}ms`,

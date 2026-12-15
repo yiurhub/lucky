@@ -30,8 +30,8 @@
   border-radius: var(--r-lg);
   border: 0;
   box-shadow: var(--lucky-elevation-panel);
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
 }
 .pv-head-info {
   flex: 1 1 auto;

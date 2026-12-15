@@ -147,7 +147,7 @@
   gap: 8px;
   width: 300px;
   min-width: 0;
-  height: var(--c-chart-bar-height);
+  height: var(--lucky-chart-bar-height);
 }
 .kind-bar {
   display: flex;
@@ -269,8 +269,8 @@
 .usage-ring-pct { grid-area: 1 / 1; }
 .usage-ring svg {
   display: block;
-  width: var(--c-chart-ring-size);
-  height: var(--c-chart-ring-size);
+  width: var(--lucky-chart-ring-size);
+  height: var(--lucky-chart-ring-size);
 }
 /* dsh ContextMeter's track/fill pair. The arc carries no state colour. */
 .usage-ring-track { fill: none; stroke: var(--lucky-alias-border-l3); stroke-width: 2; }

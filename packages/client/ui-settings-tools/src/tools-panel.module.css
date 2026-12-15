@@ -322,7 +322,7 @@
   color: var(--lucky-static-neutral-00); background: var(--lucky-alias-state-business-primary);
   padding: 1px 6px; border-radius: var(--r-pill);
 }
-.sources-row-tag.is-custom { background: var(--c-role-assistant); }
+.sources-row-tag.is-custom { background: var(--lucky-static-deepseek-500); }
 .sources-row-url {
   font-family: var(--lucky-font-family-code); font-size: 11px; color: var(--lucky-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -839,8 +839,8 @@ aside.manifest-aside {
   border-radius: var(--r-lg);
   border: 0;
   box-shadow: var(--lucky-elevation-panel);
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
 }
 .skill-detail-name {
   font-family: var(--lucky-font-family);
@@ -901,8 +901,8 @@ aside.manifest-aside {
   border-radius: var(--r-md);
   border: 0;
   box-shadow: var(--lucky-elevation-panel);
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
 }
 .skill-detail-fm dl {
   margin: 0;
@@ -931,8 +931,8 @@ aside.manifest-aside {
   border-radius: var(--r-md);
   border: 0;
   box-shadow: var(--lucky-elevation-panel);
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
+  backdrop-filter: var(--lucky-surface-blur);
+  -webkit-backdrop-filter: var(--lucky-surface-blur);
 }
 .skill-detail-md {
   font-size: 13px;
