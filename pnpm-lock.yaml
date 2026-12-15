@@ -2066,6 +2066,9 @@ importers:
       '@lucky/agent-sdk':
         specifier: workspace:*
         version: link:../agent-sdk
+      '@lucky/cc-switch':
+        specifier: workspace:*
+        version: link:../../../plugins/lucky-cc-switch
       '@lucky/contracts':
         specifier: workspace:*
         version: link:../../client/contracts

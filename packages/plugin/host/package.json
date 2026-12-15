@@ -21,6 +21,7 @@
     "@deepseek-ai/dsh-plugin-manager": "catalog:",
     "@lucky/agent-runtime": "workspace:*",
     "@lucky/agent-sdk": "workspace:*",
+    "@lucky/cc-switch": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@lucky/events": "workspace:*",
     "@lucky/persona": "workspace:*",

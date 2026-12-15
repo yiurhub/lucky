@@ -1,6 +1,7 @@
-// 插件 — dsh PluginManager 的 bundle 列表与管理。页面、分组、卡片与标签
-// 直接使用 dsh 的 PluginManagerPage CSS 模块和 dsh 的 UI primitives，
-// 列表数据来自 dsh 自己的 `listBundles()`（经 /api/v1/plugins 原样转发）。
+// 插件 — 只列 lucky 自己的插件：已安装的 lucky-agent 插件与 lucky 内置插件。
+// 页面、卡片、标签、开关与弹窗直接使用 dsh 的 PluginManagerPage CSS 模块和
+// dsh 的 UI primitives，列表数据来自 lucky 的插件路由（profile 的 lucky 面
+// + 内置插件），不展示 dsh 官方 bundle 或 lucky 的 dsh 插件行。
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { animate, stagger } from 'animejs'
@@ -23,34 +24,23 @@ import { restGet, restWrite } from '@lucky/client-runtime/apis/rest.js'
 import { getBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
 import css from './plugins-panel.module.css'
 
-type LocalText = string | { readonly en: string; readonly [locale: string]: string } | undefined
-
-interface BundleRow {
-  rowId: string
-  moduleName: string
-  meta?: { title?: LocalText; description?: LocalText; icon?: string; error?: string }
-  entryId?: string
+interface InstalledPlugin {
+  id: string
+  version: string
+  description?: string
+  spec: string
+  dir: string
+  file?: string
+  hostEntry?: string
+  bundlePatches?: string[]
+  windows?: unknown[]
+  enabled: boolean
 }
 
-/** dsh's `BundleInfo` record — the exact shape `PluginManager.listBundles()` answers. */
-interface BundleInfo {
-  name: string
-  official: boolean
-  availability: 'installation' | 'profile' | 'missing'
+interface BuiltinPlugin {
+  id: string
   version?: string
   description?: string
-  meta?: { title?: LocalText; description?: LocalText; icon?: string; error?: string }
-  enabled: boolean
-  installed: boolean
-  removable: boolean
-  optional: boolean
-  listedByDefault?: boolean
-  readOnlyReason?: string
-  error?: { code: string; diagnostic?: string }
-  source?: string
-  update?: 'registry' | 'git'
-  installTarget?: { spec: string; version: string }
-  rows: BundleRow[]
 }
 
 /** dsh's `PluginSpecInspection` answer. */
@@ -89,17 +79,8 @@ interface Versions {
   latest: string | null
 }
 
-const LUCKY_BUNDLE = '@lucky/dsh-bundle'
-
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-function textOf(value: LocalText): string | undefined {
-  if (value === undefined) return undefined
-  if (typeof value === 'string') return value
-  const zh = Object.entries(value).find(([locale]) => locale.toLowerCase().startsWith('zh'))?.[1]
-  return zh ?? value.en
 }
 
 /** A local directory, git URL, or tarball is installed directly; a keyword is
@@ -111,73 +92,72 @@ function isDirectSpec(value: string): boolean {
     || /\.(?:tgz|tar\.gz)(?:#.*)?$/iu.test(value)
 }
 
-function BundleCard({
-  bundle,
+function capabilities(plugin: InstalledPlugin): string[] {
+  return [
+    ...(plugin.file === undefined ? [] : ['client']),
+    ...(plugin.hostEntry === undefined ? [] : ['host']),
+    ...(plugin.bundlePatches === undefined ? [] : ['bundle']),
+  ]
+}
+
+function InstalledCard({
+  plugin,
   busy,
   onToggle,
   onVersions,
   onUpdate,
   onRemove,
-  onInstall,
 }: {
-  bundle: BundleInfo
+  plugin: InstalledPlugin
   busy: boolean
   onToggle: (enabled: boolean) => void
   onVersions: () => void
   onUpdate: () => void
   onRemove: () => void
-  onInstall: () => void
 }): React.JSX.Element {
-  const title = textOf(bundle.meta?.title) ?? bundle.name
-  const description = textOf(bundle.meta?.description) ?? bundle.description ?? ''
-  const missing = bundle.availability === 'missing' && !bundle.installed
-  const canSwitch = !missing && bundle.readOnlyReason === undefined && bundle.error === undefined
+  const switchable = plugin.bundlePatches !== undefined && plugin.bundlePatches.length > 0
   return (
-    <li className={`${dshCss.card} ${dshCss.cardLink}`} data-plugin-card data-plugin-package={bundle.name}>
+    <li className={`${dshCss.card} ${dshCss.cardLink}`} data-plugin-card data-plugin-package={plugin.id}>
       <div className={dshCss.cardHead}>
         <span className={dshCss.cardIcon} aria-hidden="true"><PluginArtworkDefault size={30} /></span>
         <div className={dshCss.cardMain}>
           <div className={dshCss.titleRow}>
-            <span className={dshCss.cardTitle}>{title}</span>
-            {bundle.version === undefined ? null : <Tag tone="quiet" className={dshCss.statusTag}>v{bundle.version}</Tag>}
-            {missing
-              ? <Tag tone="outline" className={dshCss.statusTag}>未安装</Tag>
-              : bundle.enabled
-                ? <Tag tone="success" className={dshCss.statusTag}>已启用</Tag>
-                : <Tag tone="neutral" className={dshCss.statusTag}>已停用</Tag>}
-            {bundle.error === undefined ? null : <Tag tone="danger" className={dshCss.statusTag}>{bundle.error.code}</Tag>}
+            <span className={dshCss.cardTitle}>{plugin.id}</span>
+            <Tag tone="quiet" className={dshCss.statusTag}>v{plugin.version}</Tag>
+            {capabilities(plugin).map(tag => (
+              <Tag key={tag} tone="outline" className={dshCss.statusTag}>{tag}</Tag>
+            ))}
+            {!switchable ? null : plugin.enabled
+              ? <Tag tone="success" className={dshCss.statusTag}>已启用</Tag>
+              : <Tag tone="neutral" className={dshCss.statusTag}>已停用</Tag>}
           </div>
-          {description === '' ? null : <span className={dshCss.cardDesc}>{description}</span>}
+          {plugin.description === undefined || plugin.description === '' ? null : (
+            <span className={dshCss.cardDesc}>{plugin.description}</span>
+          )}
+          <span className={dshCss.cardDesc}>
+            {plugin.spec}
+            {plugin.windows === undefined ? '' : ` · ${plugin.windows.length} 个窗口`}
+          </span>
         </div>
         <div className={dshCss.cardEnd}>
-          {missing ? (
-            <Button variant="outline" size="sm" disabled={busy} onClick={onInstall}>安装</Button>
-          ) : (
-            <>
-              <Switch
-                checked={bundle.enabled}
-                onChange={onToggle}
-                label={`${bundle.enabled ? '停用' : '启用'} ${title}`}
-                disabled={busy || !canSwitch}
-              />
-              {bundle.installed ? (
-                <>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={onVersions}>版本</Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={onUpdate}>更新</Button>
-                  {bundle.removable ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      aria-label={`卸载 ${title}`}
-                      icon={<IconTrashOutlineRegular size={14} />}
-                      onClick={onRemove}
-                    />
-                  ) : null}
-                </>
-              ) : null}
-            </>
-          )}
+          {switchable ? (
+            <Switch
+              checked={plugin.enabled}
+              onChange={onToggle}
+              label={`${plugin.enabled ? '停用' : '启用'} ${plugin.id}`}
+              disabled={busy}
+            />
+          ) : null}
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onVersions}>版本</Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onUpdate}>更新</Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            aria-label={`卸载 ${plugin.id}`}
+            icon={<IconTrashOutlineRegular size={14} />}
+            onClick={onRemove}
+          />
         </div>
       </div>
     </li>
@@ -203,7 +183,9 @@ function BuiltinCard({
             {version === undefined ? null : <Tag tone="quiet" className={dshCss.statusTag}>v{version}</Tag>}
             <Tag tone="neutral" className={dshCss.statusTag}>内置</Tag>
           </div>
-          {description === undefined || description === '' ? null : <span className={dshCss.cardDesc}>{description}</span>}
+          {description === undefined || description === '' ? null : (
+            <span className={dshCss.cardDesc}>{description}</span>
+          )}
         </div>
       </div>
     </li>
@@ -213,7 +195,8 @@ function BuiltinCard({
 export function PluginsPanel(): React.JSX.Element {
   const clientBuiltins = getBuiltinPluginInfo()
   const pageRef = useRef<HTMLDivElement | null>(null)
-  const [bundles, setBundles] = useState<BundleInfo[]>([])
+  const [plugins, setPlugins] = useState<InstalledPlugin[]>([])
+  const [builtins, setBuiltins] = useState<BuiltinPlugin[]>([])
   const [root, setRoot] = useState('')
   const [builds, setBuilds] = useState<string[]>([])
   const [query, setQuery] = useState('')
@@ -231,11 +214,12 @@ export function PluginsPanel(): React.JSX.Element {
 
   const refresh = useCallback(async () => {
     const [body, buildBody] = await Promise.all([
-      restGet<{ bundles?: BundleInfo[]; root?: string; error?: string }>('/api/v1/plugins'),
+      restGet<{ plugins?: InstalledPlugin[]; root?: string; builtins?: BuiltinPlugin[]; error?: string }>('/api/v1/plugins'),
       restGet<{ builds?: string[] }>('/api/v1/plugins/builds'),
     ])
     if (body?.error !== undefined) throw new Error(body.error)
-    setBundles(Array.isArray(body?.bundles) ? body.bundles : [])
+    setPlugins(Array.isArray(body?.plugins) ? body.plugins : [])
+    setBuiltins(Array.isArray(body?.builtins) ? body.builtins : [])
     setRoot(typeof body?.root === 'string' ? body.root : '')
     setBuilds(Array.isArray(buildBody?.builds) ? buildBody.builds : [])
     setLoaded(true)
@@ -275,7 +259,7 @@ export function PluginsPanel(): React.JSX.Element {
       ease: 'outQuad',
     })
     return () => { animation.pause() }
-  }, [bundles, loaded])
+  }, [plugins, builtins, loaded])
 
   const run = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true)
@@ -358,22 +342,11 @@ export function PluginsPanel(): React.JSX.Element {
     setInspection(null)
   })
 
-  const luckyBundle = bundles.find(b => b.name === LUCKY_BUNDLE)
-  const serverBuiltins = (luckyBundle?.rows ?? []).filter(row => row.moduleName.startsWith('@lucky/'))
-  const builtinIds = new Set(serverBuiltins.map(row => row.moduleName))
-  const builtinRows = [
-    ...serverBuiltins.map(row => ({
-      id: row.moduleName,
-      description: textOf(row.meta?.description),
-      version: undefined as string | undefined,
-    })),
-    ...clientBuiltins
-      .filter(row => !builtinIds.has(row.id))
-      .map(row => ({ id: row.id, description: row.description, version: row.version })),
+  const builtinIds = new Set(builtins.map(row => row.id))
+  const builtinRows: BuiltinPlugin[] = [
+    ...builtins,
+    ...clientBuiltins.filter(row => !builtinIds.has(row.id)),
   ]
-
-  const mine = bundles.filter(b => !b.official && b.installed)
-  const official = bundles.filter(b => b.official && b.listedByDefault !== false)
   const directSpec = isDirectSpec(query.trim())
 
   return (
@@ -382,7 +355,7 @@ export function PluginsPanel(): React.JSX.Element {
         <div className={dshCss.pageHeading}>
           <h1 className={dshCss.pageTitle}>插件</h1>
           <div className={dshCss.pageIntro}>
-            <span>{mine.length} 个已安装 · {builtinRows.length} 个内置 · 安装位置 {root || '—'}</span>
+            <span>{plugins.length} 个已安装 · {builtinRows.length} 个内置 · 安装位置 {root || '—'}</span>
           </div>
         </div>
         <div className={dshCss.toolbar}>
@@ -428,47 +401,24 @@ export function PluginsPanel(): React.JSX.Element {
           <div className={dshCss.groupHead}>
             <h3 className={dshCss.groupTitle}>已安装</h3>
           </div>
-          {!loaded ? null : mine.length === 0 ? (
+          {!loaded ? null : plugins.length === 0 ? (
             <p className={dshCss.empty}>还没有安装插件。</p>
           ) : (
             <ul className={dshCss.cards}>
-              {mine.map(bundle => (
-                <BundleCard
-                  key={bundle.name}
-                  bundle={bundle}
+              {plugins.map(plugin => (
+                <InstalledCard
+                  key={plugin.id}
+                  plugin={plugin}
                   busy={busy}
-                  onToggle={(enabled) => { void select(bundle.name, enabled) }}
-                  onVersions={() => { void showVersions(bundle.name) }}
-                  onUpdate={() => { void update(bundle.name) }}
-                  onRemove={() => { setPendingUninstall(bundle.name) }}
-                  onInstall={() => undefined}
+                  onToggle={(enabled) => { void select(plugin.id, enabled) }}
+                  onVersions={() => { void showVersions(plugin.id) }}
+                  onUpdate={() => { void update(plugin.id) }}
+                  onRemove={() => { setPendingUninstall(plugin.id) }}
                 />
               ))}
             </ul>
           )}
         </section>
-
-        {official.length === 0 ? null : (
-          <section className={dshCss.group}>
-            <div className={dshCss.groupHead}>
-              <h3 className={dshCss.groupTitle}>官方插件</h3>
-            </div>
-            <ul className={dshCss.cards}>
-              {official.map(bundle => (
-                <BundleCard
-                  key={bundle.name}
-                  bundle={bundle}
-                  busy={busy}
-                  onToggle={(enabled) => { void select(bundle.name, enabled) }}
-                  onVersions={() => { void showVersions(bundle.name) }}
-                  onUpdate={() => { void update(bundle.name) }}
-                  onRemove={() => { setPendingUninstall(bundle.name) }}
-                  onInstall={() => { void install(bundle.installTarget?.spec ?? bundle.name) }}
-                />
-              ))}
-            </ul>
-          </section>
-        )}
 
         <section className={dshCss.group}>
           <div className={dshCss.groupHead}>

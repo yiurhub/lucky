@@ -1891,8 +1891,8 @@ export const openapiSpec = {
     '/api/v1/plugins': {
       get: {
         tags: ['Plugins'],
-        summary: 'Plugin bundles from the dsh PluginManager',
-        description: 'dsh `PluginManager.listBundles()` for the active dsh profile (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`): installed, built-in and official bundles with their rows, availability and enablement.',
+        summary: 'Installed and built-in lucky plugins',
+        description: 'Lucky-agent plugins installed in the active dsh profile (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`) plus the built-in lucky plugins; dsh bundles and lucky dsh-side plugin rows are never listed.',
         operationId: 'listPlugins',
         responses: { '200': jsonResponse('The installed plugins and the profile root.', { type: 'object' }) },
       },

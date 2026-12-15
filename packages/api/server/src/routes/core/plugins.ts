@@ -1,7 +1,8 @@
-/** Plugin lifecycle over dsh's PluginManager on the active profile
- *  (`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`): the list is
- *  dsh's own `listBundles()` records and every action is a PluginManager call;
- *  this route only carries them to lucky's console over HTTP. */
+/** Lucky plugin lifecycle on the active profile (`$DSH_HOME/profiles/web` or
+ *  `$DSH_HOME/profiles/desktop`): the list is lucky's own plugins (packages
+ *  with lucky manifest faces in the profile) plus the built-in lucky plugins,
+ *  never dsh bundles or lucky's dsh-side plugin rows; install/remove/update
+ *  run through dsh's PluginManager. */
 import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import type {
@@ -10,7 +11,8 @@ import type {
   PluginManager,
 } from '@deepseek-ai/dsh-plugin-manager'
 import { getAgentContext, isAgentRuntimeReady, restartAgentRuntime } from '@lucky/agent-runtime'
-import { pluginRootPath, searchPlugins } from '@lucky/plugin-manager'
+import { pluginRootPath, searchPlugins, listPlugins } from '@lucky/plugin-manager'
+import { builtinLuckyPlugins } from '@lucky/plugin-host'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -58,14 +60,8 @@ async function applyOutcome(result: ChangeResult): Promise<void> {
   }
 }
 
-app.get('/api/v1/plugins', async (c) => {
-  try {
-    const bundles = await (await manager()).listBundles({})
-    return c.json({ bundles, root: pluginRootPath() })
-  } catch (error) {
-    const { status, message } = failure(error, 'plugin list failed')
-    return c.json({ error: message }, status)
-  }
+app.get('/api/v1/plugins', (c) => {
+  return c.json({ plugins: listPlugins(), root: pluginRootPath(), builtins: builtinLuckyPlugins() })
 })
 
 /** One spec's facts before install — dsh's own inspect answer. */

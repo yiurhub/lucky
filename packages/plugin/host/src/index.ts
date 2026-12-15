@@ -8,6 +8,7 @@
  *  `adapters`, `persona`, `tray`) every lucky-agent host plugin injects — and
  *  relays dsh's plugin-manager events onto lucky's bus for the console. */
 
+import { createRequire } from 'node:module'
 import { bus } from '@lucky/events'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import type { LuckyHost } from '@lucky/agent-sdk'
@@ -18,12 +19,35 @@ import { pluginRoot } from '@lucky/plugin-manager'
 import { registerRegistryAdapter, registerRegistrySource } from '@lucky/registry'
 import { loadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
+import { apply as applyCcSwitch } from '@lucky/cc-switch'
 import { clearTrayItems, registerTrayItem } from './tray.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/plugin-host'
 
 const log = logger('lucky-plugins')
+
+/** One lucky built-in plugin the host mounts itself (not a dsh row). */
+export interface BuiltinLuckyPlugin {
+  id: string
+  version?: string
+  description?: string
+}
+
+/** Built-in lucky plugins mounted by {@link apply}. */
+export function builtinLuckyPlugins(): BuiltinLuckyPlugin[] {
+  const require = createRequire(import.meta.url)
+  const manifest = require('@lucky/cc-switch/package.json') as {
+    name: string
+    version?: string
+    description?: string
+  }
+  return [{
+    id: manifest.name,
+    ...(manifest.version === undefined ? {} : { version: manifest.version }),
+    ...(manifest.description === undefined ? {} : { description: manifest.description }),
+  }]
+}
 
 function makeServices(): LuckyHost {
   return {
@@ -48,6 +72,8 @@ function makeServices(): LuckyHost {
  *  `plugins:changed` refresh ride those frames). */
 export function apply(ctx: Context): void {
   ctx.provide('lucky', makeServices())
+  // Built-in lucky plugins (not dsh rows): mounted on the same lucky host.
+  void applyCcSwitch(ctx)
   ctx.on('plugin-manager/install-state', (progress) => {
     bus.emit('plugin-manager:install-state', { requestId: String(progress.requestId), state: progress.phase })
   })

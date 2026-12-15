@@ -65,12 +65,6 @@
     - id: lucky-host
       name: '@lucky/plugin-host'
 
-    # Lucky builtin provider source plugin: reads the locally installed
-    # cc-switch app and registers presets, catalog and icons on @lucky/registry
-    # through ctx.lucky. Lucky core ships only the seam.
-    - id: lucky-cc-switch
-      name: '@lucky/cc-switch'
-
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh
     # ecosystem visibility).
     - id: lucky-tools
