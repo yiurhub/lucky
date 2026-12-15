@@ -5,6 +5,7 @@ import * as uiPrimitives from '@lucky/ui-primitives'
 import * as uiComponents from '@lucky/ui-components'
 import * as clientRuntime from '@lucky/client-runtime'
 import * as contractsTypes from '@lucky/contracts/types.js'
+import { installIconSprite } from '@lucky/ui-primitives/icon-sprite.js'
 import { bootClientPlugins, clientWindows, setBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
@@ -37,6 +38,10 @@ document.documentElement.dataset.window = winName
 // cascade is active before any component paints. The theme plugin adopts the
 // same runtime once the kernel boots.
 applyDshTheme()
+// dsh's product icons reference `<symbol>` ids in a document sprite; mount it
+// before any window renders so icons never paint empty while a lazy component
+// has yet to load.
+installIconSprite()
 // Connect the dsh theme token bridge — receives community theme plugin
 // overrides from the agents window and applies them locally.
 connectDshThemeBridge()

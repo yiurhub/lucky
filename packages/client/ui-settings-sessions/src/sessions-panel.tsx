@@ -92,6 +92,13 @@ export function SessionsPanel(): React.JSX.Element {
   // Light rows paint immediately; stats fill per row on a small pool, active
   // first. Titles/models come from the boot-prewarmed meta cache / light row.
   const hydratedAt = useRef<Map<string, number>>(new Map())
+  const sessionsRef = useRef<Session[] | null>(null)
+  function updateSessions(fn: (prev: Session[] | null) => Session[] | null): void {
+    const next = fn(sessionsRef.current)
+    if (next === sessionsRef.current) return
+    sessionsRef.current = next
+    setSessions(next)
+  }
   function hydrateStats(rows: Session[]): void {
     const queue = rows
       .filter(row => row.stats === null && hydratedAt.current.get(row.id) !== row.updatedAt)
@@ -104,11 +111,11 @@ export function SessionsPanel(): React.JSX.Element {
         if (row === undefined) return
         try {
           const stats = await getSessionStats(row.id)
-          setSessions(prev => prev === null ? prev : prev.map(item => item.id === row.id
+          updateSessions(prev => prev === null ? prev : prev.map(item => item.id === row.id && item.updatedAt === row.updatedAt
             ? { ...item, stats, contextPressure: stats.contextPressure ?? item.contextPressure }
             : item))
         } catch {
-          hydratedAt.current.delete(row.id)
+          if (hydratedAt.current.get(row.id) === row.updatedAt) hydratedAt.current.delete(row.id)
         }
       }
     }
@@ -140,14 +147,26 @@ export function SessionsPanel(): React.JSX.Element {
         const list = await listSessions({ stats: false })
         if (gen !== writeGen.current) return
         const next = Array.isArray(list) ? list.filter((s): s is Session => typeof s.id === 'string') : []
+        // The light list ships every row with stats:null; replacing the array
+        // wholesale would wipe the stats/context pressure already hydrated
+        // for rows whose log version has not moved, leaving their rings and
+        // counts blank until the next event. Carry those fields over.
+        const prevById = new Map((sessionsRef.current ?? []).map(item => [item.id, item]))
+        const merged = next.map((row) => {
+          const old = prevById.get(row.id)
+          return old !== undefined && old.updatedAt === row.updatedAt && (old.stats !== null || old.contextPressure !== null)
+            ? { ...row, stats: old.stats, contextPressure: old.contextPressure }
+            : row
+        })
         // A projection event can fire without changing any visible row; keep
         // the previous array so the grid does not re-render for nothing.
-        setSessions(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)
-        hydrateStats(next)
+        updateSessions(prev => JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged)
+        hydrateStats(merged)
       } catch (e) {
         if (gen !== writeGen.current) return
         setLoadError(e instanceof Error ? errorMessage(e) : String(e))
-        setSessions([])
+        hydratedAt.current.clear()
+        updateSessions(() => [])
       }
     })
     chain.current = done
@@ -322,7 +341,7 @@ export function SessionsPanel(): React.JSX.Element {
       await deleteSession(id)
       // Gone on the backend — drop the row now rather than waiting on the
       // re-read, which the write generation keeps from reviving it.
-      setSessions(prev => prev?.filter(s => s.id !== id) ?? prev)
+      updateSessions(prev => prev?.filter(s => s.id !== id) ?? prev)
       setPendingDelete(null)
       await refresh(true)
     } finally {

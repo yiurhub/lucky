@@ -54,7 +54,6 @@ export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null
         {KINDS.map(kind => (
           <span key={kind} className={m(`kind-chip kind-${kind}`)} title={`${KIND_LABEL[kind]}: ${count(kind)}`}>
             {KIND_LABEL[kind]}
-            <span className={m('kind-chip-count')}>{count(kind)}</span>
           </span>
         ))}
       </div>

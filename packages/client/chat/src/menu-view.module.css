@@ -22,18 +22,18 @@
   overflow: hidden;
   /* Elevated surface: the scrollbar thumb takes the l2 elevation tokens
      (see ui-theme styles/scrollbar.css for the rebinding contract). */
-  --lucky-scrollbar-thumb: var(--lucky-alias-scrollbar-bg-l2);
-  --lucky-scrollbar-thumb-hover: var(--lucky-alias-scrollbar-hover-l2);
+  --dsh-scrollbar-thumb: var(--lucky-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--lucky-alias-scrollbar-hover-l2);
   /* A 6px draggable rail carries a quiet 2px thumb, inset from the card's
      rounded ends. ui-theme's global scrollbar sheet renders these values. */
-  --lucky-scrollbar-width: 6px;
-  --lucky-scrollbar-thumb-border: 2px;
-  --lucky-scrollbar-track-margin: 12px;
+  --dsh-scrollbar-width: 6px;
+  --dsh-scrollbar-thumb-border: 2px;
+  --dsh-scrollbar-track-margin: 12px;
   padding: 4px;
   display: flex;
   flex-direction: column;
   border: 0;
-  --lucky-elevation-stroke-color: var(--lucky-alias-border-l1);
+  --dsw-elevation-stroke-color: var(--lucky-alias-border-l1);
   box-shadow: var(--lucky-elevation-prominent);
 }
 
@@ -290,7 +290,7 @@
    opaque base its macOS menu backing paints (`--lucky-alias-bg-base`, the
    `.backing` rule in MenuSurface.module.css). Nothing else is restyled. */
 .menu {
-  --lucky-menu-surface-fill: var(--lucky-alias-bg-base);
+  --dsw-menu-surface-fill: var(--lucky-alias-bg-base);
 }
 
 /* Local a11y extension over the dsh sheet — upstream pulses the skeleton

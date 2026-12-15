@@ -8,7 +8,7 @@
  *  per-rendering root attributes and keep each artwork as one reusable symbol.
  */
 
-import { ICON_SYMBOLS } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+import { ICON_SYMBOLS } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/artwork.ts'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 /** Root attributes that size or label one rendering, not the reusable artwork. */
@@ -17,6 +17,7 @@ const DROPPED_ATTRIBUTES = new Set(['width', 'height', 'xmlns', 'class', 'aria-h
 /** Mount the sprite on `document.body`; the returned disposer removes it. */
 export function installIconSprite(): () => void {
   if (typeof document === 'undefined') return () => {}
+  if (document.querySelector('[data-dsh-icon-sprite]') !== null) return () => {}
   const sprite = document.createElementNS(SVG_NS, 'svg')
   sprite.setAttribute('aria-hidden', 'true')
   sprite.setAttribute('data-dsh-icon-sprite', '')

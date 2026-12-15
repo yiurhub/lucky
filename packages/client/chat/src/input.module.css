@@ -44,7 +44,7 @@
    a soft accent halo and a hair more shadow. */
 .wrap:focus-within {
   border-color: var(--lucky-alias-border-l2);
-  box-shadow: var(--lucky-shadow-lv2), 0 0 0 3px var(--lucky-alias-state-business-tertiary);
+  box-shadow: var(--lucky-shadow-lv2), 0 0 0 3px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent);
 }
 /* Listening: the field is being driven by the mic stream. A STATIC accent
    ring marks the state — the animated signal lives in .voice-pulse, whose
