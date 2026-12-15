@@ -70,27 +70,30 @@ window.__ModuleLoader__.load({
         }
       };
 
-      /** Add the button to every approval card dsh rendered without it: the
-       *  card body's last element is its action row, whose last element is
-       *  dsh's own allow button — the classes come from there. */
+      /** Add the button to every approval card dsh rendered without it: dsh's
+       *  own allow action is the last button in the card, sitting in the action
+       *  group after its reject button. The new button joins that group beside
+       *  it and borrows dsh's own classes so it reads as part of the card. */
       const scan = () => {
         for (const card of document.querySelectorAll(CARD)) {
           if (card.hasAttribute(MARK)) continue;
-          const body = card.firstElementChild;
-          const row = body === null ? null : body.lastElementChild;
-          const allow = row === null ? null : row.lastElementChild;
-          if (row === null || allow === null) continue;
+          const buttons = card.querySelectorAll('button');
+          const allow = buttons[buttons.length - 1];
+          const row = allow === undefined ? null : allow.parentElement;
+          if (allow === undefined || row === null) continue;
           card.setAttribute(MARK, '1');
           const button = document.createElement('button');
           button.type = 'button';
           button.className = allow.className;
           button.textContent = LABEL;
           button.addEventListener('click', () => {
+            if (allow.disabled || button.disabled) return;
+            button.disabled = true;
             void remember(approvalOf(card.getAttribute('data-approval-key'))).then(() => {
               allow.click();
             });
           });
-          row.appendChild(button);
+          allow.after(button);
         }
       };
 
