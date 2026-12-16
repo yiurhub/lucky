@@ -125,20 +125,21 @@ async function agentOptionsFor(sid: string): Promise<AgentOptions> {
  *  the request signal settles it. Emits the park frame to attached streams. */
 function holdPark(sid: string, kind: 'approval' | 'ask', payload: unknown, signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve) => {
+    const onAbort = (): void => {
+      park.settle()
+      resolve(undefined)
+    }
     const park: PendingPark = {
       kind,
       resolve,
       settle: () => {
         if (pendingParks.get(sid) === park) pendingParks.delete(sid)
+        signal?.removeEventListener('abort', onAbort)
       },
     }
     pendingParks.set(sid, park)
     hubFor(sid)
     hubPush(sid, parkFrame(sid, kind, payload))
-    const onAbort = (): void => {
-      park.settle()
-      resolve(undefined)
-    }
     signal?.addEventListener('abort', onAbort, { once: true })
   })
 }
@@ -966,10 +967,10 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
   }
 
   const text = opts.system ? `${opts.system}\n\n${prompt}` : prompt
-  // Subscribe BEFORE the followup so no early frame is lost; a running agent
-  // steers (nearest step boundary) instead of queueing a second turn.
-  const pump = framePump(sid, opts)
   const message = await userMessageOf(text, opts.images, opts.files)
+  // Subscribe BEFORE the followup so no early frame is lost; create the pump
+  // only after message assembly so a rejected prompt leaves no subscriber.
+  const pump = framePump(sid, opts)
   if (agent.status === 'running' && text.trim()) agent.steer(message)
   else agent.followup(message)
 

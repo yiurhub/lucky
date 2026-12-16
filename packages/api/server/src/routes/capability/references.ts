@@ -8,7 +8,7 @@
 import { Hono } from 'hono'
 import type { AgentContext } from '@lucky/agent-contract'
 import { DEFAULT_SESSION } from '@lucky/agent/index.js'
-import { getAgentContext, getAgentTurns } from '@lucky/agent-runtime'
+import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
@@ -25,12 +25,18 @@ const warnedAgentless = new Set<string>()
  *  persisted log opened the way dsh opens it for the same keystroke. A session
  *  with no persisted log settles empty. */
 async function requestAgent(sid: string | undefined): Promise<{ ctx: AgentContext; agent: unknown } | null> {
+  if (!isAgentRuntimeReady()) return null
   const id = sid || DEFAULT_SESSION
-  const ctx = await getAgentContext()
-  const agent = await (await getAgentTurns()).ensure(id)
-  if (agent) {
-    warnedAgentless.delete(id)
-    return { ctx, agent }
+  try {
+    const ctx = await getAgentContext()
+    const agent = await (await getAgentTurns()).ensure(id)
+    if (agent) {
+      warnedAgentless.delete(id)
+      return { ctx, agent }
+    }
+  } catch (e) {
+    log.warn({ sid: id, err: errorMessage(e) }, 'reference proxy: agent unavailable — empty candidates')
+    return null
   }
   if (!warnedAgentless.has(id)) {
     warnedAgentless.add(id)

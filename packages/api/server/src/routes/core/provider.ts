@@ -1,7 +1,6 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 // Providers — CRUD over the dsh settings provider store + provider catalog browse.
 
-import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
@@ -12,7 +11,6 @@ import {
   getEffectiveProvider,
   getEffectiveProviders,
   getGlobalDefaultModel,
-  providersVersion,
   searchCatalog,
   setGlobalDefaultModel,
   updateProvider,
@@ -34,16 +32,10 @@ import {
   UsageScriptSchema,
 } from '@lucky/settings'
 import type { UsageScript } from '@lucky/settings'
-import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, reloadConfig, writeConfig } from '@lucky/settings/store.js'
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import { dispatch, EVENTS } from '@lucky/events'
 
 const app = new Hono()
-const CONFIG_FILE = join(getLuckyDir(), 'config.json')
-const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json')
-const LIST_KEY = 'providers:list'
-const SOURCES_KEY = 'providers:sources'
 
 /** Coding-plan usage configs live in config.json, never on the provider row:
  *  the dsh settings section that durably holds profiles drops any key its
@@ -58,49 +50,41 @@ function writeUsageConfig(name: string, config: UsageScript | undefined): void {
   reloadConfig()
 }
 
-app.get('/', async (c) => {
-  // The global default rides the KEY as well as the body: it is dsh's value,
-  // live off `ctx.agentDefaultModel`, so no file mtime moves when a picker
-  // changes it — an entry keyed on the config mtime alone would keep answering
-  // the badge with the model it just replaced.
-  const key = `${LIST_KEY}:${providersVersion()}:${getGlobalDefaultModel()}`
-  const body = await cachedJsonString(key, [CONFIG_FILE], () => {
-    const cfg = loadConfig()
-    const usageConfigs = (cfg.providerUsage ?? {}) as Record<string, UsageScript | undefined>
-    const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
-      id: name,
-      displayName: p.displayName ?? name,
-      baseUrl: p.baseUrl,
-      api: p.api,
-      apiKey: p.apiKey,
-      icon: p.icon,
-      iconColor: p.iconColor,
-      category: p.category,
-      apiKeyField: p.apiKeyField,
-      providerType: p.providerType,
-      websiteUrl: p.websiteUrl,
-      // Carries the coding-plan usage config — the row renders its quota from
-      // this, and the edit form seeds from it.
-      meta: usageConfigs[name] ? { usage_script: usageConfigs[name] } : undefined,
-      source: p.source,
-      models: p.models.map(m => ({
-        id: m.id,
-        name: m.name,
-        input: m.input,
-        output: m.output,
-        cost: m.cost,
-        contextWindow: m.contextWindow,
-        maxTokens: m.maxTokens,
-        url: m.url,
-      })),
-    }))
-    // Surface the live default so the list can badge the card that currently
-    // holds it. It IS dsh's global default (`ctx.agentDefaultModel`) — there is
-    // no lucky-side one; a session's bound model is a different thing and never
-    // moves it.
-    return { providers, defaultModel: getGlobalDefaultModel() }
-  })
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+app.get('/', (c) => {
+  const cfg = loadConfig()
+  const usageConfigs = (cfg.providerUsage ?? {}) as Record<string, UsageScript | undefined>
+  const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
+    id: name,
+    displayName: p.displayName ?? name,
+    baseUrl: p.baseUrl,
+    api: p.api,
+    apiKey: p.apiKey,
+    icon: p.icon,
+    iconColor: p.iconColor,
+    category: p.category,
+    apiKeyField: p.apiKeyField,
+    providerType: p.providerType,
+    websiteUrl: p.websiteUrl,
+    // Carries the coding-plan usage config — the row renders its quota from
+    // this, and the edit form seeds from it.
+    meta: usageConfigs[name] ? { usage_script: usageConfigs[name] } : undefined,
+    source: p.source,
+    models: p.models.map(m => ({
+      id: m.id,
+      name: m.name,
+      input: m.input,
+      output: m.output,
+      cost: m.cost,
+      contextWindow: m.contextWindow,
+      maxTokens: m.maxTokens,
+      url: m.url,
+    })),
+  }))
+  // Surface the live default so the list can badge the card that currently
+  // holds it. It IS dsh's global default (`ctx.agentDefaultModel`) — there is
+  // no lucky-side one; a session's bound model is a different thing and never
+  // moves it.
+  return c.json({ providers, defaultModel: getGlobalDefaultModel() })
 })
 
 /** Contextual URL for a plugin-served provider icon (route below). */
@@ -207,10 +191,7 @@ app.get('/catalog/detail', async (c) => {
 })
 
 app.get('/sources', async (c) => {
-  const body = await cachedJsonString(SOURCES_KEY, [REGISTRIES_FILE, CONFIG_FILE], async () => ({
-    sources: await effectiveSources('provider'),
-  }))
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  return c.json({ sources: await effectiveSources('provider') })
 })
 
 /** Unified provider search — fans out across all enabled provider sources
@@ -303,9 +284,8 @@ app.post('/', async (c) => {
   // form sent always wins.
   const usage = meta?.usage_script ?? codingPlanUsageFor(provider.baseUrl)?.usage_script
   try {
-    const p = addProvider(name, provider)
+    const p = await addProvider(name, provider)
     writeUsageConfig(name, usage)
-    invalidate(LIST_KEY)
     dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true, provider: p }, 201)
   } catch (e) {
@@ -320,13 +300,12 @@ app.put('/:name', async (c) => {
   const { meta, ...provider } = parsed.data
   try {
     const name = c.req.param('name')
-    const p = updateProvider(name, provider)
+    const p = await updateProvider(name, provider)
     // The edit form carries no `meta`, and the usage config is not part of the
     // provider row — so an absent script means "leave it alone", never "clear
     // it". Writing unconditionally deleted a configured usage query on every
     // edit of that provider. The usage panel has its own endpoint to change it.
     if (meta?.usage_script) writeUsageConfig(name, meta.usage_script)
-    invalidate(LIST_KEY)
     dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true, provider: p })
   } catch (e) {
@@ -334,12 +313,11 @@ app.put('/:name', async (c) => {
   }
 })
 
-app.delete('/:name', (c) => {
+app.delete('/:name', async (c) => {
   const name = c.req.param('name')
   try {
-    deleteProvider(name)
+    await deleteProvider(name)
     writeUsageConfig(name, undefined)
-    invalidate(LIST_KEY)
     dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true })
   } catch (e) {
@@ -385,7 +363,6 @@ app.put('/:name/usage', async (c) => {
   const parsed = UsageScriptSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid usage script', details: parsed.error.issues }, 400)
   writeUsageConfig(name, parsed.data)
-  invalidate(LIST_KEY)
   return c.json({ ok: true })
 })
 
@@ -401,7 +378,6 @@ app.post('/:name/default', async (c) => {
   // Through the ONE writer: dsh's own `agentDefaultModel.saveSelection` is
   // what moves the global default.
   const primary = await setGlobalDefaultModel(`${name}/${parsed.data.modelId}`)
-  invalidate(LIST_KEY)
   dispatch(EVENTS.CONFIG_CHANGED)
   return c.json({ ok: true, primary })
 })

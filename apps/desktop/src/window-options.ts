@@ -302,6 +302,7 @@ export const WINDOW_PRESETS: Record<string, WindowPreset> = {
       alwaysOnTop: w.alwaysOnTop,
       chrome: w.chrome,
       entryHtml: 'approval.html',
+      hideOnClose: true,
     }
   })(),
 }

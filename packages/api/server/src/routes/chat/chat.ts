@@ -25,11 +25,11 @@ const app = new Hono()
 // falling back to c.json() for errors would silently drop the request
 // from the user's perspective; SSE keeps the error visible.
 app.post('/', async (c) => {
-  const parsed = ChatRequestSchema.safeParse(await c.req.json())
+  const raw = (await c.req.json().catch(() => null)) as { stream?: unknown } | null
+  const parsed = ChatRequestSchema.safeParse(raw)
   if (!parsed.success) {
     if (parsed.error.issues.length) log.warn({ issues: parsed.error.issues }, 'chat schema rejected')
-    const retry = (await c.req.json().catch(() => ({}))) as { stream?: unknown }
-    if (retry.stream === true) {
+    if (raw?.stream === true) {
       return streamSSE(c, async (sse) => {
         await sse.writeSSE({ data: JSON.stringify({ error: 'Invalid request', details: parsed.error.issues }) })
         await sse.writeSSE({ data: '[DONE]' })
@@ -103,13 +103,13 @@ app.post('/', async (c) => {
     })
   }
 
+  const controller = new AbortController()
+  const timer = setTimeout(() => { controller.abort() }, 110_000)
   try {
     // Non-streaming: cap the per-call budget just under the SDK timeout
     // (120 s) so a stuck request can't pin a node waiter indefinitely. If
     // the signal fires we surface a clean 503 instead of the SDK's
     // timeout-shaped error message.
-    const controller = new AbortController()
-    const timer = setTimeout(() => { controller.abort() }, 110_000)
     if (body.cwd) await (await sessionConsole()).setCwd(body.sessionId, body.cwd).catch(() => {})
     const response = (await invoke(body.continue ? '' : body.resume ? '' : body.message, {
       sessionId: body.sessionId,
@@ -119,10 +119,11 @@ app.post('/', async (c) => {
       signal: controller.signal,
       ...(body.resume ? { resume: body.resume } : {}),
     })) as string
-    clearTimeout(timer)
     return c.json({ response, sessionId: body.sessionId })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 500)
+  } finally {
+    clearTimeout(timer)
   }
 })
 

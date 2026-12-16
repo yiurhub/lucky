@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-credentials": "catalog:",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.2",
     "@deepseek-ai/schemastery": "catalog:",
     "@lucky/agent-contract": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
@@ -27,9 +28,6 @@
     "@lucky/providers": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*"
-  },
-  "devDependencies": {
-    "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.2"
   },
   "license": "MIT",
   "publishConfig": {

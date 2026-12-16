@@ -219,11 +219,13 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // activity (a log line or a config write — an unbound chat's first message
     // creates and binds its session through both). No panel polling.
     let scheduled = false
+    let announceTimer: ReturnType<typeof setTimeout> | undefined
     const announce = (): void => {
       if (scheduled) return
       scheduled = true
-      setTimeout(() => {
+      announceTimer = setTimeout(() => {
         scheduled = false
+        announceTimer = undefined
         bus.emit(EVENTS.GATEWAY_CHANGED)
       }, 50)
     }
@@ -246,6 +248,9 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       })()
     })
     return () => {
+      scheduled = false
+      if (announceTimer !== undefined) clearTimeout(announceTimer)
+      announceTimer = undefined
       void shutdownGateway()
     }
   }, 'lucky-gateway.apply()')

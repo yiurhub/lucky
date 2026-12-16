@@ -40,6 +40,9 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 // come from the approval window) never overwrite this.
 let opener: WebContents | null = null
 let currentToken: string | null = null
+/** Whether the verdict path already closed this popup — a bare OS close than
+ *  has to cancel the parked request instead. Reset per open. */
+let delivered = false
 
 function approvalWindow() {
   return getWindow('approval')
@@ -65,10 +68,17 @@ export function registerApprovalIpc(): void {
   // and delivers a reject fallback if the window died without a reply.
   const factory: WindowFactory = (preset, opts) => {
     const win = buildStandardWindow('approval', preset, opts)
-    win.on('closed', () => {
-      // Reject anything still pending so a window killed out of band (Esc,
-      // X, OS force-quit) never leaves the agent hanging.
+    // Alt+F4 / OS close skips the renderer's buttons: send the cancel before the
+    // (hideOnClose-hidden) window goes, so the renderer answers deny and the
+    // parked turn settles instead of waiting out its deadline.
+    win.on('close', () => {
+      if (delivered) return
+      delivered = true
       if (!win.isDestroyed()) win.webContents.send('approval:cancel')
+    })
+    win.on('closed', () => {
+      // The window is already destroyed here — notify the opener so its input
+      // lock releases; the cancel itself had to go out on `close`.
       if (opener && !opener.isDestroyed()) {
         opener.send('approval:closed', { id: 'current' })
       }
@@ -78,6 +88,7 @@ export function registerApprovalIpc(): void {
   registerWindow('approval', factory)
 
   h('approval:open', (e, token: unknown) => {
+    delivered = false
     // Capture the opener BEFORE opening the window; the approval window is a
     // separate webContents and the verdict travels over the token channel.
     opener = e.sender
@@ -103,6 +114,7 @@ export function registerApprovalIpc(): void {
 
   h('approval:bind', () => currentToken)
   h('approval:close', () => {
+    delivered = true
     if (opener && !opener.isDestroyed()) opener.send('approval:closed', { id: 'current' })
     setImmediate(() => { closeApproval() })
     currentToken = null

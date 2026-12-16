@@ -24,11 +24,17 @@ export interface PcmConfig {
  *  the voice and the preset the same engine already keeps there: `edge` has no
  *  model row to hang a delivery choice on any more than it has one for its
  *  voice, and a provider engine's row is the provider's data, not the
- *  operator's. An engine naming no mode streams nothing: undefined, and its
- *  bytes keep whatever content type they already had. */
+ *  operator's. The built-in edge engine streams PCM by default (its MP3 answer
+ *  is decoded on the server) so playback starts as audio is synthesized; a
+ *  configured row always wins and clearing the row restores this default. An
+ *  engine naming no mode streams nothing. */
+const DEFAULT_STREAMS: Readonly<Record<string, PcmConfig>> = {
+  edge: { mode: 'transcode', rate: PCM_RATE, channels: PCM_CHANNELS },
+}
+
 export function engineStream(engineId: string): PcmConfig | undefined {
   const row = loadConfig().defaults.tts.engineStreams?.[engineId]
-  if (!row) return undefined
+  if (!row) return DEFAULT_STREAMS[engineId]
   return {
     mode: row.mode,
     rate: count(row.rate) ?? PCM_RATE,

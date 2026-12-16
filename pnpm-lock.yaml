@@ -1072,9 +1072,6 @@ importers:
       animejs:
         specifier: ^4.5.0
         version: 4.5.0
-      highlight.js:
-        specifier: ^11.11.1
-        version: 11.12.0
       markdown-it:
         specifier: ^14.2.0
         version: 14.3.3
@@ -2456,6 +2453,9 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: 'catalog:'
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-launch-environment@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
+      '@deepseek-ai/dsh-llm-pi-ai':
+        specifier: 0.3.0-rc.2
+        version: 0.3.0-rc.2(0aea7aa91d9e2d28f1df3241feae691e)
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.20.0
@@ -2477,10 +2477,6 @@ importers:
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core
-    devDependencies:
-      '@deepseek-ai/dsh-llm-pi-ai':
-        specifier: 0.3.0-rc.2
-        version: 0.3.0-rc.2(0aea7aa91d9e2d28f1df3241feae691e)
 
   plugins/lucky-sessions:
     dependencies:

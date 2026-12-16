@@ -96,8 +96,12 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
     void win.loadURL(appUrl({ window: 'flyout', kind: opts.kind }))
 
     win.on('closed', () => {
-      if (flyoutWin === win) flyoutWin = null
-      if (flyoutPet === pet) flyoutPet = null
+      // A replaced flyout closes after the next one is already open; only the
+      // current window may clear the anchor state.
+      if (flyoutWin === win) {
+        flyoutWin = null
+        flyoutPet = null
+      }
       if (!pet.isDestroyed()) pet.webContents.send('flyout:closed', { kind: opts.kind })
     })
 

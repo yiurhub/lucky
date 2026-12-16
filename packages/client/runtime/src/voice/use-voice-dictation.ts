@@ -48,6 +48,10 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
 
   // Guard against re-entrant start while the async capture arm is in flight.
   const armingRef = useRef(false)
+  // Synchronous "a press is active" mirror of `listening` — a keyup / stop()
+  // that lands while startCapture or voice.start is still pending must cancel
+  // the attempted session instead of being dropped on the stale state.
+  const activeRef = useRef(false)
   const optsRef = useRef(opts)
   optsRef.current = opts
 
@@ -58,23 +62,33 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
   }, [])
 
   const stop = useCallback((): void => {
-    if (!listening) return
+    if (!activeRef.current) return
+    activeRef.current = false
     teardown()
     void shell?.voice.stop()
     setListening(false)
-  }, [listening, teardown])
+  }, [teardown])
 
   const start = useCallback(async (): Promise<void> => {
     // Disabled gate: ask pending / menu open / feature off → no-op. The
     // hotkey listener already checks this, but a programmatic start()
     // (e.g. from a future toolbar button) needs the same guard.
     if (optsRef.current.disabled) return
-    if (armingRef.current) return
+    if (armingRef.current || activeRef.current) return
     armingRef.current = true
+    activeRef.current = true
+    /** Opaque read — stop() flips the ref while this async arm is awaiting. */
+    const stillActive = (): boolean => activeRef.current
     try {
       // Capture arm = getUserMedia + warm-context graph connect. With the
       // idle warm-up already done, the press only pays for getUserMedia.
       await startCapture((buf) => { shell?.voice.audio(buf) })
+      // stop() ran while the mic was arming (a quick tap / keyup): tear the
+      // just-opened capture down instead of starting a session nobody holds.
+      if (!stillActive()) {
+        teardown()
+        return
+      }
 
       // Optimistically arm — halo + readOnly should appear the instant the
       // hotkey fires, before any main-side work (model load) completes. A
@@ -92,6 +106,13 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
       try {
         await shell?.voice.start({ modelId: optsRef.current.modelId })
       } catch (e) {
+        // Stopped while main was still starting: roll back without a toast.
+        if (!stillActive()) {
+          teardown()
+          setListening(false)
+          return
+        }
+        activeRef.current = false
         if (errorWasShown()) {
           // voice:status subscriber already toasted this same failure —
           // just roll back state, don't double-notify the user.
@@ -105,6 +126,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
         optsRef.current.onError(`语音识别启动失败：${msg}`)
       }
     } catch (e) {
+      activeRef.current = false
       teardown()
       const msg = e instanceof Error ? errorMessage(e) : String(e)
       // getUserMedia rejection surfaces as "Permission denied" / "NotAllowed".
@@ -129,6 +151,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
       setStatus(s)
       if (s.phase === 'error') {
         errorShownRef.current = true
+        activeRef.current = false
         teardown()
         setListening(false)
       }
@@ -139,7 +162,9 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
   // nothing else in this window reuses it once the app is going away.
   useEffect(
     () => () => {
+      activeRef.current = false
       closeVoiceAudio()
+      void shell?.voice.stop()
     },
     [],
   )

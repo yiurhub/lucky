@@ -25,12 +25,14 @@ export function StoresProvider({ children }: { children: ReactNode }): ReactNode
   // never matched, so toasts accumulated forever.)
   useEffect(() => {
     if (ui[0].toasts.length === 0) return
-    const timers = ui[0].toasts.map((t) => {
+    const timers: Array<ReturnType<typeof setTimeout>> = []
+    for (const t of ui[0].toasts) {
+      if (!Number.isFinite(t.expiresAt)) continue
       const ms = Math.max(0, t.expiresAt - Date.now())
-      return setTimeout(() => {
+      timers.push(setTimeout(() => {
         ui[1]({ type: 'mark-toast-fading', id: t.id })
-      }, ms)
-    })
+      }, ms))
+    }
     return () => { timers.forEach(clearTimeout) }
   }, [ui[0].toasts])
 

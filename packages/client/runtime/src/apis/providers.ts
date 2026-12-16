@@ -142,12 +142,13 @@ export async function providerCatalogDetail(
   const params = new URLSearchParams({ provider: providerId })
   if (modelId) params.set('model', modelId)
   if (sourceId) params.set('source', sourceId)
-  const r = await restEnvelope<ProviderPreview>(`/api/v1/providers/catalog/detail?${params.toString()}`)
+  const r = await restEnvelope<{ preview: ProviderPreview }>(`/api/v1/providers/catalog/detail?${params.toString()}`)
   if (!r.ok) return r
   const base = await getBackendUrl()
+  const preview = r.data.preview
   return {
     ok: true,
-    data: r.data.iconUrl ? { ...r.data, iconUrl: assetUrl(base, r.data.iconUrl) ?? r.data.iconUrl } : r.data,
+    data: preview.iconUrl ? { ...preview, iconUrl: assetUrl(base, preview.iconUrl) ?? preview.iconUrl } : preview,
   }
 }
 

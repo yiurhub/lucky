@@ -300,30 +300,45 @@ export function ProviderAddModal({
   const [providerType, setProviderType] = useState('')
   const [models, setModels] = useState<ModelRow[]>([{ ...EMPTY_MODEL }])
   // A tts row's engine settings are the engine store's, not the model's: seed
-  // them from it whenever the form opens on a provider.
+  // them from it whenever the form opens on a provider (fetch once per open,
+  // not on every provider-id keystroke).
+  const engineMapRef = useRef<Map<string, Awaited<ReturnType<typeof ttsEngines>>['engines'][number]>>(new Map())
+  const [engineMapVersion, setEngineMapVersion] = useState(0)
+  const nameRef = useRef(name)
+  nameRef.current = name
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      engineMapRef.current = new Map()
+      setEngineMapVersion(0)
+      return
+    }
     let cancelled = false
     void ttsEngines()
       .then((info) => {
         if (cancelled) return
-        const byId = new Map(info.engines.map(e => [e.id, e]))
-        setModels(rows => rows.map((r) => {
-          if (r.kind !== 'tts' || !r.id.trim()) return r
-          const engine = byId.get(`${name.trim()}/${r.id.trim()}`)
-          if (!engine) return r
-          return {
-            ...r,
-            preset: engine.preset ? JSON.stringify(engine.preset, null, 2) : '',
-            stream: engine.stream ?? '',
-            rate: String(engine.rate ?? 24000),
-            channels: String(engine.channels ?? 1),
-          }
-        }))
+        engineMapRef.current = new Map(info.engines.map(e => [e.id, e]))
+        setEngineMapVersion(v => v + 1)
       })
       .catch(() => undefined)
     return () => { cancelled = true }
-  }, [open, name])
+  }, [open])
+  useEffect(() => {
+    const byId = engineMapRef.current
+    if (!open || byId.size === 0) return
+    const provider = nameRef.current.trim()
+    setModels(rows => rows.map((r) => {
+      if (r.kind !== 'tts' || !r.id.trim()) return r
+      const engine = byId.get(`${provider}/${r.id.trim()}`)
+      if (!engine) return r
+      return {
+        ...r,
+        preset: engine.preset ? JSON.stringify(engine.preset, null, 2) : '',
+        stream: engine.stream ?? '',
+        rate: String(engine.rate ?? 24000),
+        channels: String(engine.channels ?? 1),
+      }
+    }))
+  }, [open, name, engineMapVersion])
   // Quick-fill preset state — mirrors cc-switch's selectedPresetId + derived
   // category. 'custom' = blank entry; a preset id = quick-fill applied.
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null)

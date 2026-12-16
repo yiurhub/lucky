@@ -65,6 +65,9 @@ export interface PlatformConfig {
    *  crosses. */
   credentialConfigured?: Record<string, boolean>
   homeChannel?: { platform?: string; chatId?: string; name?: string; threadId?: string; userId?: string }
+  /** The chat this instance last spoke in — persisted by the engine; the
+   *  console's save must round-trip it or a restart forgets where to notify. */
+  lastChatId?: string
   replyToMode: 'off' | 'first' | 'all'
   /** Adapter typing indicator (platforms whose adapter implements it). */
   typingIndicator: boolean
@@ -135,6 +138,7 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
   session_id: p.sessionId,
   credential_refs: p.credentialRefs,
   home_channel: p.homeChannel,
+  last_chat_id: p.lastChatId,
   reply_to_mode: p.replyToMode,
   typing_indicator: p.typingIndicator,
   gateway_restart_notification: p.gatewayRestartNotification,

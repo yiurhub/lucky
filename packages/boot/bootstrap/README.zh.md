@@ -36,7 +36,7 @@ kind: "package-reference"
 - **唯一初始化入口。** `initCoreServices()` 安装进程日志 sink 并 await `setup()`；`setup()` 先 await `initOnce()` 与持久化 agent 的重新挂载，随后注册全部阶段并触发它们，自身不等待它们完成即返回。
 - **启动状态机。** `getBootState()` / `onBootState(fn)` 暴露 `{ status, startedAt, finishedAt, phases, message }`；`registerPhase` / `markPhaseRunning` / `markPhaseReady` / `markPhaseFailed` 驱动它；`awaitAllPhases(timeoutMs = 60_000)` 阻塞至无阶段处于 `pending`。`tryClaimCore()` 是幂等闩锁，`isCoreInitialised()` 是它的读侧。
 - **一次性初始化。** `initOnce()`（受闩锁保护，已被其他调用方执行时返回 `false`）先加载 `~/.lucky/.env` 再加载配置，好让 `${VAR}` 引用得以展开；随后加载并校验 `config.json`、初始化权限存储、hydrate 持久化的模式，并翻转 loaded 闸门。`initAndWait()` 在它之后执行 `awaitAllPhases()`，返回 `0` 或 `1` 供 CLI 传给 `process.exit()`。
-- **读取缓存。** `cachedJson(key, file, loader)`、`cachedByMtimes(key, files, loader)`、`cachedJsonString(key, files, loader)`（预先序列化，路由因此可以 `c.body(str, …)`，省掉 Hono 每次响应的 `JSON.stringify`）、用于自身携带变更信号的键的 `cachedByKey(key, loader)`，以及 `invalidate(key)` 与 `clearCache()`。
+- **读取缓存。** `cachedJson(key, file, loader)`、`cachedByMtimes(key, files, loader)`、用于自身携带变更信号的键的 `cachedByKey(key, loader)`，以及 `invalidate(key)` 与 `clearCache()`。
 - **持久化 agent 存储。** `AgentDef`、`listAgentDefs()`（按目录 mtime 记忆）、`hydrateAgentFromDef()`、`writeAgent()`、`deleteAgentFile()`、`invalidateAgentStore()`、`markLoaded()` / `isLoaded()`。
 
 ### 可观察的成功与失败

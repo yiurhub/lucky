@@ -13,6 +13,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SkillSourceAdapter } from './types.js'
 import { referencedSupportPaths } from './support-files.js'
+import { parseSkillFrontmatter, stringField } from '../frontmatter.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { RegistrySource, RegistryHit } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
@@ -150,30 +151,22 @@ interface GitHubTreeData {
 
 // ── Inspect (fetch + parse SKILL.md frontmatter) ────────────────────
 
-function parseFrontmatterQuick(md: string): { name: string; description: string; tags: string[] } | null {
-  const m = md.match(/^---\n([\s\S]*?)\n---/)
-  if (!m) return null
-  const yaml = m[1]
-  const name = yaml.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? ''
-  const description = yaml.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? ''
-  const tagsRaw = yaml.match(/^tags:\s*\[([^\]]*)\]/m)?.[1] ?? ''
-  const tags = tagsRaw
-    .split(',')
-    .map(t => t.trim().replace(/^["']|["']$/g, ''))
-    .filter(Boolean)
-  return { name, description, tags }
+function tagsOf(data: Record<string, unknown> | null): string[] {
+  const raw = data?.tags
+  if (Array.isArray(raw)) return raw.filter((t): t is string => typeof t === 'string' && t.trim() !== '').map(t => t.trim())
+  if (typeof raw === 'string') return raw.split(',').map(t => t.trim()).filter(Boolean)
+  return []
 }
 
 async function inspectSkill(repo: string, skillPath: string, provider: string) {
   const raw = await githubGetRaw(repo, `${skillPath}/SKILL.md`)
   if (!raw.ok) return null
-  const meta = parseFrontmatterQuick(raw.body)
-  if (!meta) return null
+  const { data } = parseSkillFrontmatter(raw.body)
   return {
     identifier: `${repo}/${skillPath}`,
-    name: (meta.name || skillPath.split('/').pop()) ?? skillPath,
-    description: meta.description,
-    tags: meta.tags,
+    name: stringField(data, 'name') ?? skillPath.split('/').pop() ?? skillPath,
+    description: stringField(data, 'description') ?? '',
+    tags: tagsOf(data),
     provider,
   }
 }

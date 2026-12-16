@@ -522,6 +522,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
  *  provider's other catalog models. */
 function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
   const model = p.model
+  const siblingModels = (p as { siblingModels?: ProviderPreview['siblingModels'] }).siblingModels ?? []
   const pills: React.JSX.Element[] = []
   if (model) {
     if (model.contextWindow) {
@@ -614,11 +615,11 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
           {pills.length > 0 ? <div className={m('pv-badges')}>{pills}</div> : null}
         </section>
       ) : null}
-      {p.siblingModels.length > 0 ? (
+      {siblingModels.length > 0 ? (
         <section className={t('skill-detail-fm')}>
-          <Eyebrow icon="database">{`MODELS · ${p.siblingModels.length}`}</Eyebrow>
+          <Eyebrow icon="database">{`MODELS · ${siblingModels.length}`}</Eyebrow>
           <ul className={m('pv-sibs')}>
-            {p.siblingModels.map(s => (
+            {siblingModels.map(s => (
               <li key={s.id}>
                 <code>{s.id}</code>
                 {s.name && s.name !== s.id ? <span className={m('pv-sib-name')}>{s.name}</span> : null}

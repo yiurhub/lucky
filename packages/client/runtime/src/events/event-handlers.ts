@@ -167,7 +167,7 @@ function defaultHandler(event: string, payload: unknown): void {
 /** Dispatch one server-pushed event. Called by app.tsx's SSE consumer
  *  for every event the backend sends. */
 export function dispatchServerEvent(event: string, payload: unknown): void {
-  const fn = registry.get(event)
+  const fn = registry.get(event) ?? registry.get('*')
   if (fn) fn(event, payload)
   else defaultHandler(event, payload)
 }

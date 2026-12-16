@@ -77,7 +77,16 @@ export function SessionsPanel(): React.JSX.Element {
   // Pending delete — when set, the confirmation modal is open. The
   // actual delete fires only when the user clicks the danger confirm button.
   const [pendingDelete, setPendingDelete] = useState<Session | null>(null)
-  const [deleting, setDeleting] = useState(false)
+  // Per-session in-flight flags so deleting A never blocks or marks B.
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set())
+  const deletingIdsRef = useRef<Set<string>>(new Set())
+  function setDeleting(id: string, on: boolean): void {
+    const next = new Set(deletingIdsRef.current)
+    if (on) next.add(id)
+    else next.delete(id)
+    deletingIdsRef.current = next
+    setDeletingIds(next)
+  }
   // List reads are a serialized chain — one in flight, at most one queued
   // behind it — and carry the write generation they were issued under: a read
   // that started before a write describes the list as it was then, so its late
@@ -211,18 +220,58 @@ export function SessionsPanel(): React.JSX.Element {
   // not use.
   const [cwdConfig, setCwdConfig] = useState('')
   const [defaultModel, setDefaultModel] = useState('')
+  // Catalog reads retry with backoff while the host reports no catalog (null)
+  // or only failures — so a boot-time null does not leave every model picker
+  // empty until a config event happens to arrive.
+  const catalogSeq = useRef(0)
+  const catalogRetry = useRef<number | null>(null)
+  const catalogAttempts = useRef(0)
+  function retryCatalog(): void {
+    if (catalogRetry.current !== null) window.clearTimeout(catalogRetry.current)
+    catalogRetry.current = null
+    if (catalogAttempts.current >= 12) return
+    const delay = Math.min(1000 * 2 ** catalogAttempts.current, 10_000)
+    catalogAttempts.current += 1
+    catalogRetry.current = window.setTimeout(() => {
+      catalogRetry.current = null
+      void loadCatalog()
+    }, delay)
+  }
   async function loadCatalog(): Promise<void> {
+    const seq = ++catalogSeq.current
+    if (catalogRetry.current !== null) {
+      window.clearTimeout(catalogRetry.current)
+      catalogRetry.current = null
+    }
     const [catalog, cwd] = await Promise.all([getModelCatalog(), getCwdConfig().catch(() => null)])
+    if (seq !== catalogSeq.current) return
     if (cwd) setCwdConfig(cwd.cwd)
-    if (!catalog) return
+    if (catalog === null) {
+      retryCatalog()
+      return
+    }
     const selection = catalog.default
     if (selection.provider && selection.model) setDefaultModel(`${selection.provider}/${selection.model}`)
-    setModelItems(
-      catalog.groups.flatMap(g => g.models.map(mm => ({ value: `${g.id}/${mm.id}`, label: mm.name, sub: g.name }))),
-    )
+    // Keep the last known rows when every lookup failed; an empty catalog with
+    // no failures is a real "no models" answer and clears them.
+    if (catalog.groups.length > 0 || catalog.failures.length === 0) {
+      setModelItems(
+        catalog.groups.flatMap(g => g.models.map(mm => ({ value: `${g.id}/${mm.id}`, label: mm.name, sub: g.name }))),
+      )
+    }
+    // A failed provider group retries — a recovered provider must not stay
+    // missing until the next config event.
+    if (catalog.failures.length > 0) {
+      retryCatalog()
+      return
+    }
+    catalogAttempts.current = 0
   }
   useEffect(() => {
     void loadCatalog()
+    return () => {
+      if (catalogRetry.current !== null) window.clearTimeout(catalogRetry.current)
+    }
   }, [])
   // This list is live, not a snapshot: every session-affecting change re-reads
   // it. `session.meta-changed` is lucky's relay of dsh's own signals — its
@@ -239,6 +288,7 @@ export function SessionsPanel(): React.JSX.Element {
         (event) => {
           if (event === 'gateway.ready') {
             void refresh()
+            void loadCatalog()
             return
           }
           if (event === 'session.added' || event === 'session.removed' || event === 'session.meta-changed') {
@@ -258,7 +308,10 @@ export function SessionsPanel(): React.JSX.Element {
   // unseen stays on screen.
   useEffect(() => {
     const onVisible = (): void => {
-      if (!document.hidden) void refresh()
+      if (!document.hidden) {
+        void refresh()
+        void loadCatalog()
+      }
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => { document.removeEventListener('visibilitychange', onVisible) }
@@ -333,20 +386,45 @@ export function SessionsPanel(): React.JSX.Element {
     setPendingDelete(target)
   }
 
-  async function confirmDelete(): Promise<void> {
-    if (!pendingDelete || deleting) return
+  /** Run one session's delete independently of every other row: the modal
+   *  closes on confirm, the request owns only `id`, and success/error both
+   *  announce on the toast bus. */
+  function confirmDelete(): void {
+    if (!pendingDelete) return
     const { id } = pendingDelete
-    setDeleting(true)
+    setPendingDelete(null)
+    void deleteSessionById(id)
+  }
+
+  async function deleteSessionById(id: string): Promise<void> {
+    if (deletingIdsRef.current.has(id)) return
+    setDeleting(id, true)
+    let status = 0
+    let error: string | undefined
+    let ok = false
     try {
-      await deleteSession(id)
-      // Gone on the backend — drop the row now rather than waiting on the
-      // re-read, which the write generation keeps from reviving it.
-      updateSessions(prev => prev?.filter(s => s.id !== id) ?? prev)
-      setPendingDelete(null)
-      await refresh(true)
+      const r = await deleteSession(id).catch((e: unknown) => ({
+        ok: false as const,
+        status: 0,
+        error: e instanceof Error ? errorMessage(e) : String(e),
+      }))
+      ok = r.ok
+      if (!r.ok) {
+        status = r.status
+        error = r.error
+      }
     } finally {
-      setDeleting(false)
+      setDeleting(id, false)
     }
+    if (!ok) {
+      bus.emit('ui:toast', { text: error ?? `删除失败（HTTP ${status}）`, durationMs: 6000 })
+      return
+    }
+    // Gone on the backend — drop the row now rather than waiting on the
+    // re-read, which the write generation keeps from reviving it.
+    updateSessions(prev => prev?.filter(s => s.id !== id) ?? prev)
+    bus.emit('ui:toast', { text: `已删除会话 ${id}`, durationMs: 4000 })
+    await refresh(true)
   }
 
   // Active session leads the list, then by updatedAt desc — the most
@@ -421,6 +499,7 @@ export function SessionsPanel(): React.JSX.Element {
                     onBindPersona={personaId => void bindSessionPersona(s.id, personaId)}
                     onBindModel={modelId => void bindSessionModel(s.id, modelId)}
                     onRemove={() => { remove(s.id) }}
+                    deleting={deletingIds.has(s.id)}
                     defaultModel={defaultModel}
                   />
                 </div>
@@ -468,7 +547,7 @@ export function SessionsPanel(): React.JSX.Element {
             <span className="shell-header-id">删除会话？</span>
           </span>
         }
-        confirmLabel={deleting ? '删除中…' : '确认删除'}
+        confirmLabel="确认删除"
         confirmVariant="danger"
         // The confirmation is the tallest dialog in the console (subject card,
         // active-session banner, consequences). `.ui-modal` sizes itself to its
@@ -476,10 +555,8 @@ export function SessionsPanel(): React.JSX.Element {
         // window the footer — the actual delete button — fell outside the mask.
         // The shell bounds the height and the body scrolls.
         shellClassName={m('delete-session-modal')}
-        onConfirm={() => void confirmDelete()}
-        onClose={() => {
-          if (!deleting) setPendingDelete(null)
-        }}
+        onConfirm={confirmDelete}
+        onClose={() => { setPendingDelete(null) }}
       >
         {pendingDelete ? <DeleteSessionBody session={pendingDelete} /> : null}
       </Modal>

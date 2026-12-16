@@ -149,7 +149,7 @@ try {
     parentPort.postMessage({ ok: true, value: (config && config.request) || null });
   }
 } catch (e) {
-  parentPort.postMessage({ ok: false, error: (e && errorMessage(e)) || String(e) });
+  parentPort.postMessage({ ok: false, error: e && e.message ? String(e.message) : String(e) });
 }
 `
 

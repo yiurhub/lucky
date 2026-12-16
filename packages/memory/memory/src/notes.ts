@@ -16,9 +16,19 @@ export const ENTRY_LIMITS: Record<Target, number> = { memory: 2200, user: 1375 }
 
 const NOTES_DIR = join(getLuckyDir(), 'memory')
 
+/** One path segment — session ids arrive from routes and query strings, and
+ *  every notes path (including the recursive delete) joins them under NOTES_DIR. */
+function isSafeSegment(sid: string): boolean {
+  if (!sid || sid === '.' || sid === '..') return false
+  if (/[\\/:\x00-\x1f]/.test(sid)) return false
+  return sid === sid.trim() && !sid.endsWith('.')
+}
+
 /** The file one scope's entries live in. */
 export function notesFile(target: Target, sid: string): string {
-  return target === 'user' ? join(NOTES_DIR, 'USER.md') : join(NOTES_DIR, sid, 'MEMORY.md')
+  if (target === 'user') return join(NOTES_DIR, 'USER.md')
+  if (!isSafeSegment(sid)) throw new Error(`invalid session id "${sid}"`)
+  return join(NOTES_DIR, sid, 'MEMORY.md')
 }
 
 /** Entries as the tool sees them: one bullet per line. Blank lines, headings
@@ -87,7 +97,7 @@ export function entriesChars(entries: string[]): number {
  *  belongs to no session. Rewrites nothing else, so a session that never kept
  *  notes is a no-op. */
 export async function forgetSessionNotes(sid: string): Promise<void> {
-  if (!sid) return
+  if (!isSafeSegment(sid)) return
   await rm(join(NOTES_DIR, sid), { recursive: true, force: true })
 }
 

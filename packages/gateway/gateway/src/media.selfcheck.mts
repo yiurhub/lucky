@@ -72,6 +72,12 @@ void test('text past the platform cap stays its own message', () => {
   })
 })
 
+void test('empty text never becomes a media caption', () => {
+  // A streamed reply already showed its text; passing '' keeps the caption off
+  // the media bubble instead of repeating it.
+  assert.deepEqual(mediaCaptionSplit('', [{ source: 'chart.png', isImage: true }], 1024), { text: '' })
+})
+
 void test('a reply routes each attachment by extension', () => {
   // scheduler_delivery.py:1144 — audio→voice, video→video, raster→image, else document.
   assert.equal(mediaKindOf('discord', 'note.mp3'), 'voice')

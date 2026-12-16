@@ -2,13 +2,12 @@
  *  The curated notes are lucky's own markdown files under ~/.lucky/memory
  *  (USER.md for the shared profile, <sid>/MEMORY.md for one session), the
  *  knowledge section is its flat-file base, and persona cards come from
- *  ~/.lucky/characters/<id>/persona.json. Every read handler is mtime-cached
- *  off those files and serialised once per miss. */
+ *  ~/.lucky/characters/<id>/persona.json. Read handlers read those files
+ *  fresh on every request. */
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Hono } from 'hono'
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import { getActiveSessionId } from '@lucky/session/active.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getSessionPersona } from '@lucky/persona'
@@ -20,7 +19,6 @@ import {
   distillPrompt,
   entriesChars,
   ENTRY_LIMITS,
-  notesFile,
   parseDistilled,
   readDistilled,
   readEntries,
@@ -51,11 +49,6 @@ export interface MemoryGraphBody {
 }
 
 const CHARACTERS_DIR = join(getLuckyDir(), 'characters')
-/** The knowledge base is per character: `~/.lucky/knowledge/<charId>/`, where
- *  the charId is the session's persona id — the same key the prompt injection
- *  renders, so the panel shows the base that session actually carries. */
-const KNOWLEDGE_DIR = join(getLuckyDir(), 'knowledge')
-const CONFIG_FILE = join(getLuckyDir(), 'config.json')
 
 const target = (entries: string[], charLimit: number): MemoryTarget => ({
   entries,
@@ -167,7 +160,6 @@ app.post('/distill', async (c) => {
     }
     const result = parseDistilled(text, selection)
     await writeDistilled(sid, result)
-    invalidate('memory:graph')
     return c.json(result)
   } catch (e) {
     // The console labels this failure itself; the server reports the cause.
@@ -182,37 +174,22 @@ app.get('/graph', async (c) => {
   // in the session's prompt.
   const sid = c.req.query('session') || getActiveSessionId() || 'main'
   const charId = (await getSessionPersona(sid)).id
-  const body = await cachedJsonString(
-    `memory:graph:${sid}`,
-    // The config file is in the key because it carries the persona binding the
-    // charId resolves through: switching characters moves the base this reads.
-    [
-      notesFile('user', ''),
-      notesFile('memory', sid),
-      join(KNOWLEDGE_DIR, charId, 'catalog.json'),
-      join(CHARACTERS_DIR, charId, 'persona.json'),
-      CONFIG_FILE,
-      join(getLuckyDir(), 'memory', sid, 'distilled.json'),
-    ],
-    async (): Promise<MemoryGraphBody> => {
-      const [user, memory, knowledge, distilled] = await Promise.all([
-        readEntries('user', ''),
-        readEntries('memory', sid),
-        knowledgeGraph(charId),
-        readDistilled(sid),
-      ])
-      return {
-        available: true,
-        sessionId: sid,
-        memory: target(memory, ENTRY_LIMITS.memory),
-        user: target(user, ENTRY_LIMITS.user),
-        knowledge,
-        personas: await personaCard(charId),
-        distilled,
-      }
-    },
-  )
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  const [user, memory, knowledge, distilled] = await Promise.all([
+    readEntries('user', ''),
+    readEntries('memory', sid),
+    knowledgeGraph(charId),
+    readDistilled(sid),
+  ])
+  const body: MemoryGraphBody = {
+    available: true,
+    sessionId: sid,
+    memory: target(memory, ENTRY_LIMITS.memory),
+    user: target(user, ENTRY_LIMITS.user),
+    knowledge,
+    personas: await personaCard(charId),
+    distilled,
+  }
+  return c.json(body)
 })
 
 export default app

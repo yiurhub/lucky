@@ -1,5 +1,5 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { existsSync, mkdirSync, readdirSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'fs'
 import { join } from 'path'
 import { execSync } from 'child_process'
 import { fileURLToPath } from 'url'
@@ -64,6 +64,14 @@ export function initDefaultLive2DModel(): void {
     throw new Error('model zip not found')
   }
 
-  mkdirSync(dest, { recursive: true })
-  unzipFile(zipPath, dest)
+  const stage = `${dest}.part-${process.pid}-${Date.now()}`
+  try {
+    mkdirSync(stage, { recursive: true })
+    unzipFile(zipPath, stage)
+    if (existsSync(dest)) rmSync(dest, { recursive: true, force: true })
+    renameSync(stage, dest)
+  } catch (e) {
+    rmSync(stage, { recursive: true, force: true })
+    throw e
+  }
 }

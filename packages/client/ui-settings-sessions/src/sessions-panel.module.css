@@ -133,9 +133,8 @@
 .session-card-actions :global(.ui-btn) {
   font-size: 11.5px;
 }
-.session-card-switch {
-  font-weight: 600;
-  letter-spacing: 0.02em;
+.session-card.is-deleting {
+  opacity: 0.72;
 }
 /* dsh's trajectory record tags — the distribution bar reuses each kind's tag
    foreground as its segment colour, the legend reuses the tag pair verbatim

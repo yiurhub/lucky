@@ -101,12 +101,19 @@ function serve(req: IncomingMessage, res: ServerResponse, root: string): void {
     res.end()
     return
   }
-  if (!existsSync(target) || !statSync(target).isFile()) {
+  let stat: ReturnType<typeof statSync>
+  try {
+    stat = statSync(target)
+  } catch {
     res.writeHead(404, headers)
     res.end()
     return
   }
-  const stat = statSync(target)
+  if (!stat.isFile()) {
+    res.writeHead(404, headers)
+    res.end()
+    return
+  }
   res.writeHead(200, {
     ...headers,
     'Content-Type': MIME[extname(target).toLowerCase()] ?? 'application/octet-stream',
@@ -119,5 +126,7 @@ function serve(req: IncomingMessage, res: ServerResponse, root: string): void {
     res.end()
     return
   }
-  createReadStream(target).pipe(res)
+  const stream = createReadStream(target)
+  stream.on('error', () => { res.destroy() })
+  stream.pipe(res)
 }

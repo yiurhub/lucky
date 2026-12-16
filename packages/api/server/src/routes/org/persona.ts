@@ -10,37 +10,31 @@ import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import * as persona from '@lucky/persona'
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('personas-route')
 
 const PERSONAS_DIR = join(getLuckyDir(), 'characters')
-const CONFIG_FILE = join(getLuckyDir(), 'config.json')
 
 const app = new Hono()
 
 app.get('/', async (c) => {
-  const body = await cachedJsonString('personas:list', [PERSONAS_DIR, CONFIG_FILE], async () => {
-    const personas = await persona.listPersonas()
-    // `hasAvatar` rides the row so a client can point an <img> at the avatar
-    // route without probing it — and can keep its own placeholder when there
-    // is none. Writing the PNG bumps the persona dir's mtime, so the cache
-    // above invalidates with it.
-    return {
-      personas: await Promise.all(
-        personas.map(async p => ({
-          ...p,
-          hasAvatar: await access(join(PERSONAS_DIR, p.id, 'avatar.png')).then(
-            () => true,
-            () => false,
-          ),
-        })),
-      ),
-    }
+  const personas = await persona.listPersonas()
+  // `hasAvatar` rides the row so a client can point an <img> at the avatar
+  // route without probing it — and can keep its own placeholder when there
+  // is none.
+  return c.json({
+    personas: await Promise.all(
+      personas.map(async p => ({
+        ...p,
+        hasAvatar: await access(join(PERSONAS_DIR, p.id, 'avatar.png')).then(
+          () => true,
+          () => false,
+        ),
+      })),
+    ),
   })
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
 // The persona schema has a strict live2d_config shape; the renderer only
@@ -109,7 +103,6 @@ app.post('/', async (c) => {
   await persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<
     typeof persona.writePersona
   >[0])
-  invalidate('personas:list')
   log.info({ id: data.id }, 'persona created')
   return c.json({ ok: true, id: data.id, persona: await persona.getPersona(data.id) }, 201)
 })
@@ -124,7 +117,6 @@ app.put('/:id', async (c) => {
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const data = parsed.data
   await persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0])
-  invalidate('personas:list')
   log.info({ id }, 'persona updated')
   return c.json({ ok: true, id, persona: await persona.getPersona(id) })
 })
@@ -145,7 +137,6 @@ app.put('/:id/avatar', async (c) => {
   const dir = join(PERSONAS_DIR, id)
   await writeFile(join(dir, 'avatar.png'), Buffer.from(m[1], 'base64'))
   await persona.writePersona({ ...existing, id, avatar: 'avatar.png' })
-  invalidate('personas:list')
   log.info({ id }, 'persona avatar saved')
   return c.json({ ok: true, id, persona: await persona.getPersona(id) })
 })
@@ -168,7 +159,6 @@ app.delete('/:id', async (c) => {
   if (!(await persona.getPersona(id))) return c.json({ error: 'Persona not found' }, 404)
   const dir = join(getLuckyDir(), 'characters', id)
   await rm(dir, { recursive: true, force: true })
-  invalidate('personas:list')
   log.info({ id }, 'persona removed')
   return c.json({ ok: true })
 })

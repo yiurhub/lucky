@@ -138,9 +138,10 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
         console.error("  instance didn't release the port. find it with:")
         console.error(`    netstat -ano | grep :${on}`)
         console.error('  then: taskkill /F /PID <pid>')
-        process.exit(1)
+      } else {
+        console.error(`✗ server failed on port ${on}: ${e instanceof Error ? e.message : String(e)}`)
       }
-      throw e
+      process.exit(1)
     })
     await new Promise<void>((resolve) => {
       if (!(server instanceof HttpServer) || server.listening) {

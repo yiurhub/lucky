@@ -149,11 +149,40 @@ export async function transcodeBytesToOggOpus(bytes: Uint8Array, ext: string): P
     '-application', 'voip', '-compression_level', '10', '-f', 'ogg'], '.ogg')
 }
 
+const MEDIA_FETCH_TIMEOUT_MS = 30_000
+
+/** Fetch a remote media source with a deadline and a hard byte cap; an
+ *  oversized body is cancelled as soon as the running total crosses the cap. */
+async function fetchMediaBytes(url: string): Promise<Buffer> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(MEDIA_FETCH_TIMEOUT_MS) })
+  if (!res.ok) throw new Error(`media fetch ${res.status}`)
+  const declared = Number(res.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > MAX_MEDIA_BYTES) {
+    void res.body?.cancel().catch(() => undefined)
+    throw new Error('media exceeds size limit')
+  }
+  if (!res.body) return Buffer.alloc(0)
+  const reader = res.body.getReader()
+  const parts: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { value, done } = (await reader.read()) as { value: Uint8Array; done: boolean }
+    if (done) break
+    total += value.length
+    if (total > MAX_MEDIA_BYTES) {
+      void reader.cancel().catch(() => undefined)
+      throw new Error('media exceeds size limit')
+    }
+    parts.push(value)
+  }
+  return Buffer.concat(parts, total)
+}
+
 /** Resolve a media source to bytes: a Buffer as-is, a string fetched (an
  *  http(s) URL) or read (a local path, `~` expanded). */
 export async function resolveBytes(source: Buffer | string): Promise<Buffer> {
   if (typeof source !== 'string') return source
-  if (/^https?:\/\//i.test(source)) return Buffer.from(await (await fetch(source)).arrayBuffer())
+  if (/^https?:\/\//i.test(source)) return fetchMediaBytes(source)
   return readFile(source.replace(/^~(?=\/|$)/, process.env.USERPROFILE ?? process.env.HOME ?? ''))
 }
 
@@ -162,7 +191,7 @@ export async function resolveBytes(source: Buffer | string): Promise<Buffer> {
 export async function loadOutboundMedia(item: OutboundMedia): Promise<Buffer | undefined> {
   try {
     const buf = /^https?:\/\//i.test(item.source)
-      ? Buffer.from(await (await fetch(item.source)).arrayBuffer())
+      ? await fetchMediaBytes(item.source)
       : await readFile(item.source.replace(/^~(?=\/|$)/, process.env.USERPROFILE ?? process.env.HOME ?? ''))
     if (!buf.length || buf.length > MAX_MEDIA_BYTES) return undefined
     return buf

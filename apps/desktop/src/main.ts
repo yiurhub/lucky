@@ -912,6 +912,61 @@ function registerIpc(): void {
     await removeVoiceModel(modelId).catch(() => {})
     return true
   })
+  // Global voice-input hotkey. The pet pushes its stored chord (e.g. `ctrl+t`)
+  // here; main registers it OS-wide so dictation toggles while another app has
+  // focus. globalShortcut delivers presses only (no keyup), so the pet treats
+  // each `voice:hotkey` event as start/stop. Tracked apart from the live2d
+  // bindings so re-registering one never clears the other.
+  const voiceHotkeyModifiers: Record<string, string> = {
+    ctrl: 'Control',
+    meta: process.platform === 'darwin' ? 'Command' : 'Super',
+    alt: 'Alt',
+    shift: 'Shift',
+  }
+  const voiceHotkeyKeys: Record<string, string> = {
+    space: 'Space',
+    arrowup: 'Up',
+    arrowdown: 'Down',
+    arrowleft: 'Left',
+    arrowright: 'Right',
+    enter: 'Return',
+    escape: 'Esc',
+  }
+  const toVoiceAccelerator = (stored: string): string | null => {
+    const parts = stored.split('+').map(p => p.trim()).filter(Boolean)
+    const key = parts.pop()
+    if (!key) return null
+    const lower = key.toLowerCase()
+    const mapped = voiceHotkeyKeys[lower] ?? (key.length === 1 ? key.toUpperCase() : key)
+    const mods = parts
+      .map(m => voiceHotkeyModifiers[m.toLowerCase()])
+      .filter((m): m is string => Boolean(m))
+    return [...new Set(mods), mapped].join('+')
+  }
+  let registeredVoiceHotkey: string | null = null
+  h('voice:hotkey:register', (raw: unknown) => {
+    if (registeredVoiceHotkey) {
+      try {
+        globalShortcut.unregister(registeredVoiceHotkey)
+      } catch {
+        /* ignore */
+      }
+      registeredVoiceHotkey = null
+    }
+    if (typeof raw !== 'string' || !raw.trim()) return
+    const accelerator = toVoiceAccelerator(raw)
+    if (!accelerator) return
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return
+        mainWindow.webContents.send('voice:hotkey')
+      })
+      if (ok) registeredVoiceHotkey = accelerator
+      else log.warn(`voice hotkey could not be registered: ${accelerator}`)
+    } catch (err) {
+      log.warn(`voice hotkey invalid (${accelerator}): ${errorMessage(err)}`)
+    }
+  })
 
   // Global hotkey registration (VTube Studio parity) 鈥?the renderer pushes
   // the active global-scope bindings on every settings change; main
@@ -1276,6 +1331,11 @@ app.on('will-quit', () => {
 // that own the focus inside one 鈥?answers F12.
 app.on('web-contents-created', (_e, wc) => {
   hookDevtoolsShortcut(wc)
+  // The preload bridge is only safe on app documents; a navigate away (link,
+  // redirect, in-page location change) must not carry window.lucky with it.
+  wc.on('will-navigate', (event, url) => {
+    if (!ownsDocument(url)) event.preventDefault()
+  })
   wc.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }

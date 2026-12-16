@@ -492,7 +492,12 @@ export async function patchSession(sessionId: string, patch: Partial<SessionConf
     const v = (patch as Record<string, unknown>)[k]
     if (v !== undefined) meta[k] = v
   }
-  if (Object.keys(meta).length > 0) writeMeta(sessionId, meta)
+  // The memo folds meta from config.json at the log's version; a meta write
+  // leaves the log version unchanged, so the cached config must go.
+  if (Object.keys(meta).length > 0) {
+    writeMeta(sessionId, meta)
+    metaMemo.delete(sessionId)
+  }
   if (patch.persona !== undefined) {
     const cfg = loadConfig()
     writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sessionId]: patch.persona } })

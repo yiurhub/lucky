@@ -18,7 +18,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  * owns the hub round-trip and the on-disk store; the engine-facing seam that
  * publishes these rows as `ctx.skillStore` lives in the lucky-skill plugin.
  */
-import { mkdir, readFile, writeFile, readdir, stat, rm, access } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, readdir, stat, rm, access, rename } from 'node:fs/promises'
 import { join, dirname, resolve, sep } from 'node:path'
 import { stringify as stringifyYaml } from 'yaml'
 import {
@@ -55,6 +55,32 @@ export const PROJECT_SKILLS_DIR = projectSkillsDir()
 const SKILLS_DIR = USER_SKILLS_DIR
 const TIMEOUT_MS = 30_000
 
+/** A skill's directory name must be one path segment — hub ids and API names
+ *  are untrusted input, and the store joins the name under SKILLS_DIR for
+ *  writes and recursive deletes. */
+function isSafeSkillName(name: string): boolean {
+  if (!name || name === '.' || name === '..') return false
+  if (/[\\/:\x00-\x1f]/.test(name)) return false
+  return name === name.trim() && !name.endsWith('.')
+}
+
+async function writeAtomicText(file: string, contents: string): Promise<void> {
+  const tmp = `${file}.tmp.${process.pid}.${Date.now()}`
+  await writeFile(tmp, contents)
+  try {
+    await rename(tmp, file)
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+      await writeFile(file, contents)
+      await rm(tmp, { force: true }).catch(() => undefined)
+      return
+    }
+    await rm(tmp, { force: true }).catch(() => undefined)
+    throw e
+  }
+}
+
 /** Switch one installed skill off or on by rewriting its own frontmatter —
  *  the body and every other key are preserved. The provider watches the root,
  *  so the catalog follows without a push. */
@@ -70,7 +96,7 @@ export async function setDisabled(name: string, enabled: boolean): Promise<void>
   next.description ??= installed.description
   if (enabled) delete next['disable-model-invocation']
   else next['disable-model-invocation'] = true
-  await writeFile(file, `---\n${stringifyYaml(next)}---\n\n${body}\n`)
+  await writeAtomicText(file, `---\n${stringifyYaml(next)}---\n\n${body}\n`)
 }
 
 // ── Types ──────────────────────────────────────────────────────
@@ -183,27 +209,6 @@ interface SkillRoot {
 }
 const skillRoots: SkillRoot[] = [{ origin: 'user', dir: USER_SKILLS_DIR }]
 
-const LOCAL_SKILLS_FILE = join(getLuckyDir(), 'cache', 'skills-local.json')
-let localSkillsDiskLoaded = false
-interface LocalSkillsSnapshot { mtimeMs: number; rows: InstalledSkill[] }
-
-async function readLocalSkillsDisk(): Promise<LocalSkillsSnapshot | null> {
-  try {
-    return JSON.parse(await readFile(LOCAL_SKILLS_FILE, 'utf-8')) as LocalSkillsSnapshot
-  } catch {
-    return null
-  }
-}
-
-async function writeLocalSkillsDisk(snapshot: LocalSkillsSnapshot): Promise<void> {
-  try {
-    await mkdir(dirname(LOCAL_SKILLS_FILE), { recursive: true })
-    await writeFile(LOCAL_SKILLS_FILE, JSON.stringify(snapshot), 'utf-8')
-  } catch (e) {
-    log.debug({ err: errorMessage(e) }, 'local skill cache write failed')
-  }
-}
-
 /** CC `getPromptForCommand` preprocessing (loadSkillsDir.ts:344-398): prepend
  *  the skill's base directory so bash-capable skills can reference bundled
  *  scripts, and expand the two skill-scoped placeholders CC/Hermes guarantee
@@ -265,12 +270,6 @@ async function parseOne(
  *  Name collisions resolve to the earliest root, so user skills always win. */
 export async function list(): Promise<InstalledSkill[]> {
   await ensureDir(SKILLS_DIR)
-  const mtimeMs = await stat(SKILLS_DIR).then(s => s.mtimeMs).catch(() => 0)
-  if (!localSkillsDiskLoaded) {
-    localSkillsDiskLoaded = true
-    const disk = await readLocalSkillsDisk()
-    if (disk !== null && mtimeMs > 0 && disk.mtimeMs === mtimeMs) return disk.rows
-  }
   const collected: InstalledSkill[] = []
   for (const root of skillRoots) {
     if (!(await pathExists(root.dir))) continue
@@ -293,7 +292,6 @@ export async function list(): Promise<InstalledSkill[]> {
   const seen = new Map<string, InstalledSkill>()
   for (const s of collected) if (!seen.has(s.name)) seen.set(s.name, s)
   const rows = [...seen.values()]
-  if (mtimeMs > 0) void writeLocalSkillsDisk({ mtimeMs, rows })
   return rows
 }
 
@@ -307,6 +305,7 @@ export async function get(name: string): Promise<InstalledSkill | null> {
 }
 
 export async function exists(name: string): Promise<boolean> {
+  if (!isSafeSkillName(name)) return false
   return pathExists(join(SKILLS_DIR, name, 'SKILL.md'))
 }
 
@@ -347,7 +346,7 @@ export interface FetchedSkillBundle {
  *  only ever receives files this returned. */
 export async function fetchSkillBundle(hubId: string, registryId?: string): Promise<FetchedSkillBundle> {
   const name = hubId.split('/').pop()
-  if (!name) throw new Error(`invalid hub id "${hubId}"`)
+  if (!name || !isSafeSkillName(name)) throw new Error(`invalid hub id "${hubId}"`)
   // Resolve the adapter and source (with correct baseUrl) from the registry
   const { resolveSkillAdapter, effectiveSources } = await import('@lucky/registry')
   const sources = await effectiveSources('skill')
@@ -370,18 +369,19 @@ export async function fetchSkillBundle(hubId: string, registryId?: string): Prom
   return { name, files: bundle.files, source: bundle.source }
 }
 
-/** Write one already-downloaded bundle under the store, re-checking path
- *  containment and the injection scan defensively before the first byte lands.
- *  Returns the refusal message, or null once every file and the source sidecar
- *  have landed. */
-export async function writeSkillBundle(
+/** Write one bundle into a staging directory first, quarantine, then move it
+ *  into place (replacing the old directory for updates while keeping a
+ *  rollback copy). Returns the refusal message, or null when committed. */
+async function writeBundleToStore(
   name: string,
   files: Array<{ path: string; contents: string }>,
   source: string,
+  replace: boolean,
 ): Promise<string | null> {
+  if (!isSafeSkillName(name)) return `Invalid skill name "${name}".`
   await ensureDir(SKILLS_DIR)
   const dst = join(SKILLS_DIR, name)
-  if (await pathExists(dst)) {
+  if (!replace && await pathExists(dst)) {
     return `Skill "${name}" is already installed. Uninstall first to overwrite.`
   }
   try {
@@ -389,14 +389,47 @@ export async function writeSkillBundle(
   } catch (e) {
     return errorMessage(e)
   }
-  await ensureDir(dst)
-  for (const f of files) {
-    const target = join(dst, f.path)
-    await ensureDir(dirname(target))
-    await writeFile(target, f.contents)
+  const suffix = `${process.pid}-${Date.now()}`
+  const stage = join(SKILLS_DIR, `.${name}.stage-${suffix}`)
+  try {
+    await ensureDir(stage)
+    for (const f of files) {
+      const target = join(stage, f.path)
+      await ensureDir(dirname(target))
+      await writeFile(target, f.contents)
+    }
+    await writeFile(metadataFile(stage), JSON.stringify({ source, installedAt: Date.now() }, null, 2))
+    if (!replace) {
+      if (await pathExists(dst)) {
+        return `Skill "${name}" is already installed. Uninstall first to overwrite.`
+      }
+      await rename(stage, dst)
+      return null
+    }
+    const backup = join(SKILLS_DIR, `.${name}.old-${suffix}`)
+    const hadOld = await pathExists(dst)
+    if (hadOld) await rename(dst, backup)
+    try {
+      await rename(stage, dst)
+    } catch (e) {
+      if (hadOld) await rename(backup, dst).catch(() => undefined)
+      throw e
+    }
+    if (hadOld) await rm(backup, { recursive: true, force: true }).catch(() => undefined)
+    return null
+  } catch (e) {
+    return errorMessage(e)
+  } finally {
+    await rm(stage, { recursive: true, force: true }).catch(() => undefined)
   }
-  await writeFile(metadataFile(dst), JSON.stringify({ source, installedAt: Date.now() }, null, 2))
-  return null
+}
+
+export async function writeSkillBundle(
+  name: string,
+  files: Array<{ path: string; contents: string }>,
+  source: string,
+): Promise<string | null> {
+  return writeBundleToStore(name, files, source, false)
 }
 
 /** Final write of one quarantined bundle. The default lands it in lucky's own
@@ -424,7 +457,7 @@ export async function install(
 ): Promise<InstallResult> {
   // Derive the skill directory name from the id
   const name = hubId.split('/').pop()
-  if (!name) return { ok: false, error: `invalid hub id "${hubId}"` }
+  if (!name || !isSafeSkillName(name)) return { ok: false, error: `invalid hub id "${hubId}"` }
 
   // Refuse an existing directory before the hub round-trip.
   if (await pathExists(join(SKILLS_DIR, name))) {
@@ -447,6 +480,7 @@ export async function install(
 }
 
 export async function uninstall(name: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isSafeSkillName(name)) return { ok: false, error: `Invalid skill name "${name}".` }
   const p = join(SKILLS_DIR, name)
   if (!(await pathExists(p))) return { ok: false, error: `Skill "${name}" not installed.` }
   try {
@@ -458,14 +492,24 @@ export async function uninstall(name: string): Promise<{ ok: boolean; error?: st
 }
 
 export async function update(name: string): Promise<InstallResult> {
+  if (!isSafeSkillName(name)) return { ok: false, error: `Invalid skill name "${name}".` }
   if (!(await exists(name))) return { ok: false, error: `Skill "${name}" is not installed.` }
   // Resolve via unified search across all sources
   const { search: unifiedSearch } = await import('@lucky/registry')
   const { results } = await unifiedSearch('skill', name)
   const hit = results.find(s => s.name === name) ?? results.at(0)
   if (!hit) return { ok: false, error: `Skill "${name}" not found in any source.` }
-  await rm(join(SKILLS_DIR, name), { recursive: true, force: true })
-  return install(hit.id, hit.registryId)
+  let bundle: FetchedSkillBundle
+  try {
+    bundle = await fetchSkillBundle(hit.id, hit.registryId)
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) }
+  }
+  const refused = await writeBundleToStore(bundle.name, bundle.files, bundle.source, true)
+  if (refused) return { ok: false, error: refused }
+  if (bundle.name !== name) await rm(join(SKILLS_DIR, name), { recursive: true, force: true }).catch(() => undefined)
+  const skill = await get(bundle.name)
+  return skill ? { ok: true, skill } : { ok: false, error: 'update completed but SKILL.md not found post-write' }
 }
 
 // ── Default init ───────────────────────────────────────────────

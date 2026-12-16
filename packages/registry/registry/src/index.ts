@@ -712,11 +712,17 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
         // registerRegistryAdapter) — core ships no provider search source.
         throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
       }
-      // Race the adapter against the per-source timeout.
-      return await Promise.race([
-        searchP,
-        new Promise<[]>(resolve => setTimeout(() => { resolve([]) }, SEARCH_TIMEOUT_MS)),
-      ])
+      // Race the adapter against the per-source timeout, clearing the timer
+      // when the adapter settles first.
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      try {
+        return await Promise.race([
+          searchP,
+          new Promise<[]>((resolve) => { timeout = setTimeout(() => { resolve([]) }, SEARCH_TIMEOUT_MS) }),
+        ])
+      } finally {
+        if (timeout !== undefined) clearTimeout(timeout)
+      }
     } catch (e) {
       const msg = `${src.name}: ${errorMessage(e)}`
       errors.push(msg)

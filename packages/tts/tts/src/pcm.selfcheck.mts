@@ -51,11 +51,11 @@ void test('an unnamed rate and channel count resolve to the declared defaults', 
   assert.equal(pcmContentType(config), 'audio/pcm; rate=24000; channels=1')
 })
 
-void test('an engine with its own format keeps it, and clearing drops the entry', () => {
+void test('an engine with its own format keeps it, and clearing restores the default', () => {
   writeStream('edge', { mode: 'transcode', rate: 44100, channels: 2 })
   assert.deepEqual(engineStream('edge'), { mode: 'transcode', rate: 44100, channels: 2 })
   writeStream('edge', undefined)
-  assert.equal(engineStream('edge'), undefined)
+  assert.deepEqual(engineStream('edge'), { mode: 'transcode', rate: PCM_RATE, channels: PCM_CHANNELS })
 })
 
 void test('pcm bytes pass straight through, untouched', () => {

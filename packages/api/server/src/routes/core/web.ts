@@ -40,7 +40,12 @@ export function webDistRoot(): string {
 const app = new Hono()
 
 app.get('*', async (c) => {
-  const pathname = decodeURIComponent(new URL(c.req.url).pathname)
+  let pathname: string
+  try {
+    pathname = decodeURIComponent(new URL(c.req.url).pathname)
+  } catch {
+    return c.notFound()
+  }
   if (RESERVED.some(prefix => pathname.startsWith(prefix))) return c.notFound()
 
   const root = resolve(webDistRoot())

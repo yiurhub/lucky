@@ -48,26 +48,20 @@ export interface TtsOptions {
  *  its own pace. The window's own session rides along, so the backend speaks
  *  through the engine and voice that character sounds with, the same
  *  resolution the gateway's voice replies get. */
-export async function tts(text: string, opts: TtsOptions): Promise<TTSStream> {
+export async function tts(text: string, opts: TtsOptions, signal?: AbortSignal): Promise<TTSStream> {
   const base = await getBackendUrl()
   const sessionId = await windowSessionId()
   // The timeout bounds the wait for the response HEADERS, not the body: the
   // body is a live stream the queue reads for the whole playback, so a signal
   // still armed after `fetch` resolves aborts a perfectly healthy download
   // mid-read (Chromium surfaces that as "BodyStreamBuffer was aborted").
-  const abort = new AbortController()
-  const timer = setTimeout(() => { abort.abort() }, TTS_DEFAULTS.ttsRequestTimeoutMs)
-  let res: Response
-  try {
-    res = await fetch(`${base}/api/v1/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, sessionId, ...opts }),
-      signal: abort.signal,
-    })
-  } finally {
-    clearTimeout(timer)
-  }
+  const headerDeadline = AbortSignal.timeout(TTS_DEFAULTS.ttsRequestTimeoutMs)
+  const res = await fetch(`${base}/api/v1/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, sessionId, ...opts }),
+    signal: signal ? AbortSignal.any([signal, headerDeadline]) : headerDeadline,
+  })
   if (!res.ok) throw new Error(`TTS ${res.status}: ${await res.text()}`)
   if (!res.body) throw new Error('TTS response has no body')
   const contentType = res.headers.get('content-type') ?? 'audio/mpeg'

@@ -1,5 +1,4 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { ttsService } from '@lucky/tts'
@@ -7,22 +6,16 @@ import { pcmContentType, pcmStream } from '@lucky/tts/pcm.js'
 import { engineForPersona } from '@lucky/tts/voice.js'
 import { voiceFor, voicesAll, voicesFor, type Voice } from '@lucky/tts/voices.js'
 import { getSessionPersona } from '@lucky/persona'
-import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import {
   getEffectiveProviders,
   getEffectiveProvider,
   updateProvider,
   addProvider,
-  providersVersion,
 } from '@lucky/providers'
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import { CreateEngineSchema, TTSRequestSchema, UpdateEngineSchema } from '../../schemas.js'
 
 const app = new Hono()
-const CONFIG_FILE = join(getLuckyDir(), 'config.json')
-const ENGINES_KEY = 'tts:engines'
-const VOICES_KEY = 'tts:voices'
 
 /** Write one engine's voice into `defaults.tts.engineVoices`. An empty value
  *  drops the entry, so the engine falls back to the provider's first built-in
@@ -66,16 +59,13 @@ function writeEngineStream(
   reloadConfig()
 }
 
-app.get('/engines', async (c) => {
-  const body = await cachedJsonString(`${ENGINES_KEY}:${providersVersion()}`, [CONFIG_FILE], () => {
-    const cfg = loadConfig()
-    return {
-      active: cfg.defaults.tts.primary,
-      engines: ttsService.listEngines(),
-      providers: Object.entries(getEffectiveProviders()).map(([id, p]) => ({ id, baseUrl: p.baseUrl })),
-    }
+app.get('/engines', (c) => {
+  const cfg = loadConfig()
+  return c.json({
+    active: cfg.defaults.tts.primary,
+    engines: ttsService.listEngines(),
+    providers: Object.entries(getEffectiveProviders()).map(([id, p]) => ({ id, baseUrl: p.baseUrl })),
   })
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
 app.post('/engines', async (c) => {
@@ -93,15 +83,17 @@ app.post('/engines', async (c) => {
   if (store?.models.some(m => m.id === modelId)) {
     return c.json({ error: `Model "${modelId}" already exists in provider "${providerId}"` }, 409)
   }
+  const providerPayload = {
+    baseUrl: store?.baseUrl ?? baseUrl,
+    apiKey: store?.apiKey ?? apiKey ?? '',
+    api: store?.api ?? api ?? 'openai_chat',
+    ...(store?.displayName ? { displayName: store.displayName } : {}),
+    ...(store?.icon ? { icon: store.icon } : {}),
+    models: [...(store?.models ?? []), { id: modelId, name: displayName, input: ['tts'], url }],
+  }
   try {
-    addProvider(providerId, {
-      baseUrl: store?.baseUrl ?? baseUrl,
-      apiKey: store?.apiKey ?? apiKey ?? '',
-      api: store?.api ?? api ?? 'openai_chat',
-      ...(store?.displayName ? { displayName: store.displayName } : {}),
-      ...(store?.icon ? { icon: store.icon } : {}),
-      models: [...(store?.models ?? []), { id: modelId, name: displayName, input: ['tts'], url }],
-    })
+    if (store) await updateProvider(providerId, providerPayload)
+    else await addProvider(providerId, providerPayload)
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 409)
   }
@@ -115,7 +107,6 @@ app.post('/engines', async (c) => {
   if (preset) writeEnginePreset(engineId, preset)
   if (stream) writeEngineStream(engineId, stream, rate, channels)
   ttsService.rebuild()
-  invalidate(ENGINES_KEY)
   return c.json({ ok: true, engineId, active: cfg.defaults.tts.primary, engines: ttsService.listEngines() }, 201)
 })
 
@@ -133,7 +124,7 @@ app.put('/engines/:providerId/:modelId', async (c) => {
     const nextModel = { ...provider.models[idx], ...modelPatch }
     const updated = { ...provider, models: provider.models.map((m, i) => (i === idx ? nextModel : m)) }
     try {
-      updateProvider(providerId, updated)
+      await updateProvider(providerId, updated)
     } catch (e) {
       return c.json({ error: errorMessage(e) }, 409)
     }
@@ -166,12 +157,11 @@ app.put('/engines/:providerId/:modelId', async (c) => {
       active = engine.id
     }
   }
-  invalidate(ENGINES_KEY)
   const engine = ttsService.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
   return c.json({ ok: true, engine, engines: ttsService.listEngines(), active })
 })
 
-app.delete('/engines/:providerId/:modelId', (c) => {
+app.delete('/engines/:providerId/:modelId', async (c) => {
   const providerId = c.req.param('providerId')
   const modelId = c.req.param('modelId')
   const provider = getEffectiveProvider(providerId)
@@ -184,7 +174,7 @@ app.delete('/engines/:providerId/:modelId', (c) => {
   const wasActive = cfg.defaults.tts.primary === engineId
   const updated = { ...provider, models: provider.models.filter(m => m.id !== modelId) }
   try {
-    updateProvider(providerId, updated)
+    await updateProvider(providerId, updated)
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 409)
   }
@@ -192,13 +182,15 @@ app.delete('/engines/:providerId/:modelId', (c) => {
   if (cfg.defaults.tts.enginePresets?.[engineId]) writeEnginePreset(engineId, undefined)
   if (cfg.defaults.tts.engineStreams?.[engineId]) writeEngineStream(engineId, '')
   ttsService.rebuild()
-  invalidate(ENGINES_KEY)
+  let active = loadConfig().defaults.tts.primary
   if (wasActive) {
-    cfg.defaults.tts.primary = ttsService.listEngines()[0]?.id ?? ''
-    writeConfig(cfg)
+    const fresh = loadConfig()
+    fresh.defaults.tts.primary = ttsService.listEngines()[0]?.id ?? ''
+    writeConfig(fresh)
     reloadConfig()
+    active = fresh.defaults.tts.primary
   }
-  return c.json({ ok: true, active: cfg.defaults.tts.primary, engines: ttsService.listEngines() })
+  return c.json({ ok: true, active, engines: ttsService.listEngines() })
 })
 
 /** Write one provider's list into `defaults.tts.voices`. The written list is
@@ -209,18 +201,14 @@ function writeVoices(providerId: string, list: Voice[]): void {
   cfg.defaults.tts.voices = { ...cfg.defaults.tts.voices, [providerId]: list }
   writeConfig(cfg)
   reloadConfig()
-  invalidate(VOICES_KEY)
 }
 
 /** The voices each provider offers — the user's own list while they have one,
  *  the built-in table otherwise. No `providerId` answers them all at once, the
  *  shape the console's registry renders from. */
-app.get('/voices', async (c) => {
+app.get('/voices', (c) => {
   const providerId = c.req.query('providerId') ?? ''
-  const body = await cachedJsonString(`${VOICES_KEY}:${providerId}`, [CONFIG_FILE], () =>
-    providerId ? { providerId, voices: voicesFor(providerId) } : { voices: voicesAll() },
-  )
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  return c.json(providerId ? { providerId, voices: voicesFor(providerId) } : { voices: voicesAll() })
 })
 
 const VoiceSchema = z.object({
@@ -287,7 +275,8 @@ app.post('/', async (c) => {
   }
 
   try {
-    const stream = await ttsService.synthesize(engineId, { ...request, voice })
+    const signal = c.req.raw.signal
+    const stream = await ttsService.synthesize(engineId, { ...request, voice }, signal)
     // A streaming engine answers PCM: raw bytes pass through, a container goes
     // through ffmpeg. An engine whose transcode has no ffmpeg to run is the one
     // miss — it keeps its own bytes below, with the content type they had.

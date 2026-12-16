@@ -22,7 +22,15 @@ export interface DistilledMemory {
   profile: string[]
 }
 
+/** Mirror of notes.ts's segment guard — the file sits beside the session's notes. */
+function isSafeSegment(sid: string): boolean {
+  if (!sid || sid === '.' || sid === '..') return false
+  if (/[\\/:\x00-\x1f]/.test(sid)) return false
+  return sid === sid.trim() && !sid.endsWith('.')
+}
+
 export function distilledFile(sessionId: string): string {
+  if (!isSafeSegment(sessionId)) throw new Error(`invalid session id "${sessionId}"`)
   return join(getLuckyDir(), 'memory', sessionId, 'distilled.json')
 }
 

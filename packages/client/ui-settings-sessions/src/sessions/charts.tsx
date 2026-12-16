@@ -3,6 +3,7 @@
 // card and the timeline can reference the same visualisations.
 
 import type { SessionStats, TrajectoryKind } from '@lucky/contracts/types.js'
+import { Skeleton } from '@lucky/ui-primitives'
 import css from '../sessions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { ContextOccupancy } from './context-occupancy'
@@ -33,8 +34,22 @@ const KIND_LABEL: Record<TrajectoryKind, string> = {
  *  token pairs of dsh's trajectory table, so light/dark follow the theme.
  *  An empty session keeps the track and the legend, with zero counts. */
 export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null }): React.JSX.Element {
-  const byKind = stats?.byKind
-  const count = (kind: TrajectoryKind): number => byKind?.[kind] ?? 0
+  if (stats === null) {
+    return (
+      <div className={m('kind-bars')} role="img" aria-label="轨迹记录加载中" aria-busy="true">
+        <div className={m('kind-bar')}>
+          <Skeleton height={8} width="100%" radius={4} />
+        </div>
+        <div className={m('kind-chips')}>
+          {[52, 44, 46, 44, 44, 40, 44].map((width, i) => (
+            <Skeleton key={i} height={19} width={width} radius={4} delay={i * 30} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+  const byKind = stats.byKind
+  const count = (kind: TrajectoryKind): number => byKind[kind]
   const total = KINDS.reduce((sum, kind) => sum + count(kind), 0)
   const aria =
     total === 0 ? '无消息' : `轨迹记录分布：${KINDS.map(kind => `${KIND_LABEL[kind]} ${count(kind)}`).join(' / ')}`
@@ -75,7 +90,17 @@ export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null
  *
  *  Renders nothing until dsh reports both pressure and a route capacity —
  *  dsh's own `if (context === null) return null`. */
-export function UsageRing({ occupancy }: { occupancy: ContextOccupancy | null }): React.JSX.Element | null {
+export function UsageRing({ occupancy, loading = false }: {
+  occupancy: ContextOccupancy | null
+  loading?: boolean
+}): React.JSX.Element | null {
+  if (loading) {
+    return (
+      <div className={m('usage-ring')} role="img" aria-label="上下文用量加载中" aria-busy="true">
+        <Skeleton variant="circle" height="var(--lucky-chart-ring-size, 56px)" delay={80} />
+      </div>
+    )
+  }
   if (occupancy === null) return null
   const percent = occupancy.percent
   // dsh's `context.aria` string, the meter's tooltip + accessible name.

@@ -61,13 +61,13 @@ export function addMcpServer(body: McpBody) {
 export function updateMcpServer(id: string, body: McpBody) {
   return restWrite<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string; needsAuth?: boolean }>(
     'PUT',
-    `/api/v1/mcp/${id}`,
+    `/api/v1/mcp/${encodeURIComponent(id)}`,
     body,
   )
 }
 
 export function removeMcpServer(id: string) {
-  return restWrite<{ ok: boolean }>('DELETE', `/api/v1/mcp/${id}`)
+  return restWrite<{ ok: boolean }>('DELETE', `/api/v1/mcp/${encodeURIComponent(id)}`)
 }
 
 /** Start the agent layer's OAuth flow for a parked server; the host opens the

@@ -3,17 +3,13 @@
  *  the stage loads its manifest and every asset beside it, and the action panel
  *  reads its motion/expression vocabulary — wherever the client runs. */
 
-import { extname, join } from 'node:path'
+import { extname } from 'node:path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { getAgentContext } from '@lucky/agent-runtime'
-import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 import { dispatch } from '@lucky/events'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { getLuckyDir } from '@lucky/home-paths'
 import { listModels, modelResources, readModelFile, resolveModel } from '@lucky/live2d/models.js'
-
-const LIVE2D_DIR = join(getLuckyDir(), 'live2d')
 
 const app = new Hono()
 
@@ -30,12 +26,7 @@ const MIME: Readonly<Record<string, string>> = {
 }
 
 app.get('/models', async (c) => {
-  // Keyed off the live2d dir mtime — adding/removing a model dir bumps it, so
-  // the cache invalidates exactly when the list could change.
-  const body = await cachedJsonString('live2d:models', [LIVE2D_DIR], async () => ({
-    models: await listModels(),
-  }))
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  return c.json({ models: await listModels() })
 })
 
 /** A model named by `?id=`, resolved to a URL the stage can load plus the
@@ -63,7 +54,12 @@ app.get('/model', async (c) => {
  *  The model id may itself contain slashes, so the longest prefix that resolves
  *  as a model names it and the remainder is the file inside. */
 app.get('/files/*', async (c) => {
-  const rest = decodeURIComponent(c.req.path.slice(c.req.path.indexOf('/files/') + '/files/'.length))
+  let rest: string
+  try {
+    rest = decodeURIComponent(c.req.path.slice(c.req.path.indexOf('/files/') + '/files/'.length))
+  } catch {
+    return c.notFound()
+  }
   const parts = rest.split('/')
   for (let i = parts.length - 1; i > 0; i--) {
     const id = parts.slice(0, i).join('/')

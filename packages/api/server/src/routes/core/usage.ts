@@ -1,11 +1,8 @@
 // Usage — aggregate per-day / per-session token usage over the global usage
 // store (`~/.lucky/usage.db`, one row per LLM call written by the dsh
-// firehose tap). All read handlers are mtime-cached off the db file and
-// serialised once per miss (the dashboard polls every 30s).
+// firehose tap). Read handlers query the store live on every request.
 
 import { Hono } from 'hono'
-import { cachedJsonString } from '@lucky/bootstrap/cache.js'
-import { usageDbFile } from '@lucky/usage/store.js'
 import { readUsagePage, readUsageRows, type UsageRec } from '@lucky/usage/read.js'
 import type { Block, Bucket, TrendPoint } from '@lucky/api-types'
 
@@ -174,7 +171,7 @@ function windowStart(days: number): number {
   return todayStart - (days - 1) * 86_400_000
 }
 
-app.get('/aggregate', async (c) => {
+app.get('/aggregate', (c) => {
   const raw = c.req.query('days')
   const days = Number(raw)
   if (!raw || !Number.isFinite(days) || days < 1) {
@@ -182,43 +179,34 @@ app.get('/aggregate', async (c) => {
   }
   const d = Math.floor(days)
   const sessionFilter = c.req.query('session')
-  const body = await cachedJsonString(
-    `usage:aggregate:${d}:${sessionFilter ?? ''}`,
-    [usageDbFile()],
-    (): AggregateBody => {
-      const rows = readUsageRows({
-        from: windowStart(d),
-        to: Date.now(),
-        ...(sessionFilter ? { thread: sessionFilter } : {}),
-      })
-      const byThread = new Map<string, UsageRec[]>()
-      for (const r of rows) {
-        const list = byThread.get(r.thread_id) ?? []
-        list.push(r)
-        byThread.set(r.thread_id, list)
-      }
-      return {
-        available: true,
-        days: d,
-        rangeStart: localDate(windowStart(d)),
-        rangeEnd: localDate(Date.now()),
-        all: foldBlock('__all__', rows, d),
-        bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
-      }
-    },
-  )
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  const rows = readUsageRows({
+    from: windowStart(d),
+    to: Date.now(),
+    ...(sessionFilter ? { thread: sessionFilter } : {}),
+  })
+  const byThread = new Map<string, UsageRec[]>()
+  for (const r of rows) {
+    const list = byThread.get(r.thread_id) ?? []
+    list.push(r)
+    byThread.set(r.thread_id, list)
+  }
+  const body: AggregateBody = {
+    available: true,
+    days: d,
+    rangeStart: localDate(windowStart(d)),
+    rangeEnd: localDate(Date.now()),
+    all: foldBlock('__all__', rows, d),
+    bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
+  }
+  return c.json(body)
 })
 
-app.get('/session/:id', async (c) => {
+app.get('/session/:id', (c) => {
   const id = c.req.param('id')
   const raw = c.req.query('days')
   const d = raw && Number.isFinite(Number(raw)) && Number(raw) >= 1 ? Math.floor(Number(raw)) : 30
-  const body = await cachedJsonString(`usage:session:${id}:${d}`, [usageDbFile()], () => {
-    const rows = readUsageRows({ from: windowStart(d), to: Date.now(), thread: id })
-    return { available: true, ...foldBlock(id, rows, d) }
-  })
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  const rows = readUsageRows({ from: windowStart(d), to: Date.now(), thread: id })
+  return c.json({ available: true, ...foldBlock(id, rows, d) })
 })
 
 app.get('/request-logs', (c) => {
@@ -261,8 +249,8 @@ app.get('/request-logs', (c) => {
   return c.json(body)
 })
 
-app.get('/provider-stats', async (c) => {
-  const body = await cachedJsonString(`usage:pstats:${statsKey(c)}`, [usageDbFile()], () =>
+app.get('/provider-stats', (c) => {
+  return c.json(
     groupStats(c, r => r.provider ?? '').map((s): ProviderStatRow => ({
       provider: s.key,
       requests: s.requests,
@@ -272,11 +260,10 @@ app.get('/provider-stats', async (c) => {
       avgLatencyMs: s.latencyN > 0 ? Math.round(s.latencySum / s.latencyN) : 0,
     })),
   )
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
-app.get('/model-stats', async (c) => {
-  const body = await cachedJsonString(`usage:mstats:${statsKey(c)}`, [usageDbFile()], () =>
+app.get('/model-stats', (c) => {
+  return c.json(
     groupStats(c, r => r.model ?? '').map((s): ModelStatRow => ({
       model: s.key,
       requests: s.requests,
@@ -285,35 +272,33 @@ app.get('/model-stats', async (c) => {
       avgCostPerRequest: (s.cost / Math.max(1, s.requests)).toFixed(6),
     })),
   )
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 
-app.get('/trends', async (c) => {
-  const body = await cachedJsonString(`usage:trends:${statsKey(c)}`, [usageDbFile()], () => {
-    const { from, to } = statsWindow(c)
-    const rows = statsRows(c)
-    // No call inside the window at all → keep the series empty (the chart reads
-    // that as 无数据). A window with any call is filled across the whole range:
-    // its blank days are true zero-usage days, not missing data.
-    if (rows.length === 0) return []
-    const byDate = new Map<string, TrendPoint>()
-    for (const r of rows) {
-      const date = localDate(r.created_at)
-      const p = byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
-      p.input += Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write))
-      p.output += num(r.output_tokens)
-      p.cacheRead += num(r.cache_read)
-      p.cacheWrite += num(r.cache_write)
-      p.cost += cost(r)
-      byDate.set(date, p)
-    }
-    return fillDailyRange(
+app.get('/trends', (c) => {
+  const { from, to } = statsWindow(c)
+  const rows = statsRows(c)
+  // No call inside the window at all → keep the series empty (the chart reads
+  // that as 无数据). A window with any call is filled across the whole range:
+  // its blank days are true zero-usage days, not missing data.
+  if (rows.length === 0) return c.json([])
+  const byDate = new Map<string, TrendPoint>()
+  for (const r of rows) {
+    const date = localDate(r.created_at)
+    const p = byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
+    p.input += Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write))
+    p.output += num(r.output_tokens)
+    p.cacheRead += num(r.cache_read)
+    p.cacheWrite += num(r.cache_write)
+    p.cost += cost(r)
+    byDate.set(date, p)
+  }
+  return c.json(
+    fillDailyRange(
       [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
       from,
       to,
-    )
-  })
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+    ),
+  )
 })
 
 /** Stats window (startDate/endDate queries, default trailing 30 days). */
@@ -383,11 +368,6 @@ function groupStats(
     groups.set(key, g)
   }
   return [...groups.values()].sort((a, b) => b.tokens - a.tokens)
-}
-
-/** Cache-key fragment carrying the stats window/filter queries. */
-function statsKey(c: { req: { query: (k: string) => string | undefined } }): string {
-  return `${c.req.query('startDate') ?? ''}:${c.req.query('endDate') ?? ''}:${c.req.query('session') ?? ''}`
 }
 
 export default app

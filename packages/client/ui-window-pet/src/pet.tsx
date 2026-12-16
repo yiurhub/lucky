@@ -197,6 +197,10 @@ export default function App(): React.JSX.Element {
   const voiceToastId = useRef<string>('')
   const sawDownloading = useRef(false)
   useEffect(() => {
+    const timers: Array<ReturnType<typeof setTimeout>> = []
+    const fadeLater = (id: string, ms: number): void => {
+      timers.push(setTimeout(() => { dispatchUI({ type: 'mark-toast-fading', id }) }, ms))
+    }
     const s = voice.status
     if (!s) return
     if (s.phase === 'downloading') sawDownloading.current = true
@@ -218,8 +222,7 @@ export default function App(): React.JSX.Element {
       dispatchUI({ type: 'toast', id, text: '正在解压模型…', durationMs: 30_000 })
     } else if (s.phase === 'ready') {
       dispatchUI({ type: 'toast', id, text: '语音模型已就绪 ✓', durationMs: 5_000, progress: 1 })
-      const toastId = id
-      setTimeout(() => { dispatchUI({ type: 'mark-toast-fading', id: toastId }) }, 1_200)
+      fadeLater(id, 1_200)
       voiceToastId.current = ''
       sawDownloading.current = false
     } else if (s.phase === 'error') {
@@ -231,15 +234,18 @@ export default function App(): React.JSX.Element {
         text: `语音模型失败：${s.message ?? '未知错误'}`,
         durationMs: 8_000,
       })
-      const toastId = id
-      setTimeout(() => { dispatchUI({ type: 'mark-toast-fading', id: toastId }) }, 6_000)
+      fadeLater(id, 6_000)
       voiceToastId.current = ''
       sawDownloading.current = false
     }
+    return () => {
+      for (const timer of timers) clearTimeout(timer)
+    }
   }, [voice.status, dispatchUI])
 
-  // Global hotkey → push-to-talk. Strict-modifier match (extra modifiers
-  // disqualify the event so a plain key and its ctrl-combo never collide).
+  // Window-local push-to-talk (browser, or a bare key in the desktop shell).
+  // Strict-modifier match (extra modifiers disqualify the event so a plain key
+  // and its ctrl-combo never collide).
   //   keydown → start() — only when the pet holds OS focus AND no text
   //     field is focused (typing the hotkey letter into the input never
   //     triggers it). Auto-repeat is swallowed.
@@ -247,8 +253,6 @@ export default function App(): React.JSX.Element {
   //     the key was held. main flushes a final transcript on stop; the
   //     input auto-sends when voiceInput.autoSend is on, otherwise leaves
   //     the text for manual edit + Enter.
-  //   Esc     → stop() while listening — safety valve for "I changed my
-  //     mind" mid-dictation, aborts without sending.
   //   blur    → stop() — if focus leaves the pet mid-hold, the keyup will
   //     be delivered to the newly-focused window and never reach us; stop
   //     here so dictation doesn't keep running.
@@ -259,8 +263,30 @@ export default function App(): React.JSX.Element {
   const listeningRef = useRef(voice.listening)
   listeningRef.current = voice.listening
   const petFocusedRef = useRef(typeof document !== 'undefined' && document.hasFocus())
+  // Esc while listening — safety valve for "I changed my mind" mid-dictation,
+  // aborts without sending; works in both the local and the global mode.
   useEffect(() => {
     if (!voiceInput || ! voiceInput.enabled) return
+    const onEsc = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && listeningRef.current) {
+        e.preventDefault()
+        stopRef.current()
+      }
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => { window.removeEventListener('keydown', onEsc) }
+  }, [voiceInput?.enabled])
+  // In the desktop shell a modifier combo is an OS-wide accelerator owned by
+  // main: pressing it toggles dictation without focusing the pet, and main
+  // emits `voice:hotkey` per press (globalShortcut has no keyup). A bare key
+  // stays window-local — registering it globally would hijack OS typing.
+  const parsedVoiceHotkey = parseHotkey(voiceInput?.hotkey ?? '')
+  const voiceGlobalHotkey =
+    shell !== null &&
+    parsedVoiceHotkey !== null &&
+    (parsedVoiceHotkey.ctrl || parsedVoiceHotkey.meta || parsedVoiceHotkey.alt || parsedVoiceHotkey.shift)
+  useEffect(() => {
+    if (!voiceInput || ! voiceInput.enabled || voiceGlobalHotkey) return
     const inField = (): boolean => {
       const ae = document.activeElement
       const tag = ae?.tagName ?? ''
@@ -296,12 +322,6 @@ export default function App(): React.JSX.Element {
       e.preventDefault()
       stopRef.current()
     }
-    const onEsc = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && listeningRef.current) {
-        e.preventDefault()
-        stopRef.current()
-      }
-    }
     const onFocus = (): void => {
       petFocusedRef.current = true
     }
@@ -313,17 +333,38 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('keydown', onEsc)
     window.addEventListener('focus', onFocus)
     window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('keydown', onEsc)
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('blur', onBlur)
     }
-  }, [voiceInput?.enabled, voiceInput?.hotkey])
+  }, [voiceInput?.enabled, voiceInput?.hotkey, voiceGlobalHotkey])
+
+  // Push the chord to main whenever it or the enabled flag changes; null
+  // clears the previous accelerator (disabled, bare key, or browser).
+  useEffect(() => {
+    if (shell === null) return
+    void shell.voice.hotkey.register(
+      voiceInput?.enabled && voiceGlobalHotkey ? voiceInput.hotkey : null,
+    )
+  }, [voiceInput?.enabled, voiceInput?.hotkey, voiceGlobalHotkey])
+  // Release the accelerator when the pet window goes away.
+  useEffect(() => () => {
+    if (shell !== null) void shell.voice.hotkey.register(null)
+  }, [])
+
+  // Global toggle-to-talk. Blur must not stop dictation here — the pet is
+  // unfocused when another window has focus.
+  useEffect(() => {
+    if (!voiceInput?.enabled || !voiceGlobalHotkey) return
+    return onShellEvent('voice:hotkey', () => {
+      if (listeningRef.current) stopRef.current()
+      else startRef.current()
+    })
+  }, [voiceInput?.enabled, voiceGlobalHotkey])
 
   // Live2D hotkey bindings (VTube Studio parity). User-configurable in
   // the settings panel — each entry maps a key combo to a motion or

@@ -61,7 +61,11 @@ const sumMetrics = (status: {
 const carryServerBindings = (draft: GatewayConfig, server: GatewayConfig): GatewayConfig => ({
   ...draft,
   platforms: Object.fromEntries(
-    Object.entries(draft.platforms).map(([id, p]) => [id, { ...p, sessionId: server.platforms[id]?.sessionId }]),
+    Object.entries(draft.platforms).map(([id, p]) => [id, {
+      ...p,
+      sessionId: server.platforms[id]?.sessionId,
+      lastChatId: server.platforms[id]?.lastChatId,
+    }]),
   ),
 })
 

@@ -86,6 +86,11 @@ export interface LuckyAPI {
     audio(buf: ArrayBuffer): void
     /** Stop dictation; main decodes + flushes a final voice:transcript. */
     stop(): Promise<void>
+    /** Register the OS-wide dictation hotkey (null clears it). Each press
+     *  arrives as a `voice:hotkey` event — toggle start/stop. */
+    hotkey: {
+      register(hotkey: string | null): Promise<void>
+    }
     models: {
       list(): Promise<{ id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean }[]>
       download(modelId: string): Promise<void>

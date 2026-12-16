@@ -86,10 +86,14 @@ export function useSaveAction<T>(opts: UseSaveActionOptions<T>): UseSaveActionRe
     phaseRef.current = phase
   }, [phase])
 
+  const mountedRef = useRef(true)
+  /** Opaque read — the cleanup flips the ref outside React's flow. */
+  const isMounted = (): boolean => mountedRef.current
   // Clear any pending auto-close timer on unmount so a stale success
   // can't call onComplete after the modal has torn down.
   useEffect(
     () => () => {
+      mountedRef.current = false
       if (successTimerRef.current) clearTimeout(successTimerRef.current)
     },
     [],
@@ -119,7 +123,9 @@ export function useSaveAction<T>(opts: UseSaveActionOptions<T>): UseSaveActionRe
     const t0 = performance.now()
     try {
       const value = await action()
+      if (!isMounted()) return
       if (onSuccess) await onSuccess(value)
+      if (!isMounted()) return
       if (awaitSaving) {
         await awaitSaving()
       } else {
@@ -128,24 +134,27 @@ export function useSaveAction<T>(opts: UseSaveActionOptions<T>): UseSaveActionRe
           await new Promise<void>(resolve => setTimeout(resolve, minSavingMs - elapsed))
         }
       }
+      if (!isMounted()) return
       commitPhase('success')
       // Yield to React so the success-state DOM (sparkles, burst ring)
       // is committed before the consumer's awaitSuccess queries it;
       // otherwise querySelector runs before mount → null → instant
       // resolve → modal closes before the animation plays.
       await new Promise<void>(resolve => requestAnimationFrame(() =>{  resolve() }))
+      if (!isMounted()) return
       if (onComplete) {
         if (awaitSuccess) {
           await awaitSuccess()
-          onComplete()
+          if (isMounted()) onComplete()
         } else {
           successTimerRef.current = setTimeout(() => {
             successTimerRef.current = null
-            onComplete()
+            if (isMounted()) onComplete()
           }, minSuccessMs)
         }
       }
     } catch (e: unknown) {
+      if (!isMounted()) return
       const msg = e instanceof Error ? e.message : String(e)
       setError(msg)
       commitPhase('error')

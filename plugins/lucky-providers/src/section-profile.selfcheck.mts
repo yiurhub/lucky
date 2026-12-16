@@ -1,15 +1,14 @@
 // Self-check for the llm-pi-ai projection (`section-profile.ts`).
 // Run from apps/server:  pnpm selfcheck
 //
-// The bug this pins: the projection used to rebuild each row from a hand-picked
-// field list, so a model's `output` modalities and its `cost` never reached the
-// dsh section — they lived in memory only and were gone on the next boot (the
-// section's would-be "closed schema" keeps keys it does not declare). Two
-// checks over dsh's own schema pin the round trip on top of the row shape.
+// Pins the dsh-native profile contract: a model row travels whole (including
+// the fields pi-ai does not declare but the section keeps), lucky writes no
+// invented defaults into dsh's schema, an existing row's dsh-owned fields
+// survive an edit, and a protocol dsh cannot serve fails loud.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Config } from '@deepseek-ai/dsh-llm-pi-ai'
-import { chatRows, desiredProfile, modalityOf, type PiAiModelRow } from './section-profile.js'
+import { chatRows, desiredProfile, modalityOf, type PiAiModelRow, type PiAiProfile } from './section-profile.js'
 import type { Provider } from '@lucky/settings'
 
 const provider = {
@@ -45,8 +44,8 @@ void test('a model row reaches the section whole', () => {
     output: ['text'],
     cost: { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.1 },
     url: 'https://api.example.com/v1/generate',
-    reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' },
   })
+  assert.equal('reasoningEfforts' in (rows[0] ?? {}), false)
 })
 
 void test('non-chat rows are not projected', () => {
@@ -55,11 +54,35 @@ void test('non-chat rows are not projected', () => {
   assert.deepEqual(modalityOf({ input: ['text', 'image'] }), ['text', 'image'])
 })
 
-void test('the effort flag projects onto the pi-ai spelling, not its own', () => {
-  const noEffort = { ...provider, models: [{ id: 'm', name: 'M', input: ['text'], effort: false }] } as unknown as Provider
-  const [row] = chatRows(noEffort)
-  assert.equal(row?.reasoningEfforts, false)
-  assert.equal('effort' in (row ?? {}), false)
+void test('a protocol dsh cannot serve fails loud', () => {
+  const bogus = { ...provider, api: 'bogus' }
+  assert.throws(() => desiredProfile('example', bogus), /cannot serve/u)
+  const gemini = desiredProfile('example', { ...provider, api: 'gemini_native' })
+  assert.equal(gemini?.api, 'google-generative-ai')
+  assert.doesNotThrow(() => Config({ providers: { example: gemini } }))
+})
+
+void test('an existing profile keeps fields lucky does not own', () => {
+  const existing: PiAiProfile = {
+    apiKeyEnv: 'CUSTOM_KEY',
+    retryPolicy: { mode: 'normal', maxRetries: 2 },
+    models: [{
+      id: 'chat-1',
+      input: ['text'],
+      reasoningEfforts: { off: null, high: 'high' },
+      compat: { thinkingFormat: 'deepseek' },
+    }],
+  }
+  const profile = desiredProfile('example', provider, existing)
+  assert.ok(profile)
+  assert.equal(profile.apiKeyEnv, 'CUSTOM_KEY')
+  assert.deepEqual(profile.retryPolicy, { mode: 'normal', maxRetries: 2 })
+  const row = profile.models?.[0]
+  assert.deepEqual(row?.reasoningEfforts, { off: null, high: 'high' })
+  assert.deepEqual(row?.compat, { thinkingFormat: 'deepseek' })
+  assert.equal(row?.name, 'Chat One')
+  // A fresh route gets the conventional derived reference when it carries a key.
+  assert.equal(desiredProfile('fresh', provider)?.apiKeyEnv, 'FRESH_API_KEY')
 })
 
 void test('a declared output budget is written as it stands', () => {
@@ -81,9 +104,6 @@ void test('dsh keeps the row’s lucky-side facts', () => {
   const profile = desiredProfile('example', provider)
   assert.ok(profile)
   // The whole profile round-trips through the schema dsh itself registers.
-  // The section's `providers` is a volatile config reference in dsh 0.1.7
-  // (`Config` → `Volatile<Record<string, PiAiProviderProfile>>`), so the
-  // validated section is read back through `get()`.
   const stored = Config({ providers: { example: profile } }).providers.get().example
   // Read back as the row lucky wrote: a model row declares no cost, output or
   // url, and the schema keeps keys it does not declare, so they arrive whole.

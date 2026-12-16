@@ -30,9 +30,11 @@ export function connectEvents(
   let closed = false
   let socket: WebSocket | null = null
   let reconnectTimer: number | null = null
+  let onAbort: (() => void) | null = null
 
   const close = (): void => {
     closed = true
+    if (onAbort !== null) signal?.removeEventListener('abort', onAbort)
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer)
       reconnectTimer = null
@@ -50,16 +52,25 @@ export function connectEvents(
       socket = null
     }
   }
+  onAbort = (): void => { close() }
+  if (signal?.aborted) closed = true
+  else signal?.addEventListener('abort', onAbort, { once: true })
+  /** Opaque read — close() / the abort listener flip these outside connect(). */
+  const stopped = (): boolean => closed || signal?.aborted === true
 
   const connect = async (): Promise<void> => {
-    if (closed || signal?.aborted) return
+    if (stopped()) return
     opts?.onState?.('connecting')
     // Tagged with sessionId so the backend's per-client filter can drop events
     // scoped to other sessions (a cron/task result must not land here as an
     // "agent reply"); without it the server logs clientSessionId: null and
     // forwards everything. `sessionFilter: false` opts out — the agents panel
     // spans many agent sessions and filters client-side instead.
-    const ws = new WebSocket(await eventsSocketUrl(opts))
+    const url = await eventsSocketUrl(opts)
+    // Closed/aborted while the URL resolved (a session read can be a round
+    // trip): opening now would leak a socket no disposer can reach.
+    if (stopped()) return
+    const ws = new WebSocket(url)
     socket = ws
     ws.onopen = (): void => {
       opts?.onState?.('connected')

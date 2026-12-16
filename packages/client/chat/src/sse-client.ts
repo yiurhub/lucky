@@ -175,7 +175,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
               ? () => {
                 openShellWindow('console')
               }
-              : () => void sendMessage({ message, onEnd, system, resume }),
+              : () => void sendMessage({ message: raw, onEnd, system, resume, sessionId, surface }),
         })
       },
       (chunk) => {

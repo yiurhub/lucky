@@ -39,7 +39,7 @@ function verifyHmac(secret: string, body: string, signature: string | undefined)
 /** Format the prompt template with the webhook payload (Hermes `{json}` + dot-path). */
 function formatPrompt(template: string, payload: unknown): string {
   const json = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2)
-  let out = template.replace(/\{json\}/g, json)
+  let out = template.replace(/\{json\}/g, () => json)
   // {field.subfield} → dot-path into the JSON object.
   if (payload && typeof payload === 'object') {
     out = out.replace(/\{([\w.]+)\}/g, (_, path: string) => {

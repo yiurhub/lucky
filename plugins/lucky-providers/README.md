@@ -29,11 +29,11 @@ The bundle patch mounts it as the `lucky-providers` row; nothing else is require
 
 | Method | dsh operation |
 |---|---|
-| `list()` | the pi-ai section's configured profiles (models + credential-resolved keys) plus `ctx.llm.listProviders()` / `listConfigurableProviders()` / `listModels()` for routes the section does not configure; shipped rows are `readOnly: true` |
-| `add(row)` / `update(id, row)` | writes the credential through `setStoredCredential`, then `ctx.settings.mutate` on the pi-ai row's namespace at `providers.<id>`; also maintains lucky's sidecar for the rows the section cannot carry |
-| `remove(id)` | the same write with an empty profile: the section row is unset and the conventional ref keeps the `unused` placeholder, exactly as today's delete |
+| `list()` | the pi-ai section's configured profiles (models + credential-resolved keys) plus the configured routes dsh's own Models page joins: directory entries whose settings namespace resolves a profile, and registered routes — with the account route kept only while it lists models; shipped rows are `readOnly: true` |
+| `add(row)` / `update(id, row)` | validates the protocol against dsh's own `supportedProtocols()`, writes a changed credential through `setStoredCredential`, then `ctx.settings.mutate` on the pi-ai row's namespace at `providers.<id>` (fields lucky does not own survive an edit); also maintains lucky's sidecar for the rows the section cannot carry |
+| `remove(id)` | removes the managed derived credential (when configured and writable), unsets the `providers.<id>` profile, and drops the sidecar entry |
 | `setApiKey(id, value)` | writes only the credential under `deriveKeyRef(id)` |
-| `watch(listener)` | fans out `settings/document-updated` (pi-ai namespace only), `llm/adapters-updated` and `credentials/record-updated`; each re-reads `list()` and notifies |
+| `watch(listener)` | fans out `settings/document-updated`, `llm/adapters-updated` and `credentials/record-updated`; each re-reads `list()` and notifies |
 
 The settings namespace is the adapter's fixed `llm-pi-ai` constant (`@deepseek-ai/dsh-llm-pi-ai` registers it itself); a profile row's own id is a composition detail and is not the settings key.
 
@@ -50,9 +50,9 @@ Use it whenever dsh is the connected agent — the default. A different agent ad
 <summary>Implementation internals — click to expand</summary>
 
 - **dsh owns the durable facts.** No provider store is created here. Profiles live in the pi-ai section (what the stock Models page edits), keys in the credential store, and the adapter-shipped routes in the llm registry; the plugin only projects them.
-- **The projection is one-way and testable without a host.** `section-profile.ts` turns a lucky-shaped provider into the section's pi-ai profile (model rows travel whole, `input` reduced to `text`/`image`, `effort` onto `reasoningEfforts`) and pins the round trip in `section-profile.selfcheck.mts`.
+- **The projection is one-way and testable without a host.** `section-profile.ts` turns a lucky-shaped provider into the section's pi-ai profile (model rows travel whole, `input` reduced to `text`/`image`, a protocol validated against dsh's own `supportedProtocols()`), preserves fields another surface wrote (`reasoningEfforts`, `compat`, `retryPolicy`, …), writes no invented defaults, and pins the contract in `section-profile.selfcheck.mts`.
 - **The sidecar covers the section's blind spot.** pi-ai carries chat rows only, so non-chat models (tts / image / video / embedding), a provider whose models are all non-chat, and provider-level art live in `~/.lucky/provider-models.json`. The plugin writes that file; `@lucky/providers` reads it as a merge source. The write happens before the section write so the adoption the section write triggers already sees those rows.
-- **One boot re-heals the projection.** Profiles whose stored `reasoningEfforts` declaration no longer matches the projection are rewritten, and a profile that names no credential ref gets the non-empty `unused` placeholder pi-ai requires at call time. Correct rows are untouched.
+- **The shipped routes are dsh's configured set.** The list mirrors dsh's own Models page join — directory entries whose settings namespace resolves a profile plus registered routes, with the account route hidden until it authenticates and lists models — so lucky shows the same DeepSeek (and every other shipped) provider dsh does.
 - **Structural service faces.** The plugin reads `ctx.get('llm' | 'settings' | 'credentials')` through small local interfaces, so it stays independent of the dsh package versions it runs under.
 
 </details>
@@ -78,7 +78,7 @@ Indirectly: the projected profiles and keys are what the pi-ai adapter resolves 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **The section must be the adapter's.** The plugin writes the fixed `llm-pi-ai` namespace; a deployment that renames the settings namespace in dsh needs the same constant here.
-- **Section writes are best-effort.** A rejected section write is logged and the key still lands; the next boot re-reads whatever the section carries.
+- **Writes fail loud.** A rejected section or credential write propagates to the caller; the next read re-reads whatever dsh actually stored.
 - **Shipped routes are read-only.** They exist in no store, so the console cannot edit or delete them; a configured profile of the same id shadows one.
 
 <a id="dev-note"></a>
@@ -87,6 +87,6 @@ Indirectly: the projected profiles and keys are what the pi-ai adapter resolves 
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The projection in `section-profile.ts` is the fragile half: a new model field has to travel through `chatRows` and come back through `list()`'s model projection, not only exist in lucky's own schema — a field the projection skips is lost on the next cold boot. `EFFORT_LEVELS` / `effortDeclaration` changes should come with a look at whether the boot heal still converges.
+The projection in `section-profile.ts` is the fragile half: a new model field has to travel through `chatRows` and come back through `list()`'s model projection, not only exist in lucky's own schema — a field the projection skips is lost on the next cold boot. Fields dsh owns on an existing profile survive through `desiredProfile`'s merge; keep new fields out of `OWNED_MODEL_FIELDS` unless lucky edits them.
 
 </details>

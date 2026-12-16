@@ -44,7 +44,9 @@ export function uiReducer(state: UIState, action: UIAction): UIState {
       // pipeline so a single card carries every downloading/extracting/
       // loading/ready phase without flooding the stack.
       const id = action.id ?? randomUUID()
-      const expiresAt = Date.now() + action.durationMs
+      // 0 or negative = persistent until replaced/dismissed (the compaction
+      // progress card); a finite expiry would start its fade on the next tick.
+      const expiresAt = action.durationMs > 0 ? Date.now() + action.durationMs : Number.POSITIVE_INFINITY
       const next: ToastMsg = {
         id,
         text: action.text,

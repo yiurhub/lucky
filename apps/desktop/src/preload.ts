@@ -159,6 +159,11 @@ const api = {
     },
     // Pet → main: stop dictation; main decodes + flushes a final voice:transcript.
     stop: (): Promise<void> => invoke<void>('voice:stop'),
+    // Pet → main: register (or clear with null) the OS-wide dictation hotkey.
+    // Each press arrives back as a `voice:hotkey` event (no keyup exists).
+    hotkey: {
+      register: (hotkey: string | null): Promise<void> => invoke<void>('voice:hotkey:register', hotkey),
+    },
     // Settings panel: list cached models + pre-download / remove. Mirrors
     // the same `voice:status` progress channel the dictation hotkey uses,
     // so the settings UI shows the same download bar.

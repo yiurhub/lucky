@@ -15,16 +15,6 @@ import type { Context as HonoContext } from 'hono'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import type { AgentGatewayService } from '@lucky/agent-contract'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { getLuckyDir } from '@lucky/home-paths'
-import { join } from 'node:path'
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
-
-/** Resolved gateway secrets, briefly. The dsh credential store's first read is
- *  seconds; the console asks for a slot whenever an instance editor opens, so
- *  one resolve serves the panel until the value is rewritten. */
-const credentialCache = new Map<string, { at: number; value: string | null }>()
-const CREDENTIAL_CACHE_MS = 30_000
-const GATEWAY_FILE = join(getLuckyDir(), 'gateway.json')
 
 const app = new Hono()
 
@@ -65,8 +55,7 @@ app.get('/gateway/logs', async (c) => {
 app.get('/gateway/config', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ available: false }, 503)
-  const body = await cachedJsonString('gateway:config', [GATEWAY_FILE], async () => svc.config())
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  return c.json(await svc.config())
 })
 
 /** Body: the same document in the on-disk snake_case dialect (the frontend
@@ -77,7 +66,6 @@ app.put('/gateway/config', async (c) => {
   const body = (await c.req.json().catch(() => null)) as unknown
   if (!body || typeof body !== 'object') return c.json({ error: 'invalid body' }, 400)
   await svc.updateConfig(body)
-  invalidate('gateway:config')
   return c.json({ ok: true, status: svc.status() })
 })
 
@@ -123,8 +111,6 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }
-  credentialCache.delete(`${instanceId}\u0000${slot}`)
-  invalidate('gateway:config')
   return c.json({ ok: true })
 })
 
@@ -138,14 +124,8 @@ app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
   if (!svc) return c.json({ available: false }, 503)
   const instanceId = c.req.param('id')
   const slot = c.req.param('slot')
-  const key = `${instanceId}\u0000${slot}`
-  const hit = credentialCache.get(key)
-  if (hit !== undefined && Date.now() - hit.at < CREDENTIAL_CACHE_MS) {
-    return c.json({ value: hit.value })
-  }
   try {
     const value = await svc.credentialValue(instanceId, slot)
-    credentialCache.set(key, { at: Date.now(), value })
     return c.json({ value })
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)

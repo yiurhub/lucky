@@ -44,11 +44,11 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 - **`apis/`** —— 每个后端资源一个模块（`agents`、`chat`、`config`、`dsh`、`events`、`gateway`、`health`、`input-trigger`、`live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），建立在共用传输 `rest.ts` 与 `base.ts` 之上 —— 后者把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
 - **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
 - **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡门面）。
-- **`core/`** —— `config`（客户端常量）、`hotkey`、`types`、`code-highlighter`、健康探针钩子、inspector seal 的状态词汇，以及 `api-client` —— 为旧调用点保留的废弃再导出 barrel，新代码请直接导入 `apis/*`。
-- **`tts/`** —— `queue`（把流式回复逐段播放的语音队列，MP3 边到达边逐帧解码）与 `mp3`（`parseMp3Format`，队列从帧头读出解码器要用的采样率与声道数）。
+- **`core/`** —— `config`（客户端常量）、`hotkey`、`types`、健康探针钩子、inspector seal 的状态词汇，以及 `api-client` —— 为旧调用点保留的废弃再导出 barrel，新代码请直接导入 `apis/*`。
+- **`tts/`** —— `queue`（并发合成流式句子、用 Web Audio 缓冲首尾相接地排程，并按音频时钟驱动气泡揭示与口型同步）与 `segment`（基于 `Intl.Segmenter` 的分句与朗读文本清理）。
 - **`voice/`** —— `audio-engine`（AudioWorklet 采集链路与电平表）与 `use-voice-dictation`。
 - **`utils/`** —— `animations`（共用的进出场辅助，感知 reduced-motion）、`tool-anime`、`markdown`、`error-text`、`error-codes`、`error-titles`。
-- **`hooks/`** —— `use-save-action`（模态保存阶段机）与上传状态钩子。
+- **`hooks/`** —— `use-save-action`（模态保存阶段机）。
 - **`logging.js`** —— `log(scope)`，窗口唯一使用的日志器。它写的行由 `@lucky/contracts/log.js` 定义，因此同一个 scope 在浏览器控制台与后端 `~/.lucky/logs/process.log` 里读起来一致。
 
 ### Lucky 插件
@@ -106,11 +106,11 @@ factory 的 `require` 只解析 `react`、`react/jsx-runtime`、`react-dom/clien
 | [`src/apis/`](src/apis) | 建立在 `base.ts` 上的后端资源客户端，以及常用集合的 `index.ts` |
 | [`src/stores/`](src/stores) | React context、四个 store 及其 reducer/action，以及 `init.ts` |
 | [`src/events/`](src/events) | `bus`、`dispatchServerEvent`、`bubble-api` |
-| [`src/core/`](src/core) | `config`、`hotkey`、`types`、`code-highlighter`、健康探针、seal 词汇，以及废弃的 `api-client` barrel |
-| [`src/tts/`](src/tts) | 播放队列与 MP3 帧头读取 |
+| [`src/core/`](src/core) | `config`、`hotkey`、`types`、健康探针、seal 词汇，以及废弃的 `api-client` barrel |
+| [`src/tts/`](src/tts) | 流式语音队列与分句器 |
 | [`src/voice/`](src/voice) | AudioWorklet 采集引擎与听写钩子 |
 | [`src/utils/`](src/utils) | 动画辅助、工具状态动画、markdown、错误文案 |
-| [`src/hooks/`](src/hooks) | 保存阶段机与上传状态钩子 |
+| [`src/hooks/`](src/hooks) | 保存阶段机 |
 | [`src/env.d.ts`](src/env.d.ts) | 拉入 `window.lucky` 环境声明，使本包可独立 typecheck |
 
 ### The host bridge

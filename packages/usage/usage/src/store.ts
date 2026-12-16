@@ -50,11 +50,8 @@ export interface UsageRow {
 const COLUMNS =
   'message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model, provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, task'
 
-let dbPath = ''
-
 export function usageDbFile(): string {
-  if (!dbPath) dbPath = join(getLuckyDir(), 'usage.db')
-  return dbPath
+  return join(getLuckyDir(), 'usage.db')
 }
 
 /** Add columns that older usage.db files lack. `CREATE TABLE IF NOT EXISTS`

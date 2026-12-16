@@ -24,7 +24,7 @@ import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { agentMcpServerNames } from '@lucky/mcp/index.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { dispatch, EVENTS } from '@lucky/events'
-import { cachedJson, cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
+import { cachedJson, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('tools-route')
@@ -103,67 +103,63 @@ function saveState(name: string, enabled: boolean): Promise<void> {
 const app = new Hono()
 
 app.get('/', async (c) => {
-  // Pre-serialise so cache hits skip both the file read and JSON.stringify.
-  const body = await cachedJsonString('tools:list', [TOOLS_FILE], async () => {
-    const state = await loadState()
-    const catalog = await toolCatalog()
-    const declared = catalog ? await catalog.list() : []
-    const declaredByName = new Map(declared.map(t => [t.name, t]))
-    // A serverName may itself contain `__`, so attribute by the manager's own
-    // name list instead of re-parsing the tool name.
-    const mcpServers = await agentMcpServerNames()
-    const list: ConsoleToolRow[] = []
-    const listed = new Set<string>()
-    for (const t of await liveTools()) {
-      const mcpServer = mcpServers.find(n => t.name.startsWith(`mcp__${n}__`))
-      const declaredRow = declaredByName.get(t.name)
-      listed.add(t.name)
-      if (mcpServer) {
-        list.push({
-          name: t.name,
-          description: t.description,
-          enabled: state.enabled[t.name] ?? true,
-          source: 'mcp',
-          toggleable: false,
-          mcpServer,
-        })
-      } else if (declaredRow) {
-        list.push({
-          name: t.name,
-          description: t.description,
-          enabled: state.enabled[t.name] ?? true,
-          source: declaredRow.source,
-          toggleable: declaredRow.toggleable,
-        })
-      } else {
-        // The connected agent's own registry (dsh builtins, todo, team tasks,
-        // subagents, jobs…): read-only, the same native rows the skills page
-        // lists beside lucky's own store.
-        list.push({
-          name: t.name,
-          description: t.description,
-          enabled: true,
-          source: 'agent',
-          toggleable: false,
-        })
-      }
-    }
-    // A tool the store turned off is not registered, so the registry list above
-    // does not contain it — append it from the catalog, or the console could
-    // never show it back to be re-enabled.
-    for (const t of declared) {
-      if (listed.has(t.name)) continue
+  const state = await loadState()
+  const catalog = await toolCatalog()
+  const declared = catalog ? await catalog.list() : []
+  const declaredByName = new Map(declared.map(t => [t.name, t]))
+  // A serverName may itself contain `__`, so attribute by the manager's own
+  // name list instead of re-parsing the tool name.
+  const mcpServers = await agentMcpServerNames()
+  const list: ConsoleToolRow[] = []
+  const listed = new Set<string>()
+  for (const t of await liveTools()) {
+    const mcpServer = mcpServers.find(n => t.name.startsWith(`mcp__${n}__`))
+    const declaredRow = declaredByName.get(t.name)
+    listed.add(t.name)
+    if (mcpServer) {
       list.push({
         name: t.name,
         description: t.description,
         enabled: state.enabled[t.name] ?? true,
-        source: t.source,
-        toggleable: t.toggleable,
+        source: 'mcp',
+        toggleable: false,
+        mcpServer,
+      })
+    } else if (declaredRow) {
+      list.push({
+        name: t.name,
+        description: t.description,
+        enabled: state.enabled[t.name] ?? true,
+        source: declaredRow.source,
+        toggleable: declaredRow.toggleable,
+      })
+    } else {
+      // The connected agent's own registry (dsh builtins, todo, team tasks,
+      // subagents, jobs…): read-only, the same native rows the skills page
+      // lists beside lucky's own store.
+      list.push({
+        name: t.name,
+        description: t.description,
+        enabled: true,
+        source: 'agent',
+        toggleable: false,
       })
     }
-    return { tools: list, enabled: state.enabled }
-  })
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  }
+  // A tool the store turned off is not registered, so the registry list above
+  // does not contain it — append it from the catalog, or the console could
+  // never show it back to be re-enabled.
+  for (const t of declared) {
+    if (listed.has(t.name)) continue
+    list.push({
+      name: t.name,
+      description: t.description,
+      enabled: state.enabled[t.name] ?? true,
+      source: t.source,
+      toggleable: t.toggleable,
+    })
+  }
+  return c.json({ tools: list, enabled: state.enabled })
 })
 
 const ToggleSchema = z.object({
@@ -186,7 +182,6 @@ app.post('/toggle', async (c) => {
     await saveState(parsed.data.name, parsed.data.enabled)
   }
   invalidate('tools:state')
-  invalidate('tools:list')
   log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, 'tool toggled')
   dispatch(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled })
   return c.json({ ok: true })

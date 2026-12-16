@@ -6,7 +6,7 @@
 import { Hono } from 'hono'
 import { bus } from '@lucky/events'
 import { readThemePreference, writeThemePreference } from '@lucky/settings/theme.js'
-import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
+import { getAgentContext, getAgentRuntimeInfo, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import type { AgentThemeMode, AgentThemeService } from '@lucky/agent-contract'
 
 const app = new Hono()
@@ -29,13 +29,17 @@ async function themeSync(): Promise<AgentThemeService | undefined> {
 }
 
 /** One relay per engine tree: an engine-side flip persists lucky's file and
- *  tells every window, the same two steps a lucky-side write performs. */
-let relayed: AgentThemeService | undefined
+ *  tells every window, the same two steps a lucky-side write performs. Keyed
+ *  by generation — a service read hands out a fresh cordis proxy each time, so
+ *  identity cannot gate the subscription. */
+let relayedGeneration: number | undefined
 
 function ensureRelay(service: AgentThemeService): void {
-  if (relayed === service) return
-  relayed = service
-  service.watch?.((mode) => {
+  if (service.watch === undefined) return
+  const generation = getAgentRuntimeInfo().generation
+  if (relayedGeneration === generation) return
+  relayedGeneration = generation
+  service.watch((mode) => {
     void writeThemePreference(mode).catch(() => undefined)
     bus.emit('theme:changed', { mode })
   })

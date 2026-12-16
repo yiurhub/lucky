@@ -69,12 +69,19 @@ interface TelegramUpdate {
  *  overrides the API host (for a local telegram-bot-api server, 2GB file cap).
  *  The `result` payload is per-method, so it comes back untyped and each caller
  *  asserts the shape it asked for. */
-async function botApi(token: string, method: string, body: Record<string, unknown>, baseUrl?: string): Promise<unknown> {
+async function botApi(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+  baseUrl?: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const base = baseUrl || BOT_API_BASE
   const res = await fetch(`${base}/bot${token}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   })
   const json = (await res.json()) as { ok: boolean; result?: unknown; description?: string }
   if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? 'unknown error'}`)
@@ -154,7 +161,11 @@ export class TelegramAdapter implements BasePlatformAdapter {
           'getUpdates',
           { offset: this.offset, timeout: POLL_TIMEOUT_SECONDS },
           this.baseUrl,
+          this.pollAbort.signal,
         )) as TelegramUpdate[]
+        // Disconnected/replaced while the long-poll was in flight: its updates
+        // belong to no live loop and must not advance this adapter's offset.
+        if (!this.isPolling() || run !== this.pollToken) break
         for (const update of updates) {
           this.offset = update.update_id + 1
           const msg = update.message

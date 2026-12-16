@@ -207,6 +207,7 @@ let startSeq = 0
 // load is the expensive step; stream creation is cheap) — and across the
 // one-shot `transcribePcm` calls, which create only a stream.
 const recognizerCache = new Map<string, LoadedRecognizer>()
+const recognizerLoading = new Map<string, Promise<LoadedRecognizer>>()
 
 async function fileExists(p: string): Promise<boolean> {
   try {
@@ -287,6 +288,7 @@ const downloadState = new Map<string, { paused: boolean; cancelled: boolean }>()
 // Track the active ensureModel promise per model id so cancelVoiceDownload can
 // await it — the file handle is only released after ws.close() resolves.
 const downloadDone = new Map<string, Promise<void>>()
+const ensureInFlight = new Map<string, Promise<string>>()
 
 export function pauseVoiceDownload(modelId: string): boolean {
   const s = downloadState.get(modelId)
@@ -311,7 +313,7 @@ export async function cancelVoiceDownload(modelId: string): Promise<boolean> {
  *
  *  Returns the model directory on success, or a `.part` path when paused
  *  mid-batch (so the caller can distinguish "done" from "paused"). */
-async function ensureModel(modelId: string, sink: VoiceSink): Promise<string> {
+async function ensureModelOnce(modelId: string, sink: VoiceSink): Promise<string> {
   const spec = resolveVoiceModel(modelId)
   const dir = join(MODELS_DIR, spec.id)
   // Fast path: every file already on disk.
@@ -431,6 +433,16 @@ function download(
         // ws.close(); the 'finish' handler must not call it again.
         let userStopped = false
         const ws = createWriteStream(dest, { flags: code === 206 ? 'a' : 'w' })
+        // A reset mid-transfer emits on the response, not the request; without
+        // a listener it crashes the process and leaves the promise unsettled.
+        const fail = (err: unknown): void => {
+          if (userStopped) return
+          userStopped = true
+          ws.destroy()
+          reject(err instanceof Error ? err : new Error(String(err)))
+        }
+        res.on('error', fail)
+        res.on('aborted', () => { fail(new Error('模型下载连接中断')) })
         res.on('data', (chunk: Buffer) => {
           got += chunk.length
           const p = total > 0 ? got / total : 0
@@ -469,7 +481,29 @@ function download(
   })
 }
 
-async function getRecognizer(modelId: string, sink: VoiceSink): Promise<LoadedRecognizer> {
+function ensureModel(modelId: string, sink: VoiceSink): Promise<string> {
+  const active = ensureInFlight.get(modelId)
+  if (active) return active
+  const run = ensureModelOnce(modelId, sink).finally(() => {
+    if (ensureInFlight.get(modelId) === run) ensureInFlight.delete(modelId)
+  })
+  ensureInFlight.set(modelId, run)
+  return run
+}
+
+function getRecognizer(modelId: string, sink: VoiceSink): Promise<LoadedRecognizer> {
+  const cached = recognizerCache.get(modelId)
+  if (cached) return Promise.resolve(cached)
+  const active = recognizerLoading.get(modelId)
+  if (active) return active
+  const run = loadRecognizer(modelId, sink).finally(() => {
+    if (recognizerLoading.get(modelId) === run) recognizerLoading.delete(modelId)
+  })
+  recognizerLoading.set(modelId, run)
+  return run
+}
+
+async function loadRecognizer(modelId: string, sink: VoiceSink): Promise<LoadedRecognizer> {
   const cached = recognizerCache.get(modelId)
   if (cached) return cached
   emit(sink, 'voice:status', { phase: 'loading', modelId })
@@ -548,8 +582,12 @@ export async function startVoice(sink: VoiceSink, opts: { modelId?: string }): P
   emit(sink, 'voice:listening', true)
 
   try {
-    await ensureModel(modelId, sink)
+    const ensured = await ensureModel(modelId, sink)
     if (mySeq !== startSeq) {
+      emit(sink, 'voice:listening', false)
+      return
+    }
+    if (ensured.endsWith('.part')) {
       emit(sink, 'voice:listening', false)
       return
     }

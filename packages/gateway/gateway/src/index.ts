@@ -708,9 +708,10 @@ export async function deliverReply(msg: InboundMessage, reply: string, sink?: St
   const voiceCaption = live ? false : await speakReply(msg, adapter, remainder, media.length)
   // The text may ride the media bubble instead of going as its own message
   // (hermes `_media_caption_split`): Telegram holds a caption to 1024, the
-  // rest share one conservative ceiling.
+  // rest share one conservative ceiling. A streamed reply already showed its
+  // text live, so only an unstreamed reply offers it as a caption.
   const { caption, text } = mediaCaptionSplit(
-    remainder,
+    live ? '' : remainder,
     media,
     adapter.kind === 'telegram' ? TELEGRAM_CAPTION_LIMIT : DEFAULT_CAPTION_LIMIT,
   )

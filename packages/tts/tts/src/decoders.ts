@@ -335,7 +335,7 @@ async function install(): Promise<void> {
 }
 
 async function download(url: string, file: string): Promise<void> {
-  const res = await fetch(url)
+  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) })
   if (!res.ok || !res.body) throw new Error(`${url} answered ${res.status}`)
   await pipeline(Readable.fromWeb(res.body), createWriteStream(file))
 }

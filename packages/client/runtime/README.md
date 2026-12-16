@@ -44,11 +44,11 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 - **`apis/`** — one module per backend resource (`agents`, `chat`, `config`, `dsh`, `events`, `gateway`, `health`, `input-trigger`, `live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over `rest.ts`, the shared transport, and `base.ts`, which re-exports the base URL and the session id from `stores/client-settings.ts`.
 - **`stores/`** — the React context (`StoresProvider`, `useStores`) plus the chat, personas, UI and health stores, their reducers and action hooks, and `init.ts` for the boot fetch.
 - **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble facade the stream feeds).
-- **`core/`** — `config` (the client's constants), `hotkey`, `types`, `code-highlighter`, the health probe hook, the inspector-seal state vocabulary, and `api-client`, a deprecated re-export barrel kept for older call sites — new code imports `apis/*`.
-- **`tts/`** — `queue` (the speech queue that plays a streamed reply segment by segment, decoding an MP3 frame by frame as it arrives) and `mp3` (`parseMp3Format`, the frame header the queue reads the decoder's rate and channel count out of).
+- **`core/`** — `config` (the client's constants), `hotkey`, `types`, the health probe hook, the inspector-seal state vocabulary, and `api-client`, a deprecated re-export barrel kept for older call sites — new code imports `apis/*`.
+- **`tts/`** — `queue` (synthesizes streamed sentences concurrently, schedules Web Audio buffers back-to-back, and drives bubble reveal plus lip sync from the audio clock) and `segment` (`Intl.Segmenter`-based sentence splitting and speech cleanup).
 - **`voice/`** — `audio-engine` (the AudioWorklet capture path and level meter) and `use-voice-dictation`.
 - **`utils/`** — `animations` (the shared enter/exit helpers, reduced-motion aware), `tool-anime`, `markdown`, `error-text`, `error-codes`, `error-titles`.
-- **`hooks/`** — `use-save-action` (the modal save-phase machine) and the upload-state hook.
+- **`hooks/`** — `use-save-action` (the modal save-phase machine).
 - **`logging.js`** — `log(scope)`, the one logger a window uses. It writes the line `@lucky/contracts/log.js` defines, so a scope reads the same in the browser console as in the backend's `~/.lucky/logs/process.log`.
 
 ### Lucky plugins
@@ -108,11 +108,11 @@ The layer is split by *lifetime*, not by feature. The API modules are stateless 
 | [`src/apis/`](src/apis) | The backend resource clients over `base.ts`, plus `index.ts` for the common set |
 | [`src/stores/`](src/stores) | The React context, the four stores with their reducers/actions, and `init.ts` |
 | [`src/events/`](src/events) | `bus`, `dispatchServerEvent`, `bubble-api` |
-| [`src/core/`](src/core) | `config`, `hotkey`, `types`, `code-highlighter`, the health probe, the seal vocabulary, and the deprecated `api-client` barrel |
-| [`src/tts/`](src/tts) | The playback queue and the MP3 frame-header reader |
+| [`src/core/`](src/core) | `config`, `hotkey`, `types`, the health probe, the seal vocabulary, and the deprecated `api-client` barrel |
+| [`src/tts/`](src/tts) | The streaming speech queue and sentence segmenter |
 | [`src/voice/`](src/voice) | The AudioWorklet capture engine and the dictation hook |
 | [`src/utils/`](src/utils) | Animation helpers, tool-status animation, markdown, error copy |
-| [`src/hooks/`](src/hooks) | The save-phase machine and the upload-state hook |
+| [`src/hooks/`](src/hooks) | The save-phase machine |
 | [`src/env.d.ts`](src/env.d.ts) | Pulls the `window.lucky` ambient declaration in, so the package typechecks standalone |
 
 ### The host bridge

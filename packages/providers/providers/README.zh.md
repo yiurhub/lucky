@@ -52,20 +52,19 @@ kind: "package-reference"
 - **合并视图。** `getEffectiveProviders()` 按 key 合并：`config.json` 种子 → 引擎快照（优先）→ 引擎适配器自带的路由（只读行，仅在无种子/本地行遮蔽时加入）。每行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单条模型行，并报告它来自哪个 provider 与 source。
 - **全局默认模型。** `getGlobalDefaultModel()` 读取引擎自己的 `agentDefaultModel` 选择（返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经引擎的 `saveSelection` 移动它——与 dsh 模型选择器同一个调用。lucky 不保留副本：选择器、健康行与未绑定会话的一轮对话都读同一个访问器，因此不会互相矛盾。
 - **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——路由已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到 cc-switch 词汇，迁移前的数据继续可用。
-- **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），提交到快照、通知监听者，然后调用接缝。`deleteProvider(name)` 删除该行并调用接缝的 `remove`，由它 unset 引擎的 section 条目。
+- **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），先 await 接缝写入，再提交快照并通知监听者。`deleteProvider(name)` 先 await 接缝的 `remove`，再删除该行，由它 unset 引擎的 section 条目。
 - **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key（`providers.json` 已不存在，不再用文件 mtime）；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
-- **带认证的探针。** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` 先试 `<base>/models`，base 不是 `/v1` 路径时重试 `<base>/v1/models`，解析 `data[].id`（或 `models[]`），返回 `{ok:true, models, resolvedBaseUrl}` 或 `{ok:false, error}`——它从不抛错，向导可以告警并回退到手工输入。认证头跟随协议：`Authorization: Bearer`（Anthropic 且 `apiKeyField` 不是 `ANTHROPIC_AUTH_TOKEN` 时用 `x-api-key`）、原生 Gemini 用 `x-goog-api-key`、没有密钥时完全不带认证头。
 - **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读 cc-switch 预置，缺失时回退内置预置表；openai/anthropic 读缓存转储），兄弟模型上限 50。
-- **预置表。** `PROVIDER_PRESETS`（cc-switch 移植：id、endpoint、protocol、env-var 提示、key field、品牌图、category）、`CURATED_MODELS`（探针失败时按 provider 的静态回退列表）、`getPreset(id)`、`ROUTE_PRESET_ALIAS`（宿主路由 id → 携带该路由品牌事实的预置）。`ccSwitchPresets()` 读取已安装的 cc-switch 二进制（`%LOCALAPPDATA%\Programs\CC Switch\cc-switch.exe` 或 `CC_SWITCH_EXE`），用安全的字面量解析器在内存中解码其 Brotli JS 分块，只抽取白名单预置字段并按名称去重；`ccSwitchIcon(slug)` 解析其内联 SVG 与内嵌图片资源。
+- **预置表。** `PROVIDER_PRESETS`（cc-switch 移植：id、endpoint、protocol、env-var 提示、key field、品牌图、category）、`CURATED_MODELS`（探针失败时按 provider 的静态回退列表）、`getPreset(id)`。`ccSwitchPresets()` 读取已安装的 cc-switch 二进制（`%LOCALAPPDATA%\Programs\CC Switch\cc-switch.exe` 或 `CC_SWITCH_EXE`），用安全的字面量解析器在内存中解码其 Brotli JS 分块，只抽取白名单预置字段并按名称去重；`ccSwitchIcon(slug)` 解析其内联 SVG 与内嵌图片资源。
 - **Coding-plan 配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回新添加 provider 时应播种的 `usage_script` 行（`templateType: 'token_plan'`、空 `code`），无需配置即可查询。
 - **账户余额。** `detectBalanceProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到六个厂商之一；`getBalance(baseUrl, apiKey, signal)` 用 provider 自己的密钥查询该厂商固定余额端点，直接返回用量行。
 - **脚本化用量。** `queryProviderUsage(provider, script, signal)` 分派：`token_plan` 模板由原生 coding-plan 查询回答，`balance` 由原生余额查询回答，其余模板运行 provider 自己的 JS。`executeUsageScript` 是执行器，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
 
 ### 可观察的成功与失败
 
-经 `addProvider` 写入的 provider 立即出现在合并视图；接缝把它落到引擎的 provider 存储，适配器写入完成后 stock Models 页面即可看到，密钥落在其约定 ref 下，Models 页面无需额外接线即可解析。引擎侧编辑（Models 页面、密钥轮换、适配器注册新路由）经接缝的 watch 到达并刷新快照；没有变化的刷新不会 bump 版本。
+经 `addProvider` 写入的 provider 在接缝接受写入后出现在合并视图，引擎的 provider 存储持有它，stock Models 页面即可看到，密钥落在其约定 ref 下，Models 页面无需额外接线即可解析。引擎侧编辑（Models 页面、密钥轮换、适配器注册新路由）经接缝的 watch 到达并刷新快照；没有变化的刷新不会 bump 版本。
 
-引擎 provider 存储拒绝的写入会被记录（`provider write rejected`），持续失败的密钥写入由适配器记录；两种情况内存快照都保留改动，直到下次启动重读接缝。损坏的 `providers.json` 记录告警、不导入任何内容，然后照常删除。刷新失败保留上一份快照，而不是清空行。
+引擎 provider 存储拒绝的写入会把引擎的消息抛给调用方，内存快照停留在上一次被接受的状态，而不是保留幽灵行。损坏的 `providers.json` 记录告警、不导入任何内容，然后照常删除。刷新失败保留上一份快照，而不是清空行。
 
 配额查询刻意区分两类失败：传输失败、超时或响应体读取中断会抛错，调用方可以重试并保留上一个好值；缺凭据、未知主机、认证拒绝、非 2xx 或厂商业务错误以 `success: false` 加各自消息返回。`notFound` 结果不带 `queriedAt`。Volcengine 查询需要账户的 AccessKey ID/Secret（不是推理密钥），并把“签名 OK 但没有订阅”与认证失败分开报告。
 
@@ -95,7 +94,7 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 快照、引擎桥（`initProvidersBridge`）、合并视图、CRUD、`/models` 探针、自定义 `/v1/models` 目录及其缓存 |
 | [`src/key-ref.ts`](src/key-ref.ts) | credential-ref 约定（`deriveKeyRef`），本包与适配器共用 |
-| [`src/presets.ts`](src/presets.ts) | 精选预置表、精选模型回退列表、`getPreset`、`ROUTE_PRESET_ALIAS` |
+| [`src/presets.ts`](src/presets.ts) | 精选预置表、精选模型回退列表、`getPreset` |
 | [`src/cc-switch.ts`](src/cc-switch.ts) | 已安装 cc-switch 二进制提取器：安全 JS 字面量解析、预置映射、图标解析与按 mtime 缓存的缓存 |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | 八个 coding-plan provider：识别、按厂商解析响应、Volcengine SigV4 签名、`getCodingPlanQuota` |
 | [`src/balance.ts`](src/balance.ts) | 六个余额厂商：识别、按厂商解析响应、`getBalance` |

@@ -1,7 +1,7 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
 import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers'
-import { engineVoice } from './voices.js'
+import { engineVoice, voicesFor } from './voices.js'
 import { engineStream, type PcmConfig } from './pcm.js'
 import { loadConfig } from '@lucky/settings/store.js'
 
@@ -57,6 +57,8 @@ export interface TTSEngine {
    *  bytes end up in (`@lucky/tts/pcm.js`). Absent = whole-decode delivery. */
   readonly pcm?: PcmConfig
   synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>
+  /** Release long-lived connections (a registry rebuild replaced this engine). */
+  dispose?(): void
 }
 
 /** The /api/v1/tts request body. The route hands the parsed data
@@ -71,25 +73,120 @@ export type TTSRequest = {
 }
 
 // ── Edge TTS (special: msedge-tts npm package, no credentials) ──
+interface EdgeClient {
+  setMetadata(voice: string, format: unknown): Promise<void>
+  toStream(input: string, options?: { rate?: string }): { audioStream: NodeJS.ReadableStream }
+  close(): void
+}
+
 class EdgeTTSEngine implements TTSEngine {
   readonly id = 'edge'
   readonly displayName = 'Microsoft Edge TTS'
-  constructor(readonly pcm?: PcmConfig) {}
+  pcm?: PcmConfig
+  private clients = new Map<string, Promise<EdgeClient>>()
+  private keepAliveTimer: ReturnType<typeof setInterval> | undefined
+  private warmRetryTimer: ReturnType<typeof setTimeout> | undefined
+  private touching = false
+  private disposed = false
+  constructor(pcm?: PcmConfig) {
+    this.pcm = pcm
+    // Open the configured voice's read-aloud socket while the app idles and
+    // keep it warm: the first TLS/WSS handshake to Microsoft can take seconds
+    // or drop when idle, while a connected socket makes each sentence
+    // sub-second. The socket is pinged so it survives between turns.
+    this.keepAlive()
+    this.keepAliveTimer = setInterval(() => { this.keepAlive() }, 15_000)
+    this.keepAliveTimer.unref()
+  }
+
+  /** Make sure the configured voice has an open socket (reconnecting when it
+   *  closed) and ping it to reset the endpoint's idle timeout. */
+  warm(): void {
+    this.keepAlive()
+  }
+
+  private keepAlive(): void {
+    if (this.disposed || this.touching) return
+    if (this.warmRetryTimer !== undefined) {
+      clearTimeout(this.warmRetryTimer)
+      this.warmRetryTimer = undefined
+    }
+    const voice = engineVoice('edge') || voicesFor('edge')[0]?.id
+    if (!voice) return
+    this.touching = true
+    void this.ready(voice).then((client) => {
+      const socket = (client as unknown as {
+        _ws?: { readyState?: number; ping?: () => void }
+      })._ws
+      if (socket?.readyState === 1) socket.ping?.()
+    }, () => {
+      if (this.disposed) return
+      this.warmRetryTimer = setTimeout(() => { this.keepAlive() }, 2_000)
+      this.warmRetryTimer.unref()
+    }).finally(() => { this.touching = false })
+  }
+
+  private client(voice: string): Promise<EdgeClient> {
+    const cached = this.clients.get(voice)
+    if (cached) return cached
+    const pending = (async () => {
+      const { MsEdgeTTS } = await import('msedge-tts')
+      return new MsEdgeTTS({ connectionTimeoutMs: 30_000, synthesisTimeoutMs: 30_000 }) as unknown as EdgeClient
+    })()
+    this.clients.set(voice, pending)
+    pending.catch(() => {
+      if (this.clients.get(voice) === pending) this.clients.delete(voice)
+    })
+    return pending
+  }
+
+  /** One client per voice, reused across turns: `setMetadata` backs off to
+   *  nothing while its socket is open and reconnects it when closed. */
+  private async ready(voice: string): Promise<EdgeClient> {
+    const { OUTPUT_FORMAT } = await import('msedge-tts')
+    const client = await this.client(voice)
+    await client.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
+    return client
+  }
+
+  private evict(voice: string, client: EdgeClient): void {
+    const cached = this.clients.get(voice)
+    if (!cached) return
+    void cached.then((current) => {
+      if (current !== client) return
+      this.clients.delete(voice)
+      this.keepAlive()
+    }, () => undefined)
+  }
+
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const { MsEdgeTTS, OUTPUT_FORMAT } = await import('msedge-tts')
-    // The package's 10 s connect deadline is too tight for a cold TLS/WSS
-    // handshake to Microsoft's edge endpoint; a slow handshake surfaced as
-    // "connection timed out after 10000 milliseconds" while the synthesis
-    // timeout already allows 60 s of idle. Match the connect deadline to it.
-    const tts = new MsEdgeTTS({ connectionTimeoutMs: 60_000 })
-    await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
+    const client = await this.ready(data.voice)
     const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined
     // An absent rate must be an absent KEY: `toStream` spreads its options over
     // the package's own defaults, so `{ rate: undefined }` would overwrite the
     // default with a hole and the SSML would go out as `rate="undefined"` —
     // which Microsoft answers by dropping the socket before `turn.end`.
-    const { audioStream } = tts.toStream(data.text, rate === undefined ? {} : { rate })
+    let audioStream: NodeJS.ReadableStream
+    try {
+      ({ audioStream } = client.toStream(data.text, rate === undefined ? {} : { rate }))
+    } catch (e) {
+      this.evict(data.voice, client)
+      throw e
+    }
+    audioStream.once('error', () => { this.evict(data.voice, client) })
     return nodeReadableToWeb(audioStream, signal)
+  }
+
+  dispose(): void {
+    this.disposed = true
+    if (this.keepAliveTimer !== undefined) clearInterval(this.keepAliveTimer)
+    this.keepAliveTimer = undefined
+    if (this.warmRetryTimer !== undefined) clearTimeout(this.warmRetryTimer)
+    this.warmRetryTimer = undefined
+    for (const pending of this.clients.values()) {
+      void pending.then((client) => { client.close() }, () => undefined)
+    }
+    this.clients.clear()
   }
 }
 
@@ -289,6 +386,9 @@ function pickAudio(json: Record<string, unknown>): unknown {
 
 class TTSService {
   private engines = new Map<string, TTSEngine>()
+  /** One long-lived Edge engine: its warmed socket must survive config and
+   *  provider rebuilds instead of reconnecting on every settings write. */
+  private edgeEngine: EdgeTTSEngine | undefined
 
   register(e: TTSEngine) {
     this.engines.set(e.id, e)
@@ -321,9 +421,16 @@ class TTSService {
    *  GenericHttpTTSEngine per TTS model in any provider (seed + local).
    *  Engine ids are always the full "provider/modelId" (or "edge"). */
   rebuild() {
+    for (const [id, engine] of this.engines) {
+      if (id === 'edge') continue
+      engine.dispose?.()
+    }
     for (const k of [...this.engines.keys()]) this.engines.delete(k)
 
-    this.register(new EdgeTTSEngine(engineStream('edge'))) // id === "edge"
+    if (this.edgeEngine === undefined) this.edgeEngine = new EdgeTTSEngine(engineStream('edge'))
+    else this.edgeEngine.pcm = engineStream('edge')
+    this.register(this.edgeEngine) // id === "edge"
+    this.edgeEngine.warm()
 
     for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
       const ttsModels = provider.models.filter(m => m.input.includes('tts') && m.url)

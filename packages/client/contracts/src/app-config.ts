@@ -58,21 +58,23 @@ export const TTS_DEFAULTS = {
   ttsMinSegmentChars: 6,
   voiceVolume: 0.8,
   voiceSpeed: 1.0,
-  /** Per-segment synthesis fetch timeout (ms). The TTS queue gives
-   *  up on a segment past this deadline instead of hanging the
-   *  whole queue. */
-  ttsRequestTimeoutMs: 15_000,
+  /** Per-segment synthesis fetch/stall timeout (ms). Covers the wait for
+   *  response headers (cloud synthesis starts after generating a segment) and
+   *  each body read; past it the segment fails instead of wedging the queue. */
+  ttsRequestTimeoutMs: 30_000,
 } as const
 
 /** Voice input (offline STT in the Electron main process) defaults.
  *  Single source of truth — main's Zod schema and the renderer both read
  *  this. The hotkey may be a single key ("t") or a modifier combo
- *  ("ctrl+shift+v", "meta+k"). The renderer matches every modifier
- *  strictly (extra modifiers on the event disqualify it) so the same key
- *  bound with and without a modifier never collide. `autoSend` fires the
- *  recognized text straight through the chat pipeline when recognition
- *  ends; turn it off to leave the dictated text in the input box for
- *  editing before sending.
+ *  ("ctrl+shift+v", "meta+k"). In the desktop shell a modifier combo is
+ *  registered OS-wide (toggle start/stop via Electron's globalShortcut);
+ *  a bare key stays window-local push-to-talk, where the renderer matches
+ *  every modifier strictly (extra modifiers on the event disqualify it) so
+ *  the same key bound with and without a modifier never collide. `autoSend`
+ *  fires the recognized text straight through the chat pipeline when
+ *  recognition ends; turn it off to leave the dictated text in the input
+ *  box for editing before sending.
  *
  *  `modelId` selects the offline model — defaults to the streaming
  *  Zipformer (zh+en) for live recognition; switch to a Whisper model in

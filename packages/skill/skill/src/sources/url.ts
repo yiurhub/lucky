@@ -19,6 +19,7 @@ async function guardedFetch(url: string, maxRedirects = MAX_REDIRECTS): Promise<
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location')
         if (!loc) throw new Error('redirect with no Location header')
+        void res.body?.cancel().catch(() => undefined)
         // Resolve relative redirect against current URL
         current = new URL(loc, current).href
         continue

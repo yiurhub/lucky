@@ -56,19 +56,34 @@ export const parseDiff = (diff: string, file_nameHint?: string): FileChangeInfo 
   }
   let insertions = 0
   let deletions = 0
+  let oldLeft = 0
+  let newLeft = 0
+  const countOf = (spec: string): number => {
+    const comma = spec.indexOf(',')
+    return comma < 0 ? 1 : Number(spec.slice(comma + 1))
+  }
   for (const line of lines) {
-    if (
-      line.startsWith('diff --git') ||
-      line.startsWith('index ') ||
-      line.startsWith('---') ||
-      line.startsWith('+++') ||
-      line.startsWith('@@') ||
-      line.startsWith('\\')
-    ) {
+    if (oldLeft === 0 && newLeft === 0) {
+      // Outside a hunk only headers live here; an added line whose content
+      // starts with `++` must not be mistaken for one once a hunk opens.
+      const hunk = /^@@ -(\d+(?:,\d+)?) \+(\d+(?:,\d+)?) @@/.exec(line)
+      if (hunk) {
+        oldLeft = countOf(hunk[1])
+        newLeft = countOf(hunk[2])
+      }
       continue
     }
-    if (line.startsWith('+')) insertions++
-    else if (line.startsWith('-')) deletions++
+    if (line.startsWith('\\')) continue
+    if (line.startsWith('+')) {
+      insertions++
+      newLeft = Math.max(0, newLeft - 1)
+    } else if (line.startsWith('-')) {
+      deletions++
+      oldLeft = Math.max(0, oldLeft - 1)
+    } else if (line.startsWith(' ') || line === '') {
+      oldLeft = Math.max(0, oldLeft - 1)
+      newLeft = Math.max(0, newLeft - 1)
+    }
   }
   return { file_name, fullPath, insertions, deletions, diff }
 }

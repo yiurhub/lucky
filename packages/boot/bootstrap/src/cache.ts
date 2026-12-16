@@ -70,16 +70,6 @@ export async function cachedByKey<T>(key: string, loader: () => T | Promise<T>):
   return value
 }
 
-/** Caches the serialised string so the route can `c.body(str, …)` and
- *  skip Hono's per-response `JSON.stringify`. */
-export async function cachedJsonString(
-  key: string,
-  files: readonly string[],
-  loader: () => unknown,
-): Promise<string> {
-  return cachedByMtimes(key, files, async () => JSON.stringify(await loader()))
-}
-
 /** Drop every entry whose key starts with `key`.
  *
  *  Handlers build their keys by APPENDING a change signal to a constant

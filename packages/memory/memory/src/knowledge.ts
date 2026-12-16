@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { DEFAULT_WORLDVIEW_MD, DEFAULT_DIALOGUES_JSONL, DEFAULT_FACTS } from './default-knowledge.js'
 import { getLuckyDir } from '@lucky/home-paths'
 
@@ -14,7 +14,16 @@ interface DocumentEntry {
   importedAt: number
 }
 
+/** A character id must be one path segment — ids reach here from routes and
+ *  from the persona store, and the catalog path is joined under KNOWLEDGE_DIR. */
+function isSafeSegment(id: string): boolean {
+  if (!id || id === '.' || id === '..') return false
+  if (/[\\/:\x00-\x1f]/.test(id)) return false
+  return id === id.trim() && !id.endsWith('.')
+}
+
 function catalogPath(charId: string): string {
+  if (!isSafeSegment(charId)) throw new Error(`invalid knowledge char id "${charId}"`)
   return join(KNOWLEDGE_DIR, charId, 'catalog.json')
 }
 
@@ -33,14 +42,18 @@ async function loadCatalog(charId: string): Promise<DocumentEntry[]> {
 }
 
 async function saveCatalog(charId: string, docs: DocumentEntry[]): Promise<void> {
-  const dir = join(KNOWLEDGE_DIR, charId)
-  await mkdir(dir, { recursive: true })
-  await writeFile(catalogPath(charId), JSON.stringify(docs, null, 2))
+  const file = catalogPath(charId)
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, JSON.stringify(docs, null, 2))
 }
 
+/** A catalog `filePath` is user-editable JSON — it must stay under KNOWLEDGE_DIR. */
 async function readDocContent(filePath: string): Promise<string> {
+  const root = resolve(KNOWLEDGE_DIR)
+  const target = resolve(root, filePath)
+  if (!target.startsWith(`${root}${sep}`)) return ''
   try {
-    return await readFile(join(KNOWLEDGE_DIR, filePath), 'utf-8')
+    return await readFile(target, 'utf-8')
   } catch {
     return ''
   }

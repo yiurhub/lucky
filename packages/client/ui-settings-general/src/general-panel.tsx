@@ -36,7 +36,7 @@ import css from './general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { bindSession, getActiveSessionId, getSession, listSessions, type SessionRecord } from '@lucky/client-runtime/apis/sessions.js'
-import { eventsSocketUrl } from '@lucky/client-runtime/apis/events.js'
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { shell } from '@lucky/client-runtime/host.js'
 
 const m = makeScoped(css)
@@ -166,46 +166,29 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // degrades — the refetch is cheap and cached backend-side.
   useEffect(() => subscribeClientSettings(() => refreshStats()), [refreshStats])
   useEffect(() => {
-    let disposed = false
-    let ws: WebSocket | null = null
-    let retry: ReturnType<typeof setTimeout> | undefined
-    // The URL is derived from the backend's own address: a spelled-out
-    // `ws://127.0.0.1:14521` is wrong the moment the backend is pointed
-    // elsewhere, and the socket then connects to nothing without saying so.
-    // No session filter: this panel follows whichever session is active, and
-    // the active one moves — a filtered socket would go deaf to the very
-    // event that announces the move.
-    const connect = async (): Promise<void> => {
-      const url = await eventsSocketUrl({ sessionFilter: false }).catch(() => null)
-      if (disposed || url === null) return
-      ws = new WebSocket(url)
-      // Resync once on (re)connect — effort may have moved elsewhere while
-      // the socket was down (backend restart, an effort change), and a session
-      // created or deleted in that window was announced to nobody.
-      ws.onopen = () => {
-        refreshStats()
-        refreshSessions()
-      }
-      ws.onmessage = (e) => {
-        try {
-          const msg = JSON.parse(e.data as string) as { payload?: { type?: string } }
-          const type = msg.payload?.type
-          if (type === 'session.meta-changed' || type === 'config.changed' || type === 'session.active-changed') refreshStats()
-          if (type === 'session.added' || type === 'session.removed') refreshSessions()
-        } catch {
-          /* malformed frame — ignore */
-        }
-      }
-      ws.onclose = () => {
-        if (disposed) return
-        retry = setTimeout(() => { void connect() }, WS_RETRY_MS)
-      }
-    }
-    void connect()
+    const controller = new AbortController()
+    const off = connectEvents(
+      (event) => {
+        if (event === 'session.meta-changed' || event === 'config.changed' || event === 'session.active-changed') refreshStats()
+        if (event === 'session.added' || event === 'session.removed') refreshSessions()
+      },
+      () => undefined,
+      controller.signal,
+      {
+        // No session filter: this panel follows whichever session is active,
+        // and the active one moves — a filtered socket would go deaf to the
+        // very event that announces the move.
+        sessionFilter: false,
+        onState: (state) => {
+          if (state !== 'connected') return
+          refreshStats()
+          refreshSessions()
+        },
+      },
+    )
     return () => {
-      disposed = true
-      if (retry) clearTimeout(retry)
-      ws?.close()
+      controller.abort()
+      off()
     }
   }, [refreshStats, refreshSessions])
   // Slider stops are dsh's per-model reasoning metadata, by dsh's own rules:
@@ -552,7 +535,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       <GroupCard
         icon="voice-on"
         title="语音输入"
-        hint="聚焦宠物窗口时按热键说话，离线 Whisper 多语种模型转写文本填入输入框；首次使用自动下载小模型（仅需一次），此后完全离线。"
+        hint="按热键说话，离线 Whisper 多语种模型转写文本填入输入框；首次使用自动下载小模型（仅需一次），此后完全离线。"
       >
         <GroupRow label="启用语音输入" hint="关闭后热键不再触发。">
           <Toggle checked={vi.enabled} onChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
@@ -565,7 +548,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         </GroupRow>
         <GroupRow
           label="热键"
-          hint="聚焦宠物窗口且未在输入框时按下此键开始 / 停止聆听。点击右侧按钮后按任意键设置，支持组合键（Ctrl / Shift / Alt / Cmd），按 Esc 取消。"
+          hint="按下此键开始 / 停止聆听（桌面端全局生效，无需聚焦宠物窗口）。点击右侧按钮后按任意键设置，支持组合键（Ctrl / Shift / Alt / Cmd），按 Esc 取消。"
         >
           <button
             type="button"

@@ -6,15 +6,16 @@
  *
  *  A model row travels whole, the way the stock Models page writes its own
  *  (`{...model}`): only the fields pi-ai spells differently are projected
- *  (`input` down to the modalities it accepts, `effort` onto
- *  `reasoningEfforts`). The section's schema keeps the keys it does not
- *  declare, so lucky's own model facts (`output`, `cost`, `url`) ride along
- *  instead of living only in memory.
+ *  (`input` down to the modalities it accepts), and fields the section's schema
+ *  keeps but pi-ai never reads (`output`, `cost`, `url`) ride along. Fields an
+ *  existing row already carries that lucky does not own (`reasoningEfforts`,
+ *  `compat`, …) survive an edit instead of being rebuilt.
  *
  *  The sidecar (`~/.lucky/provider-models.json`) is the same asymmetry from the
  *  other side: the rows the section cannot carry — every non-chat model, and a
  *  provider whose models are all non-chat — exist only there.
  */
+import { supportedProtocols } from '@deepseek-ai/dsh-llm-pi-ai'
 import { deriveKeyRef } from '@lucky/providers/key-ref.js'
 import type { Model, Provider } from '@lucky/settings'
 
@@ -25,6 +26,7 @@ export const PI_AI_API: Record<string, string> = {
   openai_chat: 'openai-completions',
   openai_responses: 'openai-responses',
   anthropic: 'anthropic-messages',
+  gemini_native: 'google-generative-ai',
 }
 
 /** pi-ai protocol id → lucky wire protocol, for adopting page-created routes. */
@@ -32,6 +34,14 @@ export const LUCKY_API: Record<string, string> = {
   'openai-completions': 'openai_chat',
   'openai-responses': 'openai_responses',
   'anthropic-messages': 'anthropic',
+  'google-generative-ai': 'gemini_native',
+}
+
+/** The pi-ai protocol id a lucky provider's `api` names, or undefined when the
+ *  adapter cannot serve it (`supportedProtocols` is dsh's own table). */
+export function piAiApi(api: string): string | undefined {
+  const mapped = PI_AI_API[api] ?? api
+  return supportedProtocols().includes(mapped) ? mapped : undefined
 }
 
 /** One pi-ai profile model row (a structural subset of the section's schema). */
@@ -51,6 +61,9 @@ export interface PiAiModelRow {
   output?: Model['output']
   cost?: Model['cost']
   url?: Model['url']
+  /** Fields another surface (the dsh Models page, a hand-edited patch) wrote;
+   *  they survive an edit that does not own them. */
+  [key: string]: unknown
 }
 
 /** One pi-ai provider profile (what the section stores per route key). */
@@ -60,51 +73,7 @@ export interface PiAiProfile {
   baseURL?: string
   displayName?: string
   models?: PiAiModelRow[]
-}
-
-/** Order-proof equality form of a stored declaration (dict key order in the
- *  section carries no meaning). */
-export function effortsKey(efforts: PiAiModelRow['reasoningEfforts']): string {
-  if (efforts === undefined) return 'none'
-  if (efforts === false) return 'false'
-  return Object.keys(efforts)
-    .sort()
-    .map(l => `${l}=${efforts[l] ?? ''}`)
-    .join('&')
-}
-
-/** The offered thinking levels and their wire spellings, declared only where
- *  the bridged protocol's effort parameter is a protocol-level vocabulary
- *  these spellings are drawn from. `off` carries no wire value — pi-ai reads
- *  the absent entry as "supported, send nothing". */
-const EFFORT_LEVELS: Record<string, string | null> = { off: null, low: 'low', medium: 'medium', high: 'high' }
-
-/** Loopback endpoint — the local OpenAI-compatible server class (ollama /
- *  LM Studio defaults). pi-ai's dispatch recognizes no gateway family for
- *  these, so the effort value is per-model server truth (a boolean think for
- *  qwen3-class models, an effort enum only for gpt-oss-class ones) and no
- *  dict can be attested. */
-function isLocalEndpoint(baseUrl: string): boolean {
-  try {
-    const host = new URL(baseUrl).hostname.toLowerCase()
-    return host === 'localhost' || host === '::1' || /^127(?:\.\d+){3}$/.test(host)
-  } catch {
-    return false
-  }
-}
-
-/** The declaration one chat model row projects: the shared dict where the
- *  protocol's effort vocabulary is protocol-level (Responses
- *  `reasoning.effort` and Anthropic adaptive `effort` both enumerate
- *  low/medium/high, and Anthropic's non-adaptive path sends a token budget
- *  instead of the string); nothing on a local openai-completions endpoint —
- *  omitting inherits the installed catalog's capability when pi-ai ships one
- *  (it ships none for these gateways), the contract's "no claim"; `false` on
- *  the schema opt-out. */
-function effortDeclaration(api: string | undefined, baseUrl: string, m: Model): PiAiModelRow['reasoningEfforts'] {
-  if (m.effort === false) return false
-  if (api === 'openai-completions' && isLocalEndpoint(baseUrl)) return undefined
-  return EFFORT_LEVELS
+  [key: string]: unknown
 }
 
 /** pi-ai accepts `text`/`image` only. */
@@ -114,7 +83,6 @@ export function modalityOf(model: { input?: readonly string[] }): ('text' | 'ima
 
 /** Chat-capable store models → pi-ai rows. */
 export function chatRows(provider: Provider): PiAiModelRow[] {
-  const api = PI_AI_API[provider.api]
   const out: PiAiModelRow[] = []
   for (const m of provider.models) {
     if (!m.input.includes('text')) continue
@@ -126,26 +94,53 @@ export function chatRows(provider: Provider): PiAiModelRow[] {
     if (m.output) row.output = m.output
     if (m.cost) row.cost = m.cost
     if (m.url) row.url = m.url
-    const efforts = effortDeclaration(api, provider.baseUrl, m)
-    if (efforts !== undefined) row.reasoningEfforts = efforts
     out.push(row)
   }
   return out
 }
 
-/** The pi-ai profile for one provider, or undefined when the section cannot
- *  serve it (no chat models, or a protocol this build has no id for). */
-export function desiredProfile(key: string, provider: Provider): PiAiProfile | undefined {
-  const rows = chatRows(provider)
-  if (rows.length === 0) return undefined
-  const api = PI_AI_API[provider.api]
-  if (!api) return undefined
-  return {
-    api,
-    ...(provider.apiKey ? { apiKeyEnv: deriveKeyRef(key) } : {}),
-    ...(provider.baseUrl ? { baseURL: provider.baseUrl } : {}),
-    ...(provider.displayName && provider.displayName !== key ? { displayName: provider.displayName } : {}),
-    models: rows,
-  }
+/** Fields this module owns on a model row; everything else on an existing row
+ *  is preserved across an edit. */
+const OWNED_MODEL_FIELDS = ['id', 'name', 'contextWindow', 'maxTokens', 'input', 'output', 'cost', 'url'] as const
+
+/** Merge one projected row over the profile's existing row of the same id,
+ *  keeping fields lucky does not own (`reasoningEfforts`, `compat`, …). */
+function mergeModelRow(row: PiAiModelRow, existing: PiAiModelRow | undefined): PiAiModelRow {
+  if (existing === undefined) return row
+  const kept: Record<string, unknown> = { ...existing }
+  for (const field of OWNED_MODEL_FIELDS) Reflect.deleteProperty(kept, field)
+  return { ...kept, ...row }
 }
 
+/** The pi-ai profile for one provider, or undefined when the section cannot
+ *  serve it (no chat models). Throws when the provider names a protocol this
+ *  dsh build cannot serve, so the write fails loud instead of vanishing. */
+export function desiredProfile(
+  key: string,
+  provider: Provider,
+  existing?: PiAiProfile,
+): PiAiProfile | undefined {
+  const rows = chatRows(provider)
+  if (rows.length === 0) return undefined
+  const api = piAiApi(provider.api)
+  if (api === undefined) {
+    throw new Error(
+      `provider "${key}" names api "${provider.api}", which dsh-llm-pi-ai cannot serve;`
+      + ` supported protocols are ${supportedProtocols().join(', ')}`,
+    )
+  }
+  const existingModels = new Map((existing?.models ?? []).map(row => [row.id, row]))
+  // Keep fields another surface owns (retryPolicy, compat, …); overwrite only
+  // what this console edits.
+  const profile: PiAiProfile = { ...existing }
+  const keyEnv = existing?.apiKeyEnv ?? (provider.apiKey ? deriveKeyRef(key) : undefined)
+  if (keyEnv !== undefined) profile.apiKeyEnv = keyEnv
+  else Reflect.deleteProperty(profile, 'apiKeyEnv')
+  profile.api = api
+  if (provider.baseUrl) profile.baseURL = provider.baseUrl
+  else Reflect.deleteProperty(profile, 'baseURL')
+  if (provider.displayName && provider.displayName !== key) profile.displayName = provider.displayName
+  else Reflect.deleteProperty(profile, 'displayName')
+  profile.models = rows.map(row => mergeModelRow(row, existingModels.get(row.id)))
+  return profile
+}

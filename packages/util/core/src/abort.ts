@@ -22,6 +22,7 @@ export function withTimeout(parent: AbortSignal | undefined, ms: number): { sign
     else parent.addEventListener('abort', onParent, { once: true })
   }
   const timer = setTimeout(() => { ctrl.abort(new TimeoutError(ms)) }, ms)
+  if (ctrl.signal.aborted) clearTimeout(timer)
   const cancel = (): void => {
     clearTimeout(timer)
     if (parent) parent.removeEventListener('abort', onParent)

@@ -24,7 +24,7 @@ import type {
 } from '@lucky/agent-contract'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { getLuckyDir } from '@lucky/home-paths'
-import { getPreset, ROUTE_PRESET_ALIAS } from '@lucky/providers/presets.js'
+import { getPreset } from '@lucky/providers/presets.js'
 import type { Model, Provider } from '@lucky/settings'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
@@ -32,7 +32,6 @@ import {
   chatRows,
   deriveKeyRef,
   desiredProfile,
-  effortsKey,
   LUCKY_API,
   modalityOf,
   type PiAiModelRow,
@@ -102,18 +101,18 @@ function saveSide(side: Record<string, Provider>): void {
  *  keeps the row alive even when it holds no non-chat models; the credential
  *  stays in the credential store, never in this file. An empty row (a delete)
  *  removes the sidecar entry instead of writing a ghost. */
-function writeSidecar(key: string, provider: Provider): void {
+function writeSidecar(key: string, provider: Provider, hasProfile: boolean): void {
   const side = loadSide()
   const rows = sideRows(provider)
   const keepsOwnRow = rows.length > 0 || Boolean(provider.icon) || Boolean(provider.iconColor)
-  if (isEmptyRow(provider) || (!keepsOwnRow && desiredProfile(key, provider))) Reflect.deleteProperty(side, key)
+  if (isEmptyRow(provider) || (!keepsOwnRow && hasProfile)) Reflect.deleteProperty(side, key)
   else side[key] = { ...provider, apiKey: '', models: rows.length > 0 ? rows : provider.models }
   saveSide(side)
 }
 
 /** Presentation the contract has no slot for. The console's merged view reads
- *  it structurally; preset art is the only source, since no dsh seam carries
- *  a route's brand. */
+ *  it structurally; the curated table supplies what a route's brand facts look
+ *  like (dsh carries none). */
 export interface DshProviderRow extends AgentProviderRow {
   icon?: string
   iconColor?: string
@@ -121,31 +120,64 @@ export interface DshProviderRow extends AgentProviderRow {
   websiteUrl?: string
 }
 
+/** dsh's own route name for a shipped provider: its curated preset when the
+ *  route id (or its leading segment, e.g. `deepseek-official` → `deepseek`)
+ *  names one. Presentation only — the route list itself comes from dsh. */
+function presentationOf(id: string) {
+  return getPreset(id) ?? getPreset(id.split('-')[0] ?? '')
+}
+
 type SectionOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }
 
+interface SettingsDescriptor {
+  ns: string
+  value?: unknown
+  user?: unknown
+}
+
 interface DshSettings {
-  describe(): Array<{ ns: string; user?: unknown }>
+  describe(options?: { redactSecrets?: boolean }): SettingsDescriptor[]
   mutate(ns: string, ops: SectionOp[]): Promise<void>
 }
 
 interface DshCredentials {
   resolve(ref: unknown): Promise<{ value?: string } | undefined>
+  describe?(ref: unknown): Promise<{ configured: boolean; writable?: boolean }>
+  unset?(ref: unknown): Promise<void>
+}
+
+interface DshRouteInfo {
+  id: string
+  name: string
+}
+
+interface DshDirectoryEntry {
+  provider: string
+  displayName: string
+  settingsNs: string
+  settingsPath?: readonly string[]
+  defaultBaseURL?: string
 }
 
 interface DshLlm {
-  listProviders(): Array<{ id: string; name: string }>
-  listConfigurableProviders(): Array<{
-    provider: string
-    displayName?: string
-    settingsNs: string
-    settingsPath?: readonly string[]
-  }>
+  listProviders(): DshRouteInfo[]
+  listConfigurableProviders(): DshDirectoryEntry[]
   listModels(provider: string): Promise<Array<{ id: string; name?: string; inputModalities?: string[] }>>
 }
 
 /** dsh's fixed settings namespace for provider profiles — a plugin constant,
  *  independent of the profile row's id. */
 const PROVIDER_NS = 'llm-pi-ai'
+
+/** Walk a settings namespace value along a directory entry's settingsPath. */
+function atPath(root: unknown, path: readonly string[]): unknown {
+  let node = root
+  for (const segment of path) {
+    if (node === null || typeof node !== 'object') return undefined
+    node = (node as Record<string, unknown>)[segment]
+  }
+  return node
+}
 
 /** One section profile as the contract's model row. */
 function modelFromPiAi(row: PiAiModelRow): AgentProviderModel {
@@ -184,10 +216,23 @@ class DshProviders extends Service implements AgentProvidersService {
     return PROVIDER_NS
   }
 
-  /** The section's configured provider profiles (user layer). */
-  private profiles(): Record<string, PiAiProfile> {
+  /** One settings layer's provider profiles under the pi-ai namespace. */
+  private profilesIn(layer: 'value' | 'user'): Record<string, PiAiProfile> {
     const view = this.settings().describe().find(d => d.ns === this.namespace())
-    return ((view?.user as { providers?: Record<string, PiAiProfile> } | undefined)?.providers) ?? {}
+    const providers = (view?.[layer] as { providers?: unknown } | undefined)?.providers
+    return providers !== null && typeof providers === 'object' ? (providers as Record<string, PiAiProfile>) : {}
+  }
+
+  /** The section's configured provider profiles (the effective value: profile
+   *  rows the composition or the user layer supplies alike). */
+  private profiles(): Record<string, PiAiProfile> {
+    return this.profilesIn('value')
+  }
+
+  /** The user layer alone — what an edit merges over instead of copying the
+   *  effective value's defaults into the profile patch. */
+  private userProfiles(): Record<string, PiAiProfile> {
+    return this.profilesIn('user')
   }
 
   /** Resolve one profile's key through the credential store. */
@@ -201,14 +246,22 @@ class DshProviders extends Service implements AgentProvidersService {
     return ''
   }
 
-  /** Store one key. A write that keeps failing leaves the provider keyless
-   *  (the Models page reports the key state it can read), as before. */
+  /** Store one key through the credential seam. A refusal propagates so the
+   *  caller's write fails loud instead of pretending it persisted. */
   private async storeCredential(ref: string, value: string): Promise<void> {
-    try {
-      await setStoredCredential(this.ctx as unknown as AgentContext, ref, value)
-    } catch (e) {
-      this.ctx.logger.warn(`lucky-providers: credential write failed for ${ref}: ${errorMessage(e)}`)
-    }
+    await setStoredCredential(this.ctx as unknown as AgentContext, ref, value)
+  }
+
+  /** Remove the credential this page manages (the derived ref only). A named
+   *  env ref the profile inherited is never touched. */
+  private async removeManagedCredential(id: string, profile: PiAiProfile | undefined): Promise<void> {
+    const ref = profile?.apiKeyEnv
+    if (ref === undefined || ref !== deriveKeyRef(id)) return
+    const credentials = this.credentials()
+    if (typeof credentials.describe !== 'function' || typeof credentials.unset !== 'function') return
+    const info = await credentials.describe(credentialRef(ref))
+    if (!info.configured || info.writable === false) return
+    await credentials.unset(credentialRef(ref))
   }
 
   /** One configured profile as a writable row. */
@@ -225,46 +278,84 @@ class DshProviders extends Service implements AgentProvidersService {
     return row
   }
 
-  /** Registered host routes the section doesn't configure (`deepseek-official`,
-   *  for one), projected as read-only rows so the list surfaces the default
-   *  provider the embedded dsh host serves. Everything stateful is a
-   *  read-through of the host's own seams — registered routes + advisory
-   *  catalog from the llm registry, the route's profile (endpoint /
-   *  display-name override) from the settings section its
-   *  configurable-provider entry addresses, and the key from the credential
-   *  store. Only presentation falls back to the curated preset, which no dsh
-   *  seam carries. */
+  /** Configured routes the pi-ai section does not carry — the dsh-shipped
+   *  routes (`deepseek-official`, its account sibling, …), exactly the set
+   *  dsh's own Models page joins: a directory entry is listed when its
+   *  settings namespace resolves a profile, an undeclared registered route is
+   *  listed while active, and the account route only while it authenticates
+   *  and lists models (dsh's own Models page filter). Everything stateful is a
+   *  read-through of the host's own seams — the route's profile facts from
+   *  the settings namespace its directory entry addresses, the key from the
+   *  credential store, and the model list from the llm registry. */
   private async shippedRows(configured: Set<string>): Promise<DshProviderRow[]> {
     const llm = this.llm()
-    const sections = new Map(this.settings().describe().map(d => [d.ns, d.user]))
+    const descriptors = new Map(this.settings().describe().map(d => [d.ns, d]))
     const directory = new Map(llm.listConfigurableProviders().map(e => [e.provider, e]))
+    const registered = new Map(llm.listProviders().map(p => [p.id, p]))
+    const ids = [
+      ...directory.keys(),
+      ...[...registered.keys()].filter(id => !directory.has(id)),
+    ]
     const rows: DshProviderRow[] = []
-    for (const route of llm.listProviders()) {
-      if (configured.has(route.id)) continue
-      const entry = directory.get(route.id)
-      // The section profile this route's directory entry addresses (path walk
-      // per the entry's settingsPath; the whole section when it names none).
-      let profile: unknown = sections.get(entry?.settingsNs ?? '')
-      for (const segment of entry?.settingsPath ?? []) {
-        profile = (profile as Record<string, unknown> | undefined)?.[segment]
+    for (const id of ids) {
+      if (configured.has(id)) continue
+      const entry = directory.get(id)
+      const settingsPath = entry?.settingsPath ?? []
+      const descriptor = descriptors.get(entry?.settingsNs ?? '')
+      const factsRaw = descriptor === undefined ? undefined : atPath(descriptor.value, settingsPath)
+      const configuredInSection = descriptor !== undefined && factsRaw !== undefined
+      if (!configuredInSection && !registered.has(id)) continue
+      const listed = await this.listRouteModels(llm, id)
+      // dsh's Models page keeps the account route only while it lists models.
+      if (id === 'deepseek-account' && listed.length === 0) continue
+      const facts = (factsRaw !== null && typeof factsRaw === 'object' ? factsRaw : {}) as {
+        baseURL?: unknown
+        displayName?: unknown
+        api?: unknown
+        apiKeyEnv?: unknown
+        models?: unknown
       }
-      const facts = (profile ?? {}) as { baseURL?: unknown; displayName?: unknown }
-      const preset = getPreset(ROUTE_PRESET_ALIAS[route.id] ?? route.id)
-      const apiKey = await this.resolveKey(preset?.keyEnvVar)
-      const row: DshProviderRow = {
-        id: route.id,
-        baseUrl: typeof facts.baseURL === 'string' && facts.baseURL ? facts.baseURL : (preset?.baseUrl ?? ''),
-        api: preset?.api ?? 'openai_chat',
-        apiKey,
-        displayName:
-          typeof facts.displayName === 'string' && facts.displayName
-            ? facts.displayName
-            : (entry?.displayName ?? route.name),
-        models: (await llm.listModels(route.id)).map(m => ({
+      const route = registered.get(id)
+      const preset = presentationOf(id)
+      const apiKeyEnv = id === 'deepseek-account'
+        ? undefined
+        : typeof facts.apiKeyEnv === 'string' && facts.apiKeyEnv.length > 0
+          ? facts.apiKeyEnv
+          : preset?.keyEnvVar
+      const models: AgentProviderModel[] = listed.length > 0
+        ? listed.map(m => ({
           id: m.id,
           name: m.name ?? m.id,
           input: modalityOf({ input: m.inputModalities }),
-        })),
+        }))
+        : Array.isArray(facts.models)
+          ? facts.models.flatMap((row): AgentProviderModel[] => {
+            if (row === null || typeof row !== 'object') return []
+            const m = row as { id?: unknown; name?: unknown; inputModalities?: unknown }
+            if (typeof m.id !== 'string' || m.id.length === 0) return []
+            return [{
+              id: m.id,
+              name: typeof m.name === 'string' && m.name.length > 0 ? m.name : m.id,
+              input: modalityOf({ input: Array.isArray(m.inputModalities) ? m.inputModalities as string[] : undefined }),
+            }]
+          })
+          : []
+      const row: DshProviderRow = {
+        id,
+        baseUrl:
+          typeof facts.baseURL === 'string' && facts.baseURL.length > 0
+            ? facts.baseURL
+            : (entry?.defaultBaseURL ?? preset?.baseUrl ?? ''),
+        api:
+          (typeof facts.api === 'string' ? LUCKY_API[facts.api] : undefined)
+          ?? preset?.api
+          ?? 'openai_chat',
+        apiKey: await this.resolveKey(apiKeyEnv),
+        displayName:
+          typeof facts.displayName === 'string' && facts.displayName.length > 0
+            ? facts.displayName
+            : (entry?.displayName ?? route?.name ?? id),
+        models,
         readOnly: true,
       }
       if (preset?.icon) row.icon = preset.icon
@@ -276,10 +367,20 @@ class DshProviders extends Service implements AgentProvidersService {
     return rows
   }
 
+  /** One route's advertised models; a route whose catalog read fails simply
+   *  contributes no models, as dsh's own model catalog isolates failures. */
+  private async listRouteModels(
+    llm: DshLlm,
+    id: string,
+  ): Promise<Array<{ id: string; name?: string; inputModalities?: string[] }>> {
+    try {
+      return await llm.listModels(id)
+    } catch {
+      return []
+    }
+  }
+
   async list(): Promise<AgentProviderRow[]> {
-    // The one boot-time heal lands before any reader sees the rows, so the
-    // first turn's model lookup already reads the repaired projection.
-    await this.ensureHealed()
     const configured = this.profiles()
     const rows: AgentProviderRow[] = []
     for (const [key, profile] of Object.entries(configured)) rows.push(await this.profileRow(key, profile))
@@ -287,32 +388,29 @@ class DshProviders extends Service implements AgentProvidersService {
     return rows
   }
 
-  /** Credential first, section second: writing the section is what wakes the
-   *  adoption path, and it resolves the credential by ref, so the other order
-   *  races it. */
-  private async writeProfile(id: string, provider: Provider): Promise<void> {
-    const desired = desiredProfile(id, provider)
-    await this.storeCredential(deriveKeyRef(id), provider.apiKey || 'unused')
-    try {
-      await this.settings().mutate(this.namespace(), [
-        desired
-          ? { op: 'set', path: ['providers', id], value: desired }
-          : { op: 'unset', path: ['providers', id] },
-      ])
-    } catch (e) {
-      this.ctx.logger.warn(`lucky-providers: section write rejected for ${id}: ${errorMessage(e)}`)
-    }
-  }
-
-  /** Project one row into the sidecar and the section. The sidecar goes first:
-   *  the section write is what wakes the adoption path, and it must already see
-   *  the rows the section cannot carry. `id` is the seam's address, not a
-   *  provider fact, so it never reaches either store. */
+  /** Write one provider row through dsh's own seams, in dsh's own profile
+   *  shape: the section entry is the pi-ai profile, the key lands in the
+   *  credential store under that profile's reference. A rejected write throws
+   *  to the caller. */
   private async write(id: string, row: AgentProviderRow): Promise<void> {
     const { id: _address, ...facts } = row
     const provider = facts as unknown as Provider
-    writeSidecar(id, provider)
-    await this.writeProfile(id, provider)
+    const existing = this.userProfiles()[id]
+    const desired = desiredProfile(id, provider, existing)
+    writeSidecar(id, provider, desired !== undefined)
+    // Credential first: the section write is what wakes the adoption path, and
+    // it resolves the credential by ref, so the other order races it. A key the
+    // form echoed back unchanged needs no write (it may come from the launch
+    // environment, which the credential seam refuses to overwrite).
+    if (provider.apiKey && desired?.apiKeyEnv) {
+      const current = await this.resolveKey(desired.apiKeyEnv)
+      if (current !== provider.apiKey) await this.storeCredential(desired.apiKeyEnv, provider.apiKey)
+    }
+    await this.settings().mutate(this.namespace(), [
+      desired
+        ? { op: 'set', path: ['providers', id], value: desired }
+        : { op: 'unset', path: ['providers', id] },
+    ])
   }
 
   async add(row: AgentProviderRow): Promise<void> {
@@ -323,18 +421,21 @@ class DshProviders extends Service implements AgentProvidersService {
     await this.write(id, row)
   }
 
-  /** Delete: the sidecar entry goes, the section row is unset, and the
-   *  conventional ref keeps the empty-key placeholder (a write of an empty
-   *  profile would otherwise leave an empty row behind on the sidecar). */
+  /** Delete: the managed credential goes, the section profile is unset, and
+   *  the sidecar entry is dropped. */
   async remove(id: string): Promise<void> {
+    const profile = this.profiles()[id]
+    await this.removeManagedCredential(id, profile)
+    await this.settings().mutate(this.namespace(), [
+      { op: 'unset', path: ['providers', id] },
+    ])
     const side = loadSide()
     Reflect.deleteProperty(side, id)
     saveSide(side)
-    await this.writeProfile(id, { baseUrl: '', apiKey: '', api: 'openai_chat', models: [] })
   }
 
   async setApiKey(id: string, value: string): Promise<void> {
-    await setStoredCredential(this.ctx as unknown as AgentContext, deriveKeyRef(id), value)
+    await this.storeCredential(deriveKeyRef(id), value)
   }
 
   /** Fan out every seam that can move the merged view. One listener per booted
@@ -346,48 +447,11 @@ class DshProviders extends Service implements AgentProvidersService {
       })
     }
     const off = [
-      this.ctx.on('settings/document-updated', (ns: string) => {
-        if (ns === this.namespace()) refresh()
-      }),
+      this.ctx.on('settings/document-updated', refresh),
       this.ctx.on('llm/adapters-updated', refresh),
       this.ctx.on('credentials/record-updated', refresh),
     ]
     return () => { for (const fn of off) fn() }
-  }
-
-  private healRun: Promise<void> | null = null
-
-  /** One heal per booted tree; `list()` awaits it, so no reader needs a
-   *  separate readiness handshake. */
-  private ensureHealed(): Promise<void> {
-    this.healRun ??= this.heal().catch((e: unknown) => {
-      this.ctx.logger.warn(`lucky-providers: projection heal failed: ${errorMessage(e)}`)
-    })
-    return this.healRun
-  }
-
-  /** One boot heals what the stock Models page cannot: profiles whose effort
-   *  declaration no longer matches the projection, and keyless local endpoints
-   *  that need the non-empty-key placeholder pi-ai requires at call time.
-   *  Correct rows are left untouched. */
-  async heal(): Promise<void> {
-    for (const [key, profile] of Object.entries(this.profiles())) {
-      // Only for a profile that names no credential ref at all: a declared ref
-      // that failed to resolve is a read miss, and writing the placeholder
-      // over it would destroy the stored key.
-      if (!profile.apiKeyEnv) await this.storeCredential(deriveKeyRef(key), 'unused')
-      const row = await this.profileRow(key, profile)
-      const desired = desiredProfile(key, row as unknown as Provider)
-      if (!desired) continue
-      const existing = new Map((profile.models ?? []).map(m => [m.id, m]))
-      const stale = desired.models?.some(
-        m => effortsKey(m.reasoningEfforts) !== effortsKey(existing.get(m.id)?.reasoningEfforts),
-      )
-      // Section only: the row here is the section projection, so rewriting the
-      // sidecar from it would drop the provider art and non-chat rows it does
-      // not carry.
-      if (stale) await this.writeProfile(key, row as unknown as Provider)
-    }
   }
 }
 

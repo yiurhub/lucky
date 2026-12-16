@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, readdir, stat, access } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Persona } from '@lucky/settings'
 import { getLuckyDir } from '@lucky/home-paths'
@@ -59,7 +59,7 @@ export async function ensureDefaultPersona(): Promise<void> {
   // ("lucky"); if the file is there it represents the user's choice and
   // we never overwrite it.
   if (await pathExists(p)) return
-  await writeFile(p, JSON.stringify(DEFAULT_PERSONA, null, 2))
+  atomicWriteJson(p, DEFAULT_PERSONA)
   invalidatePersonaCache()
 }
 
@@ -68,6 +68,10 @@ export async function ensureDefaultPersona(): Promise<void> {
  *  The write rides the shared atomic writer, whose rename retry is what
  *  survives the transient Windows lock a bare rename dies on. */
 export async function writePersona(persona: Persona): Promise<void> {
+  if (!persona.id || persona.id === '.' || persona.id === '..' || /[\\/:\x00-\x1f]/.test(persona.id)
+    || persona.id !== persona.id.trim() || persona.id.endsWith('.')) {
+    throw new Error(`invalid persona id "${persona.id}"`)
+  }
   const dir = join(CHARS_DIR, persona.id)
   await mkdir(dir, { recursive: true })
   atomicWriteJson(join(dir, 'persona.json'), persona)

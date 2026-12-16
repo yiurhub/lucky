@@ -158,16 +158,18 @@ export interface Settings {
   ttsVolume: number
   /** How fast the pet speaks (0.5..2), sent with every synthesis request. */
   ttsSpeed: number
-  /** Voice input (offline Whisper STT): press the hotkey while the pet
-   *  window is focused to dictate a chat message. Optional — absent =
-   *  defaults. */
+  /** Voice input (offline Whisper STT): press the hotkey to dictate a chat
+   *  message. In the desktop shell a modifier combo is registered OS-wide
+   *  (toggle start/stop, no pet focus needed); a bare key works only while
+   *  the pet window is focused. Optional — absent = defaults. */
   voiceInput?: {
     enabled: boolean
     /** Offline model id, e.g. 'sherpa-onnx-whisper-tiny'. See VOICE_MODELS. */
     modelId: string
     /** Activation hotkey — a single key ("t") or a modifier combo
-     *  ("ctrl+shift+v", "meta+k"). Modifiers and the key itself are
-     *  all matched case-insensitively; the renderer's capture UI
+     *  ("ctrl+shift+v", "meta+k"). A combo registers globally in the
+     *  desktop shell; a bare key stays window-local. Modifiers and the key
+     *  itself are all matched case-insensitively; the renderer's capture UI
      *  emits canonical lowercase strings. */
     hotkey: string
     /** When true, the recognized text is sent through the chat pipeline

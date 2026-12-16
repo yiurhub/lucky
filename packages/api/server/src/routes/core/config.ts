@@ -1,24 +1,18 @@
 /**
  * Read + targeted-write of ~/.lucky/config.json for the settings UI; the
  * file's mtime watcher picks up edits directly — no full-file HTTP write
- * path. Cache key off config.json mtime so editor saves are visible within
- * one poll instead of waiting for the next manual restart.
+ * path.
  */
-import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig, getDefaultCwd } from '@lucky/settings/store.js'
 import { resolveSessionCwd } from '@lucky/session/cwd.js'
-import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 
 const app = new Hono()
-const CONFIG_FILE = join(getLuckyDir(), 'config.json')
 
-app.get('/export', async (c) => {
-  const body = await cachedJsonString('config:export', [CONFIG_FILE], () => loadConfig())
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+app.get('/export', (c) => {
+  return c.json(loadConfig())
 })
 
 const DefaultCwd = z.object({ cwd: z.string() })

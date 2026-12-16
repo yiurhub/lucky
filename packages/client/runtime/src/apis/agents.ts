@@ -21,11 +21,11 @@ let agentsCache: { ts: number; data: AgentRecord[]; inflight: Promise<AgentRecor
 const AGENTS_POLL_MS = 2_000
 
 export async function listAgents(force = false): Promise<AgentRecord[]> {
+  if (agentsCache?.inflight) return agentsCache.inflight
   const now = Date.now()
   if (!force && agentsCache && now - agentsCache.ts < AGENTS_POLL_MS) {
     return agentsCache.data
   }
-  if (agentsCache?.inflight) return agentsCache.inflight
   const inflight = (async (): Promise<AgentRecord[]> => {
     const base = await getBackendUrl()
     try {

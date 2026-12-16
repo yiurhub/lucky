@@ -3,6 +3,7 @@
  *  Per-agent: GET https://chat-agents.lobehub.com/{agent_id}.json.
  *  Converts each agent JSON (a system-prompt template) to a SKILL.md on the
  *  fly — no support files, bundle is just {SKILL.md}. */
+import { stringify as stringifyYaml } from 'yaml'
 import type { SkillSourceAdapter } from './types.js'
 import type { RegistryHit } from '@lucky/registry'
 
@@ -37,11 +38,14 @@ async function httpGet<T>(url: string): Promise<T> {
 }
 
 function convertToSkillMd(agent: LobeAgent): string {
-  const name = agent.meta?.title ?? agent.identifier
-  const description = agent.meta?.description ?? ''
-  const tags = (agent.meta?.tags ?? []).join(', ')
+  const meta: Record<string, unknown> = {
+    name: agent.meta?.title ?? agent.identifier,
+    description: agent.meta?.description ?? '',
+  }
+  const tags = (agent.meta?.tags ?? []).filter(Boolean)
+  if (tags.length > 0) meta.tags = tags
   const body = agent.config?.systemRole ?? agent.systemRole ?? ''
-  return `---\nname: ${name}\ndescription: ${description}\n${tags ? `tags: [${tags}]\n` : ''}---\n\n${body}`
+  return `---\n${stringifyYaml(meta)}---\n\n${body}`
 }
 
 export const lobehubAdapter: SkillSourceAdapter = {

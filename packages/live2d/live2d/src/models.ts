@@ -4,7 +4,7 @@
  *  manifest, `live2d_model` on the persona names it, and the files are served
  *  over HTTP so the stage loads the same URL wherever it runs. */
 import { readFile, readdir, access, stat } from 'node:fs/promises'
-import { dirname, join, relative, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { MODEL_GLOBS, MODEL_SKIP_DIRS } from '@lucky/contracts/app-config.js'
 import type { Live2DModelResources } from '@lucky/contracts/types.js'
@@ -170,7 +170,10 @@ export async function modelResources(id: string): Promise<Live2DModelResources> 
   let parts: Array<{ id: string; name?: string }> = []
   if (refs?.DisplayInfo) {
     try {
-      const display = JSON.parse(await readFile(join(modelDir, refs.DisplayInfo), 'utf-8')) as {
+      const displayDir = resolve(modelDir)
+      const displayPath = resolve(displayDir, refs.DisplayInfo)
+      if (displayPath !== displayDir && !displayPath.startsWith(displayDir + sep)) throw new Error('display info escapes model dir')
+      const display = JSON.parse(await readFile(displayPath, 'utf-8')) as {
         Parts?: Array<{ Id?: string; Name?: string }>
       }
       parts = (display.Parts ?? [])

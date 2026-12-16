@@ -116,6 +116,9 @@ export function parkTargetOf(
 
 /** The one park an instance has in flight (its verdict consumer). */
 const pending = new Map<string, { chatId: string; take(text: string): Promise<boolean> }>()
+/** Instances with a relay between the admission check and the park record,
+ *  so two concurrent relays cannot both claim the slot during `send`. */
+const relayBusy = new Set<string>()
 
 /** This instance's park deadline in ms, read from the config the rest of the
  *  gateway obeys. A config it cannot read keeps the transport default rather
@@ -330,17 +333,22 @@ export async function relay<T>(
     log.warn({ instance: instanceId }, 'no adapter for the instance — park delegated')
     return { delivered: false }
   }
-  if (pending.has(instanceId)) {
+  if (pending.has(instanceId) || relayBusy.has(instanceId)) {
     log.warn({ instance: instanceId }, 'a park is already in flight — park delegated')
     return { delivered: false }
   }
-  const sent = await adapter.send(chatId, prompt)
-  if (!sent.success) {
-    log.warn({ instance: instanceId, err: sent.error }, 'park could not be relayed')
-    return { delivered: false }
+  relayBusy.add(instanceId)
+  try {
+    const sent = await adapter.send(chatId, prompt)
+    if (!sent.success) {
+      log.warn({ instance: instanceId, err: sent.error }, 'park could not be relayed')
+      return { delivered: false }
+    }
+    log.info({ instance: instanceId, chatId }, 'park relayed to the chat')
+    return await hold(instanceId, chatId, prompt, parse, signal, timeoutMs)
+  } finally {
+    relayBusy.delete(instanceId)
   }
-  log.info({ instance: instanceId, chatId }, 'park relayed to the chat')
-  return hold(instanceId, chatId, prompt, parse, signal, timeoutMs)
 }
 
 /** Relay one ask question at a time, in order — the chat answers the question

@@ -17,7 +17,7 @@ import * as skill from '@lucky/skill'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import type { SkillBundle } from '@lucky/skill/sources/types.js'
 import * as registry from '@lucky/registry'
-import { cachedByMtimes, cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
+import { cachedByMtimes, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -59,7 +59,6 @@ function ensureWatch(svc: AgentSkillStoreService): void {
     // A body toggle rewrites a file inside a skill's own directory, which
     // never moves the skills root's mtime the caches key on.
     invalidate('skills:list')
-    invalidate('skills:all')
     skillsSnapshot = null
     void rm(SKILLS_SNAPSHOT, { force: true })
   })
@@ -118,11 +117,9 @@ async function readSkillsSnapshot(): Promise<{ mtimeMs: number; body: string } |
 async function refreshSkillsBody(svc: AgentSkillStoreService | undefined, mtimeMs: number): Promise<string> {
   if (skillsRefresh !== null) return skillsRefresh
   skillsRefresh = (async () => {
-    const body = await cachedJsonString('skills:all', [skill.USER_SKILLS_DIR], async () => {
-      const rows = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () =>
-        svc ? (await svc.list()).map(apiRow) : localRows())
-      return { skills: rows }
-    })
+    const rows = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () =>
+      svc ? (await svc.list()).map(apiRow) : localRows())
+    const body = JSON.stringify({ skills: rows })
     skillsSnapshot = { mtimeMs, body }
     void mkdir(dirname(SKILLS_SNAPSHOT), { recursive: true })
       .then(() => writeFile(SKILLS_SNAPSHOT, JSON.stringify(skillsSnapshot), 'utf-8'))
@@ -386,7 +383,6 @@ app.delete('/:name', async (c) => {
     }
   }
   invalidate('skills:list')
-  invalidate('skills:all')
   skillsSnapshot = null
   void rm(SKILLS_SNAPSHOT, { force: true })
   return c.json({ ok: true })
@@ -436,7 +432,6 @@ app.post('/:name/toggle', async (c) => {
   if (svc) await svc.setEnabled(name, parsed.data.enabled)
   else await skill.setDisabled(name, parsed.data.enabled)
   invalidate('skills:list')
-  invalidate('skills:all')
   skillsSnapshot = null
   void rm(SKILLS_SNAPSHOT, { force: true })
   log.info({ name, enabled: parsed.data.enabled }, 'skill toggled')

@@ -1,3 +1,6 @@
+import { homedir } from 'node:os'
+import { join, sep } from 'node:path'
+
 /** Per-session fast-resume path tracker for compaction. CC parity
  *  (`createPostCompactFileAttachments`, services/compact/compact.ts:1415).
  *
@@ -19,10 +22,11 @@ export const POST_COMPACT_TOKEN_BUDGET = 50_000
  *  or already re-attached on every turn (skills). CC parity: `MEMORY_TYPE_VALUES`
  *  in utils/memory/types.ts. */
 const EXCLUDED_PREFIXES = [
-  '~/.lucky/knowledge/', // knowledge/ — injected into system prompt each turn
-  '~/.lucky/skills/', // re-attached on every invoke
-  '~/.lucky/personas/', // persona files — in system prompt
+  join(homedir(), '.lucky', 'knowledge') + sep,
+  join(homedir(), '.lucky', 'skills') + sep,
+  join(homedir(), '.lucky', 'characters') + sep,
 ]
+const MAX_CACHED_SESSIONS = 64
 
 type Entry = { timestamp: number }
 const cache = new Map<string, Map<string, Entry>>()
@@ -30,6 +34,10 @@ const cache = new Map<string, Map<string, Entry>>()
 function getSession(sid: string): Map<string, Entry> {
   let m = cache.get(sid)
   if (!m) {
+    if (cache.size >= MAX_CACHED_SESSIONS) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
     m = new Map()
     cache.set(sid, m)
   }
@@ -54,8 +62,10 @@ export function clearReads(sid: string): void {
  *  (compact.ts:1674). Path is matched as-given; callers should resolve
  *  relative paths to absolute first (the read tool already does this). */
 export function shouldExcludeFromPostCompactRestore(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/')
   for (const prefix of EXCLUDED_PREFIXES) {
-    if (path.startsWith(prefix)) return true
+    const normalizedPrefix = prefix.replace(/\\/g, '/')
+    if (normalized.startsWith(normalizedPrefix)) return true
   }
   return false
 }

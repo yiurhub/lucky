@@ -408,7 +408,7 @@ export function getEffectiveModelConfig(
   return undefined
 }
 
-// ── CRUD (memory write-through; the seam is the durable store) ───────
+// ── CRUD (write-through: the agent seam is the durable store) ─────────
 /** Validate a Provider payload against the schema. Returns the parsed
  *  value (with defaults filled) or throws ZodError. */
 function parseProvider(name: string, payload: unknown): Provider {
@@ -417,130 +417,45 @@ function parseProvider(name: string, payload: unknown): Provider {
   return parsed[name]
 }
 
-function commitProvider(
+function requireService(): AgentProvidersService {
+  if (!providersService) throw new Error('agent runtime has no provider service')
+  return providersService
+}
+
+/** Commit only after the engine's provider store accepted the write: the
+ *  snapshot mirrors the seam instead of racing it, and a refusal reaches the
+ *  caller instead of being logged as a ghost row in memory. */
+async function commitProvider(
   name: string,
   provider: Provider,
   write: (svc: AgentProvidersService, row: AgentProviderRow) => Promise<void>,
-): Provider {
+): Promise<Provider> {
+  const svc = requireService()
+  await write(svc, providerRow(name, provider))
   engineProviders[name] = provider
   sideProviders[name] = provider
   notifyStoreChange()
-  const svc = providersService
-  if (svc) {
-    void write(svc, providerRow(name, provider)).catch((e: unknown) => {
-      log.warn({ err: errorMessage(e), name }, 'provider write rejected')
-    })
-  }
   return provider
 }
 
-export function addProvider(name: string, payload: unknown): Provider {
+export async function addProvider(name: string, payload: unknown): Promise<Provider> {
   const provider = parseProvider(name, payload)
   if (engineProviders[name]) throw new Error(`Provider "${name}" already exists`)
   return commitProvider(name, provider, (svc, row) => svc.add(row))
 }
 
-export function updateProvider(name: string, payload: unknown): Provider {
+export async function updateProvider(name: string, payload: unknown): Promise<Provider> {
   const provider = parseProvider(name, payload)
   return commitProvider(name, provider, (svc, row) => svc.update(name, row))
 }
 
-export function deleteProvider(name: string): void {
+export async function deleteProvider(name: string): Promise<void> {
   if (!engineProviders[name]) throw new Error(`Provider "${name}" not found`)
+  const svc = requireService()
+  await svc.remove(name)
   Reflect.deleteProperty(engineProviders, name)
   Reflect.deleteProperty(sideProviders, name)
   notifyStoreChange()
-  const svc = providersService
-  if (svc) {
-    void svc.remove(name).catch((e: unknown) => {
-      log.warn({ err: errorMessage(e), name }, 'provider delete rejected')
-    })
-  }
-}
-
-// ── Authenticated model probe (lucky init) ───────────────────────────
-export type FetchProviderModelsResult =
-  { ok: true; models: string[]; resolvedBaseUrl: string } | { ok: false; error: string }
-
-/** Build the auth headers for a provider's `/models` probe. OpenAI-compatible
- *  uses `Authorization: Bearer`; Anthropic Messages uses the slot its
- *  `apiKeyField` names — `Authorization: Bearer` (cc-switch ANTHROPIC_AUTH_TOKEN,
- *  what most relays validate) or `x-api-key` — plus the required
- *  `anthropic-version`; Gemini native uses `x-goog-api-key`. The auth header is
- *  omitted entirely when there's no key — some servers reject a bare value. */
-function probeHeaders(
-  api: Provider['api'],
-  apiKey: string,
-  apiKeyField?: Provider['apiKeyField'],
-): Record<string, string> {
-  if (api === 'anthropic') {
-    return apiKeyField === 'ANTHROPIC_AUTH_TOKEN' && apiKey
-      ? { Authorization: `Bearer ${apiKey}`, 'anthropic-version': '2023-06-01' }
-      : { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
-  }
-  if (api === 'gemini_native') {
-    return apiKey ? { 'x-goog-api-key': apiKey } : {}
-  }
-  const h: Record<string, string> = {}
-  if (apiKey) h['Authorization'] = `Bearer ${apiKey}`
-  return h
-}
-
-/** Authenticated `/models` probe — hermes `probe_api_models` (`models.py:3552`)
- *  port. Doubles as the wizard's connectivity test. Tries `<base>/models`, and
- *  if the base isn't already a `/v1` path, retries `<base>/v1/models` (hermes
- *  `/v1`-toggle: some servers expose the list only under `/v1`). Parses
- *  `data[].id`. 30s timeout, never throws — returns `{ok:false,error}` so the
- *  wizard can warn + fall back to manual entry instead of hard-failing. */
-export async function fetchProviderModels(
-  baseUrl: string,
-  apiKey: string,
-  api: Provider['api'],
-  apiKeyField?: Provider['apiKeyField'],
-): Promise<FetchProviderModelsResult> {
-  const base = baseUrl.replace(/\/+$/, '')
-  const candidates = [`${base}/models`]
-  if (!/\/v1$/i.test(base)) candidates.push(`${base}/v1/models`)
-  const headers = probeHeaders(api, apiKey, apiKeyField)
-
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => { ctrl.abort() }, FETCH_TIMEOUT_MS)
-  try {
-    let lastErr = 'no endpoint tried'
-    for (const url of candidates) {
-      try {
-        const res = await fetch(url, { signal: ctrl.signal, headers })
-        if (!res.ok) {
-          lastErr = `${url} → HTTP ${res.status} ${res.statusText}`
-          continue
-        }
-        // Two vendor shapes: OpenAI-style `{ data: [{ id }] }` and
-        // `{ models: [id | { id }] }`. Anything else yields no ids.
-        const body = (await res.json()) as {
-          data?: Array<{ id?: unknown }>
-          models?: Array<string | { id?: unknown }>
-        }
-        const ids: string[] = Array.isArray(body.data)
-          ? body.data.map(m => m.id).filter((x): x is string => typeof x === 'string')
-          : Array.isArray(body.models)
-            ? body.models
-              .map(m => (typeof m === 'string' ? m : m.id))
-              .filter((x): x is string => typeof x === 'string')
-            : []
-        if (ids.length === 0) {
-          lastErr = `${url} → empty model list`
-          continue
-        }
-        return { ok: true, models: ids, resolvedBaseUrl: url.replace(/\/models$/, '') }
-      } catch (e) {
-        const timedOut = e instanceof Error && e.name === 'AbortError'
-        lastErr = `${url} → ${timedOut ? 'timed out' : errorMessage(e)}`
-      }
-    }
-    return { ok: false, error: lastErr }
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 // ── Catalog (custom /v1/models sources) ──────────────────────────────

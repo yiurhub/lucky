@@ -136,7 +136,8 @@ const fileLoggerCache = new Map<string, Logger>()
  *  process event bridges) are the LAST line of defence and must not
  *  crash trying to log a previous crash. */
 export function fileLogger(name: string, path: string): Logger {
-  const cached = fileLoggerCache.get(path)
+  const cacheKey = `${name}\u0000${path}`
+  const cached = fileLoggerCache.get(cacheKey)
   if (cached) return cached
   try {
     const dir = dirname(path)
@@ -152,7 +153,7 @@ export function fileLogger(name: string, path: string): Logger {
     }),
   )
   const scopedLog = scoped(log, name)
-  fileLoggerCache.set(path, scopedLog)
+  fileLoggerCache.set(cacheKey, scopedLog)
   return scopedLog
 }
 
@@ -229,7 +230,7 @@ export function installProcessLog(opts: ProcessLogOpts = {}): void {
       return
     }
     fatalLatches.set(category, true)
-    setTimeout(() => process.exit(1), drainMs).unref()
+    setTimeout(() => process.exit(1), drainMs)
   }
 
   for (const event of fresh) {
