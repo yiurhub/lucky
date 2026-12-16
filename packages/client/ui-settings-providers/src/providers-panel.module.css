@@ -406,15 +406,14 @@
    silently stops matching the DOM's plain class. */
 .tce-model-head :global(.ui-dropdown-trigger),
 .tce-model-head > button:not(:global(.ui-btn.icon-only)) {
-  height: 24px;
-  min-height: 24px;
+  height: 36px;
+  min-height: 36px;
 }
 .tce-model-head :global(.ui-btn.icon-only) {
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 4px;
-  border-radius: 6px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 6px;
 }
 .tce-model :global(.ui-field-control) input,
 .tce-model :global(.ui-field-control) > button,
@@ -429,6 +428,10 @@
 }
 .tce-model-head > :global(.ui-dropdown.is-block) { flex: 0 0 260px; }
 .tce-model-head > :global(.ui-btn.icon-only).tce-model-remove {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 6px;
   color: var(--lucky-alias-label-tertiary);
   background: transparent;
 }
@@ -671,8 +674,6 @@
   gap: 8px;
   min-width: 0;
   flex: 1;
-  height: 24px;
-  min-height: 24px;
   padding: 0 6px;
   border: 0;
   border-radius: 6px;
@@ -699,7 +700,7 @@ span.tce-model-summary:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 12px/24px var(--lucky-font-family);
+  font: 500 13px/1.4 var(--lucky-font-family);
   color: var(--lucky-alias-label-primary);
 }
 .tce-model-summary-id.is-empty {
@@ -709,7 +710,7 @@ span.tce-model-summary:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 11px/24px var(--lucky-font-family);
+  font: 400 12px/1.4 var(--lucky-font-family);
   color: var(--lucky-alias-label-secondary);
 }
 .tce-model-kind-chip {
