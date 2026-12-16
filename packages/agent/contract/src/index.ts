@@ -489,6 +489,7 @@ export interface AgentProviderModel {
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
   url?: string
   effort?: boolean
+  reasoningEfforts?: false | Record<string, string | null>
 }
 
 /** One provider route as the engine reports it. `readOnly` marks an
@@ -504,6 +505,25 @@ export interface AgentProviderRow {
   readOnly?: boolean
 }
 
+/** One provider/model-discovery draft input. Endpoint facts are one-shot:
+ *  nothing about the draft is persisted by a discovery call. */
+export interface AgentProviderDiscoveryRequest {
+  provider?: string
+  baseURL?: string
+  api?: string
+  apiKey?: string
+}
+
+/** One model a provider endpoint (or the engine's installed catalog)
+ *  advertises for a draft route. */
+export interface AgentDiscoveredModel {
+  id: string
+  name?: string
+  contextWindow?: number
+  maxTokens?: number
+  inputModalities?: string[]
+}
+
 /** The engine's provider routes and their persisted profiles. dsh implements
  *  it over its `llm-pi-ai` settings section, credential store and llm
  *  registry; another adapter implements it over its own provider store. */
@@ -513,6 +533,9 @@ export interface AgentProvidersService {
   update(id: string, row: AgentProviderRow): Promise<void>
   remove(id: string): Promise<void>
   setApiKey(id: string, value: string): Promise<void>
+  /** Ask the engine what models a draft provider endpoint serves. Engines
+   *  without a discovery surface leave this absent. */
+  discoverModels?(request: AgentProviderDiscoveryRequest, signal?: AbortSignal): Promise<AgentDiscoveredModel[]>
   watch?(listener: (rows: AgentProviderRow[]) => void): () => void
 }
 

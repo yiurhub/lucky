@@ -1,5 +1,5 @@
 ---
-description: "The provider family map: the merged provider and model view, the curated preset table, and the usage and coding-plan queries that back lucky's model settings."
+description: "The provider family map: the merged provider and model view, the provider source seam and the usage and coding-plan queries that back lucky's model settings."
 kind: "package-group"
 ---
 

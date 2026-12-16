@@ -1,5 +1,5 @@
 ---
-description: "Provider 域地图：合并后的 provider 与模型视图、精选预置表，以及支撑 lucky 模型设置的用量与编程套餐查询。"
+description: "Provider 域地图：合并后的 provider 与模型视图、provider 来源接缝，以及支撑 lucky 模型设置的用量与编程套餐查询。"
 kind: "package-group"
 ---
 

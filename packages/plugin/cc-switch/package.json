@@ -19,7 +19,8 @@
   "dependencies": {
     "@lucky/agent-sdk": "workspace:*",
     "@lucky/providers": "workspace:*",
-    "@lucky/registry": "workspace:*"
+    "@lucky/registry": "workspace:*",
+    "acorn": "^8.19.0"
   },
   "license": "MIT",
   "publishConfig": {

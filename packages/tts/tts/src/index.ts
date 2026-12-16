@@ -1,7 +1,8 @@
+import { Readable } from 'node:stream'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
 import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers'
-import { engineVoice, voicesFor } from './voices.js'
+import { engineVoice } from './voices.js'
 import { engineStream, type PcmConfig } from './pcm.js'
 import { loadConfig } from '@lucky/settings/store.js'
 
@@ -57,8 +58,6 @@ export interface TTSEngine {
    *  bytes end up in (`@lucky/tts/pcm.js`). Absent = whole-decode delivery. */
   readonly pcm?: PcmConfig
   synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>
-  /** Release long-lived connections (a registry rebuild replaced this engine). */
-  dispose?(): void
 }
 
 /** The /api/v1/tts request body. The route hands the parsed data
@@ -72,121 +71,36 @@ export type TTSRequest = {
   pitch?: number
 }
 
-// ── Edge TTS (special: msedge-tts npm package, no credentials) ──
-interface EdgeClient {
-  setMetadata(voice: string, format: unknown): Promise<void>
-  toStream(input: string, options?: { rate?: string }): { audioStream: NodeJS.ReadableStream }
-  close(): void
+// ── Edge TTS (special: node-edge-tts, no credentials) ──
+const EDGE_TIMEOUT_MS = 60_000
+
+/** Edge rate spelling: relative SSML percentage against the default rate. */
+function edgeRate(speed: number | undefined): string {
+  if (speed === undefined || !Number.isFinite(speed) || speed === 1) return 'default'
+  const pct = Math.round((speed - 1) * 100)
+  return `${pct >= 0 ? '+' : ''}${pct}%`
+}
+
+/** Node's streams own the async-iterator bridging, abort and cancel teardown. */
+function asyncAudioToWeb(source: AsyncIterable<unknown>, signal?: AbortSignal): ReadableStream<Uint8Array> {
+  const stream = Readable.from(source as AsyncIterable<Uint8Array>, { objectMode: false, signal })
+  return Readable.toWeb(stream) as ReadableStream<Uint8Array>
 }
 
 class EdgeTTSEngine implements TTSEngine {
   readonly id = 'edge'
   readonly displayName = 'Microsoft Edge TTS'
-  pcm?: PcmConfig
-  private clients = new Map<string, Promise<EdgeClient>>()
-  private keepAliveTimer: ReturnType<typeof setInterval> | undefined
-  private warmRetryTimer: ReturnType<typeof setTimeout> | undefined
-  private touching = false
-  private disposed = false
-  constructor(pcm?: PcmConfig) {
-    this.pcm = pcm
-    // Open the configured voice's read-aloud socket while the app idles and
-    // keep it warm: the first TLS/WSS handshake to Microsoft can take seconds
-    // or drop when idle, while a connected socket makes each sentence
-    // sub-second. The socket is pinged so it survives between turns.
-    this.keepAlive()
-    this.keepAliveTimer = setInterval(() => { this.keepAlive() }, 15_000)
-    this.keepAliveTimer.unref()
-  }
-
-  /** Make sure the configured voice has an open socket (reconnecting when it
-   *  closed) and ping it to reset the endpoint's idle timeout. */
-  warm(): void {
-    this.keepAlive()
-  }
-
-  private keepAlive(): void {
-    if (this.disposed || this.touching) return
-    if (this.warmRetryTimer !== undefined) {
-      clearTimeout(this.warmRetryTimer)
-      this.warmRetryTimer = undefined
-    }
-    const voice = engineVoice('edge') || voicesFor('edge')[0]?.id
-    if (!voice) return
-    this.touching = true
-    void this.ready(voice).then((client) => {
-      const socket = (client as unknown as {
-        _ws?: { readyState?: number; ping?: () => void }
-      })._ws
-      if (socket?.readyState === 1) socket.ping?.()
-    }, () => {
-      if (this.disposed) return
-      this.warmRetryTimer = setTimeout(() => { this.keepAlive() }, 2_000)
-      this.warmRetryTimer.unref()
-    }).finally(() => { this.touching = false })
-  }
-
-  private client(voice: string): Promise<EdgeClient> {
-    const cached = this.clients.get(voice)
-    if (cached) return cached
-    const pending = (async () => {
-      const { MsEdgeTTS } = await import('msedge-tts')
-      return new MsEdgeTTS({ connectionTimeoutMs: 30_000, synthesisTimeoutMs: 30_000 }) as unknown as EdgeClient
-    })()
-    this.clients.set(voice, pending)
-    pending.catch(() => {
-      if (this.clients.get(voice) === pending) this.clients.delete(voice)
-    })
-    return pending
-  }
-
-  /** One client per voice, reused across turns: `setMetadata` backs off to
-   *  nothing while its socket is open and reconnects it when closed. */
-  private async ready(voice: string): Promise<EdgeClient> {
-    const { OUTPUT_FORMAT } = await import('msedge-tts')
-    const client = await this.client(voice)
-    await client.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
-    return client
-  }
-
-  private evict(voice: string, client: EdgeClient): void {
-    const cached = this.clients.get(voice)
-    if (!cached) return
-    void cached.then((current) => {
-      if (current !== client) return
-      this.clients.delete(voice)
-      this.keepAlive()
-    }, () => undefined)
-  }
-
+  constructor(readonly pcm?: PcmConfig) {}
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const client = await this.ready(data.voice)
-    const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined
-    // An absent rate must be an absent KEY: `toStream` spreads its options over
-    // the package's own defaults, so `{ rate: undefined }` would overwrite the
-    // default with a hole and the SSML would go out as `rate="undefined"` —
-    // which Microsoft answers by dropping the socket before `turn.end`.
-    let audioStream: NodeJS.ReadableStream
-    try {
-      ({ audioStream } = client.toStream(data.text, rate === undefined ? {} : { rate }))
-    } catch (e) {
-      this.evict(data.voice, client)
-      throw e
-    }
-    audioStream.once('error', () => { this.evict(data.voice, client) })
-    return nodeReadableToWeb(audioStream, signal)
-  }
-
-  dispose(): void {
-    this.disposed = true
-    if (this.keepAliveTimer !== undefined) clearInterval(this.keepAliveTimer)
-    this.keepAliveTimer = undefined
-    if (this.warmRetryTimer !== undefined) clearTimeout(this.warmRetryTimer)
-    this.warmRetryTimer = undefined
-    for (const pending of this.clients.values()) {
-      void pending.then((client) => { client.close() }, () => undefined)
-    }
-    this.clients.clear()
+    const { EdgeTTS } = await import('node-edge-tts')
+    const tts = new EdgeTTS({
+      voice: data.voice,
+      lang: data.voice.split('-').slice(0, 2).join('-') || 'zh-CN',
+      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+      rate: edgeRate(data.speed),
+      timeout: EDGE_TIMEOUT_MS,
+    })
+    return asyncAudioToWeb(tts.streamAudio(data.text), signal)
   }
 }
 
@@ -272,96 +186,6 @@ class GenericHttpTTSEngine implements TTSEngine {
   }
 }
 
-// ── Helpers ─────────────────────────────────────────────────────────────
-
-/** How long a synthesis may produce nothing before it counts as dead. A
- *  provider streams continuously while it works, so this much silence is a
- *  stall — and a response that never ends hangs every client reading it. */
-const STALL_MS = 15_000
-
-/** Wrap a Node Readable so the route can stream it to the client without
- *  buffering. Honors AbortSignal on the controller side — cancelling the
- *  upstream HTTP request tears down the source stream too. */
-function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): ReadableStream<Uint8Array> {
-  // Outside `start()` so `cancel()` can clear it: a consumer that walks away
-  // cancels the source, and a deadline left armed would then fire into a
-  // stream nobody is reading.
-  let stall: ReturnType<typeof setTimeout> | undefined
-  const clearStall = (): void => {
-    if (stall !== undefined) clearTimeout(stall)
-    stall = undefined
-  }
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      /** Arm (or re-arm) the deadline: any byte of audio restarts it. */
-      const armStall = (): void => {
-        clearStall()
-        stall = setTimeout(() => {
-          // msedge-tts can leave the socket open without ever sending
-          // `turn.end`. Nothing downstream can tell that apart from a slow
-          // synthesis, so the source is destroyed and the response ends.
-          log.warn('audio stream stalled mid-synthesis')
-          ;(node as unknown as { destroy?: () => void }).destroy?.()
-          try {
-            controller.error(new Error('audio stream stalled'))
-          } catch {
-            /* already closed */
-          }
-        }, STALL_MS)
-      }
-      armStall()
-      node.on('data', (chunk: Buffer | string) => {
-        armStall()
-        const u8 =
-          typeof chunk === 'string'
-            ? new TextEncoder().encode(chunk)
-            : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-        try {
-          controller.enqueue(u8)
-        } catch {
-          /* closed */
-        }
-      })
-      node.on('end', () => {
-        clearStall()
-        try {
-          controller.close()
-        } catch {
-          /* already closed */
-        }
-      })
-      node.on('error', (e) => {
-        clearStall()
-        // The response headers are already out by now, so the client sees an
-        // aborted transfer and no status can say why — the log is the only
-        // place a mid-stream failure is visible.
-        log.warn({ err: errorMessage(e) }, 'audio stream failed mid-synthesis')
-        try {
-          controller.error(e)
-        } catch {
-          /* already closed */
-        }
-      })
-      if (signal) {
-        const onAbort = (): void => {
-          (node as unknown as { destroy?: () => void }).destroy?.()
-          try {
-            controller.error(new Error('aborted'))
-          } catch {
-            /* already closed */
-          }
-        }
-        if (signal.aborted) onAbort()
-        else signal.addEventListener('abort', onAbort, { once: true })
-      }
-    },
-    cancel: () => {
-      clearStall()
-      ;(node as unknown as { destroy?: () => void }).destroy?.()
-    },
-  })
-}
-
 /** Hex string → Uint8Array. */
 function hexToBytes(hex: string): Uint8Array {
   const clean = hex.length % 2 === 0 ? hex : `0${hex}`
@@ -386,9 +210,6 @@ function pickAudio(json: Record<string, unknown>): unknown {
 
 class TTSService {
   private engines = new Map<string, TTSEngine>()
-  /** One long-lived Edge engine: its warmed socket must survive config and
-   *  provider rebuilds instead of reconnecting on every settings write. */
-  private edgeEngine: EdgeTTSEngine | undefined
 
   register(e: TTSEngine) {
     this.engines.set(e.id, e)
@@ -421,16 +242,9 @@ class TTSService {
    *  GenericHttpTTSEngine per TTS model in any provider (seed + local).
    *  Engine ids are always the full "provider/modelId" (or "edge"). */
   rebuild() {
-    for (const [id, engine] of this.engines) {
-      if (id === 'edge') continue
-      engine.dispose?.()
-    }
     for (const k of [...this.engines.keys()]) this.engines.delete(k)
 
-    if (this.edgeEngine === undefined) this.edgeEngine = new EdgeTTSEngine(engineStream('edge'))
-    else this.edgeEngine.pcm = engineStream('edge')
-    this.register(this.edgeEngine) // id === "edge"
-    this.edgeEngine.warm()
+    this.register(new EdgeTTSEngine(engineStream('edge'))) // id === "edge"
 
     for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
       const ttsModels = provider.models.filter(m => m.input.includes('tts') && m.url)

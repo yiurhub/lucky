@@ -73,6 +73,7 @@ interface ProviderRow {
   api: string
   apiKey: string
   icon?: string
+  iconUrl?: string
   iconColor?: string
   category?: string
   apiKeyField?: string
@@ -309,6 +310,7 @@ export function ProvidersPanel(): React.JSX.Element {
               api: editing.api,
               apiKey: editing.apiKey,
               ...(editing.icon ? { icon: editing.icon } : {}),
+              ...(editing.iconUrl ? { iconUrl: editing.iconUrl } : {}),
               ...(editing.iconColor ? { iconColor: editing.iconColor } : {}),
               ...(editing.category ? { category: editing.category } : {}),
               ...(editing.apiKeyField ? { apiKeyField: editing.apiKeyField } : {}),
@@ -470,7 +472,7 @@ function ProviderCard({
           supplies its own fallback initials chip when there's no brand). */}
       <span className={sc('provider-lead')}>
         <span className="hit-card-icon hit-card-icon--bare" aria-hidden>
-          <ProviderIcon icon={provider.icon} name={provider.displayName} color={provider.iconColor} size={28} />
+          <ProviderIcon icon={provider.icon} iconUrl={provider.iconUrl} name={provider.displayName} color={provider.iconColor} size={28} />
         </span>
         {/* The capability stepper sits under the mark, where the eye already
             rests on the card even when every modal-ism (a header hairline, a

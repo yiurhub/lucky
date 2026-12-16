@@ -16,7 +16,7 @@ import type {
   RegistrySource,
 } from '@lucky/registry'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
-import { ccSwitchIcon, ccSwitchPresets } from './cc-switch.js'
+import { ccSwitchIcon, ccSwitchIcons, ccSwitchPresets } from './cc-switch.js'
 
 /** Plugin name — must match the package name for plugin loading. */
 export const name = '@lucky/cc-switch'
@@ -109,6 +109,7 @@ export const apply: PluginModule['apply'] = (ctx) => {
     search: (src, q) => Promise.resolve(search(src, q)),
     presets: () => presets(),
     icon: slug => ccSwitchIcon(slug),
+    icons: () => ccSwitchIcons() ?? [],
     catalog: (src, q) => Promise.resolve(catalog(src, q)),
     detail: (src, providerId, modelId) => Promise.resolve(detail(src, providerId, modelId)),
   }))

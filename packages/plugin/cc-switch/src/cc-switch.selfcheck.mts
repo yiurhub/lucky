@@ -5,24 +5,9 @@
 // literal handling, the three settingsConfig shapes, dedupe and secret stripping.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractPresetsFromJs, mapCcSwitchPresets, parseJsLiteral } from './cc-switch.js'
+import { extractIconMetadataFromJs, extractPresetsFromJs, mapCcSwitchPresets } from './cc-switch.js'
 
 const SECRET = 'sk-secret-do-not-leak'
-
-void test('parser handles escapes, !0/!1, undefined, trailing commas and rejects calls', () => {
-  const v = parseJsLiteral(
-    '{name:"Escaped \\"Quote\\"", yes:!0, no:!1, none:null, zero:undefined, list:[1,"two",], nested:{x:1e3,},}',
-  ) as { name: string; yes: boolean; no: boolean; none: null; zero: undefined; list: unknown[]; nested: { x: number } }
-  assert.equal(v.name, 'Escaped "Quote"')
-  assert.equal(v.yes, true)
-  assert.equal(v.no, false)
-  assert.equal(v.none, null)
-  assert.equal(v.zero, undefined)
-  assert.deepEqual(v.list, [1, 'two'])
-  assert.equal(v.nested.x, 1000)
-  assert.throws(() => parseJsLiteral('{a:helper(1)}'))
-  assert.throws(() => parseJsLiteral('{a:1} trailing'))
-})
 
 void test('extracts and maps env, baseUrl and escaped-quote presets without secrets', () => {
   const source = `
@@ -91,4 +76,23 @@ void test('merges model ids from same-name rows across app families', () => {
   assert.equal(out[0].api, 'anthropic')
   assert.deepEqual(out[0].models, ['claude-a', 'claude-b', 'gpt-5', 'gpt-5-mini'])
   assert.ok(!JSON.stringify(out).includes(SECRET))
+})
+
+void test('extracts local icon metadata into picker rows without bundled assets', () => {
+  const source = `
+    const icons={alpha:{name:"alpha",displayName:"Alpha",category:"ai-provider",shape:"tile",keywords:["alpha","a"],defaultColor:"#123456"},beta:{name:"beta",displayName:"Beta",defaultColor:"currentColor"}};
+    const noise={not:true};`
+  const map = extractIconMetadataFromJs([source])
+  assert.deepEqual(map.get('alpha'), {
+    id: 'alpha',
+    name: 'Alpha',
+    keywords: ['alpha', 'a'],
+    defaultColor: '#123456',
+    category: 'ai-provider',
+  })
+  assert.deepEqual(map.get('beta'), {
+    id: 'beta',
+    name: 'Beta',
+    defaultColor: 'currentColor',
+  })
 })

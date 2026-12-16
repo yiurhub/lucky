@@ -55,7 +55,7 @@ kind: "package-reference"
 - **`initTTS()`。** 重建 + `onConfigChange(() => ttsService.rebuild())`。
 - **音色接缝**（`@lucky/tts/voice.js`）。`prepareSpokenText(text)` 把一段回复收敛成朗读稿（丢弃 think 块与围栏代码，剥掉强调标记）；`synthesizeVoice(text, sessionId, speed?)` 解析引擎与音色，经注册表合成，并以 `Buffer` 返回音频——当没有配置引擎、解析不出音色、文本朗读起来为空或合成失败时返回 `undefined`，绝不抛出。可选的 `speed` 是按次调用的速率覆盖，在到达引擎之前先夹到 hermes 的 0.25-4.0 区间。它的调用方是网关的自动 TTS 那条腿，由 `/voice` 模式决定它何时运行——客户端自己的播放走 `POST /api/v1/tts`，用同一份解析，再经注册表流式返回。
 - **音色注册表**（`@lucky/tts/voices.js`）。`VOICES_BY_ENGINE` 是按 provider 组织的内置表；`voicesFor(providerId)` 在用户有自己的列表时返回它、否则返回内置表，`customVoices(providerId)` 只返回用户自己的列表，`engineVoice(engineId)` 返回某个引擎行指定的音色。`voiceFor(engineId, personaVoice?)` 一次给出整条优先级：人设卡的 `voice`，否则引擎的，再否则该 provider 的第一个内置音色——只有谁都没指定时才为空，那就是调用方该报错而不是去合成的信号。
-- **流式接缝**（`@lucky/tts/pcm.js`）。`engineStream(engineId)` 读 `defaults.tts.engineStreams`——该引擎的音频以何种方式投递：`pcm` 表示 provider 本身就返回原始 PCM，`transcode` 表示服务端在出口把容器（edge 返回的是 MP3）解成 PCM。它和 `engineVoices`、`enginePresets` 放在一起是同一个理由：`edge` 没有 model row 可以挂投递选择，且 edge 默认即 `transcode`，合成尚未结束播放就能开始；显式配置的行优先。`pcmContentType(config)` 是声明该格式的响应头（`audio/pcm; rate=24000; channels=1`），`pcmStream(source, config)` 负责框定——`pcm` 引擎原样透传，`transcode` 引擎走配置指定的解码器；若那台机器跑不了它，就把引擎自己的字节交回去，而不是应承一个没人能填的格式。
+- **流式接缝**（`@lucky/tts/pcm.js`）。`engineStream(engineId)` 读 `defaults.tts.engineStreams`——该引擎的音频以何种方式投递：`pcm` 表示 provider 本身就返回原始 PCM，`transcode` 表示服务端在出口把容器（edge 返回的是 MP3）解成 PCM。它和 `engineVoices`、`enginePresets` 放在一起是同一个理由：`edge` 没有 model row 可以挂投递选择。`pcmContentType(config)` 是声明该格式的响应头（`audio/pcm; rate=24000; channels=1`），`pcmStream(source, config)` 负责框定——`pcm` 引擎原样透传，`transcode` 引擎走配置指定的解码器；若那台机器跑不了它，就把引擎自己的字节交回去，而不是应承一个没人能填的格式。
 - **解码器接缝**（`@lucky/tts/decoders.js`）。`selectedDecoder()` 读 `defaults.tts.decoder`（缺省即 `wasm`）；`decoderStatus()` 报告每个解码器以及这台机器能否运行、为什么；`decodeToPcm(input, {rate, channels})` 按该格式给出交织 s16le——来自内置的 mpg123 WASM 解码器，或来自 ffmpeg（二进制按 `LUCKY_FFMPEG` → `~/.lucky/bin/ffmpeg.exe` → `ffmpeg-static` → `PATH` 解析）。`installFfmpeg()` 下载固定版本、校验其 sha256 并落到 `~/.lucky/bin/`，`ffmpegInstalling()` 是进度标志。跑不了的解码器在产出任何字节之前就抛出，正因如此选择它的那条路由能直接以 `400` 拒绝。
 - **写这些的路由**（`api/routes/capability/tts.ts`）。`GET /api/v1/tts/voices` 一次返回所有 provider 的音色表，带 `?providerId=` 则只返回某一家；`POST /api/v1/tts/voices` 往该列表加一条，`PUT /api/v1/tts/voices/:providerId/:voiceId` 就地改它的 `name` / `description`，`DELETE /api/v1/tts/voices/:providerId/:voiceId` 删一条——内置表是回退，因此新增时若该 id 已在生效列表中就是 `409`。`GET/POST /api/v1/tts/engines` 与 `PUT/DELETE /api/v1/tts/engines/:providerId/:modelId` 在引擎身份之外一并带上它的音色；删掉某 provider 最后一条自定义音色会恢复它的内置表。
 - **角色用哪个引擎说话、用哪个音色说话。** `engineForPersona(persona)` 是引擎的唯一答案：卡上的 `ttsEngine` 只要其 id 仍在注册表中就用它，否则用 `defaults.tts.primary`——卡上写着一个被人删掉的引擎时，它落在全局引擎上，而不是变成静音。`voiceFor` 是音色的唯一答案，`synthesizeVoice` 从同一次 `getSessionPersona(sessionId)` 把两者一起读出来，因此同一个角色在哪儿说话都是同一个音色、同一个引擎。卡本身由 persona 包与控制台的人设编辑器写入——本包只读它。
@@ -66,7 +66,7 @@ kind: "package-reference"
 
 合成失败响亮且具体。密钥缺失或仍是占位符（`your-api-key`）时，在发出任何请求之前就抛出 `TTS <providerId>: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`。非 2xx 响应抛出 `TTS <providerId> <modelId> <status>: <body>`。`audio/*` 响应没有响应体时抛出 `empty response body`。JSON 信封里的音频字段不是十六进制字符串时，退化为原样发出响应体字节，而不是失败。
 
-取消被端到端尊重：路由目前不传 signal，但每条路径都接受它——基于 fetch 的引擎会中止请求，Node `Readable` 包装器会在中止与消费方取消时销毁源流，因此断开的客户端不会留下仍在运行的合成。
+取消被端到端尊重：路由把请求的中止 signal 传给 `synthesize`——基于 fetch 的引擎会中止请求，Edge 异步迭代器包装器会在中止与消费方取消时关闭迭代器，因此断开的客户端不会留下仍在运行的合成。
 
 -----
 
@@ -84,7 +84,7 @@ kind: "package-reference"
 
 第二个决定是音色属于配置、而不是 provider 数据。音色表属于 provider、引擎自己的音色属于某个引擎 id，但只有 HTTP 引擎有模型行可以挂靠——`edge` 两样都没有——因此两者都放在 `config.json` 里、`defaults.tts.primary` 旁边，由路由把它们装饰到引擎行上。provider 请求体出于同样的理由也是配置：厂商对它的形状各执一词，而 preset 就是把这份分歧按引擎写下来的唯一地方，而不是在这里硬编码、也不是由某个客户端拼装。没有 preset 的引擎发出扁平的 `{...data, model}`，因此不需要特殊形状的 provider 也就不需要 preset。
 
-流式是契约而非偏好。`synthesize` 返回 `ReadableStream`，路由才能把它交给 `new Response(stream)`，让首批字节在合成结束前就到达客户端；Node 到 Web 的适配器只为 Edge TTS 而存在，因为该库返回的是 Node `Readable`。
+流式是契约而非偏好。`synthesize` 返回 `ReadableStream`，路由才能把它交给 `new Response(stream)`，让首批字节在合成结束前就到达客户端；异步迭代器到 Web 流的适配器只为 Edge TTS 而存在，因为 `node-edge-tts` 返回的是异步音频迭代器。
 
 投递到"耳朵"这一层是另一个独立决定，而且它属于操作者而不是 provider：引擎行可以指定一个流式模式，路由便回答 PCM（`audio/pcm; rate=…; channels=…`）而不是引擎的容器，在出口顺路解码。用哪个解码器是配置（`defaults.tts.decoder`），理由和请求体一样：机器上可能有 ffmpeg 也可能没有，内置的 WASM 解码器则总是可用，而选择路由会拒绝这台机器跑不了的解码器——于是流式引擎永远不会应承一个没人能填的格式。
 
@@ -100,7 +100,7 @@ kind: "package-reference"
 
 ### 两个引擎
 
-`EdgeTTSEngine` 动态导入 `msedge-tts`（依赖，而不是我们自己发的 HTTP 调用），把输出格式钉在 24 kHz、48 kbit 单声道 MP3，把 `speed` 换算成库的百分比速率，并包装返回的 Node 流。它不需要凭据——该库驱动的是公开的 Edge 朗读端点。
+`EdgeTTSEngine` 动态导入 `node-edge-tts`（依赖，而不是我们自己发的 HTTP 调用），把输出格式钉在 24 kHz、48 kbit 单声道 MP3，把 `speed` 换算成相对 SSML 速率、从音色 id 推出 `lang`，并通过 Node 内置的 `Readable.from` / `Readable.toWeb` 把该库的异步音频迭代器转成 `ReadableStream`（含中止/取消清理）。它不需要凭据——该库驱动的是公开的 Edge 朗读端点。
 
 `GenericHttpTTSEngine` 是所有 HTTP provider 共用的一个类，只持有身份（`id`、`providerId`、`modelId`、`url`）。密钥*不*保存在实例上：它在 `synthesize` 内部从有效 provider 存储读取，这正是轮换密钥无需重建即生效的原因——而 `url` 在构造时捕获，所以改 URL 需要一次重建。响应归一化为十六进制音频负载遍历三种信封形状（`data.data.audio`、`data.audio`、`audio`），覆盖了目前见过的厂商形状；无法识别的形状退化为原始字节，而不是报错。
 

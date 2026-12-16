@@ -1,5 +1,5 @@
 ---
-description: "The provider store, preset table and usage queries behind lucky's model settings, for users and maintainers choosing a provider, browsing a catalog, or debugging why a route, key or quota reads the way it does."
+description: "The provider store, provider-source seam and usage queries behind lucky's model settings, for users and maintainers choosing a provider, browsing a catalog, or debugging why a route, key or quota reads the way it does."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to get one merged view of the LLM providers and models the app may talk to, the preset table the onboarding wizard and the catalog browser render, and the usage queries (coding-plan quota, per-provider scripts) that back the provider cards. The durable facts belong to the connected agent engine, reached only through its `ctx.providers` seam: `@lucky/dsh-providers` implements it over dsh's `llm-pi-ai` settings section, the credential store and the llm registry. This package keeps the lucky-shaped snapshot in memory — seeded from the seam at boot, written through it on every mutation, refreshed when it reports a change — so every consumer reads synchronously. It makes no model call and owns no key of its own, and its `config.json` seed is read-only — a turn is run through the engine's own llm service, not here.
+Use this package to get one merged view of the LLM providers and models the app may talk to, the provider-source seam the onboarding wizard and catalog browser read, and the usage queries (coding-plan quota, per-provider scripts) that back the provider cards. The durable facts belong to the connected agent engine, reached only through its `ctx.providers` seam: `@lucky/dsh-providers` implements it over dsh's `llm-pi-ai` settings section, the credential store and the llm registry. This package keeps the lucky-shaped snapshot in memory — seeded from the seam at boot, written through it on every mutation, refreshed when it reports a change — so every consumer reads synchronously. It makes no model call and owns no key of its own, and its `config.json` seed is read-only — a turn is run through the engine's own llm service, not here.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Every consumer reads providers and models through the merged view rather than fr
 
 ### When to choose it
 
-Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a provider catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). Preset rows and icons come from the installed cc-switch app binary when present (`cc-switch.js`), falling back to the static `presets.js` table.
+Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a provider catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). Preset rows, model lists and icons come from registered provider sources (the built-in `@lucky/cc-switch` plugin extracts them from the installed app); this package bundles no preset or model tables.
 
 ### Mount and configure
 
@@ -54,8 +54,8 @@ The package takes no configuration of its own. What it reads and writes:
 - **Capacities are never invented.** A model row reports the capacities the provider profile declares and nothing else; a model that declares none carries none, leaving the default to the engine, whose pi-ai section resolves its own (`defaultContextWindow` / `defaultMaxTokens`). Consumers read a number when there is one — the routes already answer `?? 0` / `?? null` — and the console's capacity fields stay empty rather than showing a number nobody configured. Legacy protocol spellings (`anthropic-messages`, `openai`, `ollama`) are aliased to the cc-switch vocabulary here, so pre-migration rows keep working.
 - **CRUD with write-through.** `addProvider(name, payload)` / `updateProvider(name, payload)` parse the payload through `ProvidersRecordSchema` (a `ZodError` on bad input, `Provider "x" already exists` on a duplicate), await the seam's write first, commit to the snapshot, and notify listeners. `deleteProvider(name)` awaits the seam's `remove` before dropping the row, which unsets the engine's section entry.
 - **Change notification.** `providersVersion()` is a monotonic mutation counter the API caches fold into their keys (the legacy file mtime is gone with `providers.json`); `onStoreChange(cb)` subscribes to programmatic writes and engine-seam refreshes alike.
-- **The catalog.** `fetchCatalog(baseUrl, adapter, signal)` normalizes OpenAI and Anthropic `/v1/models` custom sources into one shape; `fetchCatalogCached` adds a 1-hour in-memory TTL and single-flight (failures are never cached); `searchCatalog(catalog, query)` filters locally; `catalogToProvider(providerId, provider, modelId)` builds the add-form prefill (modalities, cost, context window, tool-call flag); `catalogDetail(source, providerId, modelId?)` assembles one provider preview (cc-switch presets first, built-in presets as fallback, then the cached custom dump), capped at 50 sibling models.
-- **The preset table.** `PROVIDER_PRESETS` (the cc-switch port: id, endpoint, protocol, env-var hint, key field, brand art, category), `CURATED_MODELS` (the static fallback list per provider when a live probe fails), and `getPreset(id)`. `ccSwitchPresets()` reads the installed cc-switch binary (`%LOCALAPPDATA%\Programs\CC Switch\cc-switch.exe` or `CC_SWITCH_EXE`), decodes its Brotli JS chunks in memory with a safe literal parser, extracts only whitelisted preset fields and dedupes by name; `ccSwitchIcon(slug)` resolves its inline SVG and embedded image assets.
+- **The catalog.** `fetchCatalog(baseUrl, adapter, signal)` normalizes OpenAI and Anthropic `/v1/models` custom sources into one shape; `fetchCatalogCached` adds a 1-hour in-memory TTL and single-flight (failures are never cached); `searchCatalog(catalog, query)` filters locally; `catalogToProvider(providerId, provider, modelId)` builds the add-form prefill (modalities, cost, context window, tool-call flag); `catalogDetail(source, providerId, modelId?)` assembles one provider preview (registered provider presets, then the cached custom dump), capped at 50 sibling models.
+- **Preset shapes.** `presets.ts` carries only the `ProviderPreset` / `ProviderPresetItem` types. Presets, model lists and icon catalogs are served by registered provider sources — the built-in `@lucky/cc-switch` plugin reads the installed cc-switch binary and exposes its extracted data through the registry adapter hooks.
 - **Coding-plan quota.** `detectCodingPlanProvider(baseUrl)` maps a configured endpoint to one of eight providers by ordered substring; `getCodingPlanQuota(creds, signal)` queries it and returns `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`. `codingPlanUsageFor(baseUrl)` returns the `usage_script` row (`templateType: 'token_plan'`, empty `code`) to seed on a freshly added provider so it queries with no setup.
 - **Account balance.** `detectBalanceProvider(baseUrl)` maps a configured endpoint to one of six vendors by ordered substring; `getBalance(baseUrl, apiKey, signal)` queries that vendor's fixed balance endpoint with the provider's own key and returns usage rows directly.
 - **Scripted usage.** `queryProviderUsage(provider, script, signal)` dispatches: the `token_plan` template is answered by the native coding-plan query, `balance` by the native balance query, and every other template runs the provider's own JS. `executeUsageScript` is the executor, with the URL validators (`validateBaseUrl`, `validateRequestUrl`, `isLoopbackHost`) and `UsageTransientError` separating retryable transport failures from on-screen deterministic ones.
@@ -86,7 +86,7 @@ The package holds one idea: the agent engine is the fact source, and lucky's sna
 
 The second idea is that the seam's row type carries the durable half, and lucky's extra provider fields travel structurally: a write passes lucky's whole `Provider` (art, category, apiKeyField, `meta`) through `AgentProviderRow`, and the dsh adapter persists what its section can carry and keeps the rest in lucky's sidecar. On the way back the adapter's rows are overlaid on the sidecar, which is how provider-level art and non-chat model rows survive an engine round trip.
 
-The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profile.ts`): a model row travels whole, so the fields pi-ai does not declare — a model's `output` modalities, its cost, its generation `url` — reach the section and come back on the next boot. The section's schemastery schema keeps keys it does not declare (dsh's pi-ai validator refuses only bad values of *declared* fields), which is what makes that possible; the row is minified only where pi-ai spells a field differently (`input` down to `text`/`image`, `effort` onto `reasoningEfforts`).
+The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profile.ts`): a model row travels whole, so the fields pi-ai does not declare — a model's `output` modalities, its cost, its generation `url` — reach the section and come back on the next boot. The section's schemastery schema keeps keys it does not declare (dsh's pi-ai validator refuses only bad values of *declared* fields), which is what makes that possible; the row is minified only where pi-ai spells a field differently (`input` down to `text`/`image`), while `reasoningEfforts` is carried in its pi-ai form so the console's model editor round-trips it.
 
 ### Source map
 
@@ -94,8 +94,7 @@ The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profil
 |---|---|
 | [`src/index.ts`](src/index.ts) | The snapshot, the engine bridge (`initProvidersBridge`), the merged view, CRUD, the `/models` probe, the custom `/v1/models` catalog and its cache |
 | [`src/key-ref.ts`](src/key-ref.ts) | The credential-ref convention (`deriveKeyRef`) both this package and the adapter use |
-| [`src/presets.ts`](src/presets.ts) | The curated preset table, the curated model fallback lists, `getPreset` |
-| [`src/cc-switch.ts`](src/cc-switch.ts) | The installed cc-switch binary extractor: safe JS-literal parser, preset mapper, icon lookup and mtime-keyed cache |
+| [`src/presets.ts`](src/presets.ts) | The provider preset shape shared by the source seam and the add dialog |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | The eight coding-plan providers: detection, per-vendor response parsing, the Volcengine SigV4 signing, `getCodingPlanQuota` |
 | [`src/balance.ts`](src/balance.ts) | The six balance vendors: detection, per-vendor response parsing, `getBalance` |
 | [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — native coding-plan and balance queries vs. the provider's own script — and the usage-row shape |
@@ -112,13 +111,13 @@ The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profil
 
 ### The merged view
 
-`getEffectiveProviders()` reads `config.json`'s `models.providers` as seeds, overlays the engine snapshot's writable rows, then adds the adapter-shipped rows for ids nothing shadows. Two passes finish the job: a brand fallback (`getPreset(name)` art for a row that reached the view without an icon — the engine seam carries no icon fields for local rows), then api aliasing. Model-level merge follows ids: an engine model overrides the same-id seed model field-by-field, and an engine row with no models at all keeps the seed's list.
+`getEffectiveProviders()` reads `config.json`'s `models.providers` as seeds, overlays the engine snapshot's writable rows, then adds the adapter-shipped rows for ids nothing shadows. The route layer overlays display presentation (icon, category, website) from registered provider sources; this function applies api aliasing. Model-level merge follows ids: an engine model overrides the same-id seed model field-by-field, and an engine row with no models at all keeps the seed's list.
 
-The adapter-shipped rows ride the seam too, as `readOnly: true` rows: registered routes come from the engine's llm registry, the route's profile from its own settings section, its key from the credential store, and only presentation (art, homepage, category) from the curated preset — carried structurally on the row because the contract has no presentation slot. A snapshot that did not change does not bump the version.
+The adapter-shipped rows ride the seam too, as `readOnly: true` rows: registered routes come from the engine's llm registry, the route's profile from its own settings section and its key from the credential store; presentation is added by the provider route from registered provider sources. A snapshot that did not change does not bump the version.
 
 ### Catalog access
 
-`fetchCatalog` takes `openai | anthropic` and normalizes the `/v1/models` response into a provider→models map; those adapters carry ids only, so their entries have no pricing or window fields and the user fills them in. `fetchCatalogCached` keys one entry per `adapter:baseUrl` with `CATALOG_TTL_MS` (1 hour) and single-flight; a failed fetch is never cached. `catalogDetail` answers from cc-switch presets (built-in table fallback) for the `presets` adapter with no network, and from the cached dump for openai/anthropic sources, preferring the first absolute URL among each provider's doc/docs, website, and icon/logo fields.
+`fetchCatalog` takes `openai | anthropic` and normalizes the `/v1/models` response into a provider→models map; those adapters carry ids only, so their entries have no pricing or window fields and the user fills them in. `fetchCatalogCached` keys one entry per `adapter:baseUrl` with `CATALOG_TTL_MS` (1 hour) and single-flight; a failed fetch is never cached. `catalogDetail` answers from registered provider presets for the `presets` adapter with no network, and from the cached dump for openai/anthropic sources, preferring the first absolute URL among each provider's doc/docs, website, and icon/logo fields.
 
 ### Usage queries and the script sandbox
 

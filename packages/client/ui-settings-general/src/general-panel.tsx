@@ -129,7 +129,6 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // bound to even when another window moved the bind.
   const [activeSid, setActiveSid] = useState<string | null>(null)
   const refreshStats = useCallback(() => {
-    setStatsLoaded(false)
     let cancelled = false
     // Read through a call: TS narrows a captured `let` to its literal
     // initial value across the await, and the linter rejects the check.

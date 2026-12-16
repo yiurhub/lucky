@@ -74,6 +74,8 @@ export {
   providerSources,
   searchProviders,
   providerPresets,
+  providerIcons,
+  discoverProviderModels,
   addProvider,
   updateProvider,
   removeProvider,
@@ -84,6 +86,9 @@ export {
   type Provider,
   type ProviderBody,
   type ProviderModel,
+  type ProviderIconOption,
+  type DiscoveredModel,
+  type DiscoverProviderModelsRequest,
 } from './providers'
 export {
   listSkills,

@@ -100,7 +100,7 @@ The default adapter per kind is applied at query time (`skillsh` for skills, `of
 | `github`, `skillsh`, `claude-marketplace`, `clawhub`, `lobehub`, `well-known`, `url` | skill | Implementations in `@lucky/skill`, imported dynamically |
 | `official` | mcp | `{baseUrl}/v0/servers` — paged, `isLatest` kept, capped at four pages of fifty |
 | `catalog` | mcp | In-memory filter over `BUILTIN_MCP_ENTRIES` |
-| `presets` | provider | In-memory search over the installed cc-switch presets (name + baseUrl + models), falling back to the built-in preset table when cc-switch is absent |
+| `presets` | provider | In-memory search over the installed cc-switch presets (name + baseUrl + models) extracted by the built-in plugin; no fallback table ships in the core |
 | `openai`, `anthropic` | provider | Catalog-only `/v1/models` adapters: the provider route fetches them with `fetchCatalogCached` and filters locally with `searchCatalog`; `search('provider', …)` rejects them unless a plugin registers an adapter through `registerRegistryAdapter` |
 
 ### MCP spec derivation

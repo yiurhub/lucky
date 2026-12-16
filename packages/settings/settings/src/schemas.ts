@@ -17,6 +17,14 @@ import { z } from 'zod'
 //   Image gen entries:     input: ["text"], output: ["image"]   (generation)
 //   Video gen entries:     input: ["text"], output: ["video"]   (generation)
 //   Audio gen entries:     input: ["text"], output: ["audio"]   (generation; non-TTS)
+/** pi-ai thinking levels, in escalation order (dsh-llm-pi-ai's vocabulary). */
+export const REASONING_EFFORT_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
+const ReasoningEffortsSchema = z.union([
+  z.literal(false),
+  z.record(z.enum(REASONING_EFFORT_LEVELS), z.union([z.string(), z.null()])),
+])
+
 const ModelSchema = z.object({
   /** Config identifier, e.g. "MiniMax-M2.7" or "speech-2.5-hd-preview" or "sdxl-1.0" */
   id: z.string(),
@@ -55,6 +63,11 @@ const ModelSchema = z.object({
    *  Optional (not `.default(true)`): consumers treat absent as supported
    *  (`!== false`). */
   effort: z.boolean().optional(),
+  /** Offered thinking levels and the wire spelling each sends (pi-ai's
+   *  `reasoningEfforts`); `false` pins a non-reasoning model. Absent inherits
+   *  the engine catalog's capability for a catalog model, or no reasoning for a
+   *  hand-declared one. */
+  reasoningEfforts: ReasoningEffortsSchema.optional(),
   /** Generation endpoint URL (TTS / image-gen / video-gen — anything
    *  where the model's main contract is an HTTP POST). */
   url: z.string().optional(),

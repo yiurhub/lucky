@@ -1,5 +1,5 @@
 ---
-description: "The desktop's composed widgets and its icon set: the modal shell, the toast stack, the pet's action panel, the provider icon and the curated icon index."
+description: "The desktop's composed widgets: the modal shell, the toast stack, the pet's action panel, the provider icon and the source-backed icon picker."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render from the curated icon index under `icons/`. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
+`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render icons served by the local provider sources (the built-in cc-switch plugin); no icon assets are bundled here. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 <ProviderIcon provider={p} size={20} />;
 ```
 
-Every specifier names a file; the package declares no barrel, because a barrel here would pull the icon index (111 assets) into every window that merely wants a toast.
+Every specifier names a file; the package declares no barrel, because a barrel here would pull every widget into a window that merely wants a toast.
 
 ### When to choose it
 
@@ -50,7 +50,7 @@ Reach for it when a widget is wanted by more than one window or by a package tha
 - **`provider-icon.tsx` / `icon-picker.tsx`** — provider art from the curated index, with a searchable picker.
 - **`inspector-seal.tsx`** — the wax-stamp motif the manifest modals use, with its `InspectorSealState` vocabulary (the state union itself lives in `@lucky/client-runtime`, so the save-phase machine and the stamp cannot drift).
 - **`diff.ts`** — `parseDiff`, the unified-diff parser behind the approval window's file header: one file's name, path and insertion/deletion counts.
-- **`icons/`** — the curated icon index and its metadata table, hand-maintained rather than generated.
+- **Provider icons** — `ProviderIcon` renders a server-served `iconUrl` (or custom image source) with a monogram fallback; `IconPicker` filters the local source icon catalog passed by its caller.
 
 ### Observable success and failures
 
@@ -80,11 +80,10 @@ The package holds the widgets that sit *between* the kit and a window: they comp
 | [`src/toast.tsx`](src/toast.tsx) / [`src/heartbeat-dot.tsx`](src/heartbeat-dot.tsx) | Transient notice; the backend-liveness dot |
 | [`src/provider-icon.tsx`](src/provider-icon.tsx) / [`src/icon-picker.tsx`](src/icon-picker.tsx) | Provider art and the searchable picker |
 | [`src/inspector-seal.tsx`](src/inspector-seal.tsx) / [`src/diff.ts`](src/diff.ts) | The wax-stamp motif; the unified-diff parser |
-| [`src/icons/`](src/icons) | The curated index and its metadata |
 
-### The icon index is the package's weight
+### Icons come from local provider sources
 
-`icons/extracted/index.ts` imports every asset it lists — SVG inline, PNG/WebP by URL — and the table is hand-maintained, with regeneration deliberately unsupported because the names are the API. That is why the package has no barrel: importing one widget should not load 111 assets, and the two consumers that need the index (`provider-icon`, `icon-picker`) import it directly.
+No icon registry is bundled. `IconPicker` receives the catalog returned by `/api/v1/providers/icons` (extracted by the built-in cc-switch plugin from the locally installed app), and `ProviderIcon` renders that `iconUrl` or a custom image source, falling back to a monogram when no art resolves.
 
 </details>
 
@@ -109,8 +108,7 @@ Indirectly. The action panel exposes the message-level actions the user takes on
 
 These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **No barrel, by necessity** — every consumer imports a file path. Adding a barrel would drag the icon index into windows that do not need it; the cost is that the import surface is not discoverable from one place.
-- **The icon index is hand-maintained** — a new provider art does not appear until someone adds it to the table; there is no generator and none is planned.
+- **No barrel, by necessity** — every consumer imports a file path; a barrel would eagerly pull every widget into windows that need only one.
 - **Two widgets read state, the rest do not** — the boundary between this package and the kit is a judgement call per component, not a rule a linter can check.
 - **The diff parser is minimal** — `parseDiff` describes the whole diff as one file and counts lines by their leading character; a diff whose headers it does not recognize reports `Unknown file` rather than erroring.
 

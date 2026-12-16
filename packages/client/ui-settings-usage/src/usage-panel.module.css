@@ -414,9 +414,8 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: var(--lucky-shadow-lv2);
   min-width: 0;
-  transition: border-color var(--lucky-transition-duration) var(--lucky-ease-in-out), box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
+  transition: border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .usage-mini-stat:hover {
   border-color: var(--lucky-alias-state-business-tertiary);
@@ -455,7 +454,6 @@
   background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
-  box-shadow: var(--lucky-shadow-lv2);
 }
 .usage-hit-head {
   display: flex;

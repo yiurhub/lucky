@@ -405,9 +405,16 @@
    inside `:global(...)`: unwrapped, the module hashes the selector and it
    silently stops matching the DOM's plain class. */
 .tce-model-head :global(.ui-dropdown-trigger),
-.tce-model-head > button {
-  height: 36px;
-  min-height: 36px;
+.tce-model-head > button:not(:global(.ui-btn.icon-only)) {
+  height: 24px;
+  min-height: 24px;
+}
+.tce-model-head :global(.ui-btn.icon-only) {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 4px;
+  border-radius: 6px;
 }
 .tce-model :global(.ui-field-control) input,
 .tce-model :global(.ui-field-control) > button,
@@ -421,16 +428,15 @@
   height: auto;
 }
 .tce-model-head > :global(.ui-dropdown.is-block) { flex: 0 0 260px; }
-.tce-model-remove {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px;
-  border-radius: 6px;
+.tce-model-head > :global(.ui-btn.icon-only).tce-model-remove {
   color: var(--lucky-alias-label-tertiary);
   background: transparent;
 }
-.tce-model-remove:hover { color: var(--lucky-alias-state-error-primary); background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent); }
-.tce-model-remove:focus-visible {
-  outline: none;
+.tce-model-head > :global(.ui-btn.icon-only).tce-model-remove:hover {
+  color: var(--lucky-alias-state-error-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
+}
+.tce-model-head > :global(.ui-btn.icon-only).tce-model-remove:focus-visible {
   color: var(--lucky-alias-state-error-primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
 }
@@ -656,3 +662,217 @@
 .catalog-modal :global(.ui-modal-body) { min-height: 0; max-height: min(66vh, 600px); overflow-y: auto; }
 .catalog-modal :global(.skills-search-bar) { max-width: 460px; position: sticky; top: 0; z-index: 2; background: var(--lucky-alias-bg-layer-2); }
 .catalog-modal :global(.skills-hub) { max-height: min(44vh, 420px); overflow-y: auto; }
+
+/* Collapsible model card (dsh Models page row shape): one summary line with
+   the id, display name and kind chip; unfolding reveals the full editor. */
+.tce-model-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.tce-model-summary:hover {
+  background: var(--lucky-alias-interactive-bg-hover);
+}
+span.tce-model-summary,
+span.tce-model-summary:hover {
+  background: transparent;
+  cursor: default;
+}
+.tce-model-summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--lucky-alias-state-business-tertiary);
+}
+.tce-model-summary-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px/24px var(--lucky-font-family);
+  color: var(--lucky-alias-label-primary);
+}
+.tce-model-summary-id.is-empty {
+  color: var(--lucky-alias-label-tertiary);
+}
+.tce-model-summary-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11px/24px var(--lucky-font-family);
+  color: var(--lucky-alias-label-secondary);
+}
+.tce-model-kind-chip {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 999px;
+  color: var(--lucky-alias-label-tertiary);
+  font: 500 10px/1.4 var(--lucky-font-family-code);
+}
+.tce-model-preset-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Reasoning effort tiers (pi-ai reasoningEfforts): a toggle plus one row per
+   offered level pairing the selector name with its wire value. */
+.tce-reasoning {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 12px;
+  background: var(--lucky-alias-bg-layer-1);
+}
+.tce-reasoning-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tce-reasoning-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.tce-reasoning-label {
+  font: 500 12px/1.4 var(--lucky-font-family);
+  color: var(--lucky-alias-label-primary);
+}
+.tce-reasoning-hint {
+  margin: 0;
+  font: 11px/1.5 var(--lucky-font-family);
+  color: var(--lucky-alias-label-secondary);
+}
+.tce-reasoning-labels,
+.tce-reasoning-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.tce-reasoning-labels {
+  padding: 0 2px;
+  font: 500 9px/1 var(--lucky-font-family-code);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lucky-alias-label-tertiary);
+}
+.tce-reasoning-row :global(.ui-dropdown-trigger),
+.tce-reasoning-row :global(.dsh-field) {
+  height: 32px;
+  min-height: 32px;
+}
+.tce-reasoning-row > :global(.ui-btn.icon-only).tce-reasoning-remove {
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lucky-alias-label-tertiary);
+}
+.tce-reasoning-row > :global(.ui-btn.icon-only).tce-reasoning-remove:hover {
+  color: var(--lucky-alias-state-error-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
+}
+.tce-reasoning-error {
+  margin: 0;
+  font: 11px/1.4 var(--lucky-font-family);
+  color: var(--lucky-alias-state-error-primary);
+}
+.tce-reasoning-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* Discovered endpoint models — an inline picker above the model rows. */
+.tce-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding: 10px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 12px;
+  background: var(--lucky-alias-bg-layer-1);
+}
+.tce-candidates-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tce-candidates-title {
+  font: 500 12px/1.4 var(--lucky-font-family);
+  color: var(--lucky-alias-label-primary);
+}
+.tce-candidates-count {
+  flex: 1;
+  font: 11px/1.4 var(--lucky-font-family-code);
+  color: var(--lucky-alias-label-tertiary);
+}
+.tce-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.tce-candidate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.tce-candidate:hover {
+  background: var(--lucky-alias-interactive-bg-hover);
+}
+.tce-candidate input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+  accent-color: var(--lucky-alias-state-business-primary);
+}
+.tce-candidate-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px/1.4 var(--lucky-font-family-code);
+  color: var(--lucky-alias-label-primary);
+}
+.tce-candidate-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px/1.4 var(--lucky-font-family);
+  color: var(--lucky-alias-label-secondary);
+}
+.tce-candidates-empty {
+  margin: 0;
+  padding: 8px;
+  font: 11px/1.4 var(--lucky-font-family);
+  color: var(--lucky-alias-label-tertiary);
+}
+.tce-candidates-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

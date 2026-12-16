@@ -1,24 +1,18 @@
-// Brand provider icon — cc-switch port (`src/components/ProviderIcon.tsx`).
-// Three render paths, in priority order:
-//   1. inline SVG from the extracted registry (monochrome icons tint via
-//      `color: effectiveColor` — their markup uses fill="currentColor"),
-//   2. URL-based raster/large icons as <img>,
-//   3. monogram fallback — two characters on a name-derived tint.
-// `effectiveColor` = explicit `color` prop → the registry's defaultColor
-// (unless "currentColor") → undefined (inherit).
+// Brand provider icon — renders a server-served icon source (the built-in
+// cc-switch plugin extracts local-app icons/URLs) with a monogram fallback.
+// No brand art is bundled here: `iconUrl` / a custom data/http icon is the
+// only art source.
 
-import { useMemo, type CSSProperties } from 'react'
-import { getIcon, hasIcon, getIconMetadata, getIconUrl, isUrlIcon } from './icons/extracted/index.js'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 
 export interface ProviderIconProps {
-  /** Registry icon name (e.g. "anthropic", "deepseek"). */
+  /** Custom image source or a provider source slug (used as key/fallback). */
   icon?: string
-  /** Image source served by the app (e.g. a cc-switch-extracted icon URL).
-   *  Wins over the local registry copy when present. */
+  /** Image source served by the app (e.g. an extracted cc-switch icon URL). */
   iconUrl?: string
   /** Provider name — used for the fallback initials + title. */
   name: string
-  /** Explicit tint; overrides the registry defaultColor. */
+  /** Explicit tint; overrides source-provided colour on custom sources. */
   color?: string
   /** Width/height in px (number) or any CSS size string. */
   size?: number | string
@@ -28,15 +22,12 @@ export interface ProviderIconProps {
 
 const join = (cls: Array<string | undefined>): string => cls.filter(Boolean).join(' ')
 
-/** A custom image source (picked file / pasted URL) rather than a registry key. */
+/** A custom image source (picked file / pasted URL) rather than a slug. */
 export function isCustomIconSource(icon: string): boolean {
   return /^(?:data:image\/|blob:|https?:\/\/|\/api\/)/i.test(icon)
 }
 
-/** Two-character monogram for a brand we hold no art for. The initials of the
- *  first two words, or the first two characters of a single-token name — a
- *  one-letter tile reads as a broken image rather than a mark. Punctuation is
- *  dropped first: a parenthetical qualifier must not become a glyph. */
+/** Two-character monogram for a brand we hold no art for. */
 export function monogram(name: string): string {
   const words = name
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -49,8 +40,7 @@ export function monogram(name: string): string {
   return (first[0] + words[1][0]).toUpperCase()
 }
 
-/** Stable hue per name, so a provider without brand art keeps the same tile
- *  colour on every surface instead of one invented per render. */
+/** Stable hue per name, so a provider without art keeps the same tile colour. */
 export function monogramHue(name: string): number {
   let h = 0
   for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 360
@@ -66,53 +56,30 @@ export function ProviderIcon({
   className,
   showFallback = true,
 }: ProviderIconProps): React.JSX.Element | null {
-  const iconSvg = useMemo(() => {
-    if (explicitIconUrl) return ''
-    if (icon && !isUrlIcon(icon) && hasIcon(icon)) return getIcon(icon)
+  const [failedSrc, setFailedSrc] = useState('')
+  const iconSrc = useMemo(() => {
+    if (explicitIconUrl) return explicitIconUrl
+    if (icon && isCustomIconSource(icon)) return icon
     return ''
   }, [icon, explicitIconUrl])
-  const iconUrl = useMemo(() => {
-    if (explicitIconUrl) return explicitIconUrl
-    if (!icon) return ''
-    if (isUrlIcon(icon)) return getIconUrl(icon)
-    return isCustomIconSource(icon) ? icon : ''
-  }, [icon, explicitIconUrl])
+  useEffect(() => { setFailedSrc('') }, [iconSrc])
 
   const sizeStyle = useMemo(() => {
     const v = typeof size === 'number' ? `${size}px` : size
     return { width: v, height: v, fontSize: v, lineHeight: 1 }
   }, [size])
 
-  const effectiveColor = useMemo(() => {
-    if (color && color.trim() !== '') return color
-    if (icon) {
-      const meta = getIconMetadata(icon)
-      if (meta?.defaultColor && meta.defaultColor !== 'currentColor') return meta.defaultColor
-    }
-    return undefined
-  }, [color, icon])
-
-  if (iconSvg) {
-    return (
-      <span
-        className={join(['provider-icon', className])}
-        title={name}
-        style={{ ...sizeStyle, color: effectiveColor }}
-        dangerouslySetInnerHTML={{ __html: iconSvg }}
-      />
-    )
-  }
-
-  if (iconUrl) {
+  if (iconSrc && failedSrc !== iconSrc) {
     return (
       <img
-        src={iconUrl}
+        src={iconSrc}
         alt={name}
         title={name}
         className={join(['provider-icon', className])}
-        style={{ width: sizeStyle.width, height: sizeStyle.height, objectFit: 'contain' }}
+        style={{ width: sizeStyle.width, height: sizeStyle.height, objectFit: 'contain', color }}
         referrerPolicy="no-referrer"
         loading="lazy"
+        onError={() => { setFailedSrc(iconSrc) }}
       />
     )
   }

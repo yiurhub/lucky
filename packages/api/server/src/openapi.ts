@@ -923,12 +923,69 @@ export const openapiSpec = {
         responses: { '200': jsonResponse('Hits.', { type: 'object' }) },
       },
     },
+    '/api/v1/providers/discover-models': {
+      post: {
+        tags: ['Providers'],
+        summary: 'Ask a draft provider endpoint which models it serves',
+        description:
+          'Through the agent engine’s own model-discovery service; the draft base URL, protocol and key are used for this call only and never stored.',
+        operationId: 'discoverProviderModels',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  baseURL: { type: 'string' },
+                  api: { type: 'string' },
+                  apiKey: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('Models the provider advertises.', {
+            type: 'object',
+            properties: {
+              models: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    name: { type: 'string' },
+                    contextWindow: { type: 'integer' },
+                    maxTokens: { type: 'integer' },
+                    inputModalities: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          }),
+          '400': errorResponse,
+          '502': errorResponse,
+          '503': errorResponse,
+        },
+      },
+    },
     '/api/v1/providers/presets': {
       get: {
         tags: ['Providers'],
         summary: 'Provider presets (aggregated from plugin-registered provider sources)',
         operationId: 'providerPresets',
         responses: { '200': jsonResponse('Presets.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/providers/icons': {
+      get: {
+        tags: ['Providers'],
+        summary: 'Icons offered by provider sources for the icon picker',
+        description: 'Local cc-switch extraction supplies the icon catalog; each row carries its source icon URL.',
+        operationId: 'providerIcons',
+        responses: { '200': jsonResponse('Icons.', { type: 'object' }) },
       },
     },
     '/api/v1/providers/presets/icon/{source}/{slug}': {

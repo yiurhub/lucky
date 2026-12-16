@@ -1,5 +1,5 @@
 ---
-description: "桌面端的组合型组件与图标集：模态外壳、toast 栈、宠物窗口的动作面板、provider 图标，以及精选的图标索引。"
+description: "桌面端的组合型组件：模态外壳、toast 栈、宠物窗口的动作面板、provider 图标与来源驱动的图标选择器。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 从 `icons/` 下的精选索引渲染。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
+`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 渲染来自本机 provider 来源（内置 cc-switch 插件）的图标；本包不内置图标资源。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 <ProviderIcon provider={p} size={20} />;
 ```
 
-每个 specifier 指向一个文件；本包不声明 barrel，因为这里的 barrel 会把图标索引（111 个资源）拖进每个只想要一个 toast 的窗口。
+每个 specifier 指向一个文件；本包不声明 barrel，因为这里的 barrel 会把全部组件拖进只需要一个 toast 的窗口。
 
 ### When to choose it
 
@@ -50,7 +50,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 - **`provider-icon.tsx` / `icon-picker.tsx`** —— 从精选索引取出 provider 图标，配一个可搜索的选择器。
 - **`inspector-seal.tsx`** —— manifest 模态使用的蜡封母题，及其 `InspectorSealState` 词汇（状态联合本身住在 `@lucky/client-runtime`，因此保存阶段机与蜡封不会漂移）。
 - **`diff.ts`** —— `parseDiff`，approval 窗口文件头背后的 unified diff 解析器：一个文件的文件名、路径与增删行数。
-- **`icons/`** —— 精选图标索引及其元数据表，手工维护而非生成。
+- **Provider 图标** —— `ProviderIcon` 渲染服务端下发的 `iconUrl`（或自定义图片源），无图时回退字母徽章；`IconPicker` 过滤调用方传入的本机来源图标目录。
 
 ### Observable success and failures
 
@@ -80,11 +80,10 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 | [`src/toast.tsx`](src/toast.tsx) / [`src/heartbeat-dot.tsx`](src/heartbeat-dot.tsx) | 瞬时通知；后端存活指示点 |
 | [`src/provider-icon.tsx`](src/provider-icon.tsx) / [`src/icon-picker.tsx`](src/icon-picker.tsx) | provider 图标与可搜索选择器 |
 | [`src/inspector-seal.tsx`](src/inspector-seal.tsx) / [`src/diff.ts`](src/diff.ts) | 蜡封母题；unified diff 解析器 |
-| [`src/icons/`](src/icons) | 精选索引及其元数据 |
 
-### The icon index is the package's weight
+### 图标来自本机 provider 来源
 
-`icons/extracted/index.ts` 导入它列出的每一个资源 —— SVG 内联，PNG/WebP 走 URL —— 且该表手工维护，重新生成被刻意不支持，因为那些名字就是 API。这也是本包没有 barrel 的原因：导入一个组件不该加载 111 个资源，而两个需要该索引的消费者（`provider-icon`、`icon-picker`）直接导入它。
+本包不内置图标库。`IconPicker` 接收 `/api/v1/providers/icons` 返回的目录（由内置 cc-switch 插件从本机安装的应用逆向提取），`ProviderIcon` 渲染该 `iconUrl` 或自定义图片源，无法取图时回退字母徽章。
 
 </details>
 
@@ -109,8 +108,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 
 这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
 
-- **没有 barrel 是必然的** —— 每个消费者导入一个文件路径。加 barrel 会把图标索引拖进不需要它的窗口；代价是导入面无法从一个地方被发现。
-- **图标索引手工维护** —— 新的 provider 图标在有人把它加进表之前不会出现；没有生成器，也不打算有。
+- **没有 barrel 是必然的** —— 每个消费者导入一个文件路径；加 barrel 会把全部组件急切拖进只需要一个组件的窗口。
 - **两个组件读状态，其余不读** —— 本包与套件之间的边界是按组件逐个判断，不是 linter 能检查的规则。
 - **diff 解析器很小** —— `parseDiff` 把整份 diff 描述成一个文件，并按行首字符计增删；头部不被识别的 diff 会报 `Unknown file` 而不是抛错。
 

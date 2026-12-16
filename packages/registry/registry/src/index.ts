@@ -177,6 +177,15 @@ export interface ProviderDetailRow {
   siblingModels: Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>
 }
 
+/** One icon icon the adapter's local source advertises (cc-switch extract). */
+export interface ProviderIconItem {
+  id: string
+  name: string
+  keywords?: readonly string[]
+  defaultColor?: string
+  category?: string
+}
+
 export interface RegistryAdapterRegistration {
   meta: AdapterMeta
   /** Generic search for any kind; skill adapters may also supply the install
@@ -187,6 +196,8 @@ export interface RegistryAdapterRegistration {
   presets?: () => Promise<readonly ProviderPresetItem[]> | readonly ProviderPresetItem[]
   /** Provider icon bytes for one preset slug. */
   icon?: (slug: string) => { bytes: Uint8Array; contentType: string } | null
+  /** Icons the adapter's local source offers to the picker. */
+  icons?: () => Promise<readonly ProviderIconItem[]> | readonly ProviderIconItem[]
   /** Provider model catalog rows for one source. */
   catalog?: (src: RegistrySource, query: string) => Promise<readonly ProviderCatalogRow[]>
   /** One provider's deep preview row for one source. */

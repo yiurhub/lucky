@@ -1,6 +1,6 @@
 // Types shared between Main, Preload, and Renderer
 
-import type { AdapterMeta, RegistryHit, RegistrySource } from '@lucky/registry'
+import type { AdapterMeta, ProviderIconItem, RegistryHit, RegistrySource } from '@lucky/registry'
 import type { ClickAction, Live2DConfig, McpServerSpec as McpInstallSpec } from '@lucky/settings'
 import type { MessagePage, SessionMessage } from '@lucky/session'
 
@@ -53,7 +53,7 @@ export type { SessionListItem, SessionStats, TrajectoryKind } from '@lucky/sessi
 /** The registry contract — source rows, search hits, the adapter catalog and
  *  the MCP install spec — is the backend's own declaration, taken by import
  *  rather than mirrored here. */
-export type { AdapterMeta, McpInstallSpec, RegistryHit, RegistrySource }
+export type { AdapterMeta, McpInstallSpec, ProviderIconItem, RegistryHit, RegistrySource }
 
 /** A RegistrySource plus its current on/off state — what the manage-sources
  *  modal reads and writes back. */
@@ -132,6 +132,12 @@ export interface ProviderPreview {
 }
 
 export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview
+
+/** One icon option served by a provider source (local cc-switch extraction). */
+export interface ProviderIconOption extends ProviderIconItem {
+  /** Backend-relative URL of the icon bytes, resolved by the API layer. */
+  iconUrl?: string
+}
 
 export interface Settings {
   sessionId: string

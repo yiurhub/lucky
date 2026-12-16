@@ -85,7 +85,6 @@ allowBuilds:
   electron-winstaller: true
   esbuild: true
   koffi: true
-  msedge-tts: true
   node-pty: true
   protobufjs: true
   unrs-resolver: true

@@ -30,7 +30,7 @@ Most packages here are libraries — controls, stores, the conversation surface 
 | [`runtime/`](runtime/README.md) | The windows' application layer — the backend API clients, the stores, the event bus, TTS/voice and the cross-cutting helpers | — |
 | [`ui-theme/`](ui-theme/README.md) | The dsh token stylesheet every window loads, and the runtime that applies the mode and the dsh page's token overrides | — |
 | [`ui-primitives/`](ui-primitives/README.md) | The shared UI kit — controls, layout primitives, overlays, window chrome and the icon set every window composes from | — |
-| [`ui-components/`](ui-components/README.md) | The composed widgets above the kit — the modal shell, the toast stack, the pet's action panel — and the curated icon index | — |
+| [`ui-components/`](ui-components/README.md) | The composed widgets above the kit — the modal shell, the toast stack, the pet's action panel, provider icon and source-backed icon picker | — |
 | [`chat/`](chat/README.md) | The pet's conversation surface — the streamed bubble, the composer and its triggers, and the SSE turn client | — |
 | [`live2d-stage/`](live2d-stage/README.md) | The pet's Live2D runtime — the stage controller and the React binding that mounts it | — |
 | [`ui-settings/`](ui-settings/README.md) | The console's shared panel implementations and page registry | — |

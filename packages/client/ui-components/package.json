@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-components",
   "version": "0.1.0",
-  "description": "@lucky/ui-components — the desktop's composed widgets (modals, toasts, the action panel, the provider icon) and the curated icon set",
+  "description": "@lucky/ui-components — the desktop's composed widgets (modals, toasts, the action panel, the provider icon and icon picker)",
   "type": "module",
   "files": [
     "src/**",

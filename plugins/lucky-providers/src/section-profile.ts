@@ -7,9 +7,10 @@
  *  A model row travels whole, the way the stock Models page writes its own
  *  (`{...model}`): only the fields pi-ai spells differently are projected
  *  (`input` down to the modalities it accepts), and fields the section's schema
- *  keeps but pi-ai never reads (`output`, `cost`, `url`) ride along. Fields an
- *  existing row already carries that lucky does not own (`reasoningEfforts`,
- *  `compat`, …) survive an edit instead of being rebuilt.
+ *  keeps but pi-ai never reads (`output`, `cost`, `url`) ride along.
+ *  `reasoningEfforts` is lucky-owned through the console's model editor;
+ *  fields an existing row carries that lucky does not own (`compat`, …) survive
+ *  an edit instead of being rebuilt.
  *
  *  The sidecar (`~/.lucky/provider-models.json`) is the same asymmetry from the
  *  other side: the rows the section cannot carry — every non-chat model, and a
@@ -21,8 +22,9 @@ import type { Model, Provider } from '@lucky/settings'
 
 export { deriveKeyRef }
 
-/** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
-export const PI_AI_API: Record<string, string> = {
+/** Lucky wire-protocol vocabulary → pi-ai protocol identifiers (dsh adapter
+ *  owned; other agent adapters map their own protocol names). */
+export const PI_AI_PROTOCOL: Record<string, string> = {
   openai_chat: 'openai-completions',
   openai_responses: 'openai-responses',
   anthropic: 'anthropic-messages',
@@ -40,7 +42,7 @@ export const LUCKY_API: Record<string, string> = {
 /** The pi-ai protocol id a lucky provider's `api` names, or undefined when the
  *  adapter cannot serve it (`supportedProtocols` is dsh's own table). */
 export function piAiApi(api: string): string | undefined {
-  const mapped = PI_AI_API[api] ?? api
+  const mapped = PI_AI_PROTOCOL[api] ?? api
   return supportedProtocols().includes(mapped) ? mapped : undefined
 }
 
@@ -94,6 +96,7 @@ export function chatRows(provider: Provider): PiAiModelRow[] {
     if (m.output) row.output = m.output
     if (m.cost) row.cost = m.cost
     if (m.url) row.url = m.url
+    if (m.reasoningEfforts !== undefined) row.reasoningEfforts = m.reasoningEfforts
     out.push(row)
   }
   return out
@@ -101,7 +104,7 @@ export function chatRows(provider: Provider): PiAiModelRow[] {
 
 /** Fields this module owns on a model row; everything else on an existing row
  *  is preserved across an edit. */
-const OWNED_MODEL_FIELDS = ['id', 'name', 'contextWindow', 'maxTokens', 'input', 'output', 'cost', 'url'] as const
+const OWNED_MODEL_FIELDS = ['id', 'name', 'contextWindow', 'maxTokens', 'input', 'output', 'cost', 'url', 'reasoningEfforts'] as const
 
 /** Merge one projected row over the profile's existing row of the same id,
  *  keeping fields lucky does not own (`reasoningEfforts`, `compat`, …). */

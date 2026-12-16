@@ -45,7 +45,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 - **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
 - **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡门面）。
 - **`core/`** —— `config`（客户端常量）、`hotkey`、`types`、健康探针钩子、inspector seal 的状态词汇，以及 `api-client` —— 为旧调用点保留的废弃再导出 barrel，新代码请直接导入 `apis/*`。
-- **`tts/`** —— `queue`（并发合成流式句子、用 Web Audio 缓冲首尾相接地排程，并按音频时钟驱动气泡揭示与口型同步）与 `segment`（基于 `Intl.Segmenter` 的分句与朗读文本清理）。
+- **`tts/`** —— `queue`（并发合成流式句子、用 Web Audio 缓冲首尾相接地排程，并按音频时钟驱动气泡揭示与口型同步）与 `segment`（`@textlint/markdown-to-ast` 提取 Markdown 朗读文本、`sentence-splitter` 流式分句）。
 - **`voice/`** —— `audio-engine`（AudioWorklet 采集链路与电平表）与 `use-voice-dictation`。
 - **`utils/`** —— `animations`（共用的进出场辅助，感知 reduced-motion）、`tool-anime`、`markdown`、`error-text`、`error-codes`、`error-titles`。
 - **`hooks/`** —— `use-save-action`（模态保存阶段机）。
@@ -107,7 +107,7 @@ factory 的 `require` 只解析 `react`、`react/jsx-runtime`、`react-dom/clien
 | [`src/stores/`](src/stores) | React context、四个 store 及其 reducer/action，以及 `init.ts` |
 | [`src/events/`](src/events) | `bus`、`dispatchServerEvent`、`bubble-api` |
 | [`src/core/`](src/core) | `config`、`hotkey`、`types`、健康探针、seal 词汇，以及废弃的 `api-client` barrel |
-| [`src/tts/`](src/tts) | 流式语音队列与分句器 |
+| [`src/tts/`](src/tts) | 流式语音队列与朗读文本辅助 |
 | [`src/voice/`](src/voice) | AudioWorklet 采集引擎与听写钩子 |
 | [`src/utils/`](src/utils) | 动画辅助、工具状态动画、markdown、错误文案 |
 | [`src/hooks/`](src/hooks) | 保存阶段机 |

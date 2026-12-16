@@ -20,8 +20,13 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { existsSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { getAgentRuntimeInfo } from '@lucky/agent-runtime'
-import type { AgentContext, AgentProviderRow, AgentProvidersService } from '@lucky/agent-contract'
-import { getPreset } from './presets.js'
+import type {
+  AgentContext,
+  AgentDiscoveredModel,
+  AgentProviderDiscoveryRequest,
+  AgentProviderRow,
+  AgentProvidersService,
+} from '@lucky/agent-contract'
 import { deriveKeyRef } from './key-ref.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
@@ -174,6 +179,7 @@ function engineProvider(row: AgentProviderRow): Provider {
     if (m.cost) model.cost = m.cost
     if (typeof m.url === 'string') model.url = m.url
     if (m.effort !== undefined) model.effort = m.effort
+    if (m.reasoningEfforts !== undefined) model.reasoningEfforts = m.reasoningEfforts
     return model
   })
   models.push(...(prev?.models ?? []).filter(m => !seen.has(m.id)))
@@ -373,12 +379,8 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
     if (d && !(name in out)) out[name] = { ...d, source: 'default' }
   }
   for (const name of Object.keys(out)) {
-    // Brand fallback: rows that reach the merged view without art still render
-    // with the curated provider preset art.
-    const preset = out[name].icon ? undefined : getPreset(name)
     out[name] = {
       ...out[name],
-      ...(preset ? { icon: preset.icon, iconColor: preset.iconColor } : {}),
       api: API_ALIASES[out[name].api] ?? out[name].api,
     }
   }
@@ -456,6 +458,18 @@ export async function deleteProvider(name: string): Promise<void> {
   Reflect.deleteProperty(engineProviders, name)
   Reflect.deleteProperty(sideProviders, name)
   notifyStoreChange()
+}
+
+/** Ask the connected agent engine's provider seam which models a draft
+ *  provider endpoint serves. Engine-neutral: each adapter implements the
+ *  discovery against its own provider layer. */
+export async function discoverProviderModels(
+  request: AgentProviderDiscoveryRequest,
+  signal?: AbortSignal,
+): Promise<AgentDiscoveredModel[]> {
+  const svc = requireService()
+  if (svc.discoverModels === undefined) throw new Error('当前 agent 不支持模型列表发现')
+  return await svc.discoverModels(request, signal)
 }
 
 // ── Catalog (custom /v1/models sources) ──────────────────────────────

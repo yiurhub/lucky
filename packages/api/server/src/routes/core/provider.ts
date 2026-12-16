@@ -3,10 +3,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { isAgentRuntimeReady } from '@lucky/agent-runtime'
 import {
   addProvider,
   catalogDetail,
   deleteProvider,
+  discoverProviderModels,
   fetchCatalogCached,
   getEffectiveProvider,
   getEffectiveProviders,
@@ -29,6 +31,7 @@ import {
   PROVIDER_API_KEY_FIELDS,
   PROVIDER_CATEGORIES,
   ProviderMetaSchema,
+  REASONING_EFFORT_LEVELS,
   UsageScriptSchema,
 } from '@lucky/settings'
 import type { UsageScript } from '@lucky/settings'
@@ -50,47 +53,89 @@ function writeUsageConfig(name: string, config: UsageScript | undefined): void {
   reloadConfig()
 }
 
-app.get('/', (c) => {
+/** Contextual URL for a plugin-served provider icon (route below). */
+function iconUrl(adapterId: string, slug: string): string {
+  return `/api/v1/providers/presets/icon/${encodeURIComponent(adapterId)}/${encodeURIComponent(slug)}`
+}
+
+/** The provider presets every registered provider source currently serves
+ *  from its local source (cc-switch reads the installed app). */
+async function localProviderPresets(): Promise<Map<string, ProviderPresetItem>> {
+  const out = new Map<string, ProviderPresetItem>()
+  for (const [, reg] of registeredRegistryAdapters()) {
+    if (reg.meta.kind !== 'provider' || reg.presets === undefined) continue
+    try {
+      for (const preset of await reg.presets()) if (!out.has(preset.id)) out.set(preset.id, preset)
+    } catch {
+      /* one source failing does not blank the others */
+    }
+  }
+  return out
+}
+
+/** Resolve an icon slug through the provider adapters' extracted icon hooks;
+ *  custom image sources stay their own URL. */
+function resolvedIconUrl(icon: string | undefined): string | undefined {
+  if (!icon) return undefined
+  if (/^(?:https?:\/\/|data:|blob:|\/api\/)/i.test(icon)) return icon
+  for (const [adapterId, reg] of registeredRegistryAdapters()) {
+    if (reg.meta.kind !== 'provider' || reg.icon === undefined) continue
+    try {
+      if (reg.icon(icon) !== null) return iconUrl(adapterId, icon)
+    } catch {
+      /* treat an unreadable icon source as missing */
+    }
+  }
+  return undefined
+}
+
+app.get('/', async (c) => {
   const cfg = loadConfig()
   const usageConfigs = (cfg.providerUsage ?? {}) as Record<string, UsageScript | undefined>
-  const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
-    id: name,
-    displayName: p.displayName ?? name,
-    baseUrl: p.baseUrl,
-    api: p.api,
-    apiKey: p.apiKey,
-    icon: p.icon,
-    iconColor: p.iconColor,
-    category: p.category,
-    apiKeyField: p.apiKeyField,
-    providerType: p.providerType,
-    websiteUrl: p.websiteUrl,
-    // Carries the coding-plan usage config — the row renders its quota from
-    // this, and the edit form seeds from it.
-    meta: usageConfigs[name] ? { usage_script: usageConfigs[name] } : undefined,
-    source: p.source,
-    models: p.models.map(m => ({
-      id: m.id,
-      name: m.name,
-      input: m.input,
-      output: m.output,
-      cost: m.cost,
-      contextWindow: m.contextWindow,
-      maxTokens: m.maxTokens,
-      url: m.url,
-    })),
-  }))
+  const localPresets = await localProviderPresets()
+  const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => {
+    const preset = localPresets.get(name) ?? localPresets.get(name.split('-')[0] ?? '')
+    const icon = p.icon ?? preset?.icon
+    const iconColor = p.iconColor ?? preset?.iconColor
+    const category = p.category ?? preset?.category
+    const websiteUrl = p.websiteUrl ?? preset?.websiteUrl
+    const iconSrc = resolvedIconUrl(icon)
+    return {
+      id: name,
+      displayName: p.displayName ?? name,
+      baseUrl: p.baseUrl,
+      api: p.api,
+      apiKey: p.apiKey,
+      icon,
+      iconColor,
+      ...(iconSrc ? { iconUrl: iconSrc } : {}),
+      category,
+      apiKeyField: p.apiKeyField,
+      providerType: p.providerType,
+      websiteUrl,
+      // Carries the coding-plan usage config — the row renders its quota from
+      // this, and the edit form seeds from it.
+      meta: usageConfigs[name] ? { usage_script: usageConfigs[name] } : undefined,
+      source: p.source,
+      models: p.models.map(m => ({
+        id: m.id,
+        name: m.name,
+        input: m.input,
+        output: m.output,
+        cost: m.cost,
+        contextWindow: m.contextWindow,
+        maxTokens: m.maxTokens,
+        url: m.url,
+        reasoningEfforts: m.reasoningEfforts,
+      })),
+    }
+  })
   // Surface the live default so the list can badge the card that currently
   // holds it. It IS dsh's global default (`ctx.agentDefaultModel`) — there is
   // no lucky-side one; a session's bound model is a different thing and never
   // moves it.
   return c.json({ providers, defaultModel: getGlobalDefaultModel() })
 })
-
-/** Contextual URL for a plugin-served provider icon (route below). */
-function iconUrl(adapterId: string, slug: string): string {
-  return `/api/v1/providers/presets/icon/${encodeURIComponent(adapterId)}/${encodeURIComponent(slug)}`
-}
 
 /** A preset row with its source's icon URL attached when the adapter serves
  *  icons and the row names an icon slug. */
@@ -221,6 +266,29 @@ app.get('/presets', async (c) => {
   return c.json({ presets })
 })
 
+/** Icons offered by every provider source's local extraction for the picker. */
+app.get('/icons', async (c) => {
+  const icons: Array<{
+    id: string
+    name: string
+    keywords?: readonly string[]
+    defaultColor?: string
+    category?: string
+    iconUrl: string
+  }> = []
+  for (const [adapterId, reg] of registeredRegistryAdapters()) {
+    if (reg.meta.kind !== 'provider' || reg.icons === undefined) continue
+    try {
+      for (const icon of await reg.icons()) {
+        icons.push({ ...icon, iconUrl: iconUrl(adapterId, icon.id) })
+      }
+    } catch {
+      /* one source failing must not take the picker down */
+    }
+  }
+  return c.json({ icons })
+})
+
 /** One preset icon by source adapter and slug, served by the plugin adapter's
  *  `icon` hook. */
 app.get('/presets/icon/:source/:slug', (c) => {
@@ -229,8 +297,31 @@ app.get('/presets/icon/:source/:slug', (c) => {
   if (!icon) return c.json({ error: 'Icon not found' }, 404)
   return c.body(new Uint8Array(icon.bytes), 200, {
     'Content-Type': icon.contentType,
-    'Cache-Control': 'public, max-age=86400',
+    'Cache-Control': 'no-cache',
   })
+})
+
+const DiscoverModelsSchema = z
+  .object({
+    provider: z.string().min(1).optional(),
+    baseURL: z.string().min(1).optional(),
+    api: z.string().min(1).optional(),
+    apiKey: z.string().optional(),
+  })
+  .refine(v => Boolean(v.provider || v.baseURL), { message: 'provider or baseURL required' })
+
+/** Ask the connected agent engine's provider seam which models a draft
+ *  endpoint serves; lucky forwards the draft without saving it. */
+app.post('/discover-models', async (c) => {
+  const parsed = DiscoverModelsSchema.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
+  if (!isAgentRuntimeReady()) return c.json({ error: 'agent runtime not ready' }, 503)
+  try {
+    const models = await discoverProviderModels(parsed.data, c.req.raw.signal)
+    return c.json({ models })
+  } catch (e) {
+    return c.json({ error: errorMessage(e) }, 502)
+  }
 })
 
 const MODALITIES = ['text', 'tts', 'image', 'audio', 'video', 'embedding'] as const
@@ -266,6 +357,12 @@ const ProviderBodySchema = z
           contextWindow: z.number().optional(),
           maxTokens: z.number().optional(),
           url: z.string().optional(),
+          reasoningEfforts: z
+            .union([
+              z.literal(false),
+              z.record(z.enum(REASONING_EFFORT_LEVELS), z.union([z.string(), z.null()])),
+            ])
+            .optional(),
         }),
       )
       .min(1),

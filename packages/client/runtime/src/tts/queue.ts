@@ -1,46 +1,28 @@
-// TTS streaming queue — token text in, speech-aligned audio and lip sync out.
-//
-// Text arrives as the model streams it. Complete sentences are synthesized
-// concurrently (bounded pool) and scheduled back-to-back on one Web Audio
-// clock, so playback starts on the first sentence while the reply is still
-// streaming and later sentences queue ahead without gaps. Each segment is
-// synthesized to a complete AudioBuffer (with retries) before it is scheduled:
-// a truncated network stream never leaks partial audio into the timeline, and
-// failed segments keep their place instead of skipping ahead. Each scheduled
-// buffer carries its raw text range, so the bubble's reveal/highlight and the
-// mouth animation follow the audio clock rather than the token arrival rate.
+// Streaming TTS queue: streamed prose -> sentences (sentence-splitter) ->
+// concurrent synthesis -> Web Audio buffers back-to-back on one clock.
+// Bubble reveal/highlight and mouth RMS follow that clock via raw offsets.
 
-import { tts, readTTSStream, type TtsOptions } from '@lucky/client-runtime/core/api-client.js'
+import { tts, readTTSStream, type TtsOptions, type TTSStream } from '@lucky/client-runtime/core/api-client.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { TOAST_DURATION_ERROR_MS } from '@lucky/client-runtime/core/config.js'
 import { getChatSnapshot } from '@lucky/client-runtime/stores/chat-selector.js'
 import createLog from '@lucky/client-runtime/logging.js'
-import { cleanSpeech, sliceSpeech } from './segment.js'
+import { splitSegments } from './segment.js'
 
 const log = createLog('tts')
-
-/** Seconds of schedule lead, so the first samples are never clipped. */
 const LEAD_SECONDS = 0.03
-/** Sentences synthesized concurrently ahead of playback. */
 const SYNTH_CONCURRENCY = 3
-/** Attempts per sentence before reporting failure and holding its place. */
 const SYNTH_ATTEMPTS = 3
 const RETRY_DELAY_MS = 300
-/** Force-split a tail longer than this when no sentence boundary lands. */
-const MAX_TAIL_CHARS = 64
-/** Analyser FFT size and RMS-to-mouth gain (same lip-sync mapping as before). */
 const LIP_FFT_SIZE = 256
 const LIP_GAIN = 4
 const CACHE_MAX = 64
 const INT16_RANGE = 32_768
-/** Silence held for a failed segment: ~6 characters per second of speech. */
 const SILENCE_CHARS_PER_SECOND = 6
+const INTERRUPT_TTL_MS = 120_000
 
-/** Interruption latch — a barge-in marks the spoken reply so the next user
- *  message carries a one-shot note. */
 export const SPEECH_INTERRUPTED_NOTE =
   '[Note: the user interrupted your previous spoken reply before it finished.]'
-const INTERRUPT_TTL_MS = 120_000
 let interruptedAt: number | null = null
 
 export function takeSpeechInterrupted(): boolean {
@@ -82,7 +64,6 @@ interface ScheduledAudio {
 let audioCtx: AudioContext | null = null
 let masterGain: GainNode | null = null
 let analyserNode: AnalyserNode | null = null
-
 function getCtx(): AudioContext {
   if (!audioCtx) {
     audioCtx = new AudioContext()
@@ -94,11 +75,10 @@ function getCtx(): AudioContext {
   }
   return audioCtx
 }
-
 const decodeCache = new Map<string, AudioBuffer>()
 
 class TTSQueue {
-  private tail = ''
+  private rawPending = ''
   private rawTotal = 0
   private revealTo = 0
   private current: string | null = null
@@ -120,10 +100,10 @@ class TTSQueue {
   private lipRaf = 0
 
   reset(): Promise<void> {
-    const hadWork = this.jobs.size > 0 || this.timeline.length > 0 || this.tail.trim() !== ''
+    const hadWork = this.jobs.size > 0 || this.timeline.length > 0 || this.rawPending.trim() !== ''
     this.generation++
     if (hadWork) interruptedAt = Date.now()
-    this.tail = ''
+    this.rawPending = ''
     this.jobs.clear()
     this.fetchQueue = []
     this.loading = 0
@@ -147,33 +127,27 @@ class TTSQueue {
     return Promise.resolve()
   }
 
+  private emitFromRaw(final: boolean, opts: TtsOptions): void {
+    const base = this.rawTotal - this.rawPending.length
+    const { parts, consumed } = splitSegments(this.rawPending, getChatSnapshot().ttsMinSegmentChars, final)
+    let cursor = base
+    for (const part of parts) {
+      cursor += part.raw.length
+      this.enqueue(part.raw, part.text, opts, cursor)
+    }
+    if (consumed > 0) this.rawPending = this.rawPending.slice(consumed)
+  }
+
   pushText(chunk: string, opts: TtsOptions): void {
     if (!chunk) return
     this.rawTotal += chunk.length
-    this.tail += chunk
-    const tailStart = this.rawTotal - this.tail.length
-    const minLen = getChatSnapshot().ttsMinSegmentChars
-    const { complete, remainder } = sliceSpeech(this.tail, minLen)
-    let cursor = tailStart
-    for (const raw of complete) {
-      cursor += raw.length
-      this.enqueue(raw, opts, cursor)
-    }
-    this.tail = remainder
-    if (this.tail.length >= MAX_TAIL_CHARS) {
-      let split = this.tail.lastIndexOf(' ', MAX_TAIL_CHARS - 1)
-      if (split < MAX_TAIL_CHARS >> 1) split = MAX_TAIL_CHARS
-      const raw = this.tail.slice(0, split)
-      this.tail = this.tail.slice(split)
-      this.enqueue(raw, opts, this.rawTotal - this.tail.length)
-    }
+    this.rawPending += chunk
+    this.emitFromRaw(false, opts)
     this.pump()
   }
 
   flush(opts: TtsOptions): void {
-    const raw = this.tail
-    this.tail = ''
-    if (raw.trim()) this.enqueue(raw, opts, this.rawTotal)
+    this.emitFromRaw(true, opts)
     this.pump()
   }
 
@@ -196,7 +170,7 @@ class TTSQueue {
   }
 
   get busy(): boolean {
-    return this.jobs.size > 0 || this.timeline.length > 0 || this.tail.trim() !== ''
+    return this.jobs.size > 0 || this.timeline.length > 0 || this.rawPending.trim() !== ''
   }
 
   whenIdle(): Promise<void> {
@@ -220,8 +194,7 @@ class TTSQueue {
     this.publishSpeech()
   }
 
-  private enqueue(raw: string, opts: TtsOptions, rawEnd: number): void {
-    const text = cleanSpeech(raw)
+  private enqueue(raw: string, text: string, opts: TtsOptions, rawEnd: number): void {
     const job: Job = {
       seq: this.nextSeq++,
       raw: raw.trimEnd(),
@@ -258,27 +231,21 @@ class TTSQueue {
       if (cached) {
         job.audio = cached
       } else {
-        const result = await this.synthesizeWithRetry(job, controller.signal, myGen)
-        if (result === null) return
-        job.audio = result.audio
-        if (result.cacheable) {
+        job.audio = await this.synthesize(job, controller.signal, myGen)
+        if (job.audio !== null && job.audio.duration > 0) {
           if (decodeCache.size >= CACHE_MAX) {
             const oldest = decodeCache.keys().next().value
             if (oldest !== undefined) decodeCache.delete(oldest)
           }
-          decodeCache.set(key, result.audio)
+          decodeCache.set(key, job.audio)
         }
       }
     } catch (e) {
       if (this.generation !== myGen || controller.signal.aborted) return
       job.failed = true
-      log.warn({ err: e instanceof Error ? e.message : String(e) }, 'segment synthesis failed')
-      bus.emit('ui:toast', {
-        text: `语音合成失败: ${e instanceof Error ? e.message : String(e)}`,
-        durationMs: TOAST_DURATION_ERROR_MS,
-      })
-      // Hold the segment's place silently rather than letting later audio
-      // jump ahead of it.
+      const message = e instanceof Error ? e.message : String(e)
+      log.warn({ err: message }, 'segment synthesis failed')
+      bus.emit('ui:toast', { text: `语音合成失败: ${message}`, durationMs: TOAST_DURATION_ERROR_MS })
       job.audio = this.silence(job.raw.length)
     } finally {
       this.controllers.delete(job.seq)
@@ -290,70 +257,34 @@ class TTSQueue {
     }
   }
 
-  private async synthesizeWithRetry(
-    job: Job,
-    signal: AbortSignal,
-    myGen: number,
-  ): Promise<{ audio: AudioBuffer; cacheable: boolean } | null> {
+  private async synthesize(job: Job, signal: AbortSignal, myGen: number): Promise<AudioBuffer | null> {
     let lastError: unknown
     for (let attempt = 0; attempt < SYNTH_ATTEMPTS; attempt++) {
       if (this.generation !== myGen || signal.aborted) return null
       try {
-        return await this.synthesizeOnce(job, signal, myGen)
+        const stream: TTSStream = await tts(job.text, job.opts, signal)
+        if (this.generation !== myGen) return null
+        if (stream.pcm) {
+          const { rate, channels } = stream.pcm
+          const bytes = new Uint8Array(await new Response(stream.body).arrayBuffer())
+          const frame = 2 * Math.max(1, channels)
+          const frames = Math.floor(bytes.length / frame)
+          if (frames === 0) throw new Error('empty speech audio')
+          return this.pcmToBuffer(bytes, frames, rate, Math.max(1, channels))
+        }
+        const audio = await getCtx().decodeAudioData(await readTTSStream(stream))
+        if (audio.length === 0) throw new Error('empty speech audio')
+        return audio
       } catch (e) {
         if (this.generation !== myGen) return null
         lastError = e
         if (attempt < SYNTH_ATTEMPTS - 1) {
-          const message = e instanceof Error ? e.message : String(e)
-          log.warn({ err: message, attempt: attempt + 1 }, 'segment synthesis failed, retrying')
-          await new Promise<void>((resolve) => {
-            setTimeout(resolve, RETRY_DELAY_MS * (attempt + 1))
-          })
+          log.warn({ err: e instanceof Error ? e.message : String(e), attempt: attempt + 1 }, 'segment synthesis failed, retrying')
+          await new Promise<void>((resolve) => { setTimeout(resolve, RETRY_DELAY_MS * (attempt + 1)) })
         }
       }
     }
-    throw lastError
-  }
-
-  private async synthesizeOnce(
-    job: Job,
-    signal: AbortSignal,
-    myGen: number,
-  ): Promise<{ audio: AudioBuffer; cacheable: boolean } | null> {
-    const stream = await tts(job.text, job.opts, signal)
-    if (this.generation !== myGen) return null
-    if (stream.pcm) {
-      const { rate, channels: rawChannels } = stream.pcm
-      const channels = Math.max(1, rawChannels)
-      const chunks: Uint8Array[] = []
-      let total = 0
-      const reader = stream.body.getReader()
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (this.generation !== myGen) {
-          void reader.cancel().catch(() => undefined)
-          return null
-        }
-        if (done) break
-        chunks.push(value)
-        total += value.length
-      }
-      const bytes = new Uint8Array(total)
-      let offset = 0
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset)
-        offset += chunk.length
-      }
-      const frame = 2 * channels
-      const frames = Math.floor(bytes.length / frame)
-      if (frames === 0) throw new Error('empty speech audio')
-      return { audio: this.pcmToBuffer(bytes, frames, rate, channels), cacheable: false }
-    }
-    const bytes = await readTTSStream(stream)
-    if (this.generation !== myGen) return null
-    const audio = await getCtx().decodeAudioData(bytes)
-    if (audio.length === 0) throw new Error('empty speech audio')
-    return { audio, cacheable: true }
+    throw lastError instanceof Error ? lastError : new Error(typeof lastError === 'string' ? lastError : 'synthesis failed')
   }
 
   private pcmToBuffer(bytes: Uint8Array, frames: number, rate: number, channels: number): AudioBuffer {
@@ -450,8 +381,7 @@ class TTSQueue {
     if (nextAt !== Number.POSITIVE_INFINITY && ctx) {
       this.speechTimer = setTimeout(() => { this.syncSpeech() }, Math.max(0, (nextAt - now) * 1000) + 10)
     }
-    const idle = this.jobs.size === 0 && this.timeline.length === 0 && this.tail.trim() === ''
-    if (idle) {
+    if (this.jobs.size === 0 && this.timeline.length === 0 && this.rawPending.trim() === '') {
       this.stopLip()
       const waiters = this.idleWaiters
       this.idleWaiters = []
@@ -463,9 +393,8 @@ class TTSQueue {
     if (this.lipActive) return
     this.lipActive = true
     this.lip?.onStart?.()
-    const ctx = audioCtx
     const analyser = analyserNode
-    if (!ctx || !analyser) return
+    if (!analyser) return
     const data = new Uint8Array(analyser.fftSize)
     const loop = (): void => {
       if (!this.lipActive) return
@@ -475,8 +404,7 @@ class TTSQueue {
         const x = (value - 128) / 128
         sum += x * x
       }
-      const rms = Math.sqrt(sum / data.length)
-      this.lip?.setMouthOpen(Math.min(1, rms * LIP_GAIN))
+      this.lip?.setMouthOpen(Math.min(1, Math.sqrt(sum / data.length) * LIP_GAIN))
       this.lipRaf = requestAnimationFrame(loop)
     }
     loop()
@@ -492,7 +420,6 @@ class TTSQueue {
 }
 
 export const ttsQueue = new TTSQueue()
-
 export function clearTtsCache(): void {
   decodeCache.clear()
 }

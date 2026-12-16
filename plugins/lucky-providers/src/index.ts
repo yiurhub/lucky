@@ -18,13 +18,14 @@ import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type {
   AgentContext,
+  AgentDiscoveredModel,
+  AgentProviderDiscoveryRequest,
   AgentProviderModel,
   AgentProviderRow,
   AgentProvidersService,
 } from '@lucky/agent-contract'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { getLuckyDir } from '@lucky/home-paths'
-import { getPreset } from '@lucky/providers/presets.js'
 import type { Model, Provider } from '@lucky/settings'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
@@ -34,6 +35,7 @@ import {
   desiredProfile,
   LUCKY_API,
   modalityOf,
+  PI_AI_PROTOCOL,
   type PiAiModelRow,
   type PiAiProfile,
 } from './section-profile.js'
@@ -120,13 +122,6 @@ export interface DshProviderRow extends AgentProviderRow {
   websiteUrl?: string
 }
 
-/** dsh's own route name for a shipped provider: its curated preset when the
- *  route id (or its leading segment, e.g. `deepseek-official` → `deepseek`)
- *  names one. Presentation only — the route list itself comes from dsh. */
-function presentationOf(id: string) {
-  return getPreset(id) ?? getPreset(id.split('-')[0] ?? '')
-}
-
 type SectionOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }
 
 interface SettingsDescriptor {
@@ -163,6 +158,17 @@ interface DshLlm {
   listProviders(): DshRouteInfo[]
   listConfigurableProviders(): DshDirectoryEntry[]
   listModels(provider: string): Promise<Array<{ id: string; name?: string; inputModalities?: string[] }>>
+  discoverModels?(
+    settingsNs: string,
+    request: { provider?: string; baseURL?: string; api?: string; apiKey?: string },
+    signal?: AbortSignal,
+  ): Promise<Array<{
+    id: string
+    name?: string
+    contextWindow?: number
+    maxTokens?: number
+    inputModalities?: readonly string[]
+  }>>
 }
 
 /** dsh's fixed settings namespace for provider profiles — a plugin constant,
@@ -188,8 +194,11 @@ function modelFromPiAi(row: PiAiModelRow): AgentProviderModel {
   if (row.cost) model.cost = row.cost
   if (typeof row.url === 'string') model.url = row.url
   // Round-trip the effort declaration: a declared dict (or `false`) maps back
-  // onto the schema's `effort` flag so re-projection is stable.
-  if (row.reasoningEfforts !== undefined) model.effort = row.reasoningEfforts !== false
+  // onto the model row's reasoningEfforts; `effort` stays a derived flag.
+  if (row.reasoningEfforts !== undefined) {
+    model.reasoningEfforts = row.reasoningEfforts
+    model.effort = row.reasoningEfforts !== false
+  }
   return model
 }
 
@@ -316,12 +325,11 @@ class DshProviders extends Service implements AgentProvidersService {
         models?: unknown
       }
       const route = registered.get(id)
-      const preset = presentationOf(id)
       const apiKeyEnv = id === 'deepseek-account'
         ? undefined
         : typeof facts.apiKeyEnv === 'string' && facts.apiKeyEnv.length > 0
           ? facts.apiKeyEnv
-          : preset?.keyEnvVar
+          : undefined
       const models: AgentProviderModel[] = listed.length > 0
         ? listed.map(m => ({
           id: m.id,
@@ -345,10 +353,9 @@ class DshProviders extends Service implements AgentProvidersService {
         baseUrl:
           typeof facts.baseURL === 'string' && facts.baseURL.length > 0
             ? facts.baseURL
-            : (entry?.defaultBaseURL ?? preset?.baseUrl ?? ''),
+            : (entry?.defaultBaseURL ?? ''),
         api:
           (typeof facts.api === 'string' ? LUCKY_API[facts.api] : undefined)
-          ?? preset?.api
           ?? 'openai_chat',
         apiKey: await this.resolveKey(apiKeyEnv),
         displayName:
@@ -358,10 +365,6 @@ class DshProviders extends Service implements AgentProvidersService {
         models,
         readOnly: true,
       }
-      if (preset?.icon) row.icon = preset.icon
-      if (preset?.iconColor) row.iconColor = preset.iconColor
-      if (preset?.category) row.category = preset.category
-      if (preset?.websiteUrl) row.websiteUrl = preset.websiteUrl
       rows.push(row)
     }
     return rows
@@ -436,6 +439,35 @@ class DshProviders extends Service implements AgentProvidersService {
 
   async setApiKey(id: string, value: string): Promise<void> {
     await this.storeCredential(deriveKeyRef(id), value)
+  }
+
+  /** dsh's own model discovery seam (`ctx.llm.discoverModels` over the
+   *  llm-pi-ai namespace); protocol names are mapped from lucky's vocabulary
+   *  here, keeping engine protocol details out of the generic seam. */
+  async discoverModels(
+    request: AgentProviderDiscoveryRequest,
+    signal?: AbortSignal,
+  ): Promise<AgentDiscoveredModel[]> {
+    const llm = this.llm()
+    if (llm.discoverModels === undefined) throw new Error('当前 agent 不支持模型列表发现')
+    const api = request.api ? (PI_AI_PROTOCOL[request.api] ?? request.api) : undefined
+    const models = await llm.discoverModels(
+      this.namespace(),
+      {
+        ...(request.provider ? { provider: request.provider } : {}),
+        ...(request.baseURL ? { baseURL: request.baseURL } : {}),
+        ...(api ? { api } : {}),
+        ...(request.apiKey ? { apiKey: request.apiKey } : {}),
+      },
+      signal,
+    )
+    return models.map(model => ({
+      id: model.id,
+      ...(model.name === undefined ? {} : { name: model.name }),
+      ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+      ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
+      ...(model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] }),
+    }))
   }
 
   /** Fan out every seam that can move the merged view. One listener per booted

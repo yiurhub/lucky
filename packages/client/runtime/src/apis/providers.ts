@@ -4,10 +4,13 @@ import type { ProviderMeta, UsageScript } from '@lucky/settings'
 import type { UsageResult } from '@lucky/api-types'
 import type {
   BackendEnvelope,
+  ProviderIconOption,
   ProviderPreview,
   RegistryHit,
   RegistrySource,
 } from '@lucky/contracts/types.js'
+
+export type { ProviderIconOption }
 import { restEnvelope, restGet, restWrite } from './rest'
 import { getBackendUrl } from './base'
 
@@ -30,6 +33,7 @@ export interface ProviderModel {
   maxTokens?: number
   url?: string
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  reasoningEfforts?: false | Record<string, string | null>
 }
 
 /** One provider row, merged from the config seed and the local file. */
@@ -40,6 +44,8 @@ export interface Provider {
   api: string
   apiKey: string
   icon?: string
+  /** Backend-relative (or custom) icon URL resolved from the local source. */
+  iconUrl?: string
   iconColor?: string
   category?: string
   websiteUrl?: string
@@ -65,7 +71,47 @@ export interface ProviderBody {
 /** Effective providers + dsh's current global default model. */
 export async function listProviders(): Promise<{ providers: Provider[]; defaultModel: string }> {
   const r = await restGet<{ providers: Provider[]; defaultModel?: string }>('/api/v1/providers')
-  return { providers: r?.providers ?? [], defaultModel: r?.defaultModel ?? '' }
+  const base = await getBackendUrl()
+  return {
+    providers: (r?.providers ?? []).map((provider) => {
+      const iconUrl = assetUrl(base, provider.iconUrl) ?? provider.iconUrl
+      return iconUrl === undefined ? provider : { ...provider, iconUrl }
+    }),
+    defaultModel: r?.defaultModel ?? '',
+  }
+}
+
+/** Icons offered by provider sources (local cc-switch extraction), with their
+ *  backend-served icon URLs resolved to this window's origin. */
+export async function providerIcons(): Promise<ProviderIconOption[]> {
+  const r = await restGet<{ icons: ProviderIconOption[] }>('/api/v1/providers/icons')
+  const base = await getBackendUrl()
+  return (r?.icons ?? []).map((icon) => {
+    const iconUrl = assetUrl(base, icon.iconUrl) ?? icon.iconUrl
+    return iconUrl === undefined ? icon : { ...icon, iconUrl }
+  })
+}
+
+/** One model the engine's own discovery returned for a draft provider. */
+export interface DiscoveredModel {
+  id: string
+  name?: string
+  contextWindow?: number
+  maxTokens?: number
+  inputModalities?: string[]
+}
+
+export interface DiscoverProviderModelsRequest {
+  provider?: string
+  baseURL?: string
+  api?: string
+  apiKey?: string
+}
+
+/** Ask the engine to interrogate a draft provider endpoint (or its installed
+ *  catalog) for the models it serves. Nothing about the draft is saved. */
+export function discoverProviderModels(body: DiscoverProviderModelsRequest) {
+  return restWrite<{ models: DiscoveredModel[] }>('POST', '/api/v1/providers/discover-models', body)
 }
 
 export async function providerCatalog(

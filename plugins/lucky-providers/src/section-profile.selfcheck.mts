@@ -69,8 +69,8 @@ void test('an existing profile keeps fields lucky does not own', () => {
     models: [{
       id: 'chat-1',
       input: ['text'],
-      reasoningEfforts: { off: null, high: 'high' },
       compat: { thinkingFormat: 'deepseek' },
+      customField: 'kept',
     }],
   }
   const profile = desiredProfile('example', provider, existing)
@@ -78,11 +78,31 @@ void test('an existing profile keeps fields lucky does not own', () => {
   assert.equal(profile.apiKeyEnv, 'CUSTOM_KEY')
   assert.deepEqual(profile.retryPolicy, { mode: 'normal', maxRetries: 2 })
   const row = profile.models?.[0]
-  assert.deepEqual(row?.reasoningEfforts, { off: null, high: 'high' })
   assert.deepEqual(row?.compat, { thinkingFormat: 'deepseek' })
+  assert.equal(row?.customField, 'kept')
   assert.equal(row?.name, 'Chat One')
   // A fresh route gets the conventional derived reference when it carries a key.
   assert.equal(desiredProfile('fresh', provider)?.apiKeyEnv, 'FRESH_API_KEY')
+})
+
+void test('reasoningEfforts is projected and validated by dsh', () => {
+  const efforts = { off: null, low: 'low', high: 'high' }
+  const thinking = {
+    ...provider,
+    models: [{ ...provider.models[0], reasoningEfforts: efforts }],
+  } as unknown as Provider
+  const profile = desiredProfile('example', thinking)
+  assert.deepEqual(profile?.models?.[0]?.reasoningEfforts, efforts)
+  const stored = Config({ providers: { example: profile } }).providers.get().example
+  assert.deepEqual((stored?.models?.[0] as PiAiModelRow | undefined)?.reasoningEfforts, efforts)
+  // Lucky owns the field now: omitting it on save clears it again.
+  const cleared = desiredProfile('example', provider, profile)
+  assert.equal(cleared?.models?.[0]?.reasoningEfforts, undefined)
+  // `false` pins a non-reasoning model and the dsh schema accepts it.
+  const off = { ...provider, models: [{ ...provider.models[0], reasoningEfforts: false }] } as unknown as Provider
+  const offProfile = desiredProfile('example', off)
+  assert.ok(offProfile)
+  assert.doesNotThrow(() => Config({ providers: { example: offProfile } }))
 })
 
 void test('a declared output budget is written as it stands', () => {
