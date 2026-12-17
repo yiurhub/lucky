@@ -437,10 +437,11 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         </div>
       )}
       {loading && !error && (
-        <div className="stage-placeholder stage-loading" role="status" aria-label="正在加载模型">
+        <div className="stage-placeholder">
           {/* ✶ glyph with breath animation — claude-code's spinner
               replacement. No system spinner / rotating ring. */}
           <div className="compaction-progress-glyph">✶</div>
+          <div>正在加载模型…</div>
         </div>
       )}
     </div>
