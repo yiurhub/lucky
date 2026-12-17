@@ -287,6 +287,12 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
   ): Promise<void> {
     if (!ctrl) return Promise.resolve()
     const seq = ++loadSeqRef.current
+    // Switching models clears the current character at once — the stage shows
+    // the loader instead of leaving the previous model rendering underneath.
+    if (loadedIdRef.current !== null) {
+      ctrl.unloadModel()
+      loadedIdRef.current = null
+    }
     setLoading(true)
     setError(null)
     setStatus(`loading model for ${id}…`)
@@ -431,11 +437,10 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         </div>
       )}
       {loading && !error && (
-        <div className="stage-placeholder">
+        <div className="stage-placeholder stage-loading" role="status" aria-label="正在加载模型">
           {/* ✶ glyph with breath animation — claude-code's spinner
               replacement. No system spinner / rotating ring. */}
           <div className="compaction-progress-glyph">✶</div>
-          <div>正在加载模型…</div>
         </div>
       )}
     </div>

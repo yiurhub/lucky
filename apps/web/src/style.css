@@ -216,6 +216,10 @@ html[data-window='ask'] {
   animation: compaction-glyph-breath 1.6s ease-in-out infinite;
   flex-shrink: 0;
 }
+.stage-loading .compaction-progress-glyph {
+  font-size: 30px;
+  line-height: 1;
+}
 @media (prefers-reduced-motion: reduce) {
   /* Every consumer of the shared keyframe, guarded at the declaration so
      a future sheet can't revive it unguarded. Host-prefixed because the

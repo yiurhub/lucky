@@ -462,6 +462,17 @@ export async function createStage(container: HTMLElement): Promise<StageControll
 
   return {
     async loadModel(modelUrl: string): Promise<RuntimeModel> {
+      // Removing the outgoing model first means the old character never keeps
+      // rendering underneath the incoming one while its assets load.
+      if (currentModel) {
+        try {
+          app.stage.removeChild(currentModel)
+          currentModel.destroy()
+        } catch {
+          // ignore
+        }
+        currentModel = null
+      }
       // Live2DModel.from returns the base Live2DModel<InternalModel>; we
       // runtime-load a Cubism 4 model so the concrete internalModel is
       // Cubism4InternalModel. The generic parameter is a compile-time hint,
@@ -484,19 +495,8 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       })) as unknown as RuntimeModel
       log.info({ width: model.width, height: model.height }, 'model loaded')
       fitModel(model)
-      // Swap only once the incoming model is ready: the outgoing character
-      // stays on screen during the load instead of blanking the pet window.
-      const previous = currentModel
       app.stage.addChild(model)
       currentModel = model
-      if (previous) {
-        try {
-          app.stage.removeChild(previous)
-          previous.destroy()
-        } catch {
-          // ignore
-        }
-      }
       // Register config expressions so model.expression(name) resolves. Safe
       // if expressionNames is still empty.
       registerExpressions(currentModel, expressionNames)
