@@ -21,9 +21,22 @@ const BASE_KEY = 'lucky:baseUrl'
 const LEGACY_BASE_KEY = 'lucky:remoteBaseUrl'
 const subscribers = new Set<() => void>()
 
+/** A backend origin: a pasted remote `?token=` URL is a sign-in link, not an
+ *  API base — strip the token and any trailing slash before it becomes one. */
+function cleanBase(raw: string): string {
+  if (raw === '') return ''
+  try {
+    const url = new URL(raw)
+    url.searchParams.delete('token')
+    return url.href.replace(/\/+$/u, '')
+  } catch {
+    return raw.replace(/\/+$/u, '')
+  }
+}
+
 function localBase(): string {
   try {
-    return localStorage.getItem(BASE_KEY) ?? localStorage.getItem(LEGACY_BASE_KEY) ?? ''
+    return cleanBase(localStorage.getItem(BASE_KEY) ?? localStorage.getItem(LEGACY_BASE_KEY) ?? '')
   } catch {
     return ''
   }
@@ -219,16 +232,7 @@ export async function updateSettings(patch: Partial<Settings>): Promise<Settings
     if (baseUrl !== undefined) host.baseUrl = baseUrl
     if (Object.keys(host).length > 0) await shell.settings.update(host)
   } else if (baseUrl !== undefined) {
-    // A browser sibling's origin is its API base: a pasted remote `?token=`
-    // URL is a sign-in link, not an API base — keep the clean origin there.
-    let clean = baseUrl
-    try {
-      const url = new URL(baseUrl)
-      url.searchParams.delete('token')
-      clean = url.href.replace(/\/+$/u, '')
-    } catch {
-      /* not a URL — keep the raw value */
-    }
+    const clean = cleanBase(baseUrl)
     if (clean) localStorage.setItem(BASE_KEY, clean)
     else localStorage.removeItem(BASE_KEY)
     for (const cb of subscribers) cb()

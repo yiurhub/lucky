@@ -27,12 +27,15 @@ export function openShellWindow(name: string): void {
     return
   }
   if (name === 'agents') {
+    // Open the tab inside the click: a popup opened after the await is blocked.
+    const tab = window.open('', '_blank')
     void fetch('/api/v1/dsh/info')
       .then(r => (r.ok ? (r.json() as Promise<{ authUrl?: string }>) : null))
       .then((info) => {
-        if (info?.authUrl) window.open(info.authUrl, '_blank')
+        if (tab !== null && info?.authUrl) tab.location.href = info.authUrl
+        else tab?.close()
       })
-      .catch(() => undefined)
+      .catch(() => { tab?.close() })
     return
   }
   window.open(`/?window=${encodeURIComponent(name)}`)

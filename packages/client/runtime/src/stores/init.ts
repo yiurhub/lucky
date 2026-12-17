@@ -53,13 +53,13 @@ export function useInit() {
       try {
         const [list, models] = await Promise.all([listPersonas(), listLive2dModels()])
         if (isCancelled()) return null
-        // Paint the persona + stage first; the model probe below only feeds a
-        // status dot. Waiting for it here serialized the whole first frame on
-        // a second /model round-trip.
-        dispatchPersonas({ type: 'set-list', list })
-        dispatchPersonas({ type: 'set-models', models })
+        // Resolve the bound persona before dispatching: the readiness effect
+        // is keyed on the personas list, so a dispatch here re-renders and
+        // cancels this flow mid-await — the list would paint with no persona.
         const current = await currentPersona(list)
         if (isCancelled()) return null
+        dispatchPersonas({ type: 'set-list', list })
+        dispatchPersonas({ type: 'set-models', models })
         if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel: null })
         if (current) {
           // The stage resolves `live2d_model` first; probing the persona id
@@ -240,5 +240,7 @@ export function useInit() {
     return () => {
       cancelled = true
     }
-  }, [health.state, personasState.list, loadPersonasTriple, dispatchUI, dispatchPersonas])
+    // `personasState.list` is deliberately not a dependency: the load started
+    // here populates it, and a list update must not cancel the flow mid-await.
+  }, [health.state, loadPersonasTriple, dispatchUI, dispatchPersonas])
 }
