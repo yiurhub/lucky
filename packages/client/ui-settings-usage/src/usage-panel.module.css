@@ -110,7 +110,7 @@
 .usage-trend-tip {
   border-radius: 8px;
   border: 1px solid var(--lucky-alias-border-l1);
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 95%, transparent);
+  background: var(--lucky-alias-bg-layer-1);
   padding: 12px;
   box-shadow: 0 10px 15px -3px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent), 0 4px 6px -4px color-mix(in srgb, var(--lucky-static-neutral-1000) 10%, transparent);
   backdrop-filter: blur(12px);

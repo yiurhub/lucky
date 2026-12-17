@@ -843,7 +843,11 @@
   flex-direction: column;
   gap: 9px;
   padding: 15px 16px 14px;
-  background: linear-gradient(180deg, var(--lucky-static-neutral-00) 0%, #f8fafd 100%);
+  background: linear-gradient(
+    180deg,
+    var(--lucky-alias-bg-layer-1) 0%,
+    color-mix(in srgb, var(--lucky-alias-bg-layer-2) 70%, var(--lucky-alias-bg-layer-1)) 100%
+  );
   border-radius: 16px;
   /* Offscreen cards skip layout/paint entirely (60-hit searches stay
      smooth: only the ~viewport-sized row set animates + renders). */
@@ -2208,19 +2212,23 @@ input[type="range"]::-moz-range-thumb {
    every voice reads as its own "character colour". No scale on hover
    (fractional scale blurs text on Windows); lift + glow only. */
 .voice-card {
-  --hue: calc(330 + var(--i) * 45);
+  --hue: calc(330 + var(--i, 0) * 45);
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 13px 14px;
-  background: linear-gradient(135deg, hsl(var(--hue) 65% 97%), var(--lucky-static-neutral-00) 60%);
-  border: 1px solid hsl(var(--hue) 45% 88%);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, hsl(var(--hue) 70% 58%) 14%, var(--lucky-alias-bg-layer-1)),
+    var(--lucky-alias-bg-layer-1) 60%
+  );
+  border: 1px solid color-mix(in srgb, hsl(var(--hue) 55% 55%) 30%, var(--lucky-alias-border-l2));
   border-radius: 14px;
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 4%, transparent),
-    0 4px 12px -6px hsl(var(--hue) 60% 80%);
+    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent),
+    0 4px 12px -6px color-mix(in srgb, hsl(var(--hue) 60% 50%) 28%, transparent);
   overflow: hidden;
   transition: opacity 0.22s ease-out, transform var(--lucky-transition-duration) var(--ease-spring), box-shadow var(--lucky-transition-duration) var(--ease-spring), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
@@ -2230,7 +2238,7 @@ input[type="range"]::-moz-range-thumb {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(90px 60px at 12% 0%, hsl(var(--hue) 75% 92%), transparent 70%);
+  background: radial-gradient(120px 72px at 12% 0%, color-mix(in srgb, hsl(var(--hue) 80% 58%) 20%, transparent), transparent 70%);
   pointer-events: none;
 }
 /* The voice the engine speaks with: the card breathes in its own hue with a
@@ -2238,21 +2246,21 @@ input[type="range"]::-moz-range-thumb {
    sits on every other card. Picking one plays the pop once — the animations
    ride the class, so gaining it is the transition. */
 .voice-card.is-current {
-  border-color: hsl(var(--hue) 68% 74%);
+  border-color: color-mix(in srgb, hsl(var(--hue) 68% 58%) 60%, var(--lucky-alias-border-l2));
   box-shadow:
-    0 0 0 1px hsl(var(--hue) 72% 84%),
-    0 8px 22px -8px color-mix(in srgb, hsl(var(--hue) 68% 64%) 70%, transparent);
+    0 0 0 1px color-mix(in srgb, hsl(var(--hue) 72% 60%) 42%, transparent),
+    0 8px 22px -8px color-mix(in srgb, hsl(var(--hue) 68% 55%) 55%, transparent);
   animation: voice-select-pop 0.44s var(--ease-spring);
 }
 .voice-card.is-current::before {
-  background: radial-gradient(130px 78px at 12% 0%, hsl(var(--hue) 92% 88%), transparent 74%);
+  background: radial-gradient(140px 84px at 12% 0%, color-mix(in srgb, hsl(var(--hue) 85% 60%) 30%, transparent), transparent 74%);
   animation: voice-aura-breath 2.8s var(--lucky-ease-in-out) infinite alternate;
 }
 .voice-card.is-current::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, transparent 42%, color-mix(in srgb, var(--lucky-static-neutral-00) 62%, transparent) 50%, transparent 58%);
+  background: linear-gradient(100deg, transparent 42%, color-mix(in srgb, var(--lucky-static-neutral-00) 22%, transparent) 50%, transparent 58%);
   animation: voice-shimmer 4.6s var(--lucky-ease-in-out) 0.6s infinite;
   pointer-events: none;
 }
@@ -2280,9 +2288,9 @@ input[type="range"]::-moz-range-thumb {
   flex-shrink: 0;
   border-radius: 50%;
   color: var(--lucky-static-neutral-00);
-  background: linear-gradient(135deg, hsl(var(--hue) 92% 84%), hsl(var(--hue) 80% 64%));
+  background: linear-gradient(135deg, hsl(var(--hue) 72% 64%), hsl(var(--hue) 68% 52%));
   box-shadow:
-    0 2px 8px -1px color-mix(in srgb, hsl(var(--hue) 72% 60%) 66%, transparent),
+    0 2px 8px -1px color-mix(in srgb, hsl(var(--hue) 72% 55%) 55%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent);
   animation: voice-sticker-in 0.42s var(--ease-spring), voice-heart-beat 1.7s var(--lucky-ease-in-out) 0.5s infinite;
 }
@@ -2303,7 +2311,7 @@ input[type="range"]::-moz-range-thumb {
   position: absolute;
   inset: -3px;
   border-radius: 50%;
-  border: 1px solid hsl(var(--hue) 72% 72%);
+  border: 1px solid color-mix(in srgb, hsl(var(--hue) 72% 62%) 65%, transparent);
   animation: voice-halo 1.7s var(--lucky-ease-in-out) 0.5s infinite;
 }
 @keyframes voice-sticker-in {
@@ -2344,16 +2352,16 @@ input[type="range"]::-moz-range-thumb {
 .fm-foot:empty { display: none; }
 .voice-card[role="button"]:hover {
   transform: translateY(-1px);
-  border-color: hsl(var(--hue) 55% 74%);
+  border-color: color-mix(in srgb, hsl(var(--hue) 55% 58%) 55%, var(--lucky-alias-border-l2));
   box-shadow:
-    0 0 0 1px hsl(var(--hue) 55% 80%),
-    0 8px 20px -6px hsl(var(--hue) 55% 70%);
+    0 0 0 1px color-mix(in srgb, hsl(var(--hue) 55% 60%) 32%, transparent),
+    0 8px 20px -6px color-mix(in srgb, hsl(var(--hue) 55% 55%) 42%, transparent);
 }
 .voice-card-body { min-width: 0; flex: 1; }
 .voice-card-name {
   font-size: 12.5px;
   font-weight: 600;
-  color: hsl(var(--hue) 45% 40%);
+  color: color-mix(in srgb, hsl(var(--hue) 62% 52%) 48%, var(--lucky-alias-label-primary));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2418,7 +2426,7 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: var(--lucky-shadow-lv1);
   transition: opacity 0.22s ease-out, transform var(--lucky-transition-duration) var(--ease-spring), box-shadow var(--lucky-transition-duration) var(--ease-spring), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.tts-row--preset { --hue: calc(330 + var(--i) * 45); }
+.tts-row--preset { --hue: calc(330 + var(--i, 0) * 45); }
 .tts-row:hover {
   transform: translateY(-1px);
   border-color: var(--lucky-alias-border-l3);
@@ -2433,7 +2441,11 @@ input[type="range"]::-moz-range-thumb {
 }
 .tts-row.is-active {
   border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
-  background: linear-gradient(135deg, #f2f7ff, var(--lucky-static-neutral-00) 60%);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, var(--lucky-alias-bg-layer-1)),
+    var(--lucky-alias-bg-layer-1) 60%
+  );
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent),
     0 4px 12px -4px color-mix(in srgb, var(--lucky-alias-state-business-primary) 20%, transparent);
@@ -2446,9 +2458,13 @@ input[type="range"]::-moz-range-thumb {
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  background: linear-gradient(135deg, hsl(var(--hue) 70% 94%), hsl(var(--hue) 55% 88%));
-  border: 1px solid hsl(var(--hue) 60% 85%);
-  color: hsl(var(--hue) 60% 42%);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, hsl(var(--hue) 70% 58%) 20%, var(--lucky-alias-bg-layer-1)),
+    color-mix(in srgb, hsl(var(--hue) 60% 52%) 26%, var(--lucky-alias-bg-layer-1))
+  );
+  border: 1px solid color-mix(in srgb, hsl(var(--hue) 60% 55%) 32%, var(--lucky-alias-border-l2));
+  color: color-mix(in srgb, hsl(var(--hue) 62% 52%) 55%, var(--lucky-alias-label-primary));
   transition: transform var(--lucky-transition-duration) var(--ease-spring);
 }
 .tts-row:hover .tts-row-tile { transform: rotate(-4deg) scale(1.06); }
@@ -2490,7 +2506,11 @@ input[type="range"]::-moz-range-thumb {
   gap: 6px;
   padding: 4px 12px;
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--lucky-alias-state-business-primary), #4da3ff);
+  background: linear-gradient(
+    135deg,
+    var(--lucky-alias-state-business-primary),
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 70%, var(--lucky-static-neutral-00))
+  );
   color: var(--lucky-static-neutral-00);
   font-size: 9.5px;
   font-weight: 700;
@@ -2618,7 +2638,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .add-voice-channel {
   appearance: none;
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 32%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 55%, transparent);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 8px;
   padding: 8px 10px;
@@ -2685,7 +2705,7 @@ input[type="range"]::-moz-range-thumb {
   text-align: center;
   font-size: 11px;
   color: var(--lucky-alias-label-tertiary);
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 18%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 35%, transparent);
   border: 1px dashed var(--lucky-alias-border-l1);
   border-radius: 8px;
 }
@@ -4279,7 +4299,7 @@ input[type="range"]::-moz-range-thumb {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  color: var(--ink-base);
+  color: var(--lucky-alias-label-primary);
 }
 .timeline-compaction-summary-body p { margin: 0 0 6px; }
 .timeline-compaction-summary-body p:last-child { margin-bottom: 0; }

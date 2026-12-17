@@ -8,10 +8,6 @@
   --lucky-chart-bar-height: 72px;
   --lucky-chart-ring-size: 56px;
   --lucky-chart-ring-radius: 22;
-  --lucky-bubble-fill: linear-gradient(135deg, #ffffff 0%, #eef3f9 100%);
-  --lucky-bubble-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.18),
-    0 1px 0 rgba(255, 255, 255, 0.7) inset;
 
   /* ---- Bubble sizing ----
      Single source of truth for the chat bubble's max height. The
@@ -300,4 +296,14 @@
 
   font-family: var(--font-base);
   overflow: hidden;
+}
+
+/* Pet-surface material tokens. They live on body (not :root) because they
+   resolve the dsh-backed alias tokens declared on body, so light and dark
+   swap together with the theme attribute. */
+body {
+  --lucky-bubble-fill: linear-gradient(135deg, var(--lucky-alias-bg-layer-1) 0%, var(--lucky-specific-bubble) 100%);
+  --lucky-bubble-shadow:
+    0 6px 20px color-mix(in srgb, var(--lucky-static-neutral-1000) 22%, transparent),
+    0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent) inset;
 }

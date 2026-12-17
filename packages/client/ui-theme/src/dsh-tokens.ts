@@ -187,6 +187,8 @@ export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
   { token: '--lucky-elevation-stroke-color', dsh: '--dsw-elevation-stroke-color' },
 
   // ── Layout specifics ────────────────────────────────────────────
+  { token: '--lucky-specific-bubble', dsh: '--dsw-specific-bubble' },
+  { token: '--lucky-specific-bubble-highlight', dsh: '--dsw-specific-bubble-highlight' },
   { token: '--lucky-specific-input-major', dsh: '--dsw-specific-input-major' },
   { token: '--lucky-specific-menu', dsh: '--dsw-specific-menu' },
   { token: '--lucky-specific-sidebar-fill', dsh: '--dsw-specific-sidebar-fill' },

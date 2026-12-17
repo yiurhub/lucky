@@ -1,53 +1,32 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'fs'
 import { join } from 'path'
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import { getLuckyDir } from '@lucky/home-paths'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('live2d')
 
-// Locate Git Bash on Windows. Inlined here from tools.ts (the bash tool
-// also needs it); kept in sync manually since both callers are
-// Windows-specific. Only honours $SHELL if it points at bash — a
-// non-bash binary in $SHELL would let spawn invoke it as the shell
-// and reinterpret the command (security: $SHELL poisoning).
-function findGitBash(): string | undefined {
-  if (process.platform !== 'win32') return undefined
-  const envShell = process.env['SHELL']
-  if (envShell && /bash\.?exe?$/i.test(envShell) && existsSync(envShell)) return envShell
-  const candidates = [
-    join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
-    join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Git', 'bin', 'bash.exe'),
-    'C:\\Program Files\\Git\\bin\\bash.exe',
-    'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
-  ]
-  for (const c of candidates) {
-    if (existsSync(c)) return c
-  }
-  return undefined
-}
-
-/** The dev-only default model seed, carried by this package and resolved
- *  through `import.meta.url` so the path survives the src → lib hop. A bundled
- *  install ships no default model (the app installs one on demand). */
+/** The default model seed, carried by this package and resolved through
+ *  `import.meta.url` so the path survives the src → lib hop and deploys
+ *  with the package. */
 const DEFAULT_MODEL_ZIP = fileURLToPath(new URL('../seed/model.zip', import.meta.url))
 
+/** Windows ships bsdtar at System32; it extracts zip without a shell or a
+ *  third-party binary, so the unpack needs neither Git Bash nor PATH. */
 function unzipFile(src: string, dest: string): void {
-  const uSrc = src.replace(/\\/g, '/')
-  const uDest = dest.replace(/\\/g, '/')
-  const shell = findGitBash()
-  if (!shell) throw new Error('Git Bash not found on Windows PATH')
+  const tar = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe')
+  if (!existsSync(tar)) throw new Error('tar.exe not found')
   try {
-    execSync(`unzip -o -q "${uSrc}" -d "${uDest}"`, {
-      stdio: 'pipe',
-      shell,
-    })
+    execFileSync(tar, ['-xf', src, '-C', dest], { stdio: 'pipe', windowsHide: true })
   } catch (e) {
     // A spawn failure carries the child's stderr, which says more than the
     // Error's own message; anything else falls back to the shared reader.
-    const stderr = typeof e === 'object' && e !== null && 'stderr' in e && typeof e.stderr === 'string' ? e.stderr : ''
+    const raw = typeof e === 'object' && e !== null && 'stderr' in e ? (e as { stderr?: unknown }).stderr : undefined
+    const stderr = typeof raw === 'string'
+      ? raw.trim()
+      : raw instanceof Uint8Array ? Buffer.from(raw).toString('utf8').trim() : ''
     throw new Error(stderr || errorMessage(e), { cause: e })
   }
 }

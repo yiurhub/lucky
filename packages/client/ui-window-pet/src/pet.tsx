@@ -6,12 +6,14 @@ import { useStores, useChatActions, useInit } from '@lucky/client-runtime/stores
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
 import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js'
 import type { BubbleMessage } from '@lucky/chat/bubble.js'
-import { getSessionId } from '@lucky/client-runtime/apis/base.js'
-import { getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
+import { getSessionId, windowSessionId } from '@lucky/client-runtime/apis/base.js'
+import { bindSessionPersona, getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
 import { connectEvents } from '@lucky/client-runtime/apis/index.js'
 import { onApprovalReply as subscribeApprovalReply } from '@lucky/client-runtime/events/approval-channel.js'
 import { onAskReply as subscribeAskReply } from '@lucky/client-runtime/events/ask-channel.js'
+import { onPersonaBindRequest } from '@lucky/client-runtime/events/persona-channel.js'
+import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { ttsQueue, type TtsSpeechState } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { resumeParkedTurn } from '@lucky/client-runtime/apis/chat.js'
@@ -663,6 +665,22 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     void getSessionId().then(setEventSessionId).catch(() => {})
   }, [])
+
+  // The persona flyout closes the instant a row is clicked; this persistent
+  // window owns the bind write so tearing down the flyout cannot abort it.
+  useEffect(() => onPersonaBindRequest(({ sessionId, personaId }) => {
+    void (async () => {
+      if ((await windowSessionId()) !== sessionId) return
+      try {
+        const r = await bindSessionPersona(sessionId, personaId)
+        if (!r.ok) {
+          bus.emit('ui:toast', { text: `切换角色失败: ${r.error || '未知错误'}`, durationMs: 4000 })
+        }
+      } catch (e) {
+        bus.emit('ui:toast', { text: `切换角色失败: ${errorMessage(e)}`, durationMs: 4000 })
+      }
+    })()
+  }), [])
   useEffect(() => {
     return connectEvents(
       (event, payload) => {

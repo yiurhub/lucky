@@ -41,7 +41,6 @@ export function defaultClientSettings(): ClientSettings {
   return {
     ttsEnabled: TTS_DEFAULTS.ttsEnabled,
     autoPlayTTS: TTS_DEFAULTS.autoPlayTTS,
-    ttsMinSegmentChars: TTS_DEFAULTS.ttsMinSegmentChars,
     ttsVolume: TTS_DEFAULTS.voiceVolume,
     ttsSpeed: TTS_DEFAULTS.voiceSpeed,
     voiceInput: { ...VOICE_INPUT_DEFAULTS },
@@ -220,7 +219,17 @@ export async function updateSettings(patch: Partial<Settings>): Promise<Settings
     if (baseUrl !== undefined) host.baseUrl = baseUrl
     if (Object.keys(host).length > 0) await shell.settings.update(host)
   } else if (baseUrl !== undefined) {
-    if (baseUrl) localStorage.setItem(BASE_KEY, baseUrl)
+    // A browser sibling's origin is its API base: a pasted remote `?token=`
+    // URL is a sign-in link, not an API base — keep the clean origin there.
+    let clean = baseUrl
+    try {
+      const url = new URL(baseUrl)
+      url.searchParams.delete('token')
+      clean = url.href.replace(/\/+$/u, '')
+    } catch {
+      /* not a URL — keep the raw value */
+    }
+    if (clean) localStorage.setItem(BASE_KEY, clean)
     else localStorage.removeItem(BASE_KEY)
     for (const cb of subscribers) cb()
   }

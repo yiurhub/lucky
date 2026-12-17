@@ -158,6 +158,10 @@ export async function setSessionPersona(sid: string, pid: string): Promise<boole
   // The binding is lucky's own store, so the session-list redraw rides lucky's
   // own bus event — the same one every dsh-side session change uses.
   dispatch(EVENTS.SESSION_META_CHANGED, { sessionId: sid })
+  // The binding lives in config.json; the file watcher would announce it a
+  // couple of seconds later. Announce it now so every window switches the
+  // character on the same beat as the click.
+  dispatch(EVENTS.CONFIG_CHANGED)
   return true
 }
 

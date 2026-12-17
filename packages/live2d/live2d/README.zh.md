@@ -1,5 +1,5 @@
 ---
-description: "lucky 桌面宠物的 Live2D 工具契约与仅供开发使用的模型播种器，供追踪舞台工具如何到达模型、或 ~/.lucky/live2d/lucky 从何而来的维护者阅读。"
+description: "lucky 桌面宠物的 Live2D 工具契约与默认模型播种器，供追踪舞台工具如何到达模型、或 ~/.lucky/live2d/lucky 从何而来的维护者阅读。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包承载宠物身上宿主与 web 应用都需要的那两样东西：Live2D 工具契约——由 dsh 工具注册表发布的声明，以及由 web 应用执行的实体——和仅供开发使用的播种器，在首次启动时把内置的 Cubism 模型解包到 `~/.lucky/live2d/lucky`。web 应用挂上舞台时工具实体会驱动它，没有舞台时则返回宿主侧的存根文本，正因如此本模块不携带任何 DOM 与 PIXI，宿主也能在完全没有舞台的情况下注册这些工具。舞台本身、其控制器实现、动作、点击反应与逐模型显示配置都留在 web 应用里：本包不提供运行时，也不注册服务。
+本包承载宠物身上宿主与 web 应用都需要的那两样东西：Live2D 工具契约——由 dsh 工具注册表发布的声明，以及由 web 应用执行的实体——和播种器，在首次启动时把内置的 Cubism 模型解包到 `~/.lucky/live2d/lucky`。web 应用挂上舞台时工具实体会驱动它，没有舞台时则返回宿主侧的存根文本，正因如此本模块不携带任何 DOM 与 PIXI，宿主也能在完全没有舞台的情况下注册这些工具。舞台本身、其控制器实现、动作、点击反应与逐模型显示配置都留在 web 应用里：本包不提供运行时，也不注册服务。
 
 ## 目录
 
@@ -46,9 +46,9 @@ kind: "package-reference"
 
 挂上舞台时工具调用会驱动舞台并返回 `<参数>: executed client-side by the Live2D renderer`；没有挂上舞台时，同一个实体会跳过它的舞台调用并返回同样的文本，因此只有宿主的一侧运行在模型看来是空操作而不是错误。`live2d_set_param` 是唯一检查输入的实体（写入前先看 `Number.isFinite`）；未知的表情名、动作组或参数 id 属于运行时应忽略的内容，而不是本包应校验的内容。
 
-当目标目录已存在且至少有一项内容时，播种被跳过，因此正常重启是空操作，已有模型永远不会被覆盖或更新。否则 zip 会通过 Git Bash 以 `unzip -o -q` 解包。
+当目标目录已存在且至少有一项内容时，播种被跳过，因此正常重启是空操作，已有模型永远不会被覆盖或更新。否则 zip 会通过 Windows 自带的 `tar.exe`（`System32\tar.exe -xf`）解包，不需要 shell，也不需要 Git Bash。
 
-失败是响亮的，并落在启动状态上：zip 缺失时记录 `default model zip not found` 并抛出 `model zip not found`；解包失败时抛出 shell 的 stderr（回退为错误消息）；找不到 Git Bash 时抛出 `Git Bash not found on Windows PATH`。这些都被阶段包装器捕获，记录 `boot phase failed — continuing` 并把 `live2d` 阶段标记为 failed——启动本身不会因此失败，所以没有模型的机器依然能提供服务。细节进入进程日志而不是客户端。
+失败是响亮的，并落在启动状态上：zip 缺失时记录 `default model zip not found` 并抛出 `model zip not found`；解包失败时抛出 tar 的 stderr（回退为错误消息）；缺少 `tar.exe` 时抛出 `tar.exe not found`。这些都被阶段包装器捕获，记录 `boot phase failed — continuing` 并把 `live2d` 阶段标记为 failed——启动本身不会因此失败，所以没有模型的机器依然能提供服务。细节进入进程日志而不是客户端。
 
 -----
 
@@ -75,7 +75,7 @@ kind: "package-reference"
 | [`src/tools.ts`](src/tools.ts) | 各工具常量、`LIVE2D_TOOLS`、舞台句柄与 `attachStage`、存根文本 |
 | [`src/stage-types.ts`](src/stage-types.ts) | `StageController` 与 `RuntimeModel`——工具与舞台共享的类型面 |
 | [`src/models.ts`](src/models.ts) | `~/.lucky/live2d/` 下磁盘目录树的模型解析器 |
-| [`src/index.ts`](src/index.ts) | 播种：目标目录检查、zip 定位、Git Bash 解包 |
+| [`src/index.ts`](src/index.ts) | 播种：目标目录检查、zip 定位、`tar.exe` 解包 |
 
 ### 工具契约
 
@@ -87,7 +87,7 @@ kind: "package-reference"
 
 ### 播种
 
-zip 路径是 `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`，因此同一个表达式从 `src/` 与构建后的 `lib/` 都解析到同一处；种子放在包内（`seed/model.zip`）而不是应用的静态目录，也不涉及任何模块相对向上查找或应用包探测。解包走 Git Bash，因为项目不对平台自带的 `unzip` 二进制作任何假设：`findGitBash()` 只在 `$SHELL` 确实指向 bash 时才采信它（非 bash 的 `$SHELL` 会让 `spawn` 重新解释命令——即注释点名的投毒场景），随后回退到标准的 `Program Files` 安装位置。路径在被插进命令之前会转成正斜杠。该辅助函数在此内联，并与 bash 工具里的副本手工保持同步，因为两个调用方不共享任何包。
+zip 路径是 `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`，因此同一个表达式从 `src/` 与构建后的 `lib/` 都解析到同一处；种子放在包内（`seed/model.zip`）而不是应用的静态目录，也不涉及任何模块相对向上查找或应用包探测。解包使用 `execFileSync` 调用 Windows `System32` 自带的 `tar.exe`，它无需 shell 或外部二进制即可读取 zip——不做参数拼接，也不依赖 Git Bash。本包把 `seed/**` 列入 `files`，因此部署/安装后的后端同样携带种子并在首次启动时解包。
 
 </details>
 
@@ -125,8 +125,7 @@ zip 路径是 `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`，�
 - **没有挂上舞台时工具实体是惰性的**——模块本地句柄按模块实例存在，因此注册了工具却没挂上舞台的宿主对每次调用都返回存根文本；这里没有任何东西能分辨两者的差别。
 - **工具结果不说明实际发生了什么**——存根行是固定文本加参数，因此模型无法区分「舞台已执行」与「无舞台的空操作」，运行时静默忽略未知 id 也与真正执行了看起来一模一样。
 - **舞台类型面仅类型且以开发依赖安装**——`pixi-live2d-display` 是 devDependency，其类型导入会被从构建后的 lib 中擦除，因此这些类型依赖工作区的提升安装来解析，而不是消费方自己的依赖。
-- **实践中仅限 Windows**——播种的解包经由 Git Bash，而 `findGitBash()` 在其他平台返回空，因此播种会在那里抛错；整个后端都做同样的 Windows 优先假设。
-- **打包安装不带种子**——`seed/**` 有意不在包的 `files` 列表中，打包器也不暂存它，因此打包后的首次运行会记录 zip 缺失并让该阶段失败，直到模型以其他方式安装。
+- **实践中仅限 Windows**——播种的解包调用 Windows 的 `tar.exe`；整个后端都做同样的 Windows 优先假设。
 - **「目录非空」是唯一的存在性检查**——部分或中断的解包会被当作已完成，且永不修复、覆盖或更新。
 - **压缩包布局被信任**——没有任何校验确认解出来的东西是 Cubism 模型；错误的 zip 会产生一个舞台根本无法加载的目录。
 
@@ -139,7 +138,6 @@ zip 路径是 `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`，�
 本开发备注是维护者的工作上下文，明确非权威——已发布的行为与限制以上文各节与代码为准。
 
 - 这份契约由「没有舞台的宿主」与「有舞台的 web 应用」共用：新增工作请保持声明/句柄的切分，绝不要从 `tools.ts` 导入舞台模块，否则宿主的构建会直接编不过。
-- 这里的 `findGitBash` 副本是树中两份之一，靠手工同步；若 bash 工具的版本变化，这一份应在同一次改动中跟进。
-- 播种是开发便利，应保持可选且软失败——它不在包发布的 `files` 中，打包安装预期在没有它的情况下照常运行。
+- 种子随包发布（`files` 包含 `seed/**`）并在首次启动时解包；保持软失败，使归档不可用的机器仍能在无模型状态下启动。
 
 </details>

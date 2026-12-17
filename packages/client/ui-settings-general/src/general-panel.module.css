@@ -367,9 +367,9 @@
   color: var(--lucky-alias-state-business-primary);
 }
 :root[data-card-style="glass"] .command-card{
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 72%, transparent);
-  border-color: color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lucky-static-neutral-00) 55%, transparent), 0 2px 12px color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 6%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 72%, transparent);
+  border-color: var(--lucky-alias-border-l2);
+  box-shadow: 0 0 0 1px var(--lucky-alias-border-l1), 0 2px 12px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
 }
 :root[data-card-style="bordered"] .command-card{
   background: var(--lucky-alias-bg-layer-1);

@@ -23,7 +23,6 @@ export const SettingsSchema = z
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
     // Shortest sentence the queue speaks on its own; a shorter one rides with
     // the next. 1 restores splitting at every boundary.
-    ttsMinSegmentChars: z.number().int().min(1).default(TTS_DEFAULTS.ttsMinSegmentChars),
     /** How loud and how fast the pet speaks — the window's own preference,
      *  sent with every synthesis request. */
     ttsVolume: z.number().min(0).max(1).default(TTS_DEFAULTS.voiceVolume),

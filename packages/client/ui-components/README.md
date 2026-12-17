@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render icons served by the local provider sources (the built-in cc-switch plugin); no icon assets are bundled here. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
+`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render icons served by the registered provider sources; no icon assets are bundled here. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
 
 ## Table of Contents
 
@@ -83,7 +83,7 @@ The package holds the widgets that sit *between* the kit and a window: they comp
 
 ### Icons come from local provider sources
 
-No icon registry is bundled. `IconPicker` receives the catalog returned by `/api/v1/providers/icons` (extracted by the built-in cc-switch plugin from the locally installed app), and `ProviderIcon` renders that `iconUrl` or a custom image source, falling back to a monogram when no art resolves.
+No icon registry is bundled. `IconPicker` receives the catalog returned by `/api/v1/providers/icons` (published by the registered provider source plugin), and `ProviderIcon` renders that `iconUrl` or a custom image source, falling back to a monogram when no art resolves.
 
 </details>
 

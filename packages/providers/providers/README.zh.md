@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选择它
 
-需要有效 provider/model 列表、provider 的 `/models` 探针、provider 目录浏览、或用量/coding-plan 查询时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置行、模型列表与图标均由已注册的 provider 来源提供（内置 `@lucky/cc-switch` 插件从本机安装的应用逆向提取）；本包不内置预置表或模型表。
+需要有效 provider/model 列表、provider 的 `/models` 探针、provider 目录浏览、或用量/coding-plan 查询时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置行、模型列表与图标均由已注册的 provider 来源提供；本包不内置预置表或模型表。
 
 ### 挂载与配置
 
@@ -51,11 +51,11 @@ kind: "package-reference"
 
 - **合并视图。** `getEffectiveProviders()` 按 key 合并：`config.json` 种子 → 引擎快照（优先）→ 引擎适配器自带的路由（只读行，仅在无种子/本地行遮蔽时加入）。每行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单条模型行，并报告它来自哪个 provider 与 source。
 - **全局默认模型。** `getGlobalDefaultModel()` 读取引擎自己的 `agentDefaultModel` 选择（返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经引擎的 `saveSelection` 移动它——与 dsh 模型选择器同一个调用。lucky 不保留副本：选择器、健康行与未绑定会话的一轮对话都读同一个访问器，因此不会互相矛盾。
-- **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——路由已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到 cc-switch 词汇，迁移前的数据继续可用。
+- **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——路由已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到规范词汇，迁移前的数据继续可用。
 - **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），先 await 接缝写入，再提交快照并通知监听者。`deleteProvider(name)` 先 await 接缝的 `remove`，再删除该行，由它 unset 引擎的 section 条目。
 - **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key（`providers.json` 已不存在，不再用文件 mtime）；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
 - **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读已注册 provider 预置；openai/anthropic 读缓存转储），兄弟模型上限 50。
-- **预置形状。** `presets.ts` 只保留 `ProviderPreset` / `ProviderPresetItem` 类型。预置、模型列表与图标目录由已注册的 provider 来源提供——内置的 `@lucky/cc-switch` 插件读取本机安装的 cc-switch 二进制，并通过 registry 适配器钩子暴露提取结果。
+- **预置形状。** `presets.ts` 只保留 `ProviderPreset` / `ProviderPresetItem` 类型。预置、模型列表与图标目录由已注册的 provider 来源通过 registry 适配器钩子提供。
 - **Coding-plan 配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回新添加 provider 时应播种的 `usage_script` 行（`templateType: 'token_plan'`、空 `code`），无需配置即可查询。
 - **账户余额。** `detectBalanceProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到六个厂商之一；`getBalance(baseUrl, apiKey, signal)` 用 provider 自己的密钥查询该厂商固定余额端点，直接返回用量行。
 - **脚本化用量。** `queryProviderUsage(provider, script, signal)` 分派：`token_plan` 模板由原生 coding-plan 查询回答，`balance` 由原生余额查询回答，其余模板运行 provider 自己的 JS。`executeUsageScript` 是执行器，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
@@ -121,7 +121,7 @@ kind: "package-reference"
 
 ### 用量查询与脚本沙箱
 
-分派器是两个原生分支加脚本：`token_plan` 走 coding-plan 查询（脚本设置了凭据覆盖时读它），`balance` 走余额查询（读 provider 自己的密钥——该模板下模态框隐藏覆盖字段，与 cc-switch 一致），其余运行 provider 的脚本。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
+分派器是两个原生分支加脚本：`token_plan` 走 coding-plan 查询（脚本设置了凭据覆盖时读它），`balance` 走余额查询（读 provider 自己的密钥——该模板下模态框隐藏覆盖字段），其余运行 provider 的脚本。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
 
 Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，签名有三处偏离标准 SigV4，且不能被归一掉：未排序的 canonical-header 列表、不带 `AWS4` 前缀的 `HMAC-SHA256` 算法串、以 `request` 结尾的 credential scope。canonical query string 在签名与 URL 中逐字使用，二者不会漂移。先探测 Agent Plan 再探测 Coding Plan，配额非正数表示“未订阅”——穿透就是这样被识别的。`AFPDaily` 有意跳过，与厂商控制台一致。
 

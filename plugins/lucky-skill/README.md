@@ -53,9 +53,9 @@ The bundle patch mounts it as the `lucky-skill` row pointing at `@lucky/dsh-skil
 | `install(name, files, source?)` | Writes an already-quarantined bundle — `@lucky/skill`'s `fetchSkillBundle` runs the authoritative path-traversal and prompt-injection gate before any adapter's `install` is called. The write itself goes through `writeSkillBundle`, which re-checks path containment defensively and writes the `.skill-source.json` sidecar. |
 | `remove(name)` | Deletes the skill's directory. |
 | `setEnabled(name, enabled)` | Rewrites the skill's own `disable-model-invocation` frontmatter, preserving every other key. |
-| `watch(listener)` | Subscribes to the registry's `skills/change` and returns the disposer; a change also drops the native row snapshot before the listener runs. |
+| `watch(listener)` | Subscribes to the registry's `skills/change` and returns the disposer. |
 
-The native share is cached for five minutes with a disk snapshot at `~/.lucky/cache/skills-native.json` (stale-while-revalidate), because the registry's list walks every contribution's directory for its mtime while the panel re-reads on every unrelated skill event.
+The native share is read straight from the registry on each list; the route's own mtime cache covers the panel, so no disk snapshot is kept.
 
 ### The roots
 

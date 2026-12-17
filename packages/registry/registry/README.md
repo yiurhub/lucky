@@ -100,7 +100,7 @@ The default adapter per kind is applied at query time (`skillsh` for skills, `of
 | `github`, `skillsh`, `claude-marketplace`, `clawhub`, `lobehub`, `well-known`, `url` | skill | Implementations in `@lucky/skill`, imported dynamically |
 | `official` | mcp | `{baseUrl}/v0/servers` — paged, `isLatest` kept, capped at four pages of fifty |
 | `catalog` | mcp | In-memory filter over `BUILTIN_MCP_ENTRIES` |
-| `presets` | provider | In-memory search over the installed cc-switch presets (name + baseUrl + models) extracted by the built-in plugin; no fallback table ships in the core |
+| `presets` | provider | In-memory search over the presets published by the registered provider source plugin (name + baseUrl + models); no fallback table ships in the core |
 | `openai`, `anthropic` | provider | Catalog-only `/v1/models` adapters: the provider route fetches them with `fetchCatalogCached` and filters locally with `searchCatalog`; `search('provider', …)` rejects them unless a plugin registers an adapter through `registerRegistryAdapter` |
 
 ### MCP spec derivation
@@ -131,7 +131,7 @@ None — no prompt surface. A registry hit reaches the model only after it is in
 
 These limits define when the router is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **Provider search and the model catalog remain two paths** — `search('provider', …)` answers from the `presets` adapter (cc-switch data, built-in fallback) plus plugin-registered adapters; a custom `openai` / `anthropic` source has no searchable index and is read by the provider route's `/catalog` with `fetchCatalogCached` and `searchCatalog` instead. Future provider sources extend search through `registerRegistryAdapter`, not this package's source table.
+- **Provider search and the model catalog remain two paths** — `search('provider', …)` answers from the `presets` adapter (plugin-registered data, built-in fallback) plus plugin-registered adapters; a custom `openai` / `anthropic` source has no searchable index and is read by the provider route's `/catalog` with `fetchCatalogCached` and `searchCatalog` instead. Future provider sources extend search through `registerRegistryAdapter`, not this package's source table.
 - **No result cache** — every call re-queries every enabled source with a 15-second per-source budget; a slow or rate-limited source is paid for on each search, and there is no last-good list to fall back on.
 - **Failures are reported, not retried** — a source that errors or times out contributes an error string or nothing at all; the caller gets a partial list and no per-source completeness signal.
 - **Trust is the only dedupe criterion** — among equal-trust duplicates the first settled result wins, so which source produced a hit can change between calls.

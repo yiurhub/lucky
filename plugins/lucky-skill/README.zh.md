@@ -53,9 +53,9 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 | `install(name, files, source?)` | 写入已隔离的包 —— `@lucky/skill` 的 `fetchSkillBundle` 在任何适配器的 `install` 被调用之前就跑完权威的路径穿越/提示词注入检查。写入本身经由 `writeSkillBundle`，它再防御性地复核路径包含关系并写 `.skill-source.json` sidecar。 |
 | `remove(name)` | 删除技能目录。 |
 | `setEnabled(name, enabled)` | 重写技能自身的 `disable-model-invocation` frontmatter，保留其余所有键。 |
-| `watch(listener)` | 订阅注册表的 `skills/change` 并返回 disposer；变更会先丢弃原生行快照，再运行监听器。 |
+| `watch(listener)` | 订阅注册表的 `skills/change` 并返回 disposer。 |
 
-原生那一半缓存五分钟，磁盘快照位于 `~/.lucky/cache/skills-native.json`（stale-while-revalidate）—— 注册表的列举会遍历每个贡献目录取其 mtime，而面板会被任何无关的技能事件触发重读。
+原生那一半每次列表都直接从注册表读取；路由自身的 mtime 缓存覆盖面板读取，不再保留磁盘快照。
 
 ### 两个根
 

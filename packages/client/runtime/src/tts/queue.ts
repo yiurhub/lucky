@@ -3,14 +3,14 @@
 // Bubble reveal/highlight and mouth RMS follow that clock via raw offsets.
 
 import { tts, readTTSStream, type TtsOptions, type TTSStream } from '@lucky/client-runtime/core/api-client.js'
-import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import { TOAST_DURATION_ERROR_MS } from '@lucky/client-runtime/core/config.js'
-import { getChatSnapshot } from '@lucky/client-runtime/stores/chat-selector.js'
 import createLog from '@lucky/client-runtime/logging.js'
 import { splitSegments } from './segment.js'
 
 const log = createLog('tts')
 const LEAD_SECONDS = 0.03
+/** Shortest raw sentence spoken alone; openers shorter than this merge into
+ *  the next sentence (CJK clauses are whole at 5-7 characters). */
+const MIN_SEGMENT_CHARS = 6
 const SYNTH_CONCURRENCY = 3
 const SYNTH_ATTEMPTS = 3
 const RETRY_DELAY_MS = 300
@@ -129,7 +129,7 @@ class TTSQueue {
 
   private emitFromRaw(final: boolean, opts: TtsOptions): void {
     const base = this.rawTotal - this.rawPending.length
-    const { parts, consumed } = splitSegments(this.rawPending, getChatSnapshot().ttsMinSegmentChars, final)
+    const { parts, consumed } = splitSegments(this.rawPending, MIN_SEGMENT_CHARS, final)
     let cursor = base
     for (const part of parts) {
       cursor += part.raw.length
@@ -245,7 +245,9 @@ class TTSQueue {
       job.failed = true
       const message = e instanceof Error ? e.message : String(e)
       log.warn({ err: message }, 'segment synthesis failed')
-      bus.emit('ui:toast', { text: `语音合成失败: ${message}`, durationMs: TOAST_DURATION_ERROR_MS })
+      // A transient network timeout that exhausted its retries is logged only:
+      // the segment falls back to silence and the reply keeps flowing, so a
+      // pile of timeout toasts in the pet window would only scare the user.
       job.audio = this.silence(job.raw.length)
     } finally {
       this.controllers.delete(job.seq)

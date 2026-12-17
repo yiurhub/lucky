@@ -9,7 +9,7 @@ import type { LuckyConfig } from './schemas.js'
 
 
 /** Current config schema version. Bump when a migration is added to `migrations.ts`. */
-export const CONFIG_VERSION = 2
+export const CONFIG_VERSION = 3
 
 export function createDefaultConfig(): LuckyConfig {
   return {
@@ -17,10 +17,10 @@ export function createDefaultConfig(): LuckyConfig {
     models: { providers: {} },
     api: { port: 14521 },
     agent: { runtime: 'dsh' },
-    /** Empty `primary` = "not chosen yet"; the agent layer treats this as
-     *  "no default, prompt the user". Empty `cwd` = conversations without
-     *  their own working directory keep the backend process cwd. */
-    defaults: { tts: { primary: '' }, cwd: '' },
+    /** `tts.primary` names the active engine; the built-in `edge` engine is
+     *  the default until the user picks another. Empty `cwd` = conversations
+     *  without their own working directory keep the backend process cwd. */
+    defaults: { tts: { primary: 'edge' }, cwd: '' },
     compaction: {
       // Token budget for the kept-tail block — token-based (not message-count)
       // because one tool result can be 8K tokens and four messages can be 100.

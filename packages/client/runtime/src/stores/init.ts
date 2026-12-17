@@ -28,7 +28,6 @@ const PERSONA_RETRY_MS = 400
 function syncTtsToChat(s: Partial<Settings>, chat: React.Dispatch<ChatAction>): void {
   if (s.ttsEnabled !== undefined) chat({ type: 'set-tts-enabled', enabled: s.ttsEnabled })
   if (s.autoPlayTTS !== undefined) chat({ type: 'set-auto-play', enabled: s.autoPlayTTS })
-  if (s.ttsMinSegmentChars !== undefined) chat({ type: 'set-tts-min-segment-chars', value: s.ttsMinSegmentChars })
   if (s.ttsVolume !== undefined) chat({ type: 'set-tts-volume', volume: s.ttsVolume })
   if (s.ttsSpeed !== undefined) chat({ type: 'set-tts-speed', speed: s.ttsSpeed })
 }
@@ -52,13 +51,15 @@ export function useInit() {
     async (isCancelled: () => boolean, silent = false): Promise<Persona | null> => {
       if (!silent) dispatchPersonas({ type: 'set-loading', loading: true })
       try {
-        const [list, current, models] = await Promise.all([listPersonas(), currentPersona(), listLive2dModels()])
+        const [list, models] = await Promise.all([listPersonas(), listLive2dModels()])
         if (isCancelled()) return null
         // Paint the persona + stage first; the model probe below only feeds a
         // status dot. Waiting for it here serialized the whole first frame on
         // a second /model round-trip.
         dispatchPersonas({ type: 'set-list', list })
         dispatchPersonas({ type: 'set-models', models })
+        const current = await currentPersona(list)
+        if (isCancelled()) return null
         if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel: null })
         if (current) {
           // The stage resolves `live2d_model` first; probing the persona id

@@ -11,6 +11,8 @@
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentThemeMode, AgentThemeService } from '@lucky/agent-contract'
+import { bus } from '@lucky/events'
+import { writeThemePreference } from '@lucky/settings/theme.js'
 import { readDshMode, watchDshTheme, writeDshMode } from '@lucky/dsh-core/theme-sync.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
@@ -37,10 +39,18 @@ class DshTheme extends Service implements AgentThemeService {
   }
 }
 
-/** Plugin apply function — publishes the dsh-backed theme mirror. */
+/** Plugin apply function — publishes the dsh-backed theme mirror and relays a
+ *  dsh-side flip into lucky's durable file and window bus. */
 export function apply(ctx: Context): void {
   ctx.effect(() => {
-    new DshTheme(ctx)
-    return () => {}
+    const service = new DshTheme(ctx)
+    // Installed at tree mount, not on the first theme route call: a change
+    // made in dsh's own UI must reach every lucky window even if no window
+    // has read /api/v1/theme yet.
+    const off = service.watch((mode) => {
+      void writeThemePreference(mode).catch(() => undefined)
+      bus.emit('theme:changed', { mode })
+    })
+    return off
   }, 'lucky-theme.apply()')
 }

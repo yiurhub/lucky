@@ -77,6 +77,8 @@ export function electronAppDir(target) {
 export const BACKEND_RUNTIME_FILES = [
   'node_modules/lucky/package.json',
   'node_modules/lucky/dist/index.js',
+  // The default Live2D model the first boot unpacks into ~/.lucky/live2d.
+  'node_modules/@lucky/live2d/seed/model.zip',
   // The web application: the backend serves it as the document, and the shell
   // serves the same tree over `lucky-app://`. One copy, in the backend closure.
   'node_modules/@lucky/web/dist/index.html',

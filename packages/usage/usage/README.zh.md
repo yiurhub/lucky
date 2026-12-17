@@ -35,7 +35,7 @@ kind: "package-reference"
 
 - **写入路径。** `writeUsageRow(threadId, row)` 以 `message_id`（主键）上的 `INSERT OR IGNORE` 插入一行 `usage_log`，顺带创建、打开并迁移数据库。缺少 `threadId` 或 `messageId` 的写入被丢弃，抛错的写入被吞掉——用量记录永远不会阻塞一轮对话。
 - **Schema。** `usage_log`：`message_id`（主键）、`thread_id`、`created_at`、`total_tokens`、`input_tokens`、`output_tokens`、`cache_read`、`cache_write`、`reasoning_tokens`、`model`、`provider`、`latency_ms`、`status_code`、`input_token_semantics`，五个 USD 成本列（`input_cost_usd`、`output_cost_usd`、`cache_read_cost_usd`、`cache_write_cost_usd`、`total_cost_usd`，均为 TEXT），以及 `task`。
-- **Token 契约。** `input_tokens` 存的是**总量**——输入加缓存读加缓存写——由 `input_token_semantics = 1` 标记，即 cc-switch 的语义常量。未命中（fresh）输入在聚合时以 `input_tokens − cache_read − cache_write` 推导。dsh 的 `TokenUsage` 是互斥口径（其 `inputTokens` 只是未命中输入），因此调用方在写入前要把缓存桶加回去；dsh 循环是唯一这样做的地方。
+- **Token 契约。** `input_tokens` 存的是**总量**——输入加缓存读加缓存写——由 `input_token_semantics = 1` 标记，即总量口径的语义常量。未命中（fresh）输入在聚合时以 `input_tokens − cache_read − cache_write` 推导。dsh 的 `TokenUsage` 是互斥口径（其 `inputTokens` 只是未命中输入），因此调用方在写入前要把缓存桶加回去；dsh 循环是唯一这样做的地方。
 - **读取路径。** `readUsageRows(filter)` 返回 `[from, to]` 区间内的行，最新在前，可选 `thread` 与 `statusCode` 过滤；`readUsagePage(filter, page, pageSize)` 返回同区间的分页结果与分页前的总数。两者都以只读方式打开数据库，因此读者永远不会阻塞写者。
 - **成本模型。** `computeCallCost(modelId, fresh, output, cacheRead, cacheWrite)` 按模型目录价中每个桶各自的每百万 token 费率计价（经由合并 provider 视图），返回五个 6 位小数的 USD 字符串；未定价的模型处处为零而不是抛错。
 
@@ -61,7 +61,7 @@ kind: "package-reference"
 
 一张全局账本，每次模型调用一行，每次调用一个键。这与 Hermes 对齐：用量必须在 session 重置与删除后存活，因此存储不能放在 session 树里；而消息 id 是重放事件仍然携带的唯一标识符。于是 `INSERT OR IGNORE` 取代了任何去重表——数据库自身的主键就是幂等机制。
 
-第二个决定是行由消费方写入，而不是由知道 token 的那一层写入。dsh 报告的 `TokenUsage` 与本存储（以及 cc-switch）读者期望的口径互斥，因此翻译——把缓存桶加回去、标记语义、计算成本——在 firehose tap 处一次性完成。这让存储的 schema 忠实复制 cc-switch 词汇表，而不是随写入方是哪个 harness 而漂移的形状。
+第二个决定是行由消费方写入，而不是由知道 token 的那一层写入。dsh 报告的 `TokenUsage` 与本存储读者期望的口径互斥，因此翻译——把缓存桶加回去、标记语义、计算成本——在 firehose tap 处一次性完成。这让存储的 schema 忠实复制总量口径词汇表，而不是随写入方是哪个 harness 而漂移的形状。
 
 ### 源码地图
 
@@ -73,7 +73,7 @@ kind: "package-reference"
 
 ### 写入路径
 
-`writeUsageRow` 只做一件事：先 `open()`（建目录、`CREATE TABLE IF NOT EXISTS`、`ensureColumns`、两个索引），再执行一条准备好的、插入 20 列的 `INSERT OR IGNORE`，然后若 `changes > 0` 则 `dispatch(EVENTS.USAGE_RECORDED)`。全部包在吞掉异常的 try/catch 中，连接在 `finally` 里关闭。成本列以 TEXT 写入，因为 cc-switch 就是这样存钱的；需要算术的读者自行解析。
+`writeUsageRow` 只做一件事：先 `open()`（建目录、`CREATE TABLE IF NOT EXISTS`、`ensureColumns`、两个索引），再执行一条准备好的、插入 20 列的 `INSERT OR IGNORE`，然后若 `changes > 0` 则 `dispatch(EVENTS.USAGE_RECORDED)`。全部包在吞掉异常的 try/catch 中，连接在 `finally` 里关闭。成本列以 TEXT 写入以保留精度；需要算术的读者自行解析。
 
 语义由调用方提供：`inputTokens` 必须已经是总量，`inputTokenSemantics` 必须为 `1`，逐次成本来自 `computeCallCost`。dsh 循环自己计量这次调用：`latencyMs` 是该 step 的墙钟耗时（dsh 的 `step/start` 到该 step 的 `assistant/message`，工具执行在其后），而 `statusCode: 200` 与 `task: 'main'` 仍是这个 tap 的常量。
 

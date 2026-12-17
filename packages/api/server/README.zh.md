@@ -90,7 +90,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/routes/core/config.ts`](src/routes/core/config.ts) | 设置界面用的 `~/.lucky/config.json` 读取与定向写入 |
 | [`src/routes/core/registry.ts`](src/routes/core/registry.ts) | 安装源管理，统一 skills 与 MCP |
 | [`src/routes/core/model.ts`](src/routes/core/model.ts) | 已配置模型及其上下文窗口与最大输出 token |
-| [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | dsh 设置存储上的 provider CRUD，以及 cc-switch 预置/目录路由 |
+| [`src/routes/core/provider.ts`](src/routes/core/provider.ts) | dsh 设置存储上的 provider CRUD，以及 provider 预置/目录路由 |
 | [`src/routes/core/usage.ts`](src/routes/core/usage.ts) | `~/.lucky/usage.db` 上的用量聚合，以及仪表盘的线上形态 |
 | [`src/routes/core/dsh.ts`](src/routes/core/dsh.ts) | host 信息（端口、版本、`generation`、带 token 的 URL）与 `POST /restart` |
 | [`src/routes/core/client-plugins.ts`](src/routes/core/client-plugins.ts) | `~/.lucky/plugins/` 下的 Lucky 插件发现（Lucky 自有窗口的浏览器扩展，不是 dsh 插件包），以及各包的 `exports["./client"]` bundle |

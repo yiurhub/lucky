@@ -29,13 +29,11 @@
  * provider's watcher.
  */
 
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { stat } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { AgentSkillDefinition, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
-import { getLuckyDir } from '@lucky/home-paths'
 import {
   PROJECT_SKILLS_DIR,
   USER_SKILLS_DIR,
@@ -115,74 +113,6 @@ async function directoryMtime(path: string): Promise<number> {
   }
 }
 
-// ── Native row cache ────────────────────────────────────────────
-// The registry list walks every contribution's directory for its mtime, and
-// the Skills panel re-reads on every unrelated skill event. A disk snapshot
-// makes the first open after a restart answer immediately while the live walk
-// refreshes behind it.
-
-let nativeSkillsCache: { at: number; rows: AgentSkillRow[] } | null = null
-let nativeSkillsInflight: Promise<AgentSkillRow[] | null> | null = null
-let nativeSkillsDiskLoaded = false
-const NATIVE_SKILLS_TTL_MS = 5 * 60_000
-const NATIVE_SKILLS_FILE = join(getLuckyDir(), 'cache', 'skills-native.json')
-
-async function readNativeSkillsDisk(): Promise<AgentSkillRow[] | null> {
-  try {
-    return JSON.parse(await readFile(NATIVE_SKILLS_FILE, 'utf-8')) as AgentSkillRow[]
-  } catch {
-    return null
-  }
-}
-
-async function writeNativeSkillsDisk(rows: AgentSkillRow[]): Promise<void> {
-  try {
-    await mkdir(dirname(NATIVE_SKILLS_FILE), { recursive: true })
-    await writeFile(NATIVE_SKILLS_FILE, JSON.stringify(rows), 'utf-8')
-  } catch (e) {
-    log.debug({ err: errorMessage(e) }, 'native skill cache write failed')
-  }
-}
-
-/** The engine-native share of the merged catalog, cached briefly. */
-async function nativeSkills(load: () => Promise<AgentSkillRow[] | null>): Promise<AgentSkillRow[]> {
-  if (nativeSkillsCache !== null && Date.now() - nativeSkillsCache.at < NATIVE_SKILLS_TTL_MS) {
-    return nativeSkillsCache.rows
-  }
-  // Stale-while-revalidate: a cached row set (memory or the disk snapshot)
-  // answers immediately; the registry walk refreshes behind it.
-  if (nativeSkillsCache !== null) {
-    void refreshNativeSkills(load)
-    return nativeSkillsCache.rows
-  }
-  if (!nativeSkillsDiskLoaded) {
-    nativeSkillsDiskLoaded = true
-    const disk = await readNativeSkillsDisk()
-    if (disk !== null) {
-      nativeSkillsCache = { at: 0, rows: disk }
-      void refreshNativeSkills(load)
-      return disk
-    }
-  }
-  return refreshNativeSkills(load)
-}
-
-async function refreshNativeSkills(load: () => Promise<AgentSkillRow[] | null>): Promise<AgentSkillRow[]> {
-  if (nativeSkillsInflight !== null) {
-    return (await nativeSkillsInflight) ?? nativeSkillsCache?.rows ?? []
-  }
-  nativeSkillsInflight = load()
-  try {
-    const rows = await nativeSkillsInflight
-    if (rows === null) return nativeSkillsCache?.rows ?? []
-    nativeSkillsCache = { at: Date.now(), rows }
-    if (rows.length > 0 || nativeSkillsDiskLoaded) void writeNativeSkillsDisk(rows)
-    return rows
-  } finally {
-    nativeSkillsInflight = null
-  }
-}
-
 /** Lucky's own rows in the contract shape: every body under the user root is
  *  written by `@lucky/skill`, so the row is managed, carries its parsed body
  *  for the list view, and mirrors the skill's frontmatter switch. */
@@ -237,7 +167,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
   async list(options?: { cwd?: string }): Promise<AgentSkillRow[]> {
     const local = await localRows()
     const names = new Set(local.map(r => r.name))
-    const native = await nativeSkills(() => this.nativeRows(options?.cwd))
+    const native = (await this.nativeRows(options?.cwd)) ?? []
     return [...local, ...native.filter(r => !names.has(r.name))]
   }
 
@@ -280,14 +210,10 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     return setDisabled(name, enabled)
   }
 
-  /** The registry's own invalidation event; the native snapshot mirrors that
-   *  catalog, so it is dropped before the caller's listener runs. */
+  /** The registry's own invalidation event. */
   watch(listener: () => void): () => void {
     const events = this.ctx as unknown as { on(event: string, callback: () => void): () => void }
-    return events.on('skills/change', () => {
-      nativeSkillsCache = null
-      listener()
-    })
+    return events.on('skills/change', listener)
   }
 
   /** The engine-native rows (registry up only): every entry whose body is NOT

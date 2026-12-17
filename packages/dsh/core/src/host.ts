@@ -15,9 +15,7 @@ import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import { initProfile, loadLayeredEnv, loadProfile, loadProfileDirectory, readProfileManifest, removeLinkProjections, resolveProfileDir, writeProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
-// Type-only, load-bearing: merges the `webserver/entry-url` event (and the
-// webServer service) into cordis's Context/Events maps.
-import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-host-webserver'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
@@ -292,19 +290,13 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       })
 
       const version = readDshVersion()
-      // dsh web enforces browser-session auth: an embedder must load the
-      // tokened root URL (exchange mints the authority cookie). The token
-      // provider publishes that URL through dsh's own entry-url event — the
-      // same one the launcher prints — so a tree that composes no token
-      // provider yields the plain origin and the page's own gate decides. Per
-      // boot, because a rebooted tree mints a new token.
+      // The tokened entry URL comes from the engine's adapter plugin over the
+      // generic remote-URL seam; dsh's implementation answers with its own
+      // url-token design. Per boot, because a rebooted tree mints a new token.
       let authUrl: string | null = null
       try {
-        const webServer = ctx.webServer
-        const entries: WebEntryUrl[] = []
-        ctx.emit(webServer, 'webserver/entry-url', webServer.getOrigin(), entries)
-        const entry = entries.find(e => e.open) ?? entries.at(0)
-        authUrl = entry?.url ?? null
+        const remoteUrl = ctx.get('remoteUrl') as { entryUrl?: (baseUrl?: string) => string | null } | undefined
+        authUrl = remoteUrl?.entryUrl?.() ?? null
       } catch {
         authUrl = null
       }

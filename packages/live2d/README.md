@@ -1,5 +1,5 @@
 ---
-description: "The Live2D family map: the stage tool contract shared by the host and the web app, plus the dev-only model seed — while the stage itself belongs to the client tree."
+description: "The Live2D family map: the stage tool contract shared by the host and the web app, plus the default model seed — while the stage itself belongs to the client tree."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Live2D family covers the half of the pet that both the host and the web app need. One package declares the stage tools — their names, descriptions and argument schemas, with bodies that drive the stage when the web app attached one and return a stub line when it did not — so the host can publish them into the tool catalog and the web app can execute the calls it receives on the chat stream, without either side reaching into the other's tree. The same package carries the dev-only seed that unpacks a bundled Cubism model into `~/.lucky/live2d/lucky` on first boot, and the resolver over the on-disk model tree an API route serves. The stage, its controller implementation, the motions, the click reactions and per-model appearance stay in the client tree (`@lucky/live2d-stage`). There is no runtime and no service here.
+The Live2D family covers the half of the pet that both the host and the web app need. One package declares the stage tools — their names, descriptions and argument schemas, with bodies that drive the stage when the web app attached one and return a stub line when it did not — so the host can publish them into the tool catalog and the web app can execute the calls it receives on the chat stream, without either side reaching into the other's tree. The same package carries the seed that unpacks the bundled Cubism model into `~/.lucky/live2d/lucky` on first boot, and the resolver over the on-disk model tree an API route serves. The stage, its controller implementation, the motions, the click reactions and per-model appearance stay in the client tree (`@lucky/live2d-stage`). There is no runtime and no service here.
 
 ## Table of Contents
 
@@ -49,6 +49,6 @@ No package in this family registers a Cordis service: it is a workspace module i
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The family holds one package by design: everything the pet needs at runtime is client-side, and what the backend genuinely owns is the shared contract plus getting a model onto disk for a first run. The contract must keep compiling in a tree with no DOM and no PIXI — that constraint is what the module-local stage handle exists for. The seed is a dev convenience, not in the package's published `files`, so anything new here should stay optional and soft-failing.
+The family holds one package by design: everything the pet needs at runtime is client-side, and what the backend genuinely owns is the shared contract plus getting a model onto disk for a first run. The contract must keep compiling in a tree with no DOM and no PIXI — that constraint is what the module-local stage handle exists for. The seed ships in the package's `files` (`seed/**`) and unpacks on first boot; anything new here should stay optional and soft-failing.
 
 </details>

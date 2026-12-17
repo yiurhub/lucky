@@ -354,6 +354,9 @@ importers:
       '@lucky/dsh-providers':
         specifier: workspace:*
         version: link:../../plugins/lucky-providers
+      '@lucky/dsh-remote-url':
+        specifier: workspace:*
+        version: link:../../plugins/lucky-remote-url
       '@lucky/dsh-sessions':
         specifier: workspace:*
         version: link:../../plugins/lucky-sessions
@@ -2487,6 +2490,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/util/core
 
+  plugins/lucky-remote-url:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.2.0
+        version: 4.2.0(@deepseek-ai/cordis-plugin-include@1.2.0)(@deepseek-ai/cordis-plugin-loader@1.2.0)
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: 0.3.0-rc.2
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(supports-color@8.1.1)
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../packages/agent/contract
+
   plugins/lucky-sessions:
     dependencies:
       '@deepseek-ai/cordis':
@@ -2546,6 +2561,12 @@ importers:
       '@lucky/dsh-core':
         specifier: workspace:*
         version: link:../../packages/dsh/core
+      '@lucky/events':
+        specifier: workspace:*
+        version: link:../../packages/util/events
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../packages/settings/settings
 
   plugins/lucky-tools:
     dependencies:

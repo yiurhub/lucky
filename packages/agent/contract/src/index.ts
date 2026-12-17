@@ -583,6 +583,41 @@ export interface AgentThemeService {
   watch?(listener: (mode: AgentThemeMode) => void): () => void
 }
 
+/** HTTP request facts for the engine's browser-session auth (index exchange
+ *  and cookie verification). */
+export interface AgentAuthRequest {
+  method?: string
+  url?: string
+  headers: Headers | Readonly<Record<string, string | readonly string[] | undefined>>
+  signal?: AbortSignal
+}
+
+/** Response surface the engine's index auth writes to (redirect / refusal). */
+export interface AgentAuthResponse {
+  writeHead(status: number, headers?: Record<string, string | string[]>): void
+  end(body?: string): void
+}
+
+/** The engine's browser-facing entry URL and its browser-session auth
+ *  (launch-token URL → signed cookie exchange), in the engine's own design.
+ *  Lucky only calls and displays them; the engine adapter plugin implements
+ *  the token logic (dsh uses its `webserver/entry-url` / browser-session
+ *  cookie design directly). */
+export interface AgentRemoteUrlService {
+  /** @param baseUrl - origin the caller reaches the engine on; defaults to the
+   *  engine's own advertised origin. Null when no tokened URL is available. */
+  entryUrl(baseUrl?: string): string | null
+  /** Add the engine's launch token to a browser URL (e.g. lucky's web head). */
+  authenticatedUrl(baseUrl: string): string | null
+  /** Authorize one index/document request: exchange a valid `?token=` for the
+   *  signed browser-session cookie and redirect, accept a valid cookie, or
+   *  write the refusal (401/503) to `response`. Returns true when the caller
+   *  may serve the document; false when the response was written. */
+  authorizeIndex(request: AgentAuthRequest, response: AgentAuthResponse): boolean | Promise<boolean>
+  /** Whether the request carries a valid browser-session cookie. */
+  isAuthenticated(request: AgentAuthRequest): boolean
+}
+
 /** One messaging-gateway platform's live state. */
 export interface AgentGatewayPlatformStatus {
   id: string
@@ -745,6 +780,8 @@ export interface AgentContext {
   readonly permissions?: AgentPermissionsService
   /** The engine's UI theme mirror; absent engines have no theme setting. */
   readonly themeSync?: AgentThemeService
+  /** The engine's tokened remote entry URL; absent engines expose none. */
+  readonly remoteUrl?: AgentRemoteUrlService
   /** The engine's agent-instructions document, when it has one. */
   readonly instructions?: AgentInstructionsService
   /** The messaging gateway owned by the agent integration. */

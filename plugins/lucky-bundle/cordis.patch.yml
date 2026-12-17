@@ -104,6 +104,12 @@
     - id: lucky-theme
       name: '@lucky/dsh-theme'
 
+    # Remote entry URL seam: publishes dsh's tokened entry URL (its existing
+    # webserver/entry-url url-token design) as the engine-neutral ctx.remoteUrl
+    # service lucky's host state and surfaces call and display.
+    - id: lucky-remote-url
+      name: '@lucky/dsh-remote-url'
+
     # Provider seam: publishes dsh's llm-pi-ai settings profiles + credential
     # store + registered llm routes as the engine-neutral ctx.providers service
     # lucky's console reads and writes. Owns no store of its own.

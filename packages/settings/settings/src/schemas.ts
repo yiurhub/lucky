@@ -415,8 +415,8 @@ export const LuckyConfigSchema = z.object({
   /** Agent engine selection: a built-in adapter id (`dsh`) or the name of an
    *  installed package exporting `createProvider` for the agent contract. */
   agent: z.object({ runtime: z.string().default('dsh') }),
-  /** Default selections. Empty `primary` means "not chosen yet" — the
-   *  agent layer treats this as "no default, prompt the user". */
+  /** Default selections. `tts.primary` names the active engine, defaulting
+   *  to the built-in `edge`. */
   defaults: z.object({
     // No `model` here: the global default model is dsh's own
     // (`ctx.agentDefaultModel`, the agent-default-model settings section), and

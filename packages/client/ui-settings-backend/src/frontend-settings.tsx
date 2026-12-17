@@ -65,18 +65,6 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
             }}
           />
         </FormRow>
-        <FormRow label="最短分句字符" hint="短句并入下一句">
-          <TextInput
-            type="number"
-            step="1"
-            min="1"
-            defaultValue={String(settings.ttsMinSegmentChars)}
-            onBlur={(e) => {
-              const v = Number(e.currentTarget.value)
-              if (Number.isFinite(v)) patch({ ttsMinSegmentChars: Math.max(1, Math.round(v)) })
-            }}
-          />
-        </FormRow>
       </FormSection>
 
       <FormSection title="语音输入" hint="离线识别（sherpa-onnx）">

@@ -58,6 +58,7 @@
     "@lucky/dsh-permissions": "workspace:*",
     "@lucky/dsh-persona": "workspace:*",
     "@lucky/dsh-providers": "workspace:*",
+    "@lucky/dsh-remote-url": "workspace:*",
     "@lucky/dsh-sessions": "workspace:*",
     "@lucky/dsh-skill": "workspace:*",
     "@lucky/dsh-theme": "workspace:*",

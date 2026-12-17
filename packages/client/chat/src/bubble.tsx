@@ -6,6 +6,7 @@ import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/ind
 import { playBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import thinkCss from './think-row.module.css'
 import bubbleCss from './bubble.module.css'
+import { markSounding, SPEECH_CLOSE, SPEECH_OPEN } from './speech-mark.js'
 
 /** Pet-bubble markdown instance. The shared `md` from
  *  `renderer/ui/markdown.ts` sets `linkify:true`, which auto-wraps URLs
@@ -137,12 +138,6 @@ function ThinkRow({ text, running, status }: { text: string; running: boolean; s
   )
 }
 
-/** Sentinels wrapped around the sounding segment in the markdown source; the
- *  rendered HTML swaps them for the sweep span, so the highlight sits IN the
- *  prose flow rather than in a block appended after it. */
-const SPEECH_OPEN = ''
-const SPEECH_CLOSE = ''
-
 export interface BubbleMessage {
   id: string
   text: string
@@ -213,22 +208,21 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   const speech = msg.speech
   // The revealed frontier is a raw prefix of the same markdown source, so the
   // committed part renders exactly like the final reply. The sounding segment
-  // is split out of that prefix and is the ONLY text that animates.
+  // is cut out of that prefix and is the ONLY text that animates.
   const revealEnd = speech !== undefined ? Math.min(speech.revealTo, msg.text.length) : msg.text.length
   // The queue carries the segment's RAW sentence (cleaning is only for the
   // synthesizer), so it is found in the bubble's markdown source verbatim.
   const sounding = speech?.current ?? null
   const soundingAt = sounding !== null ? msg.text.lastIndexOf(sounding, revealEnd) : -1
   const soundingEnd = soundingAt >= 0 ? Math.min(soundingAt + (sounding?.length ?? 0), revealEnd) : -1
-  const headText = speech === undefined
-    ? msg.text
-    : msg.text.slice(0, soundingAt >= 0 ? soundingAt : revealEnd)
-  const soundingText = soundingAt >= 0 && soundingEnd > soundingAt ? msg.text.slice(soundingAt, soundingEnd) : ''
-  // Render the revealed markdown with the sounding span wrapped IN PLACE.
-  const markSource = soundingAt >= 0 && soundingEnd > soundingAt
-    ? msg.text.slice(0, soundingAt) + SPEECH_OPEN + msg.text.slice(soundingAt, soundingEnd) + SPEECH_CLOSE
-    : headText
-  const hasText = !hasAnime && (headText !== '' || soundingText !== '') && !isThinking
+  const revealedText = speech === undefined ? msg.text : msg.text.slice(0, revealEnd)
+  // Wrap the sounding range INSIDE its markdown block (heading/list/table/
+  // quote prefixes stay outside the sentinels), so markdown-it renders the
+  // span around the spoken text instead of closing the block before it.
+  const markedText = speech !== undefined && soundingAt >= 0 && soundingEnd > soundingAt
+    ? markSounding(revealedText, soundingAt, soundingEnd)
+    : revealedText
+  const hasText = !hasAnime && revealedText !== '' && !isThinking
 
   // Loading dots stay visible while the bubble is empty, and for a
   // short grace period after the first text arrives. The grace
@@ -253,12 +247,12 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // scheduler collapses intermediate values into a single re-render.
   // Worst-case visible lag: one render cycle (~16ms), below human
   // perception for streaming text.
-  const deferredText = useDeferredValue(markSource)
+  const deferredText = useDeferredValue(markedText)
   // The voice is the clock: while TTS drives the bubble, a deferred render
   // can leave the PREVIOUS segment's sweep on screen after the next one
   // already sounds. Speech text renders eagerly; only the non-TTS stream
   // keeps the deferral (its worst case stays one frame).
-  const renderSource = speech !== undefined ? markSource : deferredText
+  const renderSource = speech !== undefined ? markedText : deferredText
   // Text source is the user's own LLM session via /api/v1/chat (not
   // third-party input), so the XSS surface is the user's own browser
   // only. The shared markdown-it instance has `html: false`, so raw HTML
@@ -268,12 +262,12 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   const html = useMemo(() => {
     if (!hasText) return ''
     const rendered = renderPetMarkdown(renderSource)
-    return soundingAt >= 0
+    return markedText.includes(SPEECH_OPEN)
       ? rendered
-        .replace(SPEECH_OPEN, `<span class="${bubbleCss.ttsLiveText}">`)
-        .replace(SPEECH_CLOSE, '</span>')
+        .split(SPEECH_OPEN).join(`<span class="${bubbleCss.ttsLiveText}">`)
+        .split(SPEECH_CLOSE).join('</span>')
       : rendered
-  }, [hasText, renderSource, soundingAt])
+  }, [hasText, renderSource, markedText])
 
   // Bottom-anchored scroll. The bubble-text is a scroll container (CSS
   // overflow-y: auto + hidden scrollbar); on mount and on every html
@@ -292,7 +286,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
     el.scrollTop = el.scrollHeight
     // The TTS prefix and its sounding segment grow without changing `html`'s
     // identity per segment; both must re-anchor the view to the newest text.
-  }, [html, soundingText, autoStick])
+  }, [html, markedText, autoStick])
 
   // Animated-HTML content (tool status): inject the trusted anime markup and
   // bind anime.js to its `.ta-*` classes. The cleanup pauses inner loops so a

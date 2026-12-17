@@ -607,7 +607,7 @@
 /* ── Usage-query configuration panel ────────────────────────────────
    Section cards inside the FormModal body, in the same quiet register
    as the rest of the settings surfaces. */
-.cp-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--lucky-alias-border-l1); border-radius: 12px; background: color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent); }
+.cp-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--lucky-alias-border-l1); border-radius: 12px; background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 60%, transparent); }
 .cp-card.is-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .cp-card-title { font: 600 12.5px/1.4 var(--lucky-font-family); color: var(--lucky-alias-label-primary); }
 .cp-hint { font: 400 11px/1.6 var(--lucky-font-family); color: var(--lucky-alias-label-tertiary); }

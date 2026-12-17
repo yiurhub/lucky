@@ -35,7 +35,7 @@ Choose it when something must persist or read per-call token and cost history. D
 
 - **The write path.** `writeUsageRow(threadId, row)` inserts one `usage_log` row with `INSERT OR IGNORE` on `message_id` (the primary key), and opens/creates/migrates the db on the way. A write with no `threadId` or no `messageId` is dropped, and a write that throws is swallowed — usage logging never blocks a turn.
 - **The schema.** `usage_log`: `message_id` (PK), `thread_id`, `created_at`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read`, `cache_write`, `reasoning_tokens`, `model`, `provider`, `latency_ms`, `status_code`, `input_token_semantics`, the five USD cost columns (`input_cost_usd`, `output_cost_usd`, `cache_read_cost_usd`, `cache_write_cost_usd`, `total_cost_usd`, all TEXT), and `task`.
-- **The token contract.** `input_tokens` is stored **TOTAL** — input plus cache read plus cache write — flagged by `input_token_semantics = 1`, the cc-switch semantics constant. Fresh (uncached) input is derived at aggregation as `input_tokens − cache_read − cache_write`. dsh's `TokenUsage` is disjoint (its `inputTokens` is uncached input only), so the caller re-adds the cache buckets before writing; the dsh loop is the one place that does.
+- **The token contract.** `input_tokens` is stored **TOTAL** — input plus cache read plus cache write — flagged by `input_token_semantics = 1`, the total-input semantics constant. Fresh (uncached) input is derived at aggregation as `input_tokens − cache_read − cache_write`. dsh's `TokenUsage` is disjoint (its `inputTokens` is uncached input only), so the caller re-adds the cache buckets before writing; the dsh loop is the one place that does.
 - **The read path.** `readUsageRows(filter)` returns rows in `[from, to]`, newest first, with optional `thread` and `statusCode` filters; `readUsagePage(filter, page, pageSize)` returns the same window paged, with the pre-page total. Both open the db read-only, so a reader never blocks the writer.
 - **The cost model.** `computeCallCost(modelId, fresh, output, cacheRead, cacheWrite)` prices each bucket at its own per-1M-token rate from the model's catalog cost (through the merged provider view) and returns five 6-decimal USD strings; an unpriced model costs zero everywhere rather than throwing.
 
@@ -61,7 +61,7 @@ This section explains the ledger's schema decisions and its life cycle; the obse
 
 One global ledger, one row per model call, one key per call. Hermes-parity is the reason: usage must survive session resets and deletions, so the store cannot live in a session tree, and the message id is the only identifier a replayed event still carries. `INSERT OR IGNORE` then replaces any dedupe table — the database's own primary key is the idempotency mechanism.
 
-The second decision is that the row is written by the consumer, not by the layer that knows the tokens. dsh reports `TokenUsage` disjoint from what this store's (and cc-switch's) readers expect, so the translation — re-adding cache buckets, flagging the semantics, computing costs — happens once at the firehose tap. That keeps the store's schema a faithful copy of the cc-switch vocabulary instead of a shape that shifts with whichever harness writes to it.
+The second decision is that the row is written by the consumer, not by the layer that knows the tokens. dsh reports `TokenUsage` disjoint from what this store's readers expect, so the translation — re-adding cache buckets, flagging the semantics, computing costs — happens once at the firehose tap. That keeps the store's schema a faithful copy of the total-input vocabulary instead of a shape that shifts with whichever harness writes to it.
 
 ### Source map
 
@@ -73,7 +73,7 @@ The second decision is that the row is written by the consumer, not by the layer
 
 ### The write path
 
-`writeUsageRow` is one statement: `open()` (create the dir, `CREATE TABLE IF NOT EXISTS`, `ensureColumns`, the two indexes), one prepared `INSERT OR IGNORE` of the 20 columns, then `dispatch(EVENTS.USAGE_RECORDED)` if `changes > 0`. Everything is wrapped in a try/catch that swallows, and the connection is closed in a `finally`. Cost columns are written as TEXT because that is how cc-switch stores money; a reader that needs arithmetic parses them.
+`writeUsageRow` is one statement: `open()` (create the dir, `CREATE TABLE IF NOT EXISTS`, `ensureColumns`, the two indexes), one prepared `INSERT OR IGNORE` of the 20 columns, then `dispatch(EVENTS.USAGE_RECORDED)` if `changes > 0`. Everything is wrapped in a try/catch that swallows, and the connection is closed in a `finally`. Cost columns are written as TEXT so precision is preserved; a reader that needs arithmetic parses them.
 
 The caller supplies the semantics: `inputTokens` must already be TOTAL, `inputTokenSemantics` must be `1`, and per-call costs come from `computeCallCost`. The dsh loop measures the call itself: `latencyMs` is the step's wall time (dsh's `step/start` to that step's `assistant/message`, the tool executions running after the message), while `statusCode: 200` and `task: 'main'` are still constants of that tap.
 

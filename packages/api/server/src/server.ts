@@ -6,9 +6,11 @@ import { Hono } from 'hono'
 import { faviconPath } from '@lucky/assets'
 import { getApiPort } from '@lucky/settings/store.js'
 import { WEB_PORT } from '@lucky/contracts/app-config.js'
-import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap'
+import { initCoreServices, isCoreInitialised, getBootState, onBootState } from '@lucky/bootstrap'
 import { openapiSpec } from './openapi.js'
-import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from './middleware/index.js'
+import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware, webAuthMiddleware } from './middleware/index.js'
+import { getAgentContextSync } from '@lucky/agent-runtime'
+import type { AgentRemoteUrlService } from '@lucky/agent-contract'
 import logger from '@lucky/util-core/logger.js'
 import { coreRouter } from './routes/core/index.js'
 import { chatRouter } from './routes/chat/index.js'
@@ -23,6 +25,40 @@ import { watchWebBuild } from './web-build-watch.js'
 import { installDesktopChannel, sendDesktopReady, sendShutdownComplete } from './desktop-channel.js'
 import { initTTS } from '@lucky/tts'
 import { errorMessage } from '@lucky/util-core/errors.js'
+
+/** Resolves with the connected agent's remote-URL/auth seam once its host tree
+ *  has mounted — the boot state machine announces each phase, so no timer or
+ *  polling is involved. */
+function waitForRemoteUrlService(): Promise<AgentRemoteUrlService | undefined> {
+  const read = (): AgentRemoteUrlService | undefined => getAgentContextSync()?.remoteUrl
+  const agentDone = (phases: Record<string, { status?: string }>): boolean => {
+    const phase = phases.agent as { status?: string } | undefined
+    return phase !== undefined && phase.status !== 'pending' && phase.status !== 'running'
+  }
+  const initial = read()
+  if (initial !== undefined) return Promise.resolve(initial)
+  const boot = getBootState() as { status?: string; phases: Record<string, { status?: string }> }
+  if (boot.status === 'failed' || agentDone(boot.phases)) return Promise.resolve(undefined)
+  return new Promise((resolve) => {
+    let settled = false
+    const disposeRef: { off?: () => void } = {}
+    const finish = (value: AgentRemoteUrlService | undefined): void => {
+      if (settled) return
+      settled = true
+      resolve(value)
+      disposeRef.off?.()
+    }
+    disposeRef.off = onBootState((state) => {
+      const service = read()
+      if (service !== undefined) {
+        finish(service)
+        return
+      }
+      const current = state as { status?: string; phases: Record<string, { status?: string }> }
+      if (current.status === 'failed' || agentDone(current.phases)) finish(undefined)
+    })
+  })
+}
 
 export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): Promise<void> {
   // Single process + Node `worker_threads` for the heavy CPU path
@@ -127,7 +163,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
    *  arrives as an `error` event, so this waits for the socket to actually be
    *  listening — announcing first is what turned a taken port into one browser
    *  tab per supervisor respawn. */
-  const listen = async (on: number, serve: Hono): Promise<HttpServer | undefined> => {
+  const listen = async (on: number, serve: Hono, requireAuth = false): Promise<HttpServer | undefined> => {
     const server = honoServe({ fetch: serve.fetch, port: on }) as HttpServer | undefined
     server?.on('error', (e) => {
       const err = e as NodeJS.ErrnoException
@@ -152,7 +188,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
         resolve()
       })
     })
-    if (server instanceof HttpServer) attachEventsWebSocket(server)
+    if (server instanceof HttpServer) attachEventsWebSocket(server, { requireAuth })
     return server
   }
 
@@ -166,9 +202,10 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // backend's port stays the backend's, with no document on it.
   if (options.web) {
     const web = new Hono()
+    web.use('*', webAuthMiddleware())
     web.route('/', app)
     web.route('/', webRouter)
-    await listen(WEB_PORT, web)
+    await listen(WEB_PORT, web, true)
   }
   // The desktop shell may open its windows now: the document and the API
   // answer. Background boot phases keep settling behind the UI.
@@ -196,9 +233,17 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // browser. `serve` deliberately does not: it is the head a supervisor (the
   // desktop shell) spawns, and a browser tab per spawn is not what it asked for.
   if (options.web) {
-    const url = `http://127.0.0.1:${WEB_PORT}`
-    process.stdout.write(`[Lucky:web] ${url}\n`)
-    if (!options.noOpen) void openDefaultBrowser(url)
+    // The web head is gated by the connected agent's browser auth: announce
+    // the tokenized URL once that adapter is up, so opening it exchanges the
+    // token for the session cookie on the first visit.
+    void (async () => {
+      const base = `http://127.0.0.1:${WEB_PORT}`
+      const auth = await waitForRemoteUrlService()
+      const url = auth?.authenticatedUrl(base) ?? base
+      process.stdout.write(`[Lucky:web] ${url}
+`)
+      if (!options.noOpen) void openDefaultBrowser(url)
+    })()
   }
 
   // Keep the process alive until `shutdown` above releases it.

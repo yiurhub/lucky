@@ -461,7 +461,7 @@
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-fg);
+  color: var(--lucky-alias-label-primary);
 }
 .psn-expr-cat-name { flex: 1; }
 .psn-expr-cat-count {
@@ -501,9 +501,9 @@
   gap: 2px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--lucky-static-neutral-00);
+  background: var(--lucky-alias-bg-layer-2);
   border: 1px solid var(--lucky-alias-border-l2);
-  color: var(--ink-fg);
+  color: var(--lucky-alias-label-primary);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -533,7 +533,7 @@
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 4px;
   background: transparent;
-  color: var(--ink-fg);
+  color: var(--lucky-alias-label-primary);
   font-size: 11px;
   cursor: pointer;
   transition: background .12s ease, color .12s ease, border-color .12s ease;

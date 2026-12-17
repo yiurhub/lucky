@@ -12,9 +12,6 @@ export interface ChatState {
   sending: boolean
   ttsEnabled: boolean
   autoPlayTTS: boolean
-  /** Shortest sentence (characters) spoken on its own — see
-   *  `TTS_DEFAULTS.ttsMinSegmentChars`. The queue reads it at push time. */
-  ttsMinSegmentChars: number
   /** How loud the pet speaks (0..1) — sent with every synthesis request.
    *  The voice itself is not a window preference: the backend resolves it
    *  from the session's persona card and the engine's own row. */
@@ -412,8 +409,6 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, ttsEnabled: action.enabled }
     case 'set-auto-play':
       return { ...state, autoPlayTTS: action.enabled }
-    case 'set-tts-min-segment-chars':
-      return { ...state, ttsMinSegmentChars: action.value }
     case 'set-tts-volume':
       return { ...state, ttsVolume: action.volume }
     case 'set-tts-speed':
@@ -446,7 +441,6 @@ export const initialChat: ChatState = {
   sending: false,
   ttsEnabled: TTS_DEFAULTS.ttsEnabled,
   autoPlayTTS: TTS_DEFAULTS.autoPlayTTS,
-  ttsMinSegmentChars: TTS_DEFAULTS.ttsMinSegmentChars,
   ttsVolume: TTS_DEFAULTS.voiceVolume,
   ttsSpeed: TTS_DEFAULTS.voiceSpeed,
   aiSideCounter: 0,

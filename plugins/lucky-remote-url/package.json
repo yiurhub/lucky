@@ -1,0 +1,29 @@
+{
+  "name": "@lucky/dsh-remote-url",
+  "version": "0.1.0",
+  "description": "dsh adapter for the engine-neutral remote URL seam: publishes dsh's tokened entry URL (its existing url token design) as AgentRemoteUrlService",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.2"
+  },
+  "dependencies": {
+    "@lucky/agent-contract": "workspace:*"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

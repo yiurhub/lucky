@@ -9,12 +9,9 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *
  *  Trust: repos in `TRUSTED_REPOS` → "trusted"; all others → "community".
  *  Identifier format: `owner/repo/<path>/dir`. */
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { SkillSourceAdapter } from './types.js'
 import { referencedSupportPaths } from './support-files.js'
 import { parseSkillFrontmatter, stringField } from '../frontmatter.js'
-import { getLuckyDir } from '@lucky/home-paths'
 import type { RegistrySource, RegistryHit } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
 
@@ -49,30 +46,6 @@ const GITHUB_TAP_PROVIDERS: Record<string, string> = {
 
 const TIMEOUT_MS = 30_000
 const MAX_RETRIES = 3
-const INDEX_CACHE_TTL_MS = 3600_000 // 1 h
-
-// ── Cache ───────────────────────────────────────────────────────────
-
-const CACHE_DIR = join(getLuckyDir(), 'cache', 'github-taps')
-
-interface CacheEntry {
-  ts: number
-  skills: Array<{ identifier: string; name: string; description: string; tags: string[]; provider: string }>
-}
-
-function cacheKey(repo: string, path: string): string {
-  return `${repo.replace(/\//g, '_')}_${path.replace(/\//g, '_') || 'root'}`
-}
-
-async function readCache(repo: string, path: string): Promise<CacheEntry | null> {
-  try {
-    const raw = JSON.parse(await readFile(join(CACHE_DIR, `${cacheKey(repo, path)}.json`), 'utf-8')) as CacheEntry
-    if (Date.now() - raw.ts < INDEX_CACHE_TTL_MS) return raw
-  } catch {
-    /* miss */
-  }
-  return null
-}
 
 // ── GitHub HTTP wrapper ─────────────────────────────────────────────
 // Honors X-RateLimit-Reset / Retry-After + 5xx backoff (skills_hub.py:851).
@@ -184,28 +157,7 @@ async function quickSearch(src: RegistrySource, q: string): Promise<RegistryHit[
 
   for (const tap of DEFAULT_TAPS) {
     try {
-      // Try the cache first (populated by previous full enumerations).
-      const cached = await readCache(tap.repo, tap.path)
-      if (cached) {
-        for (const s of cached.skills) {
-          const searchable = `${s.name} ${s.description} ${s.tags.join(' ')}`.toLowerCase()
-          if (!searchable.includes(query)) continue
-          if (seen.has(s.identifier)) continue
-          seen.add(s.identifier)
-          hits.push({
-            id: s.identifier,
-            identifier: s.identifier,
-            registryId: src.id,
-            name: s.name,
-            description: s.description,
-            source: tap.repo,
-            trust: TRUSTED_REPOS.has(tap.repo) ? 'trusted' : 'community',
-          })
-        }
-        continue
-      }
-
-      // No cache — list directory names (1 API call) and match by name.
+      // List directory names (1 API call) and match by name.
       const entries = await githubGetJson<GitHubContentsEntry[]>(tap.repo, tap.path.replace(/\/$/, ''))
       if (!entries) continue
       const provider = GITHUB_TAP_PROVIDERS[tap.repo] ?? tap.repo.split('/')[0]

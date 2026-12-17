@@ -20,7 +20,9 @@
   },
   "dependencies": {
     "@lucky/agent-contract": "workspace:*",
-    "@lucky/dsh-core": "workspace:*"
+    "@lucky/dsh-core": "workspace:*",
+    "@lucky/events": "workspace:*",
+    "@lucky/settings": "workspace:*"
   },
   "license": "MIT",
   "publishConfig": {

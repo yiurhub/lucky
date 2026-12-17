@@ -73,6 +73,8 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
   const [loading, setLoading] = useState(false)
   const [, setStatus] = useState<string>('init')
   const loadedIdRef = useRef<string | null>(null)
+  const loadSeqRef = useRef(0)
+  const loadChainRef = useRef<Promise<void>>(Promise.resolve())
   const personaConfigRef = useRef<Required<Live2DConfig>>(FALLBACK_LIVE2D)
   // The persona's stored model id, not the persona id: a character may bind
   // any directory under ~/.lucky/live2d/.
@@ -267,6 +269,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
   // persona-store update (e.g. set-list / set-models / set-current create
   // new object references even when nothing changed), which can cause the
   // stage to thrash and the model to flicker / disappear.
+  const configKey = JSON.stringify(normalizeLive2DConfig(persona?.live2d_config))
   useEffect(() => {
     const cfg = normalizeLive2DConfig(persona?.live2d_config)
     personaConfigRef.current = cfg
@@ -275,83 +278,93 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     if (modelId && modelId !== loadedIdRef.current) {
       void tryLoad(modelId, ctrl)
     }
-  }, [modelId])
+  }, [personaId, modelId, configKey])
 
-  async function tryLoad(
+  function tryLoad(
     id: string,
     ctrl: StageController | null,
     preloaded: Promise<string | null> | null = null,
   ): Promise<void> {
-    if (!ctrl) return
+    if (!ctrl) return Promise.resolve()
+    const seq = ++loadSeqRef.current
     setLoading(true)
     setError(null)
     setStatus(`loading model for ${id}…`)
-    try {
-      const modelUrl = await (preloaded ?? live2dModelUrl(id))
-      // The component may have unmounted (or a new load started) while we
-      // were awaiting the modelUrl; bail before touching stage state so we
-      // don't paint on a destroyed PIXI app.
-      if (ctrlRef.current !== ctrl) {
-        log.debug('tryLoad: ctrl changed during await, aborting')
-        return
-      }
-      setStatus(`url = ${modelUrl ?? 'null'}`)
-      if (!modelUrl) {
-        ctrl.unloadModel()
-        setError(`未在 ~/.lucky/live2d/${id}/ 下找到可加载的 model 文件`)
-        loadedIdRef.current = null
-        setStatus('no model url')
-        return
-      }
-      await ctrl.loadModel(modelUrl)
-      if (ctrlRef.current !== ctrl) {
-        log.debug('tryLoad: ctrl changed during loadModel, aborting')
-        return
-      }
-      loadedIdRef.current = id
-      setStatus('loaded')
-      // Report the model's REAL head position so bubbles anchor above the
-      // head. Earlier this used the canvas center, which parked bubbles in
-      // the middle of the window — wrong, because the canvas fills the
-      // whole window while the model sits inside it. fitModel runs on the
-      // next ticker frame after load, so poll until the model has non-zero
-      // bounds, then report its horizontal center + a point near the crown.
-      // Cap at 300 frames (~5s @ 60fps) instead of the old 30 — large
-      // models on slow disks can take seconds before PIXI computes their
-      // mesh bounds. Poll until the bounds exist: giving up drops the anchor
-      // and the overlay parks the stack at the screen center.
-      const reportAnchor = (): void => {
-        // Abort if a newer load started (persona switch) — don't paint a
-        // stale anchor over the incoming model.
-        if (ctrlRef.current !== ctrl) return
-        const m = ctrl.getCurrentModel()
-        const canvas = canvasRef.current
-        if (!m || !canvas) {
+    const stale = (): boolean => seq !== loadSeqRef.current || ctrlRef.current !== ctrl
+    const run = async (): Promise<void> => {
+      if (stale()) return
+      try {
+        const modelUrl = await (preloaded ?? live2dModelUrl(id))
+        // The component may have unmounted (or a newer load superseded this
+        // one) while we were awaiting the modelUrl; bail before touching
+        // stage state so a stale model never paints over the incoming one.
+        if (stale()) {
+          log.debug('tryLoad: stale load during url resolve, aborting')
+          return
+        }
+        setStatus(`url = ${modelUrl ?? 'null'}`)
+        if (!modelUrl) {
+          ctrl.unloadModel()
+          setError(`未在 ~/.lucky/live2d/${id}/ 下找到可加载的 model 文件`)
+          loadedIdRef.current = null
+          setStatus('no model url')
+          return
+        }
+        await ctrl.loadModel(modelUrl)
+        if (stale()) {
+          log.debug('tryLoad: stale load after loadModel, aborting')
+          return
+        }
+        loadedIdRef.current = id
+        setStatus('loaded')
+        // Report the model's REAL head position so bubbles anchor above the
+        // head. Earlier this used the canvas center, which parked bubbles in
+        // the middle of the window — wrong, because the canvas fills the
+        // whole window while the model sits inside it. fitModel runs on the
+        // next ticker frame after load, so poll until the model has non-zero
+        // bounds, then report its horizontal center + a point near the crown.
+        // Cap at 300 frames (~5s @ 60fps) instead of the old 30 — large
+        // models on slow disks can take seconds before PIXI computes their
+        // mesh bounds. Poll until the bounds exist: giving up drops the anchor
+        // and the overlay parks the stack at the screen center.
+        const reportAnchor = (): void => {
+          // Abort if a newer load started (persona switch) — don't paint a
+          // stale anchor over the incoming model.
+          if (stale()) return
+          const m = ctrl.getCurrentModel()
+          const canvas = canvasRef.current
+          if (!m || !canvas) {
+            requestAnimationFrame(reportAnchor)
+            return
+          }
+          let b: { x: number; y: number; width: number; height: number }
+          try {
+            b = m.getBounds()
+          } catch {
+            b = { x: 0, y: 0, width: 0, height: 0 }
+          }
+          if (b.width > 0 && b.height > 0) {
+            const r = canvas.getBoundingClientRect()
+            onAnchor?.({ x: r.left + b.x + b.width / 2, y: r.top + b.y + b.height * 0.06 })
+            return
+          }
           requestAnimationFrame(reportAnchor)
-          return
-        }
-        let b: { x: number; y: number; width: number; height: number }
-        try {
-          b = m.getBounds()
-        } catch {
-          b = { x: 0, y: 0, width: 0, height: 0 }
-        }
-        if (b.width > 0 && b.height > 0) {
-          const r = canvas.getBoundingClientRect()
-          onAnchor?.({ x: r.left + b.x + b.width / 2, y: r.top + b.y + b.height * 0.06 })
-          return
         }
         requestAnimationFrame(reportAnchor)
+      } catch (e) {
+        if (stale()) return
+        const msg = errorMessage(e)
+        setError(msg)
+        setStatus(`load error: ${msg}`)
+        loadedIdRef.current = null
+      } finally {
+        if (seq === loadSeqRef.current) setLoading(false)
       }
-      requestAnimationFrame(reportAnchor)
-    } catch (e) {
-      const msg = errorMessage(e)
-      setError(msg)
-      setStatus(`load error: ${msg}`)
-      loadedIdRef.current = null
-    } finally {
-      setLoading(false)
     }
+    // Serialize loads: a rapid persona switch queues behind the in-flight
+    // load and only the newest request actually swaps the model.
+    loadChainRef.current = loadChainRef.current.then(run, run)
+    return loadChainRef.current
   }
 
   // Click → resolve the Cubism PART ancestor chain under the cursor (the

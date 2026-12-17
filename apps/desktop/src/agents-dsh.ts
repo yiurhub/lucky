@@ -31,6 +31,7 @@ import { openWindow } from './window-registry.js'
 // with the renderer's dsh-theme.css.
 import dshTokenSheet from 'virtual:dsh-tokens.css?raw'
 import { scope } from './log.js'
+import { apiFetch } from './api-fetch.js'
 
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
@@ -124,7 +125,7 @@ function watchDshHost(
     let state: DshHostState | null = null
     let listening: number | null = null
     try {
-      const res = await fetch(`${baseUrl}/api/v1/dsh/info`)
+      const res = await apiFetch(`${baseUrl}/api/v1/dsh/info`)
       const info = res.ok ? ((await res.json()) as DshInfo) : null
       const p = info?.port ?? null
       if (info?.ready && typeof p === 'number' && p > 0) {
@@ -548,7 +549,7 @@ function hashTokens(tokens: Record<string, string>): string {
 async function openActiveSessionInView(wc: WebContents, baseUrl: string): Promise<void> {
   let sessionId = ''
   try {
-    const res = await fetch(`${baseUrl}/api/v1/sessions/active`)
+    const res = await apiFetch(`${baseUrl}/api/v1/sessions/active`)
     const body = res.ok ? (await res.json()) as { id?: unknown } : null
     if (typeof body?.id === 'string') sessionId = body.id
   } catch {

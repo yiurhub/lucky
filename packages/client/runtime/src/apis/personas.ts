@@ -18,7 +18,7 @@ export async function listPersonas(): Promise<Persona[]> {
 /** The persona bound to this window's session. Null while the backend has not
  *  created the session yet (startup race) or the file is missing — callers
  *  re-pull rather than falling back to a default nothing would correct. */
-export async function currentPersona(): Promise<Persona | null> {
+export async function currentPersona(prefetched?: Persona[]): Promise<Persona | null> {
   const sid = await windowSessionId()
   // The binding lives in config.json, so read it from the config export the
   // backend already serves: file-backed and answerable as soon as the HTTP
@@ -28,7 +28,10 @@ export async function currentPersona(): Promise<Persona | null> {
   if (cfg?.ok) {
     const personas = (cfg.data as { personas?: Record<string, string> } | null)?.personas
     const boundId = personas?.[sid]
-    if (boundId) return (await listPersonas()).find(p => p.id === boundId) ?? null
+    if (boundId) {
+      const list = prefetched ?? await listPersonas()
+      return list.find(p => p.id === boundId) ?? null
+    }
   }
   let session = await restGet<{ persona?: string; boundPersona?: string }>(
     `/api/v1/sessions/${encodeURIComponent(sid)}`,
@@ -45,7 +48,7 @@ export async function currentPersona(): Promise<Persona | null> {
   }
   const pid = session?.boundPersona ?? session?.persona
   if (!pid) return null
-  const all = await listPersonas()
+  const all = prefetched ?? await listPersonas()
   return all.find(p => p.id === pid) ?? null
 }
 

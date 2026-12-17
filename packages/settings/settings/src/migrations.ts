@@ -55,6 +55,14 @@ function migrateProviderCategoriesV2(raw: Plain): void {
   }
 }
 
+/** v3: an empty `defaults.tts.primary` now resolves to the built-in `edge`
+ *  engine, so the TTS page and chat playback have a default from first boot. */
+function migrateTtsPrimaryV3(raw: Plain): void {
+  const defaults = raw.defaults as Plain | undefined
+  const tts = defaults?.tts as Plain | undefined
+  if (tts && (tts.primary === '' || tts.primary === undefined)) tts.primary = 'edge'
+}
+
 /** Ordered by `version`. Add new steps by appending; never edit a shipped step
  *  (bump a fresh version instead) so already-migrated files stay stable. */
 export const MIGRATIONS: readonly Migration[] = [
@@ -67,6 +75,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 2,
     description: 'providers: categories normalized onto the cc-switch union',
     apply: migrateProviderCategoriesV2,
+  },
+  {
+    version: 3,
+    description: 'tts: empty primary defaults to the built-in edge engine',
+    apply: migrateTtsPrimaryV3,
   },
 ]
 

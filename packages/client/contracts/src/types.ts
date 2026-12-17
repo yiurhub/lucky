@@ -156,10 +156,6 @@ export interface Settings {
   // owns is how the pet speaks: whether it speaks, how fast and how loud.
   ttsEnabled: boolean
   autoPlayTTS: boolean
-  /** Shortest sentence (characters) the TTS queue speaks on its own — a
-   *  shorter boundary keeps accumulating into the next sentence. 20 suits
-   *  English; lower it for CJK, where 5-7 characters is already a clause. */
-  ttsMinSegmentChars: number
   /** How loud the pet speaks (0..1), sent with every synthesis request. */
   ttsVolume: number
   /** How fast the pet speaks (0.5..2), sent with every synthesis request. */

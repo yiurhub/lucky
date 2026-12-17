@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/agent-sdk` is the typed contract for a lucky-agent plugin. A host plugin is a dsh row whose package declares `dsh.bundle.patch`; its row injects `lucky` and reads the product through `ctx.lucky` (`config`, `events`, `log`, `agent`, `sessions`, `personas`, `adapters`, `tray`). Builtin plugins like `@lucky/cc-switch` register registry sources and adapters through `ctx.lucky.adapters`. The browser half exports `./client` and re-exports the client plugin module, console page, window and registry types from `@lucky/client-runtime`. The same `lucky-agent` keyword and `lucky.client` manifest govern both.
+`@lucky/agent-sdk` is the typed contract for a lucky-agent plugin. A host plugin is a dsh row whose package declares `dsh.bundle.patch`; its row injects `lucky` and reads the product through `ctx.lucky` (`config`, `events`, `log`, `agent`, `sessions`, `personas`, `adapters`, `tray`). Builtin plugins register registry sources and adapters through `ctx.lucky.adapters`. The browser half exports `./client` and re-exports the client plugin module, console page, window and registry types from `@lucky/client-runtime`. The same `lucky-agent` keyword and `lucky.client` manifest govern both.
 
 ## Use this package
 

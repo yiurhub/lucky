@@ -20,17 +20,10 @@ import * as registry from '@lucky/registry'
 import { cachedByMtimes, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 import { dispatch, EVENTS } from '@lucky/events'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { getLuckyDir } from '@lucky/home-paths'
 
 const log = logger('skills-route')
 
 const app = new Hono()
-const SKILLS_SNAPSHOT = join(getLuckyDir(), 'cache', 'skills-list.json')
-let skillsSnapshot: { mtimeMs: number; body: string } | null = null
-let skillsSnapshotLoaded = false
-let skillsRefresh: Promise<string> | null = null
 
 /** The engine's skill seam while its tree is up; undefined before boot, when
  *  the local store is the read/write path. */
@@ -57,10 +50,8 @@ function ensureWatch(svc: AgentSkillStoreService): void {
   watchedGeneration = generation
   svc.watch(() => {
     // A body toggle rewrites a file inside a skill's own directory, which
-    // never moves the skills root's mtime the caches key on.
+    // never moves the skills root's mtime the cache keys on.
     invalidate('skills:list')
-    skillsSnapshot = null
-    void rm(SKILLS_SNAPSHOT, { force: true })
   })
 }
 
@@ -106,50 +97,11 @@ function apiDetail(def: AgentSkillDefinition): Record<string, unknown> {
   return { ...row, origin: row.origin ?? row.source, properties, body: content }
 }
 
-async function readSkillsSnapshot(): Promise<{ mtimeMs: number; body: string } | null> {
-  try {
-    return JSON.parse(await readFile(SKILLS_SNAPSHOT, 'utf-8')) as { mtimeMs: number; body: string }
-  } catch {
-    return null
-  }
-}
-
-async function refreshSkillsBody(svc: AgentSkillStoreService | undefined, mtimeMs: number): Promise<string> {
-  if (skillsRefresh !== null) return skillsRefresh
-  skillsRefresh = (async () => {
-    const rows = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () =>
-      svc ? (await svc.list()).map(apiRow) : localRows())
-    const body = JSON.stringify({ skills: rows })
-    skillsSnapshot = { mtimeMs, body }
-    void mkdir(dirname(SKILLS_SNAPSHOT), { recursive: true })
-      .then(() => writeFile(SKILLS_SNAPSHOT, JSON.stringify(skillsSnapshot), 'utf-8'))
-      .catch(() => undefined)
-    return body
-  })()
-  try {
-    return await skillsRefresh
-  } finally {
-    skillsRefresh = null
-  }
-}
-
 app.get('/', async (c) => {
   const svc = await skillStore()
-  const mtimeMs = await stat(skill.USER_SKILLS_DIR).then(s => s.mtimeMs).catch(() => 0)
-  if (!skillsSnapshotLoaded) {
-    skillsSnapshotLoaded = true
-    const disk = await readSkillsSnapshot()
-    if (disk !== null && mtimeMs > 0 && disk.mtimeMs === mtimeMs) {
-      skillsSnapshot = { mtimeMs, body: disk.body }
-      void refreshSkillsBody(svc, mtimeMs)
-      return c.body(disk.body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
-    }
-  }
-  if (skillsSnapshot !== null && mtimeMs > 0 && skillsSnapshot.mtimeMs === mtimeMs) {
-    return c.body(skillsSnapshot.body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
-  }
-  const body = await refreshSkillsBody(svc, mtimeMs)
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+  const rows = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR], async () =>
+    svc ? (await svc.list()).map(apiRow) : localRows())
+  return c.json({ skills: rows })
 })
 
 /** Local search across the merged catalog. The hub has its own /search
@@ -383,8 +335,6 @@ app.delete('/:name', async (c) => {
     }
   }
   invalidate('skills:list')
-  skillsSnapshot = null
-  void rm(SKILLS_SNAPSHOT, { force: true })
   return c.json({ ok: true })
 })
 
@@ -432,8 +382,6 @@ app.post('/:name/toggle', async (c) => {
   if (svc) await svc.setEnabled(name, parsed.data.enabled)
   else await skill.setDisabled(name, parsed.data.enabled)
   invalidate('skills:list')
-  skillsSnapshot = null
-  void rm(SKILLS_SNAPSHOT, { force: true })
   log.info({ name, enabled: parsed.data.enabled }, 'skill toggled')
   dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled })
   return c.json({ ok: true })

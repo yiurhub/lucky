@@ -16,10 +16,10 @@ import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { getSessionId } from '@lucky/client-runtime/apis/base.js'
 import { dispatchLive2D, live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
-import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
 import { getSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { onFlyoutState } from '@lucky/client-runtime/events/flyout-channel.js'
+import { requestPersonaBind } from '@lucky/client-runtime/events/persona-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('flyout')
@@ -96,7 +96,9 @@ function PersonaFlyout(): React.JSX.Element {
     const isCancelled = (): boolean => cancelled
     void (async () => {
       try {
-        const [l, c, sid] = await Promise.all([listPersonas(), currentPersona(), getSessionId()])
+        const [l, sid] = await Promise.all([listPersonas(), getSessionId()])
+        if (isCancelled()) return
+        const c = await currentPersona(l)
         if (isCancelled()) return
         setList(l)
         setCurrentId(c?.id ?? '')
@@ -133,7 +135,7 @@ function PersonaFlyout(): React.JSX.Element {
 
   return (
     <div className="flyout-root" ref={rootRef}>
-      <div className="flyout-card" role="menu">
+      <div className="flyout-card flyout-personas-card" role="menu">
         {!loaded ? (
           <div className="flyout-empty">加载中…</div>
         ) : list.length === 0 ? (
@@ -150,7 +152,11 @@ function PersonaFlyout(): React.JSX.Element {
               type="button"
               className={`flyout-item${p.id === currentId ? ' current' : ''}`}
               onClick={() => {
-                void bindSessionPersona(sessionId, p.id)
+                // The bind is performed by the persistent pet window over the
+                // persona channel: closing this transient window immediately
+                // gives instant feedback and never aborts the request.
+                if (sessionId) requestPersonaBind(sessionId, p.id)
+                setCurrentId(p.id)
                 void shell?.flyout.close()
               }}
             >
@@ -183,7 +189,6 @@ function TtsFlyout(): React.JSX.Element {
   // could open with stale payload and never catch up.
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(TTS_DEFAULTS.ttsEnabled)
   const [autoPlay, setAutoPlay] = useState<boolean>(TTS_DEFAULTS.autoPlayTTS)
-  const [minChars, setMinChars] = useState<number>(TTS_DEFAULTS.ttsMinSegmentChars)
   const [volume, setVolume] = useState<number>(TTS_DEFAULTS.voiceVolume)
   const [speed, setSpeed] = useState<number>(TTS_DEFAULTS.voiceSpeed)
   const [loaded, setLoaded] = useState(false)
@@ -195,7 +200,6 @@ function TtsFlyout(): React.JSX.Element {
       const s = await getSettings()
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
-      if (typeof s.ttsMinSegmentChars === 'number') setMinChars(s.ttsMinSegmentChars)
       if (typeof s.ttsVolume === 'number') setVolume(s.ttsVolume)
       if (typeof s.ttsSpeed === 'number') setSpeed(s.ttsSpeed)
     } finally {
@@ -261,20 +265,6 @@ function TtsFlyout(): React.JSX.Element {
                 label=""
               />
             </FlyoutRow>
-            {/* Sentence length before the queue speaks a boundary on its own —
-                lower it for CJK, where 5-7 characters is a whole clause. */}
-            <FlyoutRow label="最短句长" value={`${minChars} 字`}>
-              <Slider
-                value={minChars}
-                min={1}
-                max={60}
-                step={1}
-                onChange={(v) => {
-                  setMinChars(v)
-                  void updateSettings({ ttsMinSegmentChars: v })
-                }}
-              />
-            </FlyoutRow>
             <FlyoutRow label="音量" value={`${Math.round(volume * 100)}%`}>
               <Slider
                 value={volume}
@@ -308,10 +298,10 @@ function TtsFlyout(): React.JSX.Element {
   )
 }
 
-/** Loading placeholder for the five rows. The real rows carry the geometry —
+/** Loading placeholder for the four rows. The real rows carry the geometry —
  *  same labels, same value and control slots — so the window measures the size
  *  it will keep once the values land, and only the unknown things (two switch
- *  states, the three readouts and tracks) stand in as bones. Bones are the
+ *  states, the two readouts and tracks) stand in as bones. Bones are the
  *  shared <Skeleton>, so the shimmer and its reduced-motion guard are the same
  *  ones every other loading surface uses. */
 function TtsFlyoutSkeleton(): React.JSX.Element {
@@ -322,9 +312,6 @@ function TtsFlyoutSkeleton(): React.JSX.Element {
       </FlyoutRow>
       <FlyoutRow label="自动播放">
         <Skeleton width={42} height={20} radius={10} delay={50} />
-      </FlyoutRow>
-      <FlyoutRow label="最短句长" value={<Skeleton width={28} height={12} delay={75} />}>
-        <Skeleton width={100} height={4} radius={2} delay={75} />
       </FlyoutRow>
       <FlyoutRow label="音量" value={<Skeleton width={32} height={12} delay={100} />}>
         <Skeleton width={100} height={4} radius={2} delay={100} />

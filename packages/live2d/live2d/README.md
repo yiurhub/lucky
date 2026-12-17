@@ -1,5 +1,5 @@
 ---
-description: "The Live2D tool contract and the dev-only model seed for lucky's desktop pet, for maintainers tracing how a stage tool reaches the model or where ~/.lucky/live2d/lucky comes from."
+description: "The Live2D tool contract and the default model seed for lucky's desktop pet, for maintainers tracing how a stage tool reaches the model or where ~/.lucky/live2d/lucky comes from."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package for the two things about the pet that both the host and the web app need: the Live2D tool contract — the declarations and bodies the dsh tool registry publishes and the web app executes — and a dev-only seed that unpacks a bundled Cubism model into `~/.lucky/live2d/lucky` on first boot. A tool body drives the stage when the web app has attached one and returns the host-side stub text when it has not, which is why this module carries no DOM and no PIXI and the host can register the tools without a stage in sight. The stage itself, its controller implementation, the motions, the click reactions and per-model appearance stay in the web app: this package ships no runtime and no service.
+Use this package for the two things about the pet that both the host and the web app need: the Live2D tool contract — the declarations and bodies the dsh tool registry publishes and the web app executes — and a seed that unpacks the bundled Cubism model into `~/.lucky/live2d/lucky` on first boot. A tool body drives the stage when the web app has attached one and returns the host-side stub text when it has not, which is why this module carries no DOM and no PIXI and the host can register the tools without a stage in sight. The stage itself, its controller implementation, the motions, the click reactions and per-model appearance stay in the web app: this package ships no runtime and no service.
 
 ## Table of Contents
 
@@ -46,9 +46,9 @@ Choose it when a host must expose the stage tools to a model, when the web app m
 
 A tool call with a stage attached drives it and returns `<argument>: executed client-side by the Live2D renderer`; with no stage attached the same body skips its stage call and returns the same text, so a host-only run is a no-op from the model's point of view rather than an error. `live2d_set_param` is the one body that inspects its input (`Number.isFinite` before writing); an unknown expression name, motion group or parameter id is the runtime's to ignore, not this package's to validate.
 
-The seed is skipped when the destination exists and holds at least one entry, so a normal restart is a no-op and an existing model is never overwritten or updated. Otherwise the zip is unpacked with `unzip -o -q` through Git Bash.
+The seed is skipped when the destination exists and holds at least one entry, so a normal restart is a no-op and an existing model is never overwritten or updated. Otherwise the zip is unpacked with Windows' bundled `tar.exe` (`System32\tar.exe -xf`), with no shell and no Git Bash needed.
 
-Failure is loud and lands on the boot state: a missing zip logs `default model zip not found` and throws `model zip not found`; a failed unzip throws the shell's stderr (falling back to the error message); no Git Bash throws `Git Bash not found on Windows PATH`. All of these are caught by the phase wrapper, which logs `boot phase failed — continuing` and marks the `live2d` phase failed — the boot itself is not failed by this phase, so a machine without a model still serves. The details go to the process log rather than the client.
+Failure is loud and lands on the boot state: a missing zip logs `default model zip not found` and throws `model zip not found`; a failed extraction throws tar's stderr (falling back to the error message); a missing `tar.exe` throws `tar.exe not found`. All of these are caught by the phase wrapper, which logs `boot phase failed — continuing` and marks the `live2d` phase failed — the boot itself is not failed by this phase, so a machine without a model still serves. The details go to the process log rather than the client.
 
 -----
 
@@ -75,7 +75,7 @@ The seed is deliberately a boot step rather than a service. Its result is neithe
 | [`src/tools.ts`](src/tools.ts) | The tool consts, `LIVE2D_TOOLS`, the stage handle and `attachStage`, the stub text |
 | [`src/stage-types.ts`](src/stage-types.ts) | `StageController` and `RuntimeModel` — the type surface the tools and the stage share |
 | [`src/models.ts`](src/models.ts) | The model resolver over the on-disk tree under `~/.lucky/live2d/` |
-| [`src/index.ts`](src/index.ts) | The seed: destination check, zip location, Git Bash unzip |
+| [`src/index.ts`](src/index.ts) | The seed: destination check, zip location, `tar.exe` extraction |
 
 ### The tool contract
 
@@ -87,7 +87,7 @@ The interface is written as the stage's contract, not as its implementation: it 
 
 ### The seed
 
-The zip path is `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`, so the same expression resolves from `src/` and from the built `lib/`; the seed sits inside the package (`seed/model.zip`) rather than in an app static directory, and no module-relative walk or app-package lookup is involved. The unzip goes through Git Bash because the project makes no assumption about a platform `unzip` binary: `findGitBash()` honours `$SHELL` only when it actually points at bash (a non-bash `$SHELL` would let `spawn` reinterpret the command — the poisoning case the comment names), then falls back to the standard `Program Files` install locations. Paths are converted to forward slashes before being interpolated into the command. The helper is inlined here and kept in sync by hand with the bash tool's copy, since the two callers share no package.
+The zip path is `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`, so the same expression resolves from `src/` and from the built `lib/`; the seed sits inside the package (`seed/model.zip`) rather than in an app static directory, and no module-relative walk or app-package lookup is involved. The archive is extracted with `execFileSync` against Windows' built-in `tar.exe` under `System32`, which reads zip without a shell or an external binary — no argument interpolation and no Git Bash dependency. The package publishes `seed/**` in its `files` list, so a deployed/installed backend carries the same seed and unpacks it on first boot.
 
 </details>
 
@@ -125,8 +125,7 @@ These limits define what the contract and the seed do and do not do. They are cu
 - **A tool body is inert without an attached stage** — the module-local handle is per module instance, so a host that registers the tools but attaches no stage returns the stub text for every call; nothing here detects the difference.
 - **The tool result says nothing about what happened** — the stub line is fixed text plus the argument, so a model cannot tell a stage-driven success from a stage-less no-op, and a runtime that silently ignored an unknown id looks identical to one that acted.
 - **The stage type surface is type-only and dev-installed** — `pixi-live2d-display` is a devDependency whose type import is erased from the built lib, so the types resolve through the workspace's hoisted install rather than a consumer's own dependency.
-- **Windows-only in practice** — the seed's unzip runs through Git Bash and `findGitBash()` returns nothing on other platforms, so the seed throws there; the whole backend makes the same Windows-first assumption.
-- **A bundled install ships no seed** — `seed/**` is deliberately not in the package's `files` list and the packager stages nothing of it, so a bundled first run logs a missing zip and fails its phase until a model is installed another way.
+- **Windows-only in practice** — the seed's extraction runs Windows' `tar.exe`; the whole backend makes the same Windows-first assumption.
 - **"Non-empty directory" is the only presence check** — a partial or interrupted extraction counts as seeded and is never repaired, overwritten or updated.
 - **The archive layout is trusted** — there is no validation that what was unpacked is a Cubism model; a wrong zip produces a directory the stage simply cannot load.
 
@@ -139,7 +138,6 @@ These limits define what the contract and the seed do and do not do. They are cu
 This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
 
 - The contract is shared by a host with no stage and a web app with one: keep new work on the declaration/handle split, and never import the stage module from `tools.ts`, or the host build stops compiling.
-- The `findGitBash` copy here is one of two in the tree and is kept in sync by hand; if the bash tool's version changes, this one is expected to follow in the same change.
-- The seed is a dev convenience and stays optional and soft-failing — it is not in the package's published `files` and a bundled install is expected to run without it.
+- The seed ships in the package (`files` includes `seed/**`) and stays optional and soft-failing — a machine with an unusable archive still boots without a model.
 
 </details>

@@ -2,9 +2,8 @@
    renderer/style.css. Pet surfaces ride the --lucky-* legacy indirection
    (light fallbacks) plus whatever dsh alias tokens exist on body. */
 
-/* Pill-shaped frosted glass. No border-color change on focus — instead a
-   subtle accent halo, and a 1px lift in shadow. focus-within keeps the
-   ring alive while the user types. */
+/* dsh conversation composer card material: the same stroke-as-elevation
+   hairline + soft shadow and input surface token as InputBar's `.card`. */
 .wrap {
   position: absolute;
   left: 50%;
@@ -12,8 +11,9 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  background: var(--lucky-alias-bg-layer-1);
-  border: 1px solid var(--lucky-alias-border-l2);
+  background: var(--dsw-specific-input-major);
+  border: 0;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border-radius: var(--r-pill);
   padding: 0 14px;
   /* The card and its menu are ONE width — dsh's trigger menu is anchored edge
@@ -25,12 +25,10 @@
      textarea still auto-grows vertically up to its max-height. */
   width: min(264px, calc(100% - 16px));
   min-height: 36px;
-  box-shadow: var(--lucky-shadow-lv2);
+  box-shadow: var(--dsw-elevation-soft);
   transition:
     opacity var(--t-base) var(--ease-out),
-    transform var(--t-base) var(--ease-spring),
-    box-shadow var(--t-fast) var(--ease-out),
-    border-color var(--t-fast) var(--ease-out);
+    transform var(--t-base) var(--ease-spring);
   transform: translateX(-50%) translateY(0) scale(1);
   opacity: 1;
   pointer-events: auto;
@@ -40,34 +38,10 @@
   opacity: 0;
   pointer-events: none;
 }
-/* Focus: no border-color change (would clash with the glass edge) — just
-   a soft accent halo and a hair more shadow. */
-.wrap:focus-within {
-  border-color: var(--lucky-alias-border-l2);
-  box-shadow: var(--lucky-shadow-lv2), 0 0 0 3px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent);
-}
-/* Listening: the field is being driven by the mic stream. A STATIC accent
-   ring marks the state — the animated signal lives in .voice-pulse, whose
-   bars are transform-driven from the live analyser (an animated box-shadow
-   here would repaint the glass every frame). Composes with :focus-within
-   (the user can still focus the textarea to copy the draft). */
+/* Listening: the field is being driven by the mic stream. The accent lives
+   in the voice bars; the card keeps the same dsh composer material. */
 .wrap.isListening {
   --voice-accent: var(--lucky-alias-state-business-primary, var(--port-cyan));
-  border-color: color-mix(in srgb, var(--voice-accent) 45%, var(--lucky-alias-border-l2));
-  box-shadow:
-    var(--lucky-shadow-lv2),
-    0 0 0 1px color-mix(in srgb, var(--voice-accent) 55%, transparent),
-    0 0 12px 0 color-mix(in srgb, var(--voice-accent) 45%, transparent);
-}
-/* Parked turn (ask/approval window owns the answer): the field is
-   disabled, so the pill carries the pause itself with a static neutral
-   ring — deliberately calmer than the listening accent so the two states
-   never read alike. No motion: the state is static. */
-.wrap:global(.blocked) {
-  border-color: color-mix(in srgb, var(--lucky-alias-label-secondary) 30%, var(--lucky-alias-border-l2));
-  box-shadow:
-    var(--lucky-shadow-lv2),
-    0 0 0 1px color-mix(in srgb, var(--lucky-alias-label-secondary) 28%, transparent);
 }
 /* Keep the paw's own muted token instead of the UA's GreyText, so the
    paused text stays legible on the glass. `blocked` is applied as a
@@ -220,10 +194,7 @@
      way out) and the icon-button hover scales are movement. Visibility and
      colour changes stay, so both states still read. */
   .wrap {
-    transition:
-      opacity var(--t-base) var(--ease-out),
-      box-shadow var(--t-fast) var(--ease-out),
-      border-color var(--t-fast) var(--ease-out);
+    transition: opacity var(--t-base) var(--ease-out);
   }
   .stop:hover {
     transform: none;

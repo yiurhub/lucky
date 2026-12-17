@@ -250,6 +250,10 @@ export function Input(): React.JSX.Element {
     if (!el || !wrap) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
+    // Voice transcripts replace the value programmatically — the caret is not
+    // at the end, so the textarea would otherwise stay scrolled to the top
+    // while the growing text scrolls out of view.
+    el.scrollTop = el.scrollHeight
     // >44px ≈ ≥2 lines + padding; threshold stays in CSS as the source.
     wrap.dataset.multiline = wrap.clientHeight > 44 ? 'true' : 'false'
   }, [])

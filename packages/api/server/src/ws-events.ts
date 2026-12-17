@@ -11,6 +11,7 @@ import type { Server as HttpServer } from 'node:http'
 import { WebSocketServer } from 'ws'
 import { healthFacts, onBootState } from '@lucky/bootstrap'
 import { bus } from '@lucky/events'
+import { isWebAuthenticated } from './middleware/web-auth.js'
 import createLogger from '@lucky/util-core/logger.js'
 const log = createLogger('ws-events')
 
@@ -32,12 +33,18 @@ function dottedType(event: string): string {
  *  param. Events whose payload has a `sessionId` (or `parentSessionId`)
  *  field are forwarded only when it matches the client's. System-wide
  *  broadcasts (no sessionId) reach everyone. */
-export function attachEventsWebSocket(http: HttpServer): void {
+export function attachEventsWebSocket(http: HttpServer, options: { requireAuth?: boolean } = {}): void {
   const wss = new WebSocketServer({ noServer: true })
 
   http.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '', 'http://localhost')
     if (url.pathname !== EVENTS_PATH) return
+    if (options.requireAuth === true && !isWebAuthenticated(req.headers)) {
+      socket.end(
+        'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n',
+      )
+      return
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req, url.searchParams.get('sessionId'))
     })

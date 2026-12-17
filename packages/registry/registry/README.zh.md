@@ -100,7 +100,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 | `github`、`skillsh`、`claude-marketplace`、`clawhub`、`lobehub`、`well-known`、`url` | skill | 实现位于 `@lucky/skill`，动态 import |
 | `official` | mcp | `{baseUrl}/v0/servers`——分页，保留 `isLatest`，最多四页、每页五十条 |
 | `catalog` | mcp | 对 `BUILTIN_MCP_ENTRIES` 的内存过滤 |
-| `presets` | provider | 对内置插件从本机 cc-switch 提取的预置（名称 + baseUrl + 模型）的内存搜索；核心不内置回退表 |
+| `presets` | provider | 对已注册 provider 来源插件发布的预置（名称 + baseUrl + 模型）的内存搜索；核心不内置回退表 |
 | `openai`、`anthropic` | provider | 仅供目录使用的 `/v1/models` 适配器：provider 路由用 `fetchCatalogCached` 抓取并用 `searchCatalog` 本地过滤；除非插件经 `registerRegistryAdapter` 注册，否则 `search('provider', …)` 会拒绝它们 |
 
 ### MCP spec 推导
@@ -131,7 +131,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 这些限制界定了路由器何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
-- **provider 搜索与模型目录仍是两条路径**—— `search('provider', …)` 由 `presets` 适配器（cc-switch 数据，不内置回退表）加插件注册的适配器回答；自定义 `openai` / `anthropic` 来源自身没有可搜索索引，由 provider 路由的 `/catalog` 用 `fetchCatalogCached` 与 `searchCatalog` 读取。未来的 provider 来源通过 `registerRegistryAdapter` 扩展搜索，而不是修改本包的来源表。
+- **provider 搜索与模型目录仍是两条路径**—— `search('provider', …)` 由 `presets` 适配器（插件注册的数据，不内置回退表）加插件注册的适配器回答；自定义 `openai` / `anthropic` 来源自身没有可搜索索引，由 provider 路由的 `/catalog` 用 `fetchCatalogCached` 与 `searchCatalog` 读取。未来的 provider 来源通过 `registerRegistryAdapter` 扩展搜索，而不是修改本包的来源表。
 - **没有结果缓存**——每次调用都以 15 秒的每来源预算重新查询所有启用来源；缓慢或受限的来源每次搜索都要重新付出代价，也没有可回退的最近可用清单。
 - **失败只报告、不重试**——出错或超时的来源要么贡献一条错误字符串、要么什么都不贡献；调用方得到的是部分清单，没有任何按来源的完整性信号。
 - **查重只看信任度**——同为相同信任度的重复项中，最先落定的结果胜出，因此一个命中的产出方可能在不同调用之间变化。

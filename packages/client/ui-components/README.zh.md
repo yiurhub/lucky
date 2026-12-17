@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 渲染来自本机 provider 来源（内置 cc-switch 插件）的图标；本包不内置图标资源。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
+`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 渲染来自已注册 provider 来源的图标；本包不内置图标资源。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
 
 ## Table of Contents
 
@@ -83,7 +83,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 
 ### 图标来自本机 provider 来源
 
-本包不内置图标库。`IconPicker` 接收 `/api/v1/providers/icons` 返回的目录（由内置 cc-switch 插件从本机安装的应用逆向提取），`ProviderIcon` 渲染该 `iconUrl` 或自定义图片源，无法取图时回退字母徽章。
+本包不内置图标库。`IconPicker` 接收 `/api/v1/providers/icons` 返回的目录（由已注册的 provider 来源插件发布），`ProviderIcon` 渲染该 `iconUrl` 或自定义图片源，无法取图时回退字母徽章。
 
 </details>
 

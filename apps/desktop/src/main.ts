@@ -54,6 +54,7 @@ import {
   pauseVoiceDownload,
 } from './stt.js'
 import { scope } from './log.js'
+import { apiFetch } from './api-fetch.js'
 
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
@@ -133,7 +134,22 @@ let settings: Settings = loadSettings()
  *  backend itself obeys, so a changed `config.api.port` cannot leave the shell
  *  probing a port nobody binds, starting a second backend and then reaching
  *  neither. Resolved once here: no other module keeps a copy to disagree. */
-const BASE_URL = settings.baseUrl ?? `http://127.0.0.1:${getApiPort()}`
+/** Split a configured remote address into the clean backend origin and the
+ *  `?token=` sign-in URL when the user pasted the URL `lucky web` printed. */
+function splitRemoteBase(raw: string): { base: string; tokenUrl: string | null } {
+  try {
+    const url = new URL(raw)
+    const tokenUrl = url.searchParams.has('token') ? url.href : null
+    url.searchParams.delete('token')
+    const clean = `${url.origin}${url.pathname === '/' ? '' : url.pathname.replace(/\/+$/u, '')}`
+    return { base: clean, tokenUrl }
+  } catch {
+    return { base: raw.replace(/\/+$/u, ''), tokenUrl: null }
+  }
+}
+const { base: BASE_URL, tokenUrl: REMOTE_TOKEN_URL } = splitRemoteBase(
+  settings.baseUrl ?? `http://127.0.0.1:${getApiPort()}`,
+)
 /** A `baseUrl` that is not this machine means a remote install: the shell loads
  *  that origin's web application and never spawns a local backend. Loopback in
  *  any spelling stays "bundled". */
@@ -566,7 +582,7 @@ async function restoreRememberedSession(): Promise<void> {
   if (!settings.sessionId) return
   const bind = async (id: string): Promise<boolean> => {
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `${BASE_URL}/api/v1/sessions/${encodeURIComponent(id)}/bind`,
         { method: 'POST' },
       )
@@ -589,7 +605,7 @@ async function restoreRememberedSession(): Promise<void> {
   if (restored) return
   const stale = settings.sessionId
   try {
-    const res = await fetch(`${BASE_URL}/api/v1/sessions`)
+    const res = await apiFetch(`${BASE_URL}/api/v1/sessions`)
     const body = res.ok ? (await res.json()) as { data?: Array<{ id?: unknown; updatedAt?: unknown }> } : null
     const rows = (body?.data ?? []).filter(
       (row): row is { id: string; updatedAt?: number } => typeof row.id === 'string' && row.id !== '',
@@ -702,6 +718,24 @@ function registerIpc(): void {
       throw new Error(
         'Invalid settings patch: ' + parsed.error.issues.map((i: { message: string }) => i.message).join('; '),
       )
+    }
+    // The console shows the clean origin; a blur on that field must not
+    // erase the `?token=` sign-in saved for the same remote address.
+    if (parsed.data.baseUrl !== undefined && settings.baseUrl !== undefined) {
+      try {
+        const prev = new URL(settings.baseUrl)
+        const nextUrl = new URL(parsed.data.baseUrl)
+        if (
+          prev.searchParams.has('token') &&
+          !nextUrl.searchParams.has('token') &&
+          prev.origin === nextUrl.origin &&
+          prev.pathname === nextUrl.pathname
+        ) {
+          parsed.data.baseUrl = settings.baseUrl
+        }
+      } catch {
+        /* non-URL patch — schema already validated it, keep as sent */
+      }
     }
     const next: Settings = { ...settings, ...parsed.data }
     if (parsed.data.sessionId && parsed.data.sessionId !== settings.sessionId) {
@@ -991,7 +1025,7 @@ function registerIpc(): void {
         const ok = globalShortcut.register(key, () => {
           const action = (b as { action?: Record<string, unknown> }).action
           if (!action) return
-          void fetch(`${BASE_URL}/api/v1/live2d/dispatch`, {
+          void apiFetch(`${BASE_URL}/api/v1/live2d/dispatch`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(action),
@@ -1015,7 +1049,7 @@ if (process.env.ELECTRON_RENDERER_URL) {
  *  registered dynamically 鈥?the static preset table stays hand-authored. */
 async function registerPluginWindows(): Promise<void> {
   try {
-    const res = await fetch(`${BASE_URL}/api/v1/client-plugins`, { signal: AbortSignal.timeout(10_000) })
+    const res = await apiFetch(`${BASE_URL}/api/v1/client-plugins`, { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const body = (await res.json()) as ClientPluginManifest
     for (const row of Array.isArray(body.plugins) ? body.plugins : []) {
@@ -1062,7 +1096,20 @@ app
       if (base !== null) process.env.LUCKY_LIVE2D_LOCAL = base
     })
   })
-  .then(() => {
+  .then(async () => {
+    // A remote address carrying a `?token=` (the `lucky web` printed URL) signs
+    // this shell in first: the 303 mints the browser-auth cookie into the
+    // shared Electron session, and every window/API call after it rides that
+    // cookie exactly like a browser tab does.
+    if (REMOTE_TOKEN_URL !== null) {
+      try {
+        const res = await session.defaultSession.fetch(REMOTE_TOKEN_URL, { credentials: 'include' })
+        await res.body?.cancel()
+        if (!res.ok) log.warn(`remote sign-in failed: HTTP ${res.status}`)
+      } catch (e) {
+        log.warn(`remote sign-in failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
     // An OS session end cannot wait for a dialog; dsh answers it as a force quit.
     if (process.platform !== 'win32') powerMonitor.on('shutdown', markSessionEnding)
 
@@ -1166,13 +1213,13 @@ app
       openAgents: () => { openWindow('agents') },
       quit: () => { app.quit() },
       pluginMenu: async () => {
-        const res = await fetch(`${BASE_URL}/api/v1/tray/menu`, { signal: AbortSignal.timeout(1500) })
+        const res = await apiFetch(`${BASE_URL}/api/v1/tray/menu`, { signal: AbortSignal.timeout(1500) })
         if (!res.ok) return []
         const body = await res.json() as { items?: TrayMenuItem[] }
         return Array.isArray(body.items) ? body.items : []
       },
       clickPluginItem: (id) => {
-        void fetch(`${BASE_URL}/api/v1/tray/click`, {
+        void apiFetch(`${BASE_URL}/api/v1/tray/click`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id }),

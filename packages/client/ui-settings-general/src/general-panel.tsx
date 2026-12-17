@@ -485,7 +485,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       <GroupCard icon="nav-backend" title="服务地址" hint="桌面窗口、插件与 API 都来自这个地址。">
         <GroupRow
           label="远程地址"
-          hint="留空使用当前本机服务；填写后桌面重启并从该地址加载，不再启动本机后端。"
+          hint="留空使用当前本机服务；填写后桌面重启并从该地址加载，不再启动本机后端。远程 lucky 请粘贴 lucky web 打印的完整地址（含 ?token=），桌面会先用它换取登录 cookie。"
           status="REMOTE"
           statusTone={s?.baseUrl ? 'live' : 'muted'}
         >
