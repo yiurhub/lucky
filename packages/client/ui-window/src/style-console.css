@@ -240,13 +240,6 @@
               width var(--lucky-transition-duration-slow) var(--lucky-ease-in-out),
               padding var(--lucky-transition-duration-slow) var(--lucky-ease-in-out);
 }
-/* Real blur only where the backdrop is static (the fixed rail) and the user
-   allows motion - the scrolled main column never blurs (per-frame cost). */
-@supports (backdrop-filter: blur(1px)) {
-  @media (prefers-reduced-motion: no-preference) {
-    .settings-side { backdrop-filter: blur(14px) saturate(1.15); }
-  }
-}
 .settings-side::-webkit-scrollbar { display: none; }
 .settings-side > * { -webkit-app-region: no-drag; }
 .settings-side.is-collapsed {

@@ -5,8 +5,8 @@
 // window name, (3) shared chrome / preload / loadURL behavior.
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
-import { BrowserWindow, screen } from 'electron'
-import { WINDOW_PRESETS, chromeFor, type WindowPreset } from './window-options.js'
+import { BrowserWindow, nativeTheme, screen } from 'electron'
+import { WINDOW_PRESETS, chromeFor, windowBackgroundColor, type WindowPreset } from './window-options.js'
 import { appUrl } from './web-document.js'
 import { scope } from './log.js'
 
@@ -45,6 +45,14 @@ export function isAppQuitting(): boolean {
 }
 
 const windows = new Map<string, BrowserWindow>()
+
+/** Keep every opaque standard window's OS background on the active theme. */
+export function syncWindowBackgrounds(): void {
+  for (const win of windows.values()) {
+    if (!win.isDestroyed()) win.setBackgroundColor(windowBackgroundColor())
+  }
+}
+nativeTheme.on('updated', syncWindowBackgrounds)
 const factories = new Map<string, WindowFactory>()
 // Plugin-declared presets, registered at runtime from the backend manifest —
 // kept out of the static WINDOW_PRESETS table.
@@ -189,6 +197,7 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
     y: Math.max(0, Math.round((sh - height) / 2)),
     title: preset.title,
     ...chrome,
+    ...(chrome.transparent === true ? {} : { backgroundColor: windowBackgroundColor() }),
     webPreferences: {
       ...(chrome.webPreferences ?? {}),
       preload: findPreloadScript(),

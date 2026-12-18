@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { faviconPath } from '@lucky/assets'
-import { nativeImage, type BrowserWindowConstructorOptions } from 'electron'
+import { nativeImage, nativeTheme, type BrowserWindowConstructorOptions } from 'electron'
 import { WINDOW_DEFAULTS as W } from '@lucky/contracts/app-config.js'
 import { ASK_DEFAULTS } from '@lucky/contracts/ask-config.js'
 import { APPROVAL_DEFAULTS } from '@lucky/contracts/approval-config.js'
@@ -23,6 +23,16 @@ function resolveIcon(): string {
 }
 export const ICON_PATH = resolveIcon()
 const ICON_IMAGE = nativeImage.createFromPath(ICON_PATH)
+
+/** Opaque window fill matching the active theme, used until the renderer
+ *  paints and on every native theme update so a resize never exposes the
+ *  opposite-scheme window background. */
+export const WINDOW_BACKGROUND_LIGHT = '#f8fafd'
+export const WINDOW_BACKGROUND_DARK = '#101418'
+
+export function windowBackgroundColor(): string {
+  return nativeTheme.shouldUseDarkColors ? WINDOW_BACKGROUND_DARK : WINDOW_BACKGROUND_LIGHT
+}
 
 // Pet window chrome — the small transparent floating window the live2d
 // character lives in. Fixed size, no OS chrome (no title bar, no menu),
@@ -99,7 +109,7 @@ export const LIVE2D_CHROME: Partial<BrowserWindowConstructorOptions> = {
   transparent: false,
   // Match the surface RGB so the OS-drawn bg doesn't flash a different
   // color before the HTML paints on cold start.
-  backgroundColor: '#f8fafd',
+  backgroundColor: WINDOW_BACKGROUND_LIGHT,
   frame: false,
   alwaysOnTop: false,
   resizable: false,

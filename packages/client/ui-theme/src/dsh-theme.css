@@ -15,7 +15,8 @@
    --font-* / --t-* indirections; bind them to the dsh-backed lucky tokens. */
 html[data-window='console'] body,
 html[data-window='ask'] body,
-html[data-window='approval'] body {
+html[data-window='approval'] body,
+html[data-window='agents'] body {
   /* — Ink palette (cargo manifest / inspector) — */
   --ink-deep:    var(--lucky-alias-label-primary);
   --ink-paper:   var(--lucky-alias-bg-layer-1);
@@ -62,12 +63,21 @@ html, body {
 
 html[data-window='console'] body,
 html[data-window='ask'] body,
-html[data-window='approval'] body {
+html[data-window='approval'] body,
+html[data-window='agents'] body {
   font-family: var(--lucky-font-family);
   color: var(--lucky-alias-label-primary);
   background: var(--lucky-alias-bg-base);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+/* Keep the root element painted during a live resize so Chromium never
+   exposes a transparent or opposite-scheme surface under the document. */
+html[data-window='console'] #app,
+html[data-window='ask'] #app,
+html[data-window='approval'] #app,
+html[data-window='agents'] #app {
+  background: var(--lucky-alias-bg-base);
 }
 
 /* Pet window — keep transparent background (Live2D surface) */

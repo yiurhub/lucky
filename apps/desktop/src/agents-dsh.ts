@@ -22,9 +22,10 @@
  * override.  Static palette tokens are never bridged (themes operate at the
  * alias layer per dsh's documented extension model).
  */
-import { BrowserWindow, WebContentsView, ipcMain, webContents, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, ipcMain, nativeTheme, webContents, type WebContents } from 'electron'
 import { AGENTS_TITLEBAR_CHANNEL, DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
 import { openWindow } from './window-registry.js'
+import { windowBackgroundColor } from './window-options.js'
 // Consolidated dsh token sheet, inlined at build time — dsh ships the sheets
 // as strings inside the theme package's client bundle, so `virtual:dsh-tokens.css`
 // is answered by the build's own reader (`scripts/dsh-token-sheets.mjs`), shared
@@ -212,7 +213,12 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
   })
 
   win.on('resize', applyBounds)
+  const syncViewBackground = (): void => {
+    if (view !== null && !win.isDestroyed()) view.setBackgroundColor(windowBackgroundColor())
+  }
+  nativeTheme.on('updated', syncViewBackground)
   win.on('closed', () => {
+    nativeTheme.off('updated', syncViewBackground)
     // A child view outlives its parent's document unless it is closed here.
     view?.webContents.close()
     view = null
@@ -227,6 +233,7 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
         // not its contract. Same webPreferences every other dsh surface uses.
         webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
       })
+      view.setBackgroundColor(windowBackgroundColor())
       win.contentView.addChildView(view)
       // A blank agents window has no DevTools shortcut; pipe the foreign
       // document's failures and console errors into the main log so a 401 or a

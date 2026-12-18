@@ -24,6 +24,7 @@ import {
   isAppQuitting,
   warmupWindow,
   registerDynamicPreset,
+  syncWindowBackgrounds,
 } from './window-registry.js'
 import { registerFlyoutIpc, isFlyoutOpen } from './flyout.js'
 import { setupTray, disposeTray } from './tray.js'
@@ -888,6 +889,7 @@ function registerIpc(): void {
   ipcMain.on('theme:set', (_e, value: unknown) => {
     if (value === 'light' || value === 'dark' || value === 'system') {
       nativeTheme.themeSource = value
+      syncWindowBackgrounds()
     }
   })
 
