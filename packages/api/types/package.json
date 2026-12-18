@@ -1,6 +1,6 @@
 {
   "name": "@lucky/api-types",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/api-types — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "main": "./lib/index.js",

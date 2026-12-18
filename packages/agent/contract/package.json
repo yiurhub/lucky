@@ -1,6 +1,6 @@
 {
   "name": "@lucky/agent-contract",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/agent-contract — the engine-neutral service tree lucky's backend consumes; an agent runtime adapter maps its engine onto this contract",
   "type": "module",
   "main": "./lib/index.js",

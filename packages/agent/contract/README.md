@@ -31,6 +31,8 @@ export function createProvider(): AgentRuntimeProvider {
 
 An adapter package is selected by `config.json`'s `agent.runtime`: the built-in id `dsh` maps to `@lucky/dsh-core/runtime-provider.js`; any other value is imported as a package name. Installing the package and editing that field adapts lucky to a new engine without touching lucky's source.
 
+The optional `updates` member of `AgentRuntimeProvider` is the agent-generic update provider: an adapter implements `AgentUpdateProvider` (`info` / `check` / `prepare` / `apply`) for its own implementation layer, and lucky's desktop auto-update consumes it through `getAgentUpdateProvider()`. An engine without an update source simply omits `updates`.
+
 Required services are listed in `REQUIRED_SERVICES`; `assertAgentContext` fails the boot loud when an adapter omits one, so a missing capability never surfaces as a mystery `null` in a route.
 
 ## Understand the implementation

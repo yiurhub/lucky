@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-bridge",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Session navigation bridge — a take-and-clear route on the dsh web server plus the browser half that opens the session it hands back",
   "type": "module",
   "main": "./lib/index.js",

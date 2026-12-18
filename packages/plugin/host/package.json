@@ -1,6 +1,6 @@
 {
   "name": "@lucky/plugin-host",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/plugin-host — provides ctx.lucky on the dsh host tree for lucky-agent plugin bundle rows and bridges plugin-manager events",
   "type": "module",
   "exports": {

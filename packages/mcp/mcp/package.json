@@ -1,6 +1,6 @@
 {
   "name": "@lucky/mcp",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Engine-neutral MCP console surface: lists and edits the connected agent's MCP servers through the AgentMcpService seam",
   "type": "module",
   "main": "./lib/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/client-runtime",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/client-runtime — the desktop renderer's application layer: the backend API clients, the stores, the event bus, TTS/voice and the cross-cutting helpers every window shares",
   "type": "module",
   "exports": {

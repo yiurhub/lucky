@@ -1,7 +1,7 @@
 {
   "name": "@lucky/tools",
-  "version": "0.1.0",
-  "description": "@lucky/tools \u2014 a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "version": "1.0.0",
+  "description": "@lucky/tools — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

@@ -36,7 +36,7 @@ The provider protocol comes from `@lucky/agent-contract`. `context()` is publish
 | `dsh` (default) | `@lucky/dsh-core/runtime-provider.js` (lucky's dsh adapter) |
 | any other string | the package of that name, which must export `createProvider()` |
 
-The adapter owns engine lifecycle, the service-tree mapping and the turn surface; lucky's modules never import an engine directly.
+The adapter owns engine lifecycle, the service-tree mapping and the turn surface; lucky's modules never import an engine directly. An adapter that can update its own implementation layer also exposes `updates`; `getAgentUpdateProvider()` returns that provider, and the desktop update coordinator checks it alongside the desktop release.
 
 ## Known limitations
 

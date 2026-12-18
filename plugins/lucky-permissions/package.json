@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-permissions",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Lucky permission rule engine (allow/deny layers) as a front-of-waterfall answerer in the dsh approval waterfall, the engine-neutral permission-preset seam over dsh's own presets, and the browser half that hangs the 「允许，不再询问」 rule onto dsh's own approval card",
   "type": "module",
   "main": "./lib/index.js",

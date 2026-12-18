@@ -47,10 +47,25 @@ pnpm --filter lucky-live2d package    # the host target, without the root build
 
 Signing credentials never reach the build steps: `package-target.ts` runs the build with them stripped, and only the electron-builder invocation gets the mirror and system-CA environment a shell prefix cannot deliver.
 
+### Publish updates
+
+Packaging and publication follow dsh desktop's release pipeline, with Lucky's brand on the environment variables and artifact names. Release settings come from `apps/desktop/.env.<platform>` (copy `.env.windows.example` / `.env.macos.example`; files are Git ignored) or from the shell environment. A signed build writes `<target>-release.json` beside the artifacts after electron-builder succeeds; upload validates that completion record, the channel metadata and every artifact hash before any network write, uploads binaries under `lucky-desk/bin/<target>/` and channel metadata under `lucky-desk/feeds/<target>/`, and records credential-free evidence under `.build/upload-records/`.
+
+```bash
+LUCKY_DESKTOP_AUTO_UPDATE_ENV=test DOWNLOAD_TEST_ORIGIN=https://download.example.com   pnpm package:desktop:win:x64 -- --build-version 1.0.0-test.20261218.1
+pnpm --filter lucky-live2d upload:win:x64
+pnpm --filter lucky-live2d upload:latest:win:x64   # production fixed installer at /desktop/lucky-latest-windows-x64.exe
+pnpm --filter lucky-live2d purge:latest            # refresh production fixed installer through EdgeOne
+```
+
+`--build-version` (or `LUCKY_DESKTOP_BUILD_VERSION`) publishes a test build extending the manifest version without editing manifests; production releases use the manifest version. Upload commands exist for `win-x64`, `mac-arm64` and `mac-x64`; production `--latest` requires the stable channel and `DOWNLOAD_PROD_EO_ZONE_ID` for the EdgeOne cache purge.
+
+Release settings follow dsh's security model. `apps/desktop/.env.<platform>` is Git ignored and never enters a package; it is the local convenience file (keep COS secret keys out of it when practical). For shared machines, `LUCKY_PACKAGING_PRESET` (`test` or `production`) + `LUCKY_PACKAGING_CONFIG_DIR` (absolute directory outside the checkout) read `presets/<preset>.env` with a public-only whitelist — credentials are rejected there — starting from `config/windows-packaging/*.env.example`. On Windows, COS keys can stay DPAPI-encrypted in an external CLIXML file and be injected only into the upload child process by `scripts/upload-with-credentials.ps1 -CredentialFile <file> -Environment test -Target win-x64 -Bucket <bucket> -Upload`; without `-Upload` it only verifies decryption and environment injection. Upload plans, records and logs carry env names and hashes, never credential values.
+
 ## Known limitations
 
 - **macOS signing and notarization are not implemented.** `electron-builder.config.mjs` declares the mac targets and their icon, but there is no keychain setup, no two-channel notarization, and no signature verification step.
-- **Auto-update is feed-driven.** A packaged shell arms `electron-updater` on launch against the feed the builder config declares, checks, and downloads; the next quit installs the staged version through the coordinator's gated handoff — request admission locked and the backend stopped gracefully first, and an unclean stop refuses the installation rather than racing a host that may still be writing. `electron-builder` is always invoked with `--publish never`, so an installer is uploaded deliberately rather than as a side effect of packing it, and an unsigned build resolves no feed at all (`publish` is `null`) and can never update itself.
+- **Auto-update follows dsh desktop's design.** The coordinator, schedule, channel selection, feed headers, stale-target discard and settings storage come from dsh: feed-discovered versions are semver-compared after channel selection (`allowPrerelease` on, downgrades refused), checked at launch/focus/resume with exponential backoff, downloaded and installed only on explicit user action through the gated handoff (request admission locked and the backend stopped gracefully first; an unclean stop refuses installation). The configured agent adapter's own update provider is checked alongside the desktop feed: an agent-only update is offered and installed the same way, and when both exist one action installs both. `electron-builder` is always invoked with `--publish never`, so an installer is uploaded deliberately rather than as a side effect of packing it, and an unsigned build resolves no feed at all (`publish` is `null`) and can only offer agent-layer updates.
 - **Windows signing is environment-driven only.** The unsigned path is wired (`package:win:x64:unsigned` strips `CSC_*` and disables identity discovery); the certificate path is not.
 - **No tests.** The shell is covered by running it; there is no suite for the window registry or the IPC surface.
 

@@ -5,15 +5,22 @@
  *  same way from cmd, bash and pwsh. */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import { desktopBuildRecordFilename, resolveDesktopAutoUpdateConfig } from './desktop-auto-update-environment.mjs'
+import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
+import { resolveDesktopBuildVersion, validateDesktopBuildVersion } from './desktop-build-version.mjs'
+import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const MONOREPO_ROOT = resolve(APP_ROOT, '..', '..')
 
+/** Release targets supported by the update publication pipeline. */
+export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64'
+
 interface PackageTarget {
-  name: string
+  name: DesktopPackageTargetName | 'linux-x64'
   platform: 'darwin' | 'win32' | 'linux'
   arch: 'arm64' | 'x64'
   builderPlatform: '--mac' | '--win' | '--linux'
@@ -95,6 +102,8 @@ export interface PackageInvocation {
   unsigned: boolean
   /** Validate the invocation without building anything (dsh's `--check`). */
   check: boolean
+  /** Build identifier to publish under, when this build does not publish the product version. */
+  requestedBuildVersion: string | undefined
 }
 
 /** Parse `electron-builder`-style arguments: an optional target name and the
@@ -104,8 +113,30 @@ export function parsePackageInvocation(
   hostPlatform = process.platform,
   hostArch = process.arch,
 ): PackageInvocation {
-  const positionals = argv.filter(a => !a.startsWith('--'))
-  const flags = new Set(argv.filter(a => a.startsWith('--')))
+  // `pnpm run <script> -- --build-version x` forwards the separator itself;
+  // filter it so parseArgs never treats the option as a target.
+  const args = argv.filter(argument => argument !== '--')
+  const valueFlags = new Set(['--build-version'])
+  const positionals: string[] = []
+  const flags = new Set<string>()
+  let requestedBuildVersion: string | undefined
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index]
+    if (!argument.startsWith('--')) {
+      positionals.push(argument)
+      continue
+    }
+    if (!valueFlags.has(argument)) {
+      flags.add(argument)
+      continue
+    }
+    const value = args.at(index + 1)
+    if (value === undefined || value.startsWith('--') || value.trim() === '') {
+      throw new Error(`desktop package: ${argument} requires a value`)
+    }
+    requestedBuildVersion = value.trim()
+    index += 1
+  }
   if (positionals.length > 1) throw new Error('desktop package: expected at most one target')
   const directory = flags.has('--dir')
   const prepareOnly = flags.has('--prepare-only')
@@ -118,7 +149,7 @@ export function parsePackageInvocation(
   // build rather than at pack time).
   if (unsigned && target.name !== 'win-x64') throw new Error('desktop package: --unsigned requires win-x64')
   if (unsigned && prepareOnly) throw new Error('desktop package: --unsigned cannot use --prepare-only')
-  return { target, directory, prepareOnly, unsigned, check }
+  return { target, directory, prepareOnly, unsigned, check, requestedBuildVersion }
 }
 
 /** The electron-builder argument list for one target. Publishing is always
@@ -179,6 +210,43 @@ function builderEnvironment(environment: NodeJS.ProcessEnv, unsigned: boolean): 
   }
 }
 
+function packageVersion(path: string, label: string): string {
+  const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
+  if (typeof manifest.version !== 'string' || manifest.version === '') {
+    throw new Error(`desktop package: ${label} has no version`)
+  }
+  return manifest.version
+}
+
+function writeReleaseRecord(
+  target: PackageTarget,
+  environment: NodeJS.ProcessEnv,
+  artifactsRoot: string,
+): void {
+  if (target.name === 'linux-x64') throw new Error('desktop package: linux-x64 has no update release record')
+  const desktopVersion = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
+  const luckyVersion = packageVersion(join(MONOREPO_ROOT, 'package.json'), 'lucky package')
+  if (desktopVersion !== luckyVersion) {
+    throw new Error(`desktop package: desktop version ${desktopVersion} does not match lucky version ${luckyVersion}`)
+  }
+  const buildVersion = resolveDesktopBuildVersion(environment, luckyVersion)
+  const packaged = resolveDesktopBuildCommit(environment)
+  const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+  const recordPath = join(artifactsRoot, desktopBuildRecordFilename(target.name))
+  const temporaryPath = `${recordPath}.tmp`
+  writeFileSync(temporaryPath, `${JSON.stringify({
+    schemaVersion: 1,
+    target: target.name,
+    version: buildVersion,
+    environment: update.environment,
+    channel: update.channel,
+    publicUrl: update.publicUrl,
+    // Upload reads this to tag the commit a production release was packaged from.
+    ...packaged === undefined ? {} : { commit: packaged.commit, dirty: packaged.dirty },
+  }, null, 2)}\n`)
+  renameSync(temporaryPath, recordPath)
+}
+
 async function main(): Promise<void> {
   const invocation = parsePackageInvocation(process.argv.slice(2))
   const { target } = invocation
@@ -193,8 +261,16 @@ async function main(): Promise<void> {
     return
   }
   const buildPaths = desktopTargetBuildPaths(target.name)
+  const environment = loadDesktopPackageEnvironment(target.platform)
+  const productVersion = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
+  if (invocation.requestedBuildVersion !== undefined) {
+    environment.LUCKY_DESKTOP_BUILD_VERSION = validateDesktopBuildVersion(invocation.requestedBuildVersion, productVersion)
+  }
+  const buildVersion = resolveDesktopBuildVersion(environment, productVersion)
+  environment.LUCKY_DESKTOP_BUILD_VERSION = buildVersion
+  Object.assign(environment, desktopBuildCommitEnvironment(readDesktopBuildCommit(MONOREPO_ROOT)))
   // The build steps run without any signing or upload credential in scope.
-  const buildEnv = withoutWindowsSigningEnvironment(process.env)
+  const buildEnv = withoutWindowsSigningEnvironment(environment)
   const targetEnv: NodeJS.ProcessEnv = {
     ...buildEnv,
     LUCKY_DESKTOP_TARGET_PLATFORM: target.platform,
@@ -221,6 +297,9 @@ async function main(): Promise<void> {
   const expected = join(buildPaths.artifacts, target.name === 'win-x64' ? 'win-unpacked' : '')
   if (invocation.directory && expected !== '' && !existsSync(expected)) {
     throw new Error(`desktop package: ${expected} was not produced`)
+  }
+  if (!invocation.directory && !invocation.unsigned) {
+    writeReleaseRecord(target, targetEnv, buildPaths.artifacts)
   }
   const outputDir = invocation.unsigned
     ? join(buildPaths.root, 'unsigned-artifacts')

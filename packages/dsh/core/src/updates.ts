@@ -1,0 +1,384 @@
+/** dsh agent layer update provider: checks the dsh npm release line and stages
+ *  the newer `@deepseek-ai` package family into a user-owned overlay that the
+ *  backend's module-resolution hook loads ahead of the bundled closure. */
+
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve, sep } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import type {
+  AgentUpdateApplication,
+  AgentUpdateCheck,
+  AgentUpdateCheckOptions,
+  AgentUpdatePreparation,
+  AgentUpdateProvider,
+} from '@lucky/agent-contract'
+import { getLuckyDir } from '@lucky/home-paths'
+
+const REGISTRY = 'https://registry.npmjs.org'
+const RELEASE_PACKAGE = '@deepseek-ai/dsh'
+const FETCH_TIMEOUT_MS = 30_000
+const CONCURRENCY = 12
+
+interface DshManifest {
+  name?: unknown
+  version?: unknown
+}
+
+interface DistInfo {
+  tarball?: unknown
+  integrity?: unknown
+  shasum?: unknown
+}
+
+interface Packument {
+  versions?: Record<string, { dist?: DistInfo } | undefined>
+}
+
+interface ParsedVersion {
+  readonly numbers: readonly [number, number, number]
+  readonly prerelease?: string
+}
+
+function parseVersion(value: string): ParsedVersion | undefined {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/u.exec(value)
+  if (match === null) return undefined
+  const groups = match as unknown as readonly (string | undefined)[]
+  const prerelease = groups[4]
+  return {
+    numbers: [Number(groups[1]), Number(groups[2]), Number(groups[3])],
+    ...(prerelease === undefined ? {} : { prerelease }),
+  }
+}
+
+/** Semver precedence: release numbers first, then prerelease fields. */
+export function compareVersions(left: string, right: string): number {
+  const a = parseVersion(left)
+  const b = parseVersion(right)
+  if (a === undefined || b === undefined) return 0
+  for (let index = 0; index < 3; index += 1) {
+    const diff = (a.numbers[index] ?? 0) - (b.numbers[index] ?? 0)
+    if (diff !== 0) return diff
+  }
+  if (a.prerelease === undefined || b.prerelease === undefined) {
+    if (a.prerelease === b.prerelease) return 0
+    return a.prerelease === undefined ? 1 : -1
+  }
+  const leftFields = a.prerelease.split('.') as readonly (string | undefined)[]
+  const rightFields = b.prerelease.split('.') as readonly (string | undefined)[]
+  for (let index = 0; index < Math.max(leftFields.length, rightFields.length); index += 1) {
+    const leftField = leftFields[index]
+    const rightField = rightFields[index]
+    if (leftField === undefined) return -1
+    if (rightField === undefined) return 1
+    if (leftField === rightField) continue
+    const leftNumeric = /^\d+$/u.test(leftField)
+    const rightNumeric = /^\d+$/u.test(rightField)
+    if (leftNumeric && rightNumeric) return Number(leftField) - Number(rightField)
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1
+    return leftField < rightField ? -1 : 1
+  }
+  return 0
+}
+
+/** Package scope directory and node_modules root of the installed dsh closure. */
+function installedClosure(): { scopeDir: string; nodeModulesRoot: string } | undefined {
+  try {
+    const manifest = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/package.json')
+    const scopeDir = dirname(dirname(manifest))
+    return { scopeDir, nodeModulesRoot: dirname(scopeDir) }
+  } catch {
+    return undefined
+  }
+}
+
+/** Installed dsh agent-layer version, from the bundled runtime manifest. */
+export function readInstalledDshVersion(): string | undefined {
+  try {
+    const manifestPath = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/package.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as DshManifest
+    return typeof manifest.version === 'string' ? manifest.version : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function encodedPackage(name: string): string {
+  return name.startsWith('@') ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name)
+}
+
+function requestSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+  return signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+}
+
+async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
+  const response = await fetch(url, {
+    headers: { Accept: 'application/vnd.npm.install-v1+json' },
+    signal: requestSignal(signal),
+  })
+  if (!response.ok) throw new Error(`npm registry answered HTTP ${String(response.status)} for ${url}`)
+  return await response.json()
+}
+
+async function fetchPackument(name: string, signal?: AbortSignal): Promise<Packument> {
+  const value = await fetchJson(`${REGISTRY}/${encodedPackage(name)}`, signal)
+  return typeof value === 'object' && value !== null ? value : {}
+}
+
+/** Installed `@deepseek-ai` packages that carry the current dsh release version. */
+function releaseFamilyPackages(scopeDir: string, currentVersion: string): string[] {
+  const names: string[] = []
+  let entries: string[]
+  try {
+    entries = readdirSync(scopeDir)
+  } catch {
+    return names
+  }
+  for (const entry of entries) {
+    if (entry.startsWith('.')) continue
+    const dir = join(scopeDir, entry)
+    try {
+      if (!statSync(dir).isDirectory()) continue
+      const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as DshManifest
+      if (manifest.version !== currentVersion) continue
+      const name = typeof manifest.name === 'string' ? manifest.name : `@deepseek-ai/${entry}`
+      if (name.startsWith('@deepseek-ai/')) names.push(name)
+    } catch {
+      // A package whose manifest is unreadable is not part of the update set.
+    }
+  }
+  return names.sort()
+}
+
+function stagingDir(version: string): string {
+  return join(getLuckyDir(), 'agent-updates', 'dsh', version)
+}
+
+function readyMarker(dir: string): boolean {
+  return existsSync(join(dir, 'ready.json')) && existsSync(join(dir, 'node_modules'))
+}
+
+async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  let failed = false
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (failed) return
+      const index = next
+      next += 1
+      if (index >= items.length) return
+      try {
+        await fn(items[index])
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    }
+  }
+  const results = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
+  const rejected = results.find(result => result.status === 'rejected')
+  if (rejected?.status === 'rejected') throw rejected.reason
+}
+
+function readOctal(buffer: Buffer, offset: number, length: number): number {
+  const text = buffer.subarray(offset, offset + length).toString('ascii').replace(/\0.*$/u, '').trim()
+  return text === '' ? 0 : Number.parseInt(text, 8)
+}
+
+function readString(buffer: Buffer, offset: number, length: number): string {
+  return buffer.subarray(offset, offset + length).toString('utf8').replace(/\0.*$/u, '')
+}
+
+interface PaxRecord {
+  readonly path?: string
+}
+
+function paxPath(data: Buffer): PaxRecord {
+  let offset = 0
+  let path: string | undefined
+  while (offset < data.length) {
+    const space = data.indexOf(0x20, offset)
+    if (space === -1) break
+    const length = Number.parseInt(data.subarray(offset, space).toString('ascii'), 10)
+    if (!Number.isFinite(length) || length <= 0 || offset + length > data.length) break
+    const record = data.subarray(space + 1, offset + length - 1).toString('utf8')
+    const eq = record.indexOf('=')
+    if (eq !== -1 && record.slice(0, eq) === 'path') path = record.slice(eq + 1)
+    offset += length
+  }
+  return { ...(path === undefined ? {} : { path }) }
+}
+
+/** Extract one npm tarball (`.tgz`) under `destDir`, stripping the `package/` prefix. */
+export function extractTarball(archive: Buffer, destDir: string): void {
+  const tar = gunzipSync(archive)
+  const root = resolve(destDir)
+  mkdirSync(root, { recursive: true })
+  let offset = 0
+  let pendingPath: string | undefined
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512)
+    if (header.every(byte => byte === 0)) break
+    const size = readOctal(header, 124, 12)
+    const type = String.fromCharCode(header[156])
+    const dataStart = offset + 512
+    const data = tar.subarray(dataStart, dataStart + size)
+    offset = dataStart + Math.ceil(size / 512) * 512
+    if (type === 'x' || type === 'g') {
+      const pax = paxPath(data)
+      if (type === 'x' && pax.path !== undefined) pendingPath = pax.path
+      continue
+    }
+    if (type === 'L') {
+      pendingPath = data.toString('utf8').replace(/\0+$/u, '')
+      continue
+    }
+    const name = pendingPath ?? readString(header, 0, 100)
+    const prefix = readString(header, 345, 155)
+    pendingPath = undefined
+    const combined = prefix === '' ? name : `${prefix}/${name}`
+    const relative = combined.startsWith('package/') ? combined.slice('package/'.length) : combined
+    if (relative === '' || relative === 'package') continue
+    const target = resolve(root, relative)
+    if (target !== root && !target.startsWith(`${root}${sep}`)) throw new Error(`agent update: archive path escapes staging: ${relative}`)
+    if (type === '5') {
+      mkdirSync(target, { recursive: true })
+      continue
+    }
+    if (type === '0' || type === '\0') {
+      mkdirSync(dirname(target), { recursive: true })
+      const mode = readOctal(header, 100, 8) & 0o777
+      writeFileSync(target, data, { mode })
+    }
+  }
+}
+
+function verifyTarball(archive: Buffer, dist: DistInfo | undefined, name: string): void {
+  const integrity = typeof dist?.integrity === 'string' ? dist.integrity : undefined
+  if (integrity !== undefined) {
+    const entries = integrity.split(/\s+/u).map((entry) => {
+      const match = /^(sha\d+|sha1)-([A-Za-z0-9+/=]+)$/u.exec(entry)
+      if (match === null) return undefined
+      const groups = match as unknown as readonly (string | undefined)[]
+      if (groups[1] === undefined || groups[2] === undefined) return undefined
+      return { algorithm: groups[1], digest: groups[2] }
+    }).filter((entry): entry is { algorithm: string; digest: string } => entry !== undefined)
+    let checked = false
+    for (const entry of entries) {
+      let actual: string
+      try {
+        actual = createHash(entry.algorithm).update(archive).digest('base64')
+      } catch {
+        continue
+      }
+      checked = true
+      if (actual === entry.digest) return
+    }
+    if (checked) throw new Error(`agent update: integrity mismatch for ${name}`)
+  }
+  const shasum = typeof dist?.shasum === 'string' ? dist.shasum : undefined
+  if (shasum !== undefined) {
+    const actual = createHash('sha1').update(archive).digest('hex')
+    if (actual !== shasum) throw new Error(`agent update: shasum mismatch for ${name}`)
+  }
+}
+
+async function stagePackage(
+  name: string,
+  version: string,
+  destination: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const packument = await fetchPackument(name, signal)
+  const manifest = packument.versions?.[version]
+  if (manifest === undefined) return false
+  const dist = manifest.dist
+  if (typeof dist?.tarball !== 'string') return false
+  const response = await fetch(dist.tarball, { signal: requestSignal(signal) })
+  if (!response.ok) throw new Error(`agent update: HTTP ${String(response.status)} downloading ${name}@${version}`)
+  const archive = Buffer.from(await response.arrayBuffer())
+  verifyTarball(archive, dist, name)
+  const packageDir = join(destination, ...name.split('/'))
+  rmSync(packageDir, { recursive: true, force: true })
+  extractTarball(archive, packageDir)
+  return true
+}
+
+/** dsh agent layer update provider (`@deepseek-ai` npm release line). */
+export function createDshUpdateProvider(): AgentUpdateProvider {
+  return {
+    info() {
+      return { id: 'dsh', version: readInstalledDshVersion() ?? 'unknown' }
+    },
+
+    async check(options?: AgentUpdateCheckOptions): Promise<AgentUpdateCheck> {
+      const currentVersion = readInstalledDshVersion()
+      if (currentVersion === undefined || parseVersion(currentVersion) === undefined) {
+        return { id: 'dsh', currentVersion: 'unknown', updatable: false, message: 'installed dsh version is unavailable' }
+      }
+      const packument = await fetchPackument(RELEASE_PACKAGE, options?.signal)
+      const versions = Object.keys(packument.versions ?? {})
+        .filter(version => parseVersion(version) !== undefined)
+      const stableOnly = options?.channel === 'stable'
+      const newer = versions.filter((version) => {
+        if (compareVersions(version, currentVersion) <= 0) return false
+        const parsed = parseVersion(version)
+        return !stableOnly || parsed?.prerelease === undefined
+      }).sort((left, right) => compareVersions(right, left))
+      const availableVersion = newer.at(0)
+      return {
+        id: 'dsh',
+        currentVersion,
+        ...(availableVersion === undefined ? {} : { availableVersion }),
+        updatable: availableVersion !== undefined,
+      }
+    },
+
+    async prepare(version: string, options?: AgentUpdateCheckOptions): Promise<AgentUpdatePreparation> {
+      if (parseVersion(version) === undefined) throw new Error(`agent update: invalid dsh version ${JSON.stringify(version)}`)
+      const finalDir = stagingDir(version)
+      if (readyMarker(finalDir)) return { id: 'dsh', version, ready: true }
+      const installed = readInstalledDshVersion()
+      const closure = installedClosure()
+      if (installed === undefined || closure === undefined) {
+        return { id: 'dsh', version, ready: false, message: 'installed dsh closure is unavailable' }
+      }
+      const family = releaseFamilyPackages(closure.scopeDir, installed)
+      if (family.length === 0) return { id: 'dsh', version, ready: false, message: 'no dsh release packages were found to update' }
+      const tempDir = `${finalDir}.tmp-${String(process.pid)}`
+      rmSync(tempDir, { recursive: true, force: true })
+      const nodeModules = join(tempDir, 'node_modules')
+      mkdirSync(nodeModules, { recursive: true })
+      let staged = 0
+      try {
+        await eachLimit(family, CONCURRENCY, async (name) => {
+          if (await stagePackage(name, version, nodeModules, options?.signal)) staged += 1
+        })
+        if (staged === 0) throw new Error(`agent update: dsh ${version} published no matching packages`)
+        writeFileSync(join(tempDir, 'ready.json'), `${JSON.stringify({ id: 'dsh', version, packages: staged, stagedAt: Date.now() }, null, 2)}\n`)
+        rmSync(finalDir, { recursive: true, force: true })
+        renameSync(tempDir, finalDir)
+        return { id: 'dsh', version, ready: true }
+      } catch (error) {
+        rmSync(tempDir, { recursive: true, force: true })
+        throw error
+      }
+    },
+
+    apply(version: string): Promise<AgentUpdateApplication> {
+      const finalDir = stagingDir(version)
+      if (!readyMarker(finalDir)) {
+        return Promise.resolve({ id: 'dsh', version, applied: false, restartRequired: false, message: 'agent update is not prepared' })
+      }
+      const root = join(getLuckyDir(), 'agent-updates', 'dsh')
+      mkdirSync(root, { recursive: true })
+      const active = { id: 'dsh', version, path: join(finalDir, 'node_modules'), appliedAt: Date.now() }
+      const tmp = join(root, 'active.json.tmp')
+      writeFileSync(tmp, `${JSON.stringify(active, null, 2)}\n`)
+      renameSync(tmp, join(root, 'active.json'))
+      return Promise.resolve({ id: 'dsh', version, applied: true, restartRequired: true })
+    },
+  }
+}

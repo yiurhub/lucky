@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-gateway",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Messaging gateway dsh adapter — binds the engine-neutral @lucky/gateway engine to the lucky backend's turns, session log, credentials and dsh's approval/user-question waterfalls, and publishes the `gateway` ctx service",
   "type": "module",
   "main": "./lib/index.js",

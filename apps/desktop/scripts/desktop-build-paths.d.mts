@@ -33,3 +33,9 @@ export function resolveDesktopTargetBuildPaths(
 export function electronAppDir(target: string): string
 
 export const BACKEND_RUNTIME_FILES: readonly string[]
+
+/** Resolve one supported target name to its platform and architecture. */
+export function desktopTargetPlatform(target: string): {
+  readonly platform: 'darwin' | 'linux' | 'win32'
+  readonly arch: 'arm64' | 'x64'
+}

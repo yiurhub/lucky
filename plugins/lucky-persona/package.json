@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-persona",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Renders lucky's session-bound character card as a dsh system-prompt section",
   "type": "module",
   "main": "./lib/index.js",

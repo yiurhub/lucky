@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import type {
   DesktopHostEvent,
@@ -79,13 +80,17 @@ async function pollBackendReady(baseUrl: string): Promise<void> {
  *  the sibling server package in dev. Undefined when neither exists, so a
  *  missing server leaves the app backend-less instead of failing a spawn. */
 function backendEntry(): { entry: string; cwd: string; nodeFlags: string[] } | undefined {
+  const overlayFlag = (path: string): string[] => existsSync(path)
+    ? ['--import', pathToFileURL(path).href] : []
   if (app.isPackaged) {
     // The app package lives in the shipped closure (scripts/prepare-package.ts),
     // so the spawn entry, the profile's heal anchor and the plugins' bare
     // `lucky/dist/*` import all name the same package.json.
     const dir = join(process.resourcesPath, 'backend')
     const entry = join(dir, 'node_modules', 'lucky', 'dist', 'index.js')
-    return existsSync(entry) ? { entry, cwd: dir, nodeFlags: [] } : undefined
+    return existsSync(entry)
+      ? { entry, cwd: dir, nodeFlags: overlayFlag(join(dir, 'node_modules', 'lucky', 'dist', 'agent-overlay.js')) }
+      : undefined
   }
   const dir = join(app.getAppPath(), '..', 'server')
   // A built server starts in a fraction of tsx's compile time. `lucky desktop`
@@ -93,10 +98,12 @@ function backendEntry(): { entry: string; cwd: string; nodeFlags: string[] } | u
   // no-build loop via LUCKY_SERVER_SRC=1 (or a tree without dist/).
   const dist = join(dir, 'dist', 'index.js')
   if (process.env.LUCKY_SERVER_SRC !== '1' && existsSync(dist)) {
-    return { entry: dist, cwd: dir, nodeFlags: [] }
+    return { entry: dist, cwd: dir, nodeFlags: overlayFlag(join(dir, 'dist', 'agent-overlay.js')) }
   }
   const entry = join(dir, 'src', 'index.ts')
-  return existsSync(entry) ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx'] } : undefined
+  return existsSync(entry)
+    ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx', ...overlayFlag(join(dir, 'dist', 'agent-overlay.js'))] }
+    : undefined
 }
 
 /** A real Node, never this Electron binary. The server's closure imports

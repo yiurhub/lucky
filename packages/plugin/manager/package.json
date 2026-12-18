@@ -1,6 +1,6 @@
 {
   "name": "@lucky/plugin-manager",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/plugin-manager — reads lucky-agent faces from dsh's active profile, searches the npm lucky-agent channel, and migrates legacy lucky roots",
   "type": "module",
   "exports": {

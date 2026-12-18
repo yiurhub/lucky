@@ -23,6 +23,13 @@
     "prepare:backend": "tsx scripts/prepare-package.ts",
     "prepare:package": "tsx scripts/package-target.ts --prepare-only",
     "prepare:runtime": "tsx scripts/prepare-runtime.ts",
+    "upload:mac:arm64": "tsx scripts/upload-target.ts mac-arm64",
+    "upload:mac:x64": "tsx scripts/upload-target.ts mac-x64",
+    "upload:win:x64": "tsx scripts/upload-target.ts win-x64",
+    "upload:latest:mac:arm64": "tsx scripts/upload-target.ts mac-arm64 --latest",
+    "upload:latest:mac:x64": "tsx scripts/upload-target.ts mac-x64 --latest",
+    "upload:latest:win:x64": "tsx scripts/upload-target.ts win-x64 --latest",
+    "purge:latest": "tsx scripts/upload-target.ts --latest --purge-only",
     "start": "tsx scripts/dev.ts --skip-build",
     "typecheck": "tsc --noEmit -p tsconfig.check.json"
   },
@@ -41,12 +48,16 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^20.17.0",
     "@types/semver": "^7.8.0",
+    "cos-nodejs-sdk-v5": "3.0.0",
     "electron": "32.3.3",
     "electron-builder": "^26.2.0",
     "extract-zip": "^2.0.1",
+    "js-yaml": "^4.3.2",
     "tar": "^7.4.3",
+    "tencentcloud-sdk-nodejs-teo": "4.1.330",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "zod-to-json-schema": "^3.25.2"

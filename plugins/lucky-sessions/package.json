@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-sessions",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "dsh adapter for the engine-neutral session console seam: publishes lucky's dsh-log facade as AgentSessionConsoleService",
   "type": "module",
   "main": "./lib/index.js",

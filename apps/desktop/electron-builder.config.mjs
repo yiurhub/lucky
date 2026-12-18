@@ -11,7 +11,9 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { faviconPath, iconPath } from '@lucky/assets'
 import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
-import { resolveDesktopAutoUpdateConfig } from './scripts/desktop-auto-update-environment.mjs'
+import { resolveDesktopAutoUpdateConfig, resolveDesktopUpdateChannel } from './scripts/desktop-auto-update-environment.mjs'
+import { resolveDesktopBuildCommit } from './scripts/desktop-build-commit.mjs'
+import { resolveDesktopBuildVersion } from './scripts/desktop-build-version.mjs'
 import { readInstallerLocales, renderInstallerStrings } from './scripts/installer-locales.mjs'
 import { installWindowsDirectoryInstaller } from './scripts/windows-directory-installer.mjs'
 
@@ -36,7 +38,8 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   const targetName = resolveDesktopBuildTarget(env, hostPlatform, hostArch)
   // macOS/Linux have no NSIS page to ask for a remote server, so a
   // shell-only artifact is built with the origin baked in. Windows keeps its
-  // interactive remote/local page and always carries the local payload.
+  // interactive remote/local choice on the welcome page and always carries the
+  // local payload.
   const remoteBaseUrl = env.LUCKY_DESKTOP_REMOTE_BASE_URL?.trim() ?? ''
   if (remoteBaseUrl !== '' && !/^https?:\/\//u.test(remoteBaseUrl)) {
     throw new Error('desktop package: LUCKY_DESKTOP_REMOTE_BASE_URL must be an http(s) URL')
@@ -46,17 +49,24 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
   const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
-  const updateChannel = env.LUCKY_DESKTOP_UPDATE_CHANNEL ?? 'nightly'
-  if (updateChannel !== 'nightly' && updateChannel !== 'stable') {
-    throw new Error('desktop package: LUCKY_DESKTOP_UPDATE_CHANNEL must be "nightly" or "stable"')
-  }
+  const updateChannel = update?.channel ?? resolveDesktopUpdateChannel(env)
+  // electron-builder merges extraMetadata into the packaged manifest, so a
+  // build version here reaches artifact names, the update feed, and the
+  // installed app.getVersion() the updater compares against.
+  const productVersion = JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8')).version
+  const buildVersion = resolveDesktopBuildVersion(env, productVersion)
+  const packaged = resolveDesktopBuildCommit(env)
   return {
     appId: 'com.lucky.desktop',
     productName: 'Lucky',
     artifactName: `lucky-\${version}-\${os}-\${arch}${remoteShell ? '-remote' : ''}.\${ext}`,
     electronVersion,
     asar: true,
-    extraMetadata: { luckyDesktopUpdateChannel: updateChannel },
+    extraMetadata: {
+      luckyDesktopUpdateChannel: updateChannel,
+      ...(buildVersion === productVersion ? {} : { version: buildVersion }),
+      ...(packaged === undefined ? {} : { luckyBuildCommit: packaged.commit, luckyBuildDirty: packaged.dirty }),
+    },
     // The installer UI is compiled and rasterised before NSIS reads it: the
     // native window-frame helper, brand bitmaps and the locale strings file.
     beforeBuild: async () => {

@@ -1,20 +1,14 @@
-/** Electron-native inactivity deadlines for updater checks, full downloads and
- *  blockmap requests (dsh desktop's `update-http-executor`): electron-updater's
- *  own socket timer is written for Node HTTP, not for Electron's ClientRequest,
- *  which signals progress through response events instead. */
-
+/** Electron-native inactivity deadlines for updater checks, full downloads, and blockmap requests. */
 import { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor.js'
 import type { ClientRequest, IncomingMessage } from 'electron'
 
-export class UpdateHttpExecutor extends ElectronHttpExecutor {
+/** Retains electron-updater transport and proxy handling while bounding silent connections. */
+export class DesktopUpdateHttpExecutor extends ElectronHttpExecutor {
   /**
    * @param idleTimeoutMs - Maximum silence before headers or between response chunks, not a total download deadline.
    * @param proxyLogin - Existing updater login event forwarding.
    */
-  constructor(
-    private readonly idleTimeoutMs: number,
-    proxyLogin?: ConstructorParameters<typeof ElectronHttpExecutor>[0],
-  ) {
+  constructor(private readonly idleTimeoutMs: number, proxyLogin?: ConstructorParameters<typeof ElectronHttpExecutor>[0]) {
     super(proxyLogin)
     if (!Number.isSafeInteger(idleTimeoutMs) || idleTimeoutMs < 1000 || idleTimeoutMs > 2_147_483_647) {
       throw new Error('desktop update: HTTP idle timeout must be an integer from 1000 through 2147483647')
@@ -22,6 +16,7 @@ export class UpdateHttpExecutor extends ElectronHttpExecutor {
   }
 
   override addErrorAndTimeoutHandlers(request: ClientRequest, reject: (error: Error) => void): void {
+    // The upstream socket timer is for Node HTTP; Electron ClientRequest has response/close events instead.
     super.addErrorAndTimeoutHandlers(request, reject, this.idleTimeoutMs)
     let response: IncomingMessage | undefined
     let timer: ReturnType<typeof setTimeout>
@@ -50,6 +45,7 @@ export class UpdateHttpExecutor extends ElectronHttpExecutor {
       refresh()
     }
     request.once('response', onResponse)
+    // Electron 44 can emit writable close after finish, before response headers arrive.
     request.once('abort', stop)
     request.once('error', stop)
     refresh()

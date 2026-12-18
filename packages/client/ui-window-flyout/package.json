@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window-flyout",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Flyout window plugin",
   "type": "module",
   "private": true,

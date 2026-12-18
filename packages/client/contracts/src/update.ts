@@ -11,6 +11,21 @@ export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-changed
 /** The operator channels an installation can follow. */
 export type DesktopUpdateChannel = 'nightly' | 'stable'
 
+/** One agent implementation layer's update state, reported beside the desktop release. */
+export type DesktopAgentUpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'
+
+export interface DesktopAgentUpdateState {
+  /** Agent implementation id (`dsh`). */
+  readonly id?: string
+  /** Installed agent layer version. */
+  readonly version?: string
+  /** Newer agent layer version offered by the provider. */
+  readonly availableVersion?: string
+  readonly updatable?: boolean
+  readonly phase: DesktopAgentUpdatePhase
+  readonly message?: string
+}
+
 /** Desktop release update state rendered by desktop-owned UI. */
 export interface DesktopUpdateState {
   readonly phase:
@@ -31,7 +46,11 @@ export interface DesktopUpdateState {
   /** Main-owned diagnostics without subprocess output or credentials. */
   readonly technicalDetails?: string
   readonly percent?: number
-  readonly failedOperation?: 'check' | 'download' | 'install'
+  readonly failedOperation?: 'check' | 'download' | 'install' | 'configuration'
+  /** Current filesystem failure, independent of previous cache cleanup attempts. */
+  readonly downloadFailure?: 'space' | 'permission' | 'busy'
   /** Main-owned preparation cause; the UI selects its own wording. */
   readonly preparationFailure?: DesktopUpdatePreparationFailureKind
+  /** The configured agent implementation layer's own update state. */
+  readonly agent?: DesktopAgentUpdateState
 }

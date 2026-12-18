@@ -1,6 +1,6 @@
 {
   "name": "@lucky/live2d-stage",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/live2d-stage — the pet window's Live2D model runtime: the stage controller, its resource loading and the React binding",
   "type": "module",
   "files": [

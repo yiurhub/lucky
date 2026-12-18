@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-remote-url",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "dsh adapter for the engine-neutral remote URL seam: publishes dsh's tokened entry URL (its existing url token design) as AgentRemoteUrlService",
   "type": "module",
   "main": "./lib/index.js",

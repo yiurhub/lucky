@@ -39,6 +39,7 @@ Use it when you need the live dsh context, a turn, or a seam over dsh's own serv
 - **Session reads.** `loadDshSurface()`, `loadDshRawLog()`, `dshSessionLog()`, `dshSessionViews()`, `dshSurfaceMessages()`, `dshTranscriptMessages()`, `dshTrajectoryKinds()`, `dshFirstUserPrompt()`, `dshLogVersion()` and `invalidateDshReads()`.
 - **The filesystem seam.** `readFile()` / `writeFile()` / `getFileSize()` for the tool layer (read windows, token caps, binary rejection, CRLF-safe line edits, unified diffs), plus the raw seam primitives `seamResolve`, `seamStat`, `seamReadBytesAt`, `seamReadTextAt`, `seamWrite`, `seamEditGuard`, `seamWriteGuarded`, `hasFsSeam()` and the `SeamFsError` / `seamErrorCode()` taxonomy.
 - **Credentials.** `setStoredCredential()` and `describeStoredCredential()` over the host's credential store — config carries the reference name only.
+- **Agent layer updates.** `updates.ts` implements `AgentUpdateProvider` for dsh: `check` reads the `@deepseek-ai/dsh` npm release line (channel-aware), `prepare` stages the matching `@deepseek-ai` package family into `~/.lucky/agent-updates/dsh/<version>/node_modules`, and `apply` activates it via `active.json`. The backend's `--import` preload (`apps/server/src/agent-overlay.ts`) resolves newer staged `@deepseek-ai/*` packages ahead of the bundled closure; a stale overlay is ignored.
 - **One ctx service, provided on the booted tree.** `dshSupervisor` (`{ restart(), state() }`), so another plugin row on that tree can ask for a restart without importing this package.
 
 ### Observable success and failures

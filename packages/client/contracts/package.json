@@ -1,6 +1,6 @@
 {
   "name": "@lucky/contracts",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/contracts — the desktop client's shared contracts (IPC envelopes, wire shapes, config schemas) read by the main process, the preload and the renderer alike",
   "type": "module",
   "exports": {

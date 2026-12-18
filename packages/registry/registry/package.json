@@ -1,6 +1,6 @@
 {
   "name": "@lucky/registry",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/registry — the pluggable install sources (skills / mcp / providers) behind one search contract; user overrides live in ~/.lucky/registries.json",
   "type": "module",
   "main": "./lib/index.js",

@@ -52,6 +52,55 @@ export interface AgentTurnsService {
   attach(sessionId: string, signal?: AbortSignal): AsyncIterable<unknown>
 }
 
+/** One agent implementation's installed identity and newer release facts. */
+export interface AgentUpdateCheck {
+  readonly id: string
+  readonly currentVersion: string
+  /** Newer published version available for this implementation, when one exists. */
+  readonly availableVersion?: string
+  /** Whether the provider can stage and activate the newer layer itself. */
+  readonly updatable: boolean
+  readonly message?: string
+}
+
+export interface AgentUpdateCheckOptions {
+  /** Update channel the caller follows; implementations without channels ignore it. */
+  readonly channel?: string
+  readonly signal?: AbortSignal
+}
+
+/** Outcome of staging one exact agent-layer version. */
+export interface AgentUpdatePreparation {
+  readonly id: string
+  readonly version: string
+  /** True when the exact version is staged and ready to apply. */
+  readonly ready: boolean
+  readonly message?: string
+}
+
+/** Outcome of activating a staged agent-layer version. */
+export interface AgentUpdateApplication {
+  readonly id: string
+  readonly version: string
+  readonly applied: boolean
+  /** True when the agent runtime must restart before the new layer takes effect. */
+  readonly restartRequired: boolean
+  readonly message?: string
+}
+
+/** Agent-generic update provider: each engine adapter checks, stages and
+ *  activates the newer version of its own implementation layer. */
+export interface AgentUpdateProvider {
+  /** Installed implementation identity; synchronous and network-free. */
+  info(): { readonly id: string; readonly version: string }
+  /** Ask the implementation's release source whether a newer layer exists. */
+  check(options?: AgentUpdateCheckOptions): Promise<AgentUpdateCheck>
+  /** Stage the exact newer version; resolves ready when it can be applied. */
+  prepare(version: string, options?: AgentUpdateCheckOptions): Promise<AgentUpdatePreparation>
+  /** Activate a staged newer layer; the agent restart applies it. */
+  apply(version: string): Promise<AgentUpdateApplication>
+}
+
 /** Provider protocol: one engine adapter's lifecycle. */
 export interface AgentRuntimeProvider {
   readonly id: string
@@ -64,6 +113,8 @@ export interface AgentRuntimeProvider {
   context(): AgentContext | undefined
   /** The engine's turn surface; undefined until the tree is up. */
   turns(): AgentTurnsService | undefined
+  /** The engine implementation's own update provider, when the adapter has one. */
+  readonly updates?: AgentUpdateProvider
 }
 
 /** Start options handed to a provider. The boot hook is lucky's own

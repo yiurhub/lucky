@@ -11,6 +11,7 @@ import {
   type AgentRuntimeProvider,
   type AgentRuntimeStartOptions,
   type AgentTurnsService,
+  type AgentUpdateProvider,
 } from '@lucky/agent-contract'
 import { loadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
@@ -115,6 +116,11 @@ export function isAgentRuntimeReady(): boolean {
 /** Current engine state; a stable null-info before the first boot. */
 export function getAgentRuntimeInfo(): AgentRuntimeInfo {
   return slot.provider?.info() ?? slot.info
+}
+
+/** The configured engine adapter's own update provider, when it exposes one. */
+export function getAgentUpdateProvider(): AgentUpdateProvider | undefined {
+  return slot.provider?.updates
 }
 
 export async function stopAgentRuntime(): Promise<void> {

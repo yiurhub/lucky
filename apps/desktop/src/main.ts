@@ -40,6 +40,7 @@ import {
   getUpdateChannel,
   getUpdateState,
   installUpdate,
+  refreshAgentUpdate,
   setUpdateChannel,
   startAutoUpdate,
 } from './update.js'
@@ -1251,7 +1252,11 @@ app
         await startBundledBackend(BASE_URL)
         // The backend's active-session pointer is in-memory and starts empty;
         // this file's copy is what survives, so a supervised respawn re-binds.
-        backendHost()?.onRespawnReady(() => { void restoreRememberedSession() })
+        backendHost()?.onRespawnReady(() => {
+          void restoreRememberedSession()
+          void refreshAgentUpdate()
+        })
+        void refreshAgentUpdate()
       }
       await registerPluginWindows()
       await restoreRememberedSession()
@@ -1261,8 +1266,8 @@ app
     // downloads in the background, and the next quit installs it through the
     // coordinator's gated handoff. A source run has no feed and no prepared
     // package, so the loop never starts.
-    if (autoUpdateAvailable()) {
-      stopAutoUpdate = startAutoUpdate()
+    if (autoUpdateAvailable() || REMOTE_ORIGIN === null) {
+      stopAutoUpdate = await startAutoUpdate({ baseUrl: BASE_URL, localBackend: REMOTE_ORIGIN === null })
       log.info('auto-update armed')
     }
   })

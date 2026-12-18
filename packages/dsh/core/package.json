@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-core",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/dsh-core — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "exports": {

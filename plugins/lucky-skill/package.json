@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-skill",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Mounts dsh's filesystem skill provider over lucky's own skills root",
   "type": "module",
   "main": "./lib/index.js",

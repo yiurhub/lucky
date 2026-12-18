@@ -43,6 +43,10 @@ packages/*/*/lib/
 
 # desktop packaging: staged backend runtime + electron-builder output
 apps/desktop/.build/
+# desktop packaging/upload local release settings (templates are .example)
+apps/desktop/.env.windows
+apps/desktop/.env.macos
+apps/desktop/.env.linux
 # desktop shell build output (`tsc -b` program + tsdown bundle)
 apps/desktop/lib/
 

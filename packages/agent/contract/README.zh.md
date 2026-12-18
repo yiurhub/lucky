@@ -31,6 +31,8 @@ export function createProvider(): AgentRuntimeProvider {
 
 适配器包由 `config.json` 的 `agent.runtime` 选择：内置 id `dsh` 映射到 `@lucky/dsh-core/runtime-provider.js`；其它值按包名导入。安装包 + 改这一个字段就能把 lucky 适配到新引擎，不用改 lucky 源码。
 
+`AgentRuntimeProvider` 的可选成员 `updates` 是 agent 通用更新提供层：适配器为自己的实现层实现 `AgentUpdateProvider`（`info` / `check` / `prepare` / `apply`），lucky 桌面的自动更新经 `getAgentUpdateProvider()` 使用它。没有更新源的引擎直接省略 `updates`。
+
 必需服务列在 `REQUIRED_SERVICES`；`assertAgentContext` 在适配器缺能力时让启动直接失败，避免路由里出现莫名其妙的 `null`。
 
 ## 理解实现

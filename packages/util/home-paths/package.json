@@ -1,6 +1,6 @@
 {
   "name": "@lucky/home-paths",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/home-paths — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "main": "./lib/index.js",

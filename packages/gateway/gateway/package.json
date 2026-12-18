@@ -1,6 +1,6 @@
 {
   "name": "@lucky/gateway",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/gateway — the engine-neutral messaging gateway engine (platform adapters, inbound dispatch, delivery), parameterized by the agent integration that owns turns, parks and credentials",
   "type": "module",
   "main": "./lib/index.js",

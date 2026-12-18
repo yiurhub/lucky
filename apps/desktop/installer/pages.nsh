@@ -13,10 +13,14 @@ Var InstallerStatus
 Var InstallerFont
 Var InstallerSmallFont
 Var InstallerChoose
+Var InstallerRemoteChoose
+Var InstallerLocalSwitch
 Var InstallerEdit
 Var InstallerEditFrame
 Var InstallerBrowse
 Var InstallerExpanded
+Var InstallerRemote
+Var InstallerRemoteUrl
 Var InstallerMinimizeButton
 Var InstallerCloseButton
 !include "${__FILEDIR__}\path.nsh"
@@ -93,9 +97,14 @@ Function InstallerCreate
 
     ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_CHOOSE_PATH)"
     Pop $InstallerChoose
-    !insertmacro InstallerPlace $InstallerChoose 232 438 136 28
+    !insertmacro InstallerPlace $InstallerChoose 144 438 150 28
     ${NSD_OnClick} $InstallerChoose InstallerExpandPath
     ${NSD_OnNotify} $InstallerChoose InstallerPaintButton
+    ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_REMOTE_CHOOSE)"
+    Pop $InstallerRemoteChoose
+    !insertmacro InstallerPlace $InstallerRemoteChoose 306 438 150 28
+    ${NSD_OnClick} $InstallerRemoteChoose InstallerExpandRemote
+    ${NSD_OnNotify} $InstallerRemoteChoose InstallerPaintButton
     ${NSD_CreateBitmap} 0 0 0 0 ""
     Pop $InstallerEditFrame
     !insertmacro InstallerPlace $InstallerEditFrame 64 434 384 34
@@ -136,6 +145,11 @@ Function InstallerCreate
     !insertmacro InstallerPlace $InstallerBrowse 456 434 80 34
     ${NSD_OnClick} $InstallerBrowse InstallerBrowsePath
     ${NSD_OnNotify} $InstallerBrowse InstallerPaintButton
+    ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_REMOTE_LOCAL)"
+    Pop $InstallerLocalSwitch
+    !insertmacro InstallerPlace $InstallerLocalSwitch 456 434 80 34
+    ${NSD_OnClick} $InstallerLocalSwitch InstallerExpandPath
+    ${NSD_OnNotify} $InstallerLocalSwitch InstallerPaintButton
     ${NSD_CreateButton} 0 0 0 0 "$(INSTALLER_INSTALL)"
     Pop $InstallerButton
     !insertmacro InstallerPlace $InstallerButton ${INSTALLER_BUTTON_X} ${INSTALLER_BUTTON_Y} ${INSTALLER_BUTTON_WIDTH} ${INSTALLER_BUTTON_HEIGHT}
@@ -160,6 +174,8 @@ FunctionEnd
 
 Function InstallerRender
     ShowWindow $InstallerChoose 0
+    ShowWindow $InstallerRemoteChoose 0
+    ShowWindow $InstallerLocalSwitch 0
     ShowWindow $InstallerEdit 0
     ShowWindow $InstallerEditFrame 0
     ShowWindow $InstallerBrowse 0
@@ -167,9 +183,14 @@ Function InstallerRender
     ${If} $InstallerExpanded == 1
         ShowWindow $InstallerEditFrame 5
         ShowWindow $InstallerEdit 5
-        ShowWindow $InstallerBrowse 5
+        ${If} $InstallerRemote == 1
+            ShowWindow $InstallerLocalSwitch 5
+        ${Else}
+            ShowWindow $InstallerBrowse 5
+        ${EndIf}
     ${Else}
         ShowWindow $InstallerChoose 5
+        ShowWindow $InstallerRemoteChoose 5
     ${EndIf}
 FunctionEnd
 
@@ -180,7 +201,24 @@ FunctionEnd
 
 ; Page leave callbacks also run when Enter activates NSIS's hidden default button.
 Function InstallerWelcomeLeave
-    ${NSD_GetText} $InstallerEdit $InstallerPath
+    ${If} $InstallerRemote == 1
+        ${NSD_GetText} $InstallerEdit $InstallerRemoteUrl
+        StrLen $0 $InstallerRemoteUrl
+        ${If} $0 < 8
+            MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_REMOTE_INVALID)"
+            Abort
+        ${EndIf}
+        StrCpy $1 $InstallerRemoteUrl 8
+        ${If} $1 != "https://"
+            StrCpy $1 $InstallerRemoteUrl 7
+            ${If} $1 != "http://"
+                MessageBox MB_OK|MB_ICONEXCLAMATION "$(INSTALLER_REMOTE_INVALID)"
+                Abort
+            ${EndIf}
+        ${EndIf}
+    ${Else}
+        ${NSD_GetText} $InstallerEdit $InstallerPath
+    ${EndIf}
     Call InstallerPreflight
     ${If} $InstallerError != ""
         MessageBox MB_OK|MB_ICONEXCLAMATION "$InstallerError"
@@ -218,8 +256,27 @@ FunctionEnd
 
 Function InstallerExpandPath
     Pop $0
+    ${If} $InstallerRemote == 1
+        ${NSD_GetText} $InstallerEdit $InstallerRemoteUrl
+        ${NSD_SetText} $InstallerEdit "$InstallerPath"
+        StrCpy $InstallerRemote 0
+    ${EndIf}
     StrCpy $InstallerExpanded 1
     Call InstallerRender
+    SendMessage $InstallerEdit ${EM_SETSEL} 0 0
+    System::Call 'user32::SetFocus(p $InstallerEdit)'
+FunctionEnd
+
+; The remote address reuses the welcome page's edit row, hint and painted link.
+Function InstallerExpandRemote
+    Pop $0
+    StrCpy $InstallerRemote 1
+    StrCpy $InstallerExpanded 1
+    ${NSD_SetText} $InstallerEdit "$InstallerRemoteUrl"
+    Call InstallerRender
+    ${NSD_SetText} $InstallerStatus "$(INSTALLER_REMOTE_HINT)"
+    !insertmacro InstallerPlace $InstallerStatus 48 542 504 42
+    ShowWindow $InstallerStatus 5
     SendMessage $InstallerEdit ${EM_SETSEL} 0 0
     System::Call 'user32::SetFocus(p $InstallerEdit)'
 FunctionEnd
@@ -232,6 +289,10 @@ FunctionEnd
 Function InstallerValidateEditedPath
     ${NSD_KillTimer} InstallerValidateEditedPath
     ${If} $InstallerPhase != "welcome"
+        Return
+    ${EndIf}
+    ${If} $InstallerRemote == 1
+        ${NSD_GetText} $InstallerEdit $InstallerRemoteUrl
         Return
     ${EndIf}
     ${NSD_GetText} $InstallerEdit $InstallerPath
@@ -307,11 +368,13 @@ Function InstallerPaintButton
     System::Call 'gdiplus::GdipSetPixelOffsetMode(p R5, i 4)'
     System::Call 'kernel32::MulDiv(i ${INSTALLER_BUTTON_DIAMETER}, i $InstallerDpi, i 96) i.R3'
     ${If} $R0 == $InstallerBrowse
+    ${OrIf} $R0 == $InstallerLocalSwitch
         System::Call 'kernel32::MulDiv(i 12, i $InstallerDpi, i 96) i.R3'
     ${EndIf}
     !insertmacro InstallerRoundPath $R6 $R7 $R8 $R3
     System::Call 'gdiplus::GdipFillPath(p R5, p R1, p R6)'
     ${If} $R0 == $InstallerBrowse
+    ${OrIf} $R0 == $InstallerLocalSwitch
         System::Call 'gdiplus::GdipCreatePen1(i $InstallerBorder, i 0x40000000, i 2, *p .r2)'
         System::Call 'gdiplus::GdipDrawPath(p R5, p r2, p R6)'
         System::Call 'gdiplus::GdipDeletePen(p r2)'
@@ -327,16 +390,13 @@ Function InstallerPaintButton
     ${EndIf}
     System::Call 'gdi32::SelectObject(p R4, p $InstallerFont)'
     ${If} $R0 == $InstallerChoose
+    ${OrIf} $R0 == $InstallerRemoteChoose
     ${OrIf} $R0 == $InstallerBrowse
+    ${OrIf} $R0 == $InstallerLocalSwitch
         System::Call 'gdi32::SelectObject(p R4, p $InstallerSmallFont)'
     ${EndIf}
     ${NSD_GetText} $R0 $R3
     System::Call 'user32::DrawTextW(p R4, w R3, i -1, p R2, i 0x25)'
-    IntOp $R9 $R9 & 16
-    ${If} $R9 != 0
-        System::Call 'user32::InflateRect(p R2, i -4, i -4)'
-        System::Call 'user32::DrawFocusRect(p R4, p R2)'
-    ${EndIf}
     System::Call 'gdi32::RestoreDC(p R4, i -1)'
     System::Free $R2
     ${NSD_Return} 4

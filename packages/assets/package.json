@@ -1,6 +1,6 @@
 {
   "name": "@lucky/assets",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "App art shared by the lucky backend and the desktop client — one owner per file, referenced by package instead of across app trees",
   "type": "module",
   "license": "MIT",

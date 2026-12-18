@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-mcp",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "dsh adapter for the engine-neutral MCP seam: exposes dsh-mcp-manager's server fleet (list, write, probe, restart, authorize) as AgentMcpService",
   "type": "module",
   "main": "./lib/index.js",

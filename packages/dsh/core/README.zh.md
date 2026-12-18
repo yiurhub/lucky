@@ -39,6 +39,7 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 - **会话读取。** `loadDshSurface()`、`loadDshRawLog()`、`dshSessionLog()`、`dshSessionViews()`、`dshSurfaceMessages()`、`dshTranscriptMessages()`、`dshTrajectoryKinds()`、`dshFirstUserPrompt()`、`dshLogVersion()` 与 `invalidateDshReads()`。
 - **文件系统接缝。** 工具层用的 `readFile()` / `writeFile()` / `getFileSize()`（读取窗口、token 上限、二进制拒绝、CRLF 安全行编辑、unified diff），加上原始接缝原语 `seamResolve`、`seamStat`、`seamReadBytesAt`、`seamReadTextAt`、`seamWrite`、`seamEditGuard`、`seamWriteGuarded`、`hasFsSeam()`，以及 `SeamFsError` / `seamErrorCode()` 错误分类。
 - **凭据。** `setStoredCredential()` 与 `describeStoredCredential()` 作用于 host 的凭据存储——配置里只保留引用名。
+- **Agent 层更新。** `updates.ts` 为 dsh 实现 `AgentUpdateProvider`：`check` 读取 `@deepseek-ai/dsh` 的 npm 发布线（区分 channel），`prepare` 把对应的 `@deepseek-ai` 包家族暂存到 `~/.lucky/agent-updates/dsh/<version>/node_modules`，`apply` 通过 `active.json` 激活。后端 `--import` 预加载（`apps/server/src/agent-overlay.ts`）让更新的暂存 `@deepseek-ai/*` 包先于内置闭包解析；过期的 overlay 会被忽略。
 - **一个 ctx 服务，挂在被启动的树上。** `dshSupervisor`（`{ restart(), state() }`），使该树上的其他插件行无需导入本包即可请求重启。
 
 ### 可观察的成功与失败

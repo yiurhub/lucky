@@ -1,6 +1,6 @@
 {
   "name": "@lucky/client-plugins-hmr",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Installed plugin hot reload",
   "type": "module",
   "private": true,

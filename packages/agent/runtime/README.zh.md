@@ -36,7 +36,7 @@ provider 协议来自 `@lucky/agent-contract`。`context()` 在 provider 的 `st
 | `dsh`（默认） | `@lucky/dsh-core/runtime-provider.js`（lucky 的 dsh 适配器） |
 | 其它字符串 | 同名包，必须导出 `createProvider()` |
 
-适配器负责引擎生命周期、服务树映射和回合面；lucky 的模块不再直接 import 任何引擎。
+适配器负责引擎生命周期、服务树映射和回合面；lucky 的模块不再直接 import 任何引擎。能更新自身实现层的适配器还会暴露 `updates`；`getAgentUpdateProvider()` 返回该 provider，桌面更新协调器把它与桌面版本一同检查。
 
 ## 已知限制
 

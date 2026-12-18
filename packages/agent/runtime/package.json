@@ -1,6 +1,6 @@
 {
   "name": "@lucky/agent-runtime",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/agent-runtime — selects the configured agent engine adapter and exposes its service tree through the agent contract",
   "type": "module",
   "main": "./lib/index.js",

@@ -47,10 +47,25 @@ pnpm --filter lucky-live2d package    # 主机自身的目标，不跑根构建
 
 签名凭据不会到达构建步骤：`package-target.ts` 在剥掉它们的环境下跑构建，只有 electron-builder 那一次调用拿到镜像与系统 CA 环境 —— 那是 shell 前缀给不了的。
 
+### 发布更新
+
+打包与发布沿用 dsh desktop 的发版链路，环境变量与产物名称替换成 Lucky 自己的。发布设置来自 `apps/desktop/.env.<platform>`（复制 `.env.windows.example` / `.env.macos.example`，这些文件被 Git 忽略）或 shell 环境。签名构建在 electron-builder 成功后把 `<target>-release.json` 写在产物旁；上传在任何网络写入前校验完成记录、通道元数据与每个产物的哈希，把二进制传到 `lucky-desk/bin/<target>/`、通道元数据传到 `lucky-desk/feeds/<target>/`，并把不含凭据的证据记录在 `.build/upload-records/`。
+
+```bash
+LUCKY_DESKTOP_AUTO_UPDATE_ENV=test DOWNLOAD_TEST_ORIGIN=https://download.example.com   pnpm package:desktop:win:x64 -- --build-version 1.0.0-test.20261218.1
+pnpm --filter lucky-live2d upload:win:x64
+pnpm --filter lucky-live2d upload:latest:win:x64   # 生产固定安装包 /desktop/lucky-latest-windows-x64.exe
+pnpm --filter lucky-live2d purge:latest            # 通过 EdgeOne 刷新生产固定安装包缓存
+```
+
+`--build-version`（或 `LUCKY_DESKTOP_BUILD_VERSION`）允许发布扩展自 manifest 版本的测试构建而不改 manifest；生产发布使用 manifest 版本。上传命令覆盖 `win-x64`、`mac-arm64`、`mac-x64`；生产 `--latest` 要求 stable 通道与 `DOWNLOAD_PROD_EO_ZONE_ID`（用于 EdgeOne 缓存刷新）。
+
+发布设置有 dsh 同款的安全模型。`apps/desktop/.env.<platform>` 被 Git 忽略且不会进入安装包，是本地便捷文件（尽量不把 COS SecretKey 写进去）。共享机器上用 `LUCKY_PACKAGING_PRESET`（`test` 或 `production`）加 `LUCKY_PACKAGING_CONFIG_DIR`（仓库外的绝对目录）读取 `presets/<preset>.env`，白名单只允许公开设置、拒绝凭据，模板见 `config/windows-packaging/*.env.example`。Windows 上 COS 密钥可以保持为仓库外的 DPAPI 加密 CLIXML 文件，由 `scripts/upload-with-credentials.ps1 -CredentialFile <文件> -Environment test -Target win-x64 -Bucket <bucket> -Upload` 只注入上传子进程；不带 `-Upload` 时只验证解密与环境注入。上传 plan、记录和日志只保存环境变量名与哈希，不保存凭据值。
+
 ## Known limitations
 
 - **macOS 签名与公证没有实现。** `electron-builder.config.mjs` 声明了 mac 目标及其图标，但没有 keychain 设置、没有双通道公证、也没有验签步骤。
-- **自动更新由 feed 驱动。** 打包后的外壳在启动时按 builder 配置声明的 feed 武装 `electron-updater`，检查、下载；下次退出时经协调器带门禁的交接安装已就绪的版本 —— 先锁住请求准入、优雅停掉后端，停止不整洁就拒绝本次安装，绝不与可能仍在写入的宿主赛跑。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），永远无法自我更新。
+- **自动更新沿用 dsh desktop 的设计。** 协调器、调度、通道选择、feed 元数据头、旧目标清理与设置存储都来自 dsh：feed 版本经通道选择后做 semver 比较（允许预发布、拒绝降级），在启动/聚焦/恢复时按指数退避检查；下载与安装只在用户明确操作后经带门禁的交接执行（先锁住请求准入、优雅停掉后端；停止不整洁则拒绝安装）。配置的 agent 适配器自身的更新 provider 会与桌面 feed 一同检查：只有 agent 层有新版本时同样提供并可安装；两者都有时一次操作一起安装。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），只可能提供 agent 层更新。
 - **Windows 签名只接了环境驱动的那条路。** unsigned 路径已接好（`package:win:x64:unsigned` 剥掉 `CSC_*` 并关闭身份自动发现）；证书那条路没接。
 - **没有测试。** 外壳靠实跑覆盖；窗口注册表与 IPC 面没有测试套件。
 

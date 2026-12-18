@@ -1,38 +1,24 @@
-/** Ordinary feed polling for the update coordinator (dsh desktop's
- *  `update-schedule`): one completion-based deadline shared by the periodic
- *  check, the launch check and a resumed check, with exponential backoff on a
- *  failed check and jitter so a fleet does not poll in lockstep. */
+/** Ordinary feed polling; policy queries and user-authorized transfers keep their own lifetimes. */
 
-import type { DesktopUpdateState } from '@lucky/contracts/update.js'
+import { resolveDurationMs } from './duration-env.js'
 import type { DesktopUpdateCoordinator } from './update-coordinator.js'
-import { scope } from './log.js'
-
-/** Every line this module writes carries its own scope, so a desktop
- *  log reads the same shape as the backend's. */
-const log = scope('update-schedule')
+import type { DesktopUpdateState } from '@lucky/contracts/update.js'
 
 /** Validated polling delays; maxBackoffMs caps the final randomized delay. */
-export interface UpdateScheduleConfig {
+export interface DesktopUpdateScheduleConfig {
   readonly intervalMs: number
   readonly maxBackoffMs: number
   readonly jitter: number
 }
 
 /**
- * Resolve update polling settings.
+ * Resolve ordinary-update polling settings without changing mandatory-policy scheduling.
  * @param env - Desktop process environment.
  * @returns Validated durations and fractional jitter.
  */
-export function resolveUpdateScheduleConfig(env: NodeJS.ProcessEnv): UpdateScheduleConfig {
-  function duration(name: string, fallback: number): number {
-    const value = Number(env[name] ?? fallback)
-    if (!Number.isSafeInteger(value) || value < 1_000 || value > 2_147_483_647) {
-      throw new Error(`${name} must be an integer from 1000 through 2147483647`)
-    }
-    return value
-  }
-  const intervalMs = duration('LUCKY_DESKTOP_UPDATE_CHECK_INTERVAL_MS', 600_000)
-  const maxBackoffMs = duration('LUCKY_DESKTOP_UPDATE_CHECK_MAX_BACKOFF_MS', Math.max(intervalMs, 3_600_000))
+export function resolveDesktopUpdateScheduleConfig(env: NodeJS.ProcessEnv): DesktopUpdateScheduleConfig {
+  const intervalMs = resolveDurationMs(env, 'LUCKY_DESKTOP_UPDATE_CHECK_INTERVAL_MS', 600_000)
+  const maxBackoffMs = resolveDurationMs(env, 'LUCKY_DESKTOP_UPDATE_CHECK_MAX_BACKOFF_MS', Math.max(intervalMs, 3_600_000))
   const jitter = Number(env.LUCKY_DESKTOP_UPDATE_CHECK_JITTER ?? 0.2)
   if (!Number.isFinite(jitter) || jitter < 0 || jitter > 1 || maxBackoffMs < intervalMs) {
     throw new Error('desktop update: check jitter must be in [0, 1] and max backoff must cover the check interval')
@@ -40,8 +26,8 @@ export function resolveUpdateScheduleConfig(env: NodeJS.ProcessEnv): UpdateSched
   return { intervalMs, maxBackoffMs, jitter }
 }
 
-/** One completion-based deadline shared by periodic and explicit checks. */
-export class UpdateSchedule {
+/** One completion-based deadline shared by periodic, foreground, resume, and explicit checks. */
+export class DesktopUpdateSchedule {
   private timer: ReturnType<typeof setTimeout> | undefined
   private pending: Promise<DesktopUpdateState> | undefined
   private activeChecks = 0
@@ -57,7 +43,7 @@ export class UpdateSchedule {
    */
   constructor(
     private readonly updates: Pick<DesktopUpdateCoordinator, 'check' | 'state'>,
-    private readonly config: UpdateScheduleConfig,
+    private readonly config: DesktopUpdateScheduleConfig,
     private readonly random: () => number = Math.random,
     private readonly now: () => number = () => performance.now(),
   ) {
@@ -65,20 +51,21 @@ export class UpdateSchedule {
   }
 
   /**
-   * Start immediately when due; an explicit request bypasses the deadline and shares in-flight work.
-   * @param force - Whether explicit intent bypasses the automatic deadline.
+   * Start immediately when due; explicit requests bypass the deadline and share in-flight work.
+   * @param manual - Whether a check failure must be visible, including when joining an automatic request.
+   * @param force - Whether policy arrival or explicit intent bypasses the automatic deadline.
    * @returns Current state when not due, otherwise the coordinator result. Disposal rejects new work.
    */
-  async check(force = false): Promise<DesktopUpdateState> {
+  async check(manual = false, force = manual): Promise<DesktopUpdateState> {
     if (this.disposed) throw new Error('desktop update: polling is disposed')
-    if (this.pending !== undefined && !force) return this.pending
+    if (this.pending !== undefined && !manual) return this.pending
     if (!force && this.now() < this.nextCheck) return this.updates.state
     clearTimeout(this.timer)
     this.timer = undefined
     this.activeChecks++
     this.pending = Promise.resolve().then(() => {
       if (this.disposed) throw new Error('desktop update: polling is disposed')
-      return this.updates.check()
+      return this.updates.check(manual)
     }).then(
       (state) => {
         this.complete(state.phase === 'error' && state.failedOperation === 'check')
@@ -97,7 +84,7 @@ export class UpdateSchedule {
   }
 
   private complete(failed: boolean): void {
-    // A joined caller publishes through the coordinator but advances the retry delay only once.
+    // Joined manual callers publish through the coordinator but advance the retry delay only once.
     if (--this.activeChecks !== 0) return
     this.pending = undefined
     this.schedule(failed)
@@ -112,7 +99,7 @@ export class UpdateSchedule {
     const delay = Math.round(lower + (upper - lower) * this.random())
     this.nextCheck = this.now() + delay
     this.timer = setTimeout(() => {
-      void this.check(true).catch((error: unknown) => { log.error({ err: error }, 'update check failed') })
+      void this.check(false, true).catch((error: unknown) => { console.error(error) })
     }, delay)
   }
 }

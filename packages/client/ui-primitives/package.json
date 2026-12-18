@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-primitives",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "@lucky/ui-primitives — the desktop renderer's shared UI kit (controls, layout, overlays, the icon set)",
   "type": "module",
   "exports": {

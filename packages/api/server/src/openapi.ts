@@ -10,9 +10,18 @@
 // where a route has none (most read endpoints return assembled JSON); the
 // request bodies that DO have a schema are derived from it, so a field added
 // to the schema reaches the spec with no edit here.
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import { ChatRequestSchema, CreateEngineSchema, TTSRequestSchema, UpdateEngineSchema } from './schemas.js'
 import { getApiPort } from '@lucky/settings/store.js'
+
+/** Lucky's version, read from the app package's manifest through node module
+ *  resolution — the booted web tree has no repo root, only node_modules/lucky. */
+function appVersion(): string {
+  const manifest = JSON.parse(readFileSync(createRequire(import.meta.url).resolve('lucky/package.json'), 'utf8')) as { version?: unknown }
+  return typeof manifest.version === 'string' ? manifest.version : '0.0.0'
+}
 
 const chatRequestJson = zodToJsonSchema(ChatRequestSchema, { target: 'openApi3' })
 const ttsRequestJson = zodToJsonSchema(TTSRequestSchema, { target: 'openApi3' })
@@ -221,7 +230,7 @@ export const openapiSpec = {
   openapi: '3.1.0',
   info: {
     title: 'Lucky API',
-    version: '0.1.0',
+    version: appVersion(),
     description:
       'The backend API. Lucky runs on dsh: sessions, models, providers, skills, MCP servers and tools are ' +
       'dsh’s own objects, and these routes read and write them. Everything the desktop shell cannot do in the ' +
@@ -251,6 +260,7 @@ export const openapiSpec = {
     { name: 'OpenAI', description: 'OpenAI-compatible surface.' },
     { name: 'Plugins', description: 'Lucky-agent plugin install, remove, update and search.' },
     { name: 'Client plugins', description: 'Installed browser plugins and their bundles.' },
+    { name: 'Agent updates', description: 'The configured agent implementation layer and its updates.' },
   ],
   paths: {
     // ── Health ────────────────────────────────────────────────────────
@@ -1944,6 +1954,67 @@ export const openapiSpec = {
       },
     },
 
+    // ── Agent layer updates ──────────────────────────────────────────
+    '/api/v1/agent-update': {
+      get: {
+        tags: ['Agent updates'],
+        summary: 'Configured agent layer identity',
+        description: 'The configured agent adapter\u2019s update provider identity and installed layer version; no network check.',
+        operationId: 'getAgentUpdate',
+        responses: { '200': jsonResponse('Agent identity and availability.', { type: 'object' }) },
+      },
+    },
+    '/api/v1/agent-update/check': {
+      post: {
+        tags: ['Agent updates'],
+        summary: 'Check the agent implementation layer for a newer version',
+        description: 'Asks the configured agent adapter\u2019s update provider whether its own implementation layer has a newer release.',
+        operationId: 'checkAgentUpdate',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { channel: { type: 'string' } } },
+            },
+          },
+        },
+        responses: { '200': jsonResponse('The check result.', { type: 'object' }), '500': errorResponse, '503': errorResponse },
+      },
+    },
+    '/api/v1/agent-update/prepare': {
+      post: {
+        tags: ['Agent updates'],
+        summary: 'Stage one agent layer version',
+        description: 'Asks the agent update provider to stage the exact checked version for activation.',
+        operationId: 'prepareAgentUpdate',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { version: { type: 'string' } }, required: ['version'] },
+            },
+          },
+        },
+        responses: { '200': jsonResponse('The preparation result.', { type: 'object' }), '400': errorResponse, '500': errorResponse, '503': errorResponse },
+      },
+    },
+    '/api/v1/agent-update/apply': {
+      post: {
+        tags: ['Agent updates'],
+        summary: 'Activate a staged agent layer version',
+        description: 'Asks the agent update provider to activate the staged version; the agent runtime restart applies it.',
+        operationId: 'applyAgentUpdate',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { version: { type: 'string' } }, required: ['version'] },
+            },
+          },
+        },
+        responses: { '200': jsonResponse('The application result.', { type: 'object' }), '400': errorResponse, '500': errorResponse, '503': errorResponse },
+      },
+    },
     // ── Lucky-agent plugins ───────────────────────────────────────────
     '/api/v1/plugins': {
       get: {

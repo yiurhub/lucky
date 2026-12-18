@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-memory",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Bridges lucky's notes layer (markdown files under ~/.lucky/memory) onto dsh as a prompt context section plus a management tool",
   "type": "module",
   "main": "./lib/index.js",

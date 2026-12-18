@@ -84,3 +84,19 @@ export const BACKEND_RUNTIME_FILES = [
   'node_modules/@lucky/web/dist/index.html',
   'plugins/lucky-bundle/cordis.patch.yml',
 ]
+
+/**
+ * Resolve one supported target name to its platform and architecture.
+ * @param {string} target - Supported Desktop target name.
+ * @returns {{ platform: 'darwin' | 'linux' | 'win32', arch: 'arm64' | 'x64' }} Target platform and architecture.
+ */
+export function desktopTargetPlatform(target) {
+  if (!SUPPORTED_TARGETS.has(target)) throw new Error(`desktop build paths: unsupported target ${String(target)}`)
+  const targets = {
+    'mac-arm64': { platform: 'darwin', arch: 'arm64' },
+    'mac-x64': { platform: 'darwin', arch: 'x64' },
+    'win-x64': { platform: 'win32', arch: 'x64' },
+    'linux-x64': { platform: 'linux', arch: 'x64' },
+  }
+  return targets[target]
+}

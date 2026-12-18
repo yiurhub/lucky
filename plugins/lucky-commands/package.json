@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-commands",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Lucky's slash commands, registered on dsh's own command registry",
   "type": "module",
   "main": "./lib/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-usage",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Console page plugin: 用量",
   "type": "module",
   "private": true,
