@@ -16,18 +16,6 @@ export {
   type CommandDescriptor,
 } from '../apis/input-trigger'
 export {
-  listAgents,
-  createAgent,
-  deleteAgent,
-  clearAgentContext,
-  streamAgentMessage,
-  invalidateAgentsCache,
-  type AgentStatus,
-  type AgentRecord,
-  type CreateAgentInput,
-  type AgentStreamHandlers,
-} from '../apis/agents'
-export {
   listPermissionRules,
   addPermissionRule,
   deletePermissionRule,

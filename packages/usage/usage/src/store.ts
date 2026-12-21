@@ -12,7 +12,7 @@
  *  input (输入·未命中) is derived at aggregation as input − cache_read −
  *  cache_write. dsh's TokenUsage arrives DISJOINT (its `inputTokens` is
  *  uncached input only) — the caller re-adds the cache buckets before writing. */
-import { mkdirSync } from 'fs'
+import { existsSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 import Database from 'better-sqlite3'
 import { getLuckyDir } from '@lucky/home-paths'
@@ -76,9 +76,21 @@ function ensureColumns(db: Database.Database): void {
   }
 }
 
+let writer: { file: string; db: Database.Database } | undefined
+
+/** The process's one write connection — reopening and re-running the schema
+ *  on every model call was the hot-path cost; WAL keeps one handle safe. */
 function open(): Database.Database {
-  mkdirSync(dirname(usageDbFile()), { recursive: true })
-  const db = new Database(usageDbFile())
+  const file = usageDbFile()
+  if (writer?.file === file && writer.db.open && existsSync(file)) return writer.db
+  try {
+    writer?.db.close()
+  } catch {
+    /* already closed */
+  }
+  writer = undefined
+  mkdirSync(dirname(file), { recursive: true })
+  const db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('busy_timeout = 5000')
   db.exec(`CREATE TABLE IF NOT EXISTS usage_log (
@@ -106,15 +118,15 @@ function open(): Database.Database {
   ensureColumns(db)
   db.exec('CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)')
   db.exec('CREATE INDEX IF NOT EXISTS usage_log_created ON usage_log(created_at)')
+  writer = { file, db }
   return db
 }
 
 /** Write one per-LLM-call row (INSERT OR IGNORE on message_id). */
 export function writeUsageRow(threadId: string, row: UsageRow): void {
   if (!threadId || !row.messageId) return
-  let db: Database.Database | undefined
   try {
-    db = open()
+    const db = open()
     const info = db
       .prepare(
         `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -144,11 +156,5 @@ export function writeUsageRow(threadId: string, row: UsageRow): void {
     if (info.changes > 0) dispatch(EVENTS.USAGE_RECORDED)
   } catch {
     /* audit-only — a usage write never blocks the turn */
-  } finally {
-    try {
-      db?.close()
-    } catch {
-      /* already closed */
-    }
   }
 }

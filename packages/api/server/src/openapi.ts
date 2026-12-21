@@ -97,7 +97,7 @@ const components = {
         iconColor: { type: 'string' },
         category: { type: 'string' },
         websiteUrl: { type: 'string' },
-        source: { type: 'string', enum: ['seed', 'local', 'default'] },
+        source: { type: 'string', enum: ['local', 'default'] },
         models: { type: 'array', items: { type: 'object' } },
       },
       required: ['id', 'baseUrl', 'api', 'source', 'models'],
@@ -1915,7 +1915,7 @@ export const openapiSpec = {
         tags: ['Config'],
         summary: 'Shared theme preference',
         description:
-          'The durable light/dark/system preference lucky windows apply and dsh’s `ui-theme` namespace mirrors. ' +
+          'The shared light/dark/system preference, read from the connected agent’s theme setting. ' +
           '`null` until either host has picked one.',
         operationId: 'getThemePreference',
         responses: {
@@ -1929,7 +1929,7 @@ export const openapiSpec = {
       put: {
         tags: ['Config'],
         summary: 'Set the shared theme preference',
-        description: 'Persists locally and writes dsh’s `ui-theme` namespace when its host is up.',
+        description: 'Writes the connected agent’s theme setting and announces the mode on the window bus.',
         operationId: 'setThemePreference',
         requestBody: {
           required: true,

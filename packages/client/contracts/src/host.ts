@@ -24,6 +24,20 @@ export interface DesktopHostFatal {
   readonly diagnostic?: string
 }
 
+/** Host → shell: the connected agent runtime's current state, pushed whenever
+ *  it changes (initial boot, supervised restart, shutdown). */
+export interface DesktopHostAgentRuntime {
+  readonly type: 'agent-host'
+  readonly state: {
+    readonly id: string
+    readonly version: string
+    readonly generation: number
+    readonly ready: boolean
+    readonly port: number | null
+    readonly authUrl: string | null
+  } | null
+}
+
 /** Host → shell: teardown finished — the answer to a requested shutdown. */
 export interface DesktopHostShutdownComplete {
   readonly type: 'shutdown-complete'
@@ -70,6 +84,7 @@ export interface DesktopHostQuitInspection {
 /** Every message the host sends the shell. */
 export type DesktopHostEvent =
   | DesktopHostReady
+  | DesktopHostAgentRuntime
   | DesktopHostFatal
   | DesktopHostShutdownComplete
   | DesktopHostUpdateTasks

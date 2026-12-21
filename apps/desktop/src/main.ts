@@ -93,7 +93,7 @@ protocol.registerSchemesAsPrivileged([
 // whose default code page mangles the `[backend] 鈥 lines it forwards.
 ensureUtf8Console()
 
-app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'd3d11')
+app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'gl')
 app.commandLine.appendSwitch('disable-gpu-watchdog')
 app.commandLine.appendSwitch('ignore-gpu-blocklist')
 

@@ -47,7 +47,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 ### 用户可见的效果
 
 - `edit_persona`、`live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param` 与 `play_motion` 出现在控制台的工具列表（`GET /api/v1/tools`）中，并按来源（`builtin` 与 `live2d`）归属。
-- 每个子插件都遵循 `~/.lucky/tools.json`：在那里被禁用的工具根本不会被注册，因此把它重新打开的唯一入口是控制台 —— `toolCatalog` 服务在每次开关时写文件并重新同步每个已挂载的工具集。
+- 每个子插件都遵循本行自己的 profile 设置（`disabledTools`）：列在其中的工具根本不会被注册，因此把它重新打开的唯一入口是控制台 —— `toolCatalog` 服务在每次开关时经 dsh settings 更新该 profile 设置并重新同步每个已挂载的工具集。
 - 待执行调用所画的卡片来自工具自己的 `toolMeta`：`edit_persona` 渲染为一次 edit，标题是新名字。
 
 ### 名字冲突
@@ -78,7 +78,6 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件本体：`name`/`inject`/`Config`、`toolCatalog` 服务、`TOOL_PLUGINS` 列表、受隔离的 `mount`、`apply` |
 | [`src/dsh.ts`](src/dsh.ts) | 投影：`mountToolSet`、`ToolSet`、`toDefinition` 与卡片提示 |
-| [`src/tool-store.ts`](src/tool-store.ts) | `enabledTools()` —— 每个工具集都会应用的 `~/.lucky/tools.json` 读取 |
 | [`src/persona.ts`](src/persona.ts) | `edit_persona` 子插件 —— 源 `builtin`，服务 `personaTools` |
 | [`src/live2d.ts`](src/live2d.ts) | Live2D 舞台工具子插件 —— 源 `live2d`，服务 `live2dTools` 下的 `LIVE2D_TOOLS` |
 
@@ -86,7 +85,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 每个子插件只调用 `./dsh.js` 的 `mountToolSet(ctx, { service, tools, label, source })`，别的什么都不做。那次调用会 `ctx.effect` 出一个 `ToolSet`，由它把每个 `ToolDecl` 适配成 dsh 的 `ToolDefinition`：`name` 与 `description` 原样通过，声明自带的参数 schema 原样交给 dsh 的 `defineTool` 作为 `parameters`，`output.schema` 保持开放并配一个把返回值渲染成单个文本块的 renderer，`execute` 带 `exec.signal` 调用 lucky 实现、并把调用方会话（`exec.agent.session.header.id`）作为 `configurable.sessionId` 转发，`presentCall` 读取该工具的 `toolMeta` 条目（先 `customLabel`，否则把 `displayKeys` 取到的值拼起来）给一张通用卡片起标题，卡片 kind 为：`bash` 是 `execute`、meta 声明 `mutates` 是 `edit`、只读是 `read`、其余是 `other`。会话转发在所有实体自己解析会话的地方都有意义 —— 它编辑的人设、它说话的音色；没有会话的调用则读到 lucky 的默认会话。
 
-工具集的服务名仍是子插件自己的，但控制台不再读它：`mountToolSet` 还会把该模块的声明注册到本插件的 `toolCatalog` 服务（`source`、`toggleable`，以及那个可让开关重新同步的实时工具集）。`GET /api/v1/tools` 列的就是它，`POST /api/v1/tools/toggle` 驱动的也是它 —— `~/.lucky/tools.json` 的写入先落地，随后每个被跟踪的工具集重新同步。memory 插件经同一个 `track` 面注册它的两行，不可开关，因为没有任何东西门控它们。
+工具集的服务名仍是子插件自己的，但控制台不再读它：`mountToolSet` 还会把该模块的声明注册到本插件的 `toolCatalog` 服务（`source`、`toggleable`，以及那个可让开关重新同步的实时工具集）。`GET /api/v1/tools` 列的就是它，`POST /api/v1/tools/toggle` 驱动的也是它 —— profile 设置的写入先落地，随后每个被跟踪的工具集重新同步。memory 插件经同一个 `track` 面注册它的两行，不可开关，因为没有任何东西门控它们。
 
 ### 两个子插件
 
@@ -135,7 +134,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 - **子插件挂载失败只是一行日志** —— 插件挂载不上的模块就是不在目录里、也不在控制台列表里，下次启动之前没有任何东西会重试它。
 - **工具集是静态的** —— `TOOL_PLUGINS` 是模块常量，因此一个工具只能通过加进这里并重建插件 lib 才能加入；没有运行时新增。这是刻意的形状，不是疏漏。
-- **设置开关只够得到向 catalog 注册过的工具集** —— 一个绕过 `mountToolSet`/`track`、直接在 `ctx.tools` 上注册的工具模块既不会被列出也不会被重新同步；因此无论 `~/.lucky/tools.json` 怎么说，它的工具都会一直保留注册到下次启动。
+- **设置开关只够得到向 catalog 注册过的工具集** —— 一个绕过 `mountToolSet`/`track`、直接在 `ctx.tools` 上注册的工具模块既不会被列出也不会被重新同步；因此无论该 profile 设置怎么说，它的工具都会一直保留注册到下次启动。
 - **冲突是静默的** —— 当 dsh 自带定义已占用某个名字时，子插件直接跳过且不告警；该工具保持 dsh 的行为。
 - **投影信任声明自带的 schema** —— `toDefinition` 把 `parameters` 原样交给 dsh 的 `defineTool`，因此一个不合法的 schema 会让 `sync()` 时的 `register` 失败，而不是被修补；该工具集记下失败，它的工具保持未注册。
 - **转换失败的 schema 会退化为开放对象** —— 回退值是 `{ type: 'object', properties: {} }`，因此模型看到的是一个没有任何参数的工具，而不是看不到这个工具。

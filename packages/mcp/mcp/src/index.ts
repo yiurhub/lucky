@@ -6,16 +6,10 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 // mounts servers, persists entries, registers tools on ctx.tools as
 // `mcp__<server>__<tool>` and runs OAuth. This module is only the console's
 // side of that seam: list rows, write entries, restart, authorize.
-// A legacy ~/.lucky/mcp.json (and config.json's retired `mcpServers` seed) is
-// imported once through the same service and then retired.
 
-import { existsSync, readFileSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
 import { getAgentContext, getAgentRuntimeInfo, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import type { AgentMcpEntry, AgentMcpServer, AgentMcpService } from '@lucky/agent-contract'
 import { dispatch, EVENTS } from '@lucky/events'
-import { getLuckyDir } from '@lucky/home-paths'
-import { loadConfig, writeConfig } from '@lucky/settings/store.js'
 import { openDefaultBrowser } from '@lucky/util-core/browser.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -115,11 +109,6 @@ export async function listAgentMcpServers(): Promise<AgentMcpServerRow[]> {
   })
 }
 
-/** Watch the engine's server list and announce every change on lucky's bus.
- *  Runs once per host boot; the disposer is the engine's own effect. The
- *  event is a trigger only — panels refetch over the authenticated HTTP API,
- *  so credentials carried by server entries never ride the broadcast. */
-
 /** Server names for the tools route's `mcp__<server>__` attribution. Never
  *  throws; a down host lists nothing. */
 export async function agentMcpServerNames(): Promise<string[]> {
@@ -172,9 +161,6 @@ export interface AgentMcpWriteResult {
  *  connection of its own — the server would see two clients per add. */
 export async function addAgentMcpServer(payload: AddBody): Promise<AgentMcpWriteResult> {
   const svc = await requireMcpService()
-  if ((await svc.list()).some(s => s.name === payload.name)) {
-    throw new Error('MCP server with this name already exists')
-  }
   const entry = entryOf(payload)
   await svc.add(payload.name, entry)
   return entry.oauth !== undefined
@@ -186,12 +172,6 @@ export async function addAgentMcpServer(payload: AddBody): Promise<AgentMcpWrite
  *  reports through the status stream. */
 export async function updateAgentMcpServer(id: string, payload: AddBody): Promise<AgentMcpWriteResult> {
   const svc = await requireMcpService()
-  const rows = await svc.list()
-  const previous = rows.find(s => s.name === id)
-  if (!previous?.entry) throw new Error('MCP server not found')
-  if (id !== payload.name && rows.some(s => s.name === payload.name)) {
-    throw new Error('MCP server with this name already exists')
-  }
   const entry = entryOf(payload)
   await svc.update(payload.name, entry, id)
   return entry.oauth !== undefined
@@ -242,7 +222,6 @@ const authOpeners = new Set<string>()
  *  attempt's current view; the engine owns the flow from here. */
 export async function startAgentMcpAuthorization(id: string): Promise<AgentMcpAuth> {
   const svc = await requireMcpService()
-  if (!(await svc.list()).some(s => s.name === id)) throw new Error('MCP server not found')
   const view = await svc.authorize(id)
   if (view.authorizationUrl) {
     void openDefaultBrowser(view.authorizationUrl)
@@ -271,139 +250,4 @@ export async function startAgentMcpAuthorization(id: string): Promise<AgentMcpAu
   // the subscription; after this the watch stream is the only source.
   void svc.list().then((rows) => { settle(lookup(rows)) }).catch(() => undefined)
   return view
-}
-
-// ── Legacy import ──────────────────────────────────────────────────
-// One boot, one migration: the retired ~/.lucky/mcp.json (plus the removed
-// config.json `mcpServers` seed) becomes engine MCP entries. The file is
-// renamed after every entry landed, so a failed write retries next boot.
-
-interface LegacyEntry {
-  id?: string
-  name: string
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
-  url?: string
-  headers?: Record<string, string>
-  auth?: string
-  enabled?: boolean
-}
-
-function readLegacyFile(): { entries: LegacyEntry[]; file: string } {
-  const file = join(getLuckyDir(), 'mcp.json')
-  if (!existsSync(file)) return { entries: [], file }
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf-8')) as {
-      servers?: Array<LegacyEntry & { id?: string }>
-      disabled?: string[]
-    }
-    const disabled = new Set(raw.disabled ?? [])
-    const entries = (raw.servers ?? []).map((s) => {
-      const name = s.name || s.id || ''
-      const { enabled: _e, ...rest } = s
-      return { ...rest, name, enabled: !disabled.has(s.id ?? name) }
-    }).filter(s => s.name)
-    return { entries, file }
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'legacy mcp.json unreadable — skipped')
-    return { entries: [], file }
-  }
-}
-
-function readLegacyConfigSeed(): LegacyEntry[] {
-  const raw = JSON.parse(readFileSync(join(getLuckyDir(), 'config.json'), 'utf-8')) as {
-    mcpServers?: Record<string, Omit<LegacyEntry, 'name'>>
-  }
-  return Object.entries(raw.mcpServers ?? {}).map(([name, spec]) => ({ ...spec, name }))
-}
-
-/** Sanitise a legacy name into the engine's serverName charset. */
-function legacyName(name: string): string | undefined {
-  const clean = name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 32)
-  return clean || undefined
-}
-
-function legacyEntryOf(legacy: LegacyEntry): AgentMcpEntry {
-  if (legacy.command && !/^https?:\/\//i.test(legacy.command)) {
-    return {
-      transport: 'stdio',
-      command: legacy.command,
-      args: legacy.args ?? [],
-      env: legacy.env ?? {},
-      enabled: legacy.enabled !== false,
-    }
-  }
-  const url = legacy.url ?? (legacy.command && /^https?:\/\//i.test(legacy.command) ? legacy.command.trim() : '')
-  return {
-    transport: 'streamable-http',
-    url,
-    headers: legacy.headers ?? {},
-    ...(legacy.auth === 'oauth' ? { oauth: {} } : {}),
-    enabled: legacy.enabled !== false,
-  }
-}
-
-/** Import the retired lucky-side MCP stores into the agent layer once and
- *  retire them. Never throws: a broken legacy file must not fail the boot. */
-export async function migrateLegacyMcpServers(): Promise<void> {
-  try {
-    const svc = await mcpService()
-    if (!svc) return
-    const { entries, file } = readLegacyFile()
-    let seed: LegacyEntry[] = []
-    try {
-      seed = readLegacyConfigSeed()
-    } catch {
-      // A missing/older config.json is not a migration failure.
-    }
-    const legacy = [...entries, ...seed]
-    if (legacy.length === 0) {
-      retireLegacyFile(file)
-      return
-    }
-    const taken = new Set((await svc.list()).map(s => s.name))
-    let imported = 0
-    let failed = false
-    for (const row of legacy) {
-      const name = legacyName(row.name)
-      if (!name) {
-        log.warn({ server: row.name }, 'legacy MCP name cannot map onto the agent MCP layer — skipped')
-        failed = true
-        continue
-      }
-      // Already present (imported on an earlier boot, or the user configured
-      // the same server by hand): the entry is covered, nothing to write.
-      if (taken.has(name)) continue
-      try {
-        await svc.add(name, legacyEntryOf({ ...row, name }))
-        taken.add(name)
-        imported++
-      } catch (e) {
-        failed = true
-        log.warn({ server: row.name, err: errorMessage(e) }, 'legacy MCP server import failed')
-      }
-    }
-    if (!failed) {
-      retireLegacyFile(file)
-      // The retired seed field leaves config.json on its next write.
-      try {
-        writeConfig(loadConfig())
-      } catch (e) {
-        log.warn({ err: errorMessage(e) }, 'config.json mcpServers cleanup failed')
-      }
-    }
-    log.info({ imported, failed }, 'legacy MCP servers imported into the agent layer')
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'legacy MCP migration skipped')
-  }
-}
-
-function retireLegacyFile(file: string): void {
-  if (!existsSync(file)) return
-  try {
-    renameSync(file, `${file}.imported`)
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'legacy mcp.json could not be retired')
-  }
 }

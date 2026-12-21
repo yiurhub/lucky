@@ -82,10 +82,8 @@ export async function listSessions(options: { stats?: boolean } = {}): Promise<S
   const base = await getBackendUrl()
   const res = await fetch(`${base}/api/v1/sessions${options.stats === false ? '?stats=0' : ''}`)
   if (!res.ok) throw new Error(`sessions list ${res.status}`)
-  const body = (await res.json()) as { object?: string; data?: SessionListItem[]; sessions?: SessionListItem[] }
-  // Hermes api_server.py:3278 pagination shape: {object:"list", data:[...]}.
-  // Fallback to legacy `body.sessions` for an older server.
-  return body.data ?? body.sessions ?? []
+  const body = (await res.json()) as { data?: SessionListItem[] }
+  return body.data ?? []
 }
 
 /** Set the per-session model. Takes effect on the next invoke. Empty modelId

@@ -56,11 +56,19 @@ function buildSnapshot(): ThemeSnapshot {
   return { mode, resolved, revision }
 }
 
+/** Last palette mode whose document attributes were applied; a mode change
+ *  drops the inline token sample from the dsh page (it carries the previous
+ *  mode's concrete colors and would otherwise pin the old palette until the
+ *  agents page catches up). */
+let appliedPalette: 'light' | 'dark' | null = null
+
 /** Write dsh's document contract. The theme-source attribute is what the
  *  desktop preload mirrors into Electron's `nativeTheme`. */
 function applyThemeAttributes(): void {
   if (typeof document === 'undefined') return
   const dark = snapshot.resolved === 'dark'
+  if (appliedPalette !== null && appliedPalette !== snapshot.resolved) clearDshTokenOverrides()
+  appliedPalette = snapshot.resolved
   document.body.toggleAttribute('data-ds-dark-theme', dark)
   document.documentElement.style.colorScheme = snapshot.resolved
   document.documentElement.setAttribute(
@@ -183,20 +191,19 @@ export function useThemeMode(): ThemeMode {
  * `body`; we re-apply them inline on our own `body` so every
  * Lucky window follows the active dsh theme.
  *
- * The payload also carries the source page's resolved color scheme
- * (`data-ds-dark-theme`: '1' = dark) — the sampled values are the
- * product of that mode, so consumer windows flip their own dark
- * attribute in lockstep instead of staying on local light tokens
- * while painting dark values (the "console went black" bug).
+ * The sampled values are concrete colors of the source page's current mode
+ * (`data-ds-dark-theme`: '1' = dark). A sample from the other mode is a stale
+ * frame of the page that has not adopted the switch yet — it is dropped, so
+ * the window's own palette change is immediate and not overridden by old colors.
  */
 export function applyDshTokenOverrides(tokens: Record<string, string>): void {
+  const dark = tokens['data-ds-dark-theme'] === '1'
+  if (dark !== (snapshot.resolved === 'dark')) return
   for (const [name, value] of Object.entries(tokens)) {
     if (name === 'data-ds-dark-theme') continue
+    if (document.body.style.getPropertyValue(name) === value) continue
     document.body.style.setProperty(name, value)
   }
-  const dark = tokens['data-ds-dark-theme'] === '1'
-  if (dark) document.body.setAttribute('data-ds-dark-theme', '')
-  else document.body.removeAttribute('data-ds-dark-theme')
 }
 
 /**
@@ -217,13 +224,6 @@ export function clearDshTokenOverrides(): void {
     body.style.removeProperty(prop)
   }
 }
-
-/**
- * Legacy no-op kept only because the ask/approval entries still import
- * it; the dsh theme is applied entirely via dsh-theme.css +
- * applyDshTheme(). Delete once those entries drop the call.
- */
-export const applyActiveThemeCss = (): void => {}
 
 /** Optional theme hook — returns null when used outside a provider.
  * Shared components rendered in surfaces without a theme provider

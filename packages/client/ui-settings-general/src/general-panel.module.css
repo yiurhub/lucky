@@ -674,6 +674,7 @@
 .command-row-control {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   position: static;
   padding-left: 0;
 }

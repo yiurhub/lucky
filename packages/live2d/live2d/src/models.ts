@@ -76,8 +76,13 @@ export async function resolveModel(id: string): Promise<string | null> {
 }
 
 /** Every installed model — a directory holding a manifest, named relative to
- *  the model root with forward slashes (the form `live2d_model` stores). */
+ *  the model root with forward slashes (the form `live2d_model` stores).
+ *  Cached by the root directory's mtime: a full recursive walk of a model
+ *  tree takes seconds and the tree only changes when a model dir is added. */
+let listCache: { key: string; value: Array<{ id: string; name: string }> } | undefined
 export async function listModels(): Promise<Array<{ id: string; name: string }>> {
+  const key = await stat(LIVE2D_DIR).then(s => `${s.mtimeMs}:${s.ctimeMs}`).catch(() => null)
+  if (key !== null && listCache?.key === key) return listCache.value
   const out: Array<{ id: string; name: string }> = []
   const walkDirs = async (dir: string, rel: string): Promise<void> => {
     let entries
@@ -95,6 +100,7 @@ export async function listModels(): Promise<Array<{ id: string; name: string }>>
     }
   }
   await walkDirs(LIVE2D_DIR, '')
+  if (key !== null) listCache = { key, value: out }
   return out
 }
 
@@ -132,6 +138,9 @@ async function listLooseFiles(modelDir: string, suffix: string): Promise<string[
   }
 }
 
+/** Cached vocabulary per model id, keyed by its directory's mtime. */
+const resourcesMemo = new Map<string, { key: string; value: Live2DModelResources }>()
+
 /** The motions, expressions and parts a model exposes — the action panel's and
  *  the flyout's vocabulary. */
 export async function modelResources(id: string): Promise<Live2DModelResources> {
@@ -139,6 +148,9 @@ export async function modelResources(id: string): Promise<Live2DModelResources> 
   const manifest = await resolveModel(id)
   if (manifest === null) return empty
   const modelDir = dirname(join(LIVE2D_DIR, id, manifest))
+  const key = await stat(modelDir).then(s => `${manifest}:${s.mtimeMs}`).catch(() => manifest)
+  const cached = resourcesMemo.get(id)
+  if (cached?.key === key) return cached.value
   let json: Model3Json
   try {
     json = JSON.parse(await readFile(join(LIVE2D_DIR, id, manifest), 'utf-8')) as Model3Json
@@ -183,5 +195,7 @@ export async function modelResources(id: string): Promise<Live2DModelResources> 
       /* optional display info */
     }
   }
-  return { motions, expressions, parts }
+  const value = { motions, expressions, parts }
+  resourcesMemo.set(id, { key, value })
+  return value
 }

@@ -1,10 +1,9 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // Providers panel — manage LLM providers + TTS engines in one surface.
 //
-// `source: 'seed'` / `source: 'default'` entries are read-only (edit/delete
-// hidden); `source: 'local'` entries are full CRUD. Data comes from
-// /api/v1/providers (config.json seed + the dsh settings bridge merged, plus
-// dsh adapter-shipped routes like deepseek-official).
+// `source: 'default'` entries are read-only (edit/delete hidden); `source:
+// 'local'` entries are full CRUD. Data comes from /api/v1/providers (the dsh
+// provider seam, plus dsh adapter-shipped routes like deepseek-official).
 //
 // Card follows cc-switch's horizontal row layout: brand icon tile on the left,
 // name + URL line in the middle, hover-revealed delete on the right (clicking
@@ -80,7 +79,7 @@ interface ProviderRow {
   providerType?: string
   websiteUrl?: string
   meta?: ProviderMeta
-  source: 'seed' | 'local' | 'default'
+  source: 'local' | 'default'
   models: ProviderModel[]
 }
 
@@ -242,7 +241,7 @@ export function ProvidersPanel(): React.JSX.Element {
           <span className="skills-zone-meta">{rows === null ? '加载中…' : `${visibleRows.length}/${rows.length} 个`}</span>
           <span className="skills-zone-meta">
             {rows
-              ? `${rows.filter(r => r.source === 'local').length} 本地 · ${rows.filter(r => r.source === 'seed').length} 内置 · ${rows.filter(r => r.source === 'default').length} DSH`
+              ? `${rows.filter(r => r.source === 'local').length} 本地 · ${rows.filter(r => r.source === 'default').length} DSH`
               : null}
           </span>
         </div>

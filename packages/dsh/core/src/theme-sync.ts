@@ -38,11 +38,23 @@ export async function writeDshMode(ctx: Context, mode: AgentThemeMode): Promise<
   }
 }
 
-/** Observe dsh-side theme changes; returns the disposer bound to this tree. */
+/** Observe dsh-side theme changes; returns the disposer bound to this tree.
+ *  Reads are deferred out of the settings describe pass that emits the event —
+ *  describe projects every entry and a nested call would repeat that work — and
+ *  coalesced so one write's burst of updates costs one read. */
 export function watchDshTheme(ctx: Context, listener: (mode: AgentThemeMode) => void): () => void {
-  return ctx.on('settings/document-updated', (ns: string) => {
-    if (ns !== THEME_NS) return
-    const mode = readDshMode(ctx)
-    if (mode !== null) listener(mode)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const off = ctx.on('settings/document-updated', (ns: string) => {
+    if (ns !== THEME_NS || timer !== undefined) return
+    timer = setTimeout(() => {
+      timer = undefined
+      const mode = readDshMode(ctx)
+      if (mode !== null) listener(mode)
+    }, 0)
+    timer.unref()
   })
+  return () => {
+    if (timer !== undefined) clearTimeout(timer)
+    off()
+  }
 }

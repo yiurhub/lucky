@@ -113,6 +113,10 @@ function entryOf(raw: Record<string, unknown> | undefined): AgentMcpEntry | unde
 }
 
 class DshMcp extends Service implements AgentMcpService {
+  /** Enabled flips awaiting the engine's settings write, so list() reports the
+   *  switch immediately instead of waiting seconds for the settings reconcile. */
+  private readonly pendingEnabled = new Map<string, boolean>()
+
   constructor(ctx: Context) {
     super(ctx, 'mcp')
   }
@@ -170,9 +174,13 @@ class DshMcp extends Service implements AgentMcpService {
     const views = new Map(manager.list().map(v => [v.name, v]))
     const rows: AgentMcpServer[] = Object.keys(entries).map((serverName) => {
       const view = views.get(serverName)
+      const entry = entryOf(entries[serverName])
+      const pending = this.pendingEnabled.get(serverName)
       return {
         name: serverName,
-        entry: entryOf(entries[serverName]),
+        entry: entry
+          ? { ...entry, ...(pending === undefined ? {} : { enabled: pending }) }
+          : undefined,
         ...(view ? statusOf(view) : { status: 'idle', toolCount: 0 }),
         ...(view?.authorization ? { authorization: view.authorization } : {}),
       }
@@ -213,13 +221,22 @@ class DshMcp extends Service implements AgentMcpService {
     ])
   }
 
-  async setEnabled(serverName: string, enabled: boolean): Promise<void> {
+  /** Optimistic: reports the flip at once and writes the engine's settings in
+   *  the background; the manager reconciles the live client from that write. */
+  setEnabled(serverName: string, enabled: boolean): Promise<void> {
     if (!Object.hasOwn(this.manager().config.servers.get(), serverName)) {
       throw new Error(`MCP server "${serverName}" not found`)
     }
-    await this.settings().mutate(this.namespace(), [
+    const ns = this.namespace()
+    this.pendingEnabled.set(serverName, enabled)
+    void this.settings().mutate(ns, [
       { op: 'set', path: ['servers', serverName, 'enabled'], value: enabled },
-    ])
+    ]).catch((e: unknown) => {
+      this.ctx.logger.warn(`lucky-mcp: enable write failed: ${errorMessage(e)}`)
+    }).finally(() => {
+      if (this.pendingEnabled.get(serverName) === enabled) this.pendingEnabled.delete(serverName)
+    })
+    return Promise.resolve()
   }
 
   async restart(serverName?: string): Promise<void> {

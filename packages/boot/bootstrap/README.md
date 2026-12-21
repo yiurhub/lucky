@@ -67,7 +67,6 @@ The phases are registered up-front, before any of them is fired, so a consumer t
 | [`src/setup.ts`](src/setup.ts) | The phase list, the fire-and-forget driver, the ready watcher, the persisted-agent reattach, and the dsh boot hook (`bootDshRuntime`) |
 | [`src/init.ts`](src/init.ts) | `initOnce()` (dotenv → config → permissions → mode → loaded gate) and `initAndWait()` |
 | [`src/state.ts`](src/state.ts) | The boot state machine: `BootState`, the phase records, the marks, the core latch, `awaitAllPhases()` |
-| [`src/cache.ts`](src/cache.ts) | The mtime-keyed LRU (256 entries, 2 s TTL floor) and the four loader wrappers |
 | [`src/agent-store.ts`](src/agent-store.ts) | `~/.lucky/agents/<name>.json` — read, write, delete, legacy-field hydration into the session facade |
 
 ### The dsh boot hook
@@ -110,7 +109,7 @@ None — no prompt surface. The dsh boot hook installs the session/provider/gate
 - **Failure policy is fixed per phase** — the `agent` phase exits and every other phase warns; there is no third policy and no per-phase retry.
 - **The cache is process-local and keyed by path mtimes** — two processes over one `~/.lucky` do not invalidate each other, and the 2 s TTL is the only bound on how long a missed mtime can serve stale data.
 - **The state machine holds no history** — `getBootState()` returns the live object, so a subscriber that arrives after a phase settled sees only its final status, never the transition.
-- **The barrel is the only entry that is not a subpath** — `src/index.ts` exports `initCoreServices()` plus the state-machine marks; the cache, the agent store and the phase driver are reached as subpaths (`@lucky/bootstrap/cache.js`, `@lucky/bootstrap/agent-store.js`).
+- **The barrel is the only entry that is not a subpath** — `src/index.ts` exports `initCoreServices()` plus the state-machine marks; the agent store and the phase driver are reached as subpaths (`@lucky/bootstrap/agent-store.js`).
 
 <a id="dev-note"></a>
 ### Dev Note

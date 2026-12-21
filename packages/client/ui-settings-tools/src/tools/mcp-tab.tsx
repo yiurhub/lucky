@@ -63,7 +63,7 @@ type McpModalState =
   | { kind: 'amend'; payload: McpAddPayload }
   | { kind: 'inspect'; payload: McpAddPayload }
 
-export function McpTab(): React.JSX.Element {
+export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   const [servers, setServers] = useState<McpServer[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<McpModalState>({ kind: 'closed' })
@@ -320,7 +320,7 @@ export function McpTab(): React.JSX.Element {
 
   return (
     // No wrapping Card — flat page: header row + search + list on canvas.
-    <section className="panel-page panel-page--list">
+    <section className="panel-page panel-page--list" hidden={hidden}>
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>MCP Servers</h3>

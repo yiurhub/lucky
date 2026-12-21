@@ -9,42 +9,25 @@
  * (`skill-filesystem`); lucky contributes the roots, so the catalog dsh
  * discovers is exactly the one lucky's hub installs into.
  *
- * Both roots ride one provider, the same way: dsh's project-agents root is
- * resolved against the session's workspace, which for lucky's own tree is
- * never the session's project — so the skills the tree carries have to be a
- * root of lucky's, not dsh's project discovery.
- *
- * The roots are resolved here rather than in the composition patch: a `!!js`
- * expression sees the loader context and the Node globals, not lucky's own
- * home helper, and deriving `~/.lucky` a second time in YAML is the kind of
- * duplicate this plugin exists to avoid.
+ * The store's catalog is dsh's own registry (`ctx.skills`) — no lucky-side
+ * scan or parse. Install, uninstall and enable/disable land in the registered
+ * user root (`~/.lucky/skills`): the provider watches that root, so the
+ * catalog follows without a push. The tree's own root is read-only.
  *
  * `includeDefaultRoots` is off — the preset's own `skill-filesystem` row
  * already covers the project and user roots; this row adds lucky's roots to
  * the global layer, where the registry merges it under the preset's.
- *
- * The service merges two catalogs: lucky's own filesystem rows (written by
- * `@lucky/skill`) and the registry's engine-native rows. Lucky's rows always
- * win a name collision, and a body written here reaches the model through the
- * provider's watcher.
  */
 
-import { stat } from 'node:fs/promises'
+import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
+import { stringify as stringifyYaml } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { AgentSkillDefinition, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
-import {
-  PROJECT_SKILLS_DIR,
-  USER_SKILLS_DIR,
-  exists,
-  get as getLocalSkill,
-  list as listLocalSkills,
-  setDisabled,
-  uninstall,
-  writeSkillBundle,
-} from '@lucky/skill'
-import { firstMarkdownLine } from '@lucky/skill/frontmatter.js'
+import { PROJECT_SKILLS_DIR, USER_SKILLS_DIR } from '@lucky/skill'
+import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
 
@@ -64,30 +47,29 @@ const log = logger('skill')
 // Structural face of the ctx.skills registry (its real interface is
 // peer-only, kept in sync with @deepseek-ai/dsh-skill by this plugin).
 
+interface SkillInvocationFace {
+  modelInvocable: boolean
+  userInvocable: boolean
+}
+
+interface SkillSummaryFace {
+  name: string
+  description: string
+  source: string
+  provider: string
+  path?: string
+  invocation?: SkillInvocationFace
+  resourceBase?: { kind: string; path?: string }
+}
+
+interface SkillDefinitionFace extends SkillSummaryFace {
+  content: string
+  metadata?: Record<string, unknown>
+}
+
 interface RegistrySkillFace {
-  list(options?: { cwd?: string; scope?: unknown }): Promise<
-    Array<{
-      name: string
-      description: string
-      source: string
-      provider: string
-      invocation?: { modelInvocable: boolean; userInvocable: boolean }
-      resourceBase?: { kind: string; path?: string }
-    }>
-  >
-  get(
-    name: string,
-    options?: { cwd?: string; scope?: unknown }
-  ): Promise<
-    | {
-      name: string
-      content: string
-      path?: string
-      invocation?: { modelInvocable: boolean }
-      resourceBase?: { kind: string; path?: string }
-    }
-    | undefined
-  >
+  list(options?: { cwd?: string; scope?: unknown }): Promise<SkillSummaryFace[]>
+  get(name: string, options?: { cwd?: string; scope?: unknown }): Promise<SkillDefinitionFace | undefined>
 }
 
 interface RegistryView {
@@ -101,9 +83,36 @@ function viewOptions(scope: unknown, cwd?: string): { cwd: string; scope?: unkno
   return { cwd: cwd ?? process.cwd(), ...(scope !== undefined ? { scope } : {}) }
 }
 
-/** When a skill directory came to exist — the only install time an
- *  engine-native row has, since lucky never wrote it. 0 when there is nothing
- *  to stat, which the surfaces render as no date rather than as the epoch. */
+/** A skill directory name must be one path segment. */
+function isSafeSkillName(name: string): boolean {
+  if (!name || name === '.' || name === '..') return false
+  if (/[\\/:\x00-\x1f]/.test(name)) return false
+  return name === name.trim() && !name.endsWith('.')
+}
+
+/** Whether `target` lies inside `root` (the root itself included). */
+function inside(root: string, target: string): boolean {
+  const r = resolve(root)
+  const t = resolve(target)
+  return t === r || t.startsWith(r + sep)
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await access(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The skill's directory, from a registry summary/definition. */
+function dirOf(skill: Pick<SkillSummaryFace, 'path' | 'resourceBase'>): string {
+  if (skill.resourceBase?.kind === 'directory' && skill.resourceBase.path) return skill.resourceBase.path
+  return skill.path ? dirname(skill.path) : ''
+}
+
+/** When a skill directory came to exist — 0 when there is nothing to stat. */
 async function directoryMtime(path: string): Promise<number> {
   if (!path) return 0
   try {
@@ -113,23 +122,66 @@ async function directoryMtime(path: string): Promise<number> {
   }
 }
 
-/** Lucky's own rows in the contract shape: every body under the user root is
- *  written by `@lucky/skill`, so the row is managed, carries its parsed body
- *  for the list view, and mirrors the skill's frontmatter switch. */
-async function localRows(): Promise<AgentSkillRow[]> {
-  return (await listLocalSkills()).map(s => ({
-    name: s.name,
-    description: s.description,
-    source: s.source,
-    provider: 'lucky',
-    origin: 'user',
-    path: s.path,
-    enabled: s.enabled,
-    managed: true,
-    installedAt: s.installedAt,
-    invocation: { modelInvocable: s.enabled, userInvocable: s.enabled },
-    body: s.body,
-  }))
+/** Hub provenance the skill directory carries (`.skill-source.json`): where
+ *  the bundle came from and when it landed. Absent for hand-written skills. */
+const sourceMetaMemo = new Map<string, { mtimeMs: number; meta: { source?: string; installedAt?: number } }>()
+async function readSourceMeta(dir: string): Promise<{ source?: string; installedAt?: number }> {
+  const file = join(dir, '.skill-source.json')
+  try {
+    const mtimeMs = (await stat(file)).mtimeMs
+    const hit = sourceMetaMemo.get(file)
+    if (hit !== undefined && hit.mtimeMs === mtimeMs) return hit.meta
+    const meta = JSON.parse(await readFile(file, 'utf-8')) as { source?: string; installedAt?: number }
+    sourceMetaMemo.set(file, { mtimeMs, meta })
+    return meta
+  } catch {
+    return {}
+  }
+}
+
+async function writeAtomicText(file: string, contents: string): Promise<void> {
+  const tmp = `${file}.tmp.${process.pid}.${Date.now()}`
+  await writeFile(tmp, contents)
+  try {
+    await rename(tmp, file)
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+      await writeFile(file, contents)
+      await rm(tmp, { force: true }).catch(() => undefined)
+      return
+    }
+    await rm(tmp, { force: true }).catch(() => undefined)
+    throw e
+  }
+}
+
+/** Write one already-quarantined bundle into the user root: stage every file
+ *  under a dot-directory, drop the provenance sidecar, then rename into place.
+ *  The agent layer owns the skill store; the hub only fetches and gates. */
+async function writeSkillBundle(
+  name: string,
+  files: Array<{ path: string; contents: string }>,
+  source: string,
+): Promise<void> {
+  if (!isSafeSkillName(name)) throw new Error(`Invalid skill name "${name}".`)
+  await mkdir(USER_SKILLS_DIR, { recursive: true })
+  const dst = join(USER_SKILLS_DIR, name)
+  if (await pathExists(dst)) throw new Error(`Skill "${name}" is already installed. Uninstall first to overwrite.`)
+  const stage = join(USER_SKILLS_DIR, `.${name}.stage-${process.pid}-${Date.now()}`)
+  try {
+    await mkdir(stage, { recursive: true })
+    for (const f of files) {
+      const target = join(stage, f.path)
+      if (!inside(stage, target)) throw new Error(`skill bundle path escapes the install dir: ${f.path}`)
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, f.contents)
+    }
+    await writeFile(join(stage, '.skill-source.json'), JSON.stringify({ source, installedAt: Date.now() }, null, 2))
+    await rename(stage, dst)
+  } finally {
+    await rm(stage, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 class DshSkillStore extends Service implements AgentSkillStoreService {
@@ -164,130 +216,95 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     }
   }
 
-  async list(options?: { cwd?: string }): Promise<AgentSkillRow[]> {
-    const local = await localRows()
-    const names = new Set(local.map(r => r.name))
-    const native = (await this.nativeRows(options?.cwd)) ?? []
-    return [...local, ...native.filter(r => !names.has(r.name))]
-  }
-
-  async get(name: string, options?: { cwd?: string }): Promise<AgentSkillDefinition | undefined> {
-    const local = await getLocalSkill(name)
-    if (local) {
-      return {
-        name: local.name,
-        description: local.description,
-        source: local.source,
-        provider: 'lucky',
-        origin: 'user',
-        path: local.path,
-        enabled: local.enabled,
-        managed: true,
-        installedAt: local.installedAt,
-        invocation: { modelInvocable: local.enabled, userInvocable: local.enabled },
-        body: local.body,
-        content: local.body,
-      }
+  private async rowFromSummary(s: SkillSummaryFace): Promise<AgentSkillRow> {
+    const dir = dirOf(s)
+    const managed = dir !== '' && inside(USER_SKILLS_DIR, dir)
+    const meta = managed ? await readSourceMeta(dir) : {}
+    const enabled = s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false
+    return {
+      name: s.name,
+      description: s.description,
+      source: managed ? (meta.source ?? s.source) : s.source,
+      provider: s.provider,
+      origin: managed ? 'user' : s.source,
+      ...(dir ? { path: dir } : {}),
+      enabled,
+      managed,
+      installedAt: meta.installedAt ?? await directoryMtime(dir),
+      ...(s.invocation ? { invocation: s.invocation } : {}),
+      body: '',
     }
-    return this.nativeGet(name, options?.cwd)
   }
 
-  async install(
-    name: string,
-    files: Array<{ path: string; contents: string }>,
-    source?: string,
-  ): Promise<void> {
-    const refused = await writeSkillBundle(name, files, source ?? 'local')
-    if (refused) throw new Error(refused)
-  }
-
-  async remove(name: string): Promise<void> {
-    const r = await uninstall(name)
-    if (!r.ok) throw new Error(r.error ?? `Skill "${name}" not installed.`)
-  }
-
-  setEnabled(name: string, enabled: boolean): Promise<void> {
-    return setDisabled(name, enabled)
-  }
-
-  /** The registry's own invalidation event. */
-  watch(listener: () => void): () => void {
-    const events = this.ctx as unknown as { on(event: string, callback: () => void): () => void }
-    return events.on('skills/change', listener)
-  }
-
-  /** The engine-native rows (registry up only): every entry whose body is NOT
-   *  owned by lucky's filesystem root — ~/.agents/skills, project dirs,
-   *  bundled/runtime contributions. Lucky-owned entries are served from the
-   *  local scan, which wins name collisions. */
-  private async nativeRows(cwd?: string): Promise<AgentSkillRow[] | null> {
+  async list(options?: { cwd?: string }): Promise<AgentSkillRow[]> {
     const view = await this.registry()
-    if (!view) return null
+    if (!view) return []
     try {
-      const names = new Set((await listLocalSkills()).map(s => s.name))
-      const listed = await view.reg.list(viewOptions(view.scope, cwd))
-      return await Promise.all(
-        listed
-          .filter(s => s.provider !== 'lucky' && !names.has(s.name))
-          .map(async (s) => {
-            const dir = s.resourceBase?.kind === 'directory' ? (s.resourceBase.path ?? '') : ''
-            return {
-              name: s.name,
-              description: s.description,
-              source: s.source,
-              provider: s.provider,
-              origin: s.source,
-              path: dir,
-              enabled: s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false,
-              managed: false,
-              installedAt: await directoryMtime(dir),
-              invocation: s.invocation,
-              body: '',
-            }
-          }),
-      )
+      const listed = await view.reg.list(viewOptions(view.scope, options?.cwd))
+      return await Promise.all(listed.map(s => this.rowFromSummary(s)))
     } catch (e) {
-      log.warn({ err: errorMessage(e) }, 'registry skill list failed — lucky store only')
-      return null
+      log.warn({ err: errorMessage(e) }, 'registry skill list failed')
+      return []
     } finally {
       await view.lease?.[Symbol.asyncDispose]?.()
     }
   }
 
-  /** One engine-native body (undefined when the name belongs to the lucky
-   *  store or the registry is unavailable). */
-  private async nativeGet(name: string, cwd?: string): Promise<AgentSkillDefinition | undefined> {
-    if (await exists(name)) return undefined
+  async get(name: string, options?: { cwd?: string }): Promise<AgentSkillDefinition | undefined> {
     const view = await this.registry()
     if (!view) return undefined
     try {
-      const options = viewOptions(view.scope, cwd)
-      const skill = await view.reg.get(name, options)
-      if (skill === undefined) return undefined
-      const listed = (await view.reg.list(options)).find(e => e.name === name)
-      const description = listed?.description ?? firstMarkdownLine(skill.content)
-      const dir = skill.resourceBase?.kind === 'directory'
-        ? (skill.resourceBase.path ?? '')
-        : (skill.path ?? '')
-      return {
-        name: skill.name,
-        description,
-        source: listed?.source ?? '',
-        provider: listed?.provider ?? 'dsh',
-        origin: listed?.source ?? '',
-        path: dir,
-        enabled: listed?.invocation?.modelInvocable !== false && listed?.invocation?.userInvocable !== false,
-        managed: false,
-        installedAt: await directoryMtime(dir),
-        invocation: listed?.invocation,
-        content: skill.content,
-      }
+      const def = await view.reg.get(name, viewOptions(view.scope, options?.cwd))
+      if (!def) return undefined
+      const row = await this.rowFromSummary(def)
+      return { ...row, body: def.content, content: def.content }
     } catch (e) {
       log.warn({ skill: name, err: errorMessage(e) }, 'registry skill load failed')
       return undefined
     } finally {
       await view.lease?.[Symbol.asyncDispose]?.()
     }
+  }
+
+  /** Write one already-quarantined bundle into the user root. */
+  async install(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+  ): Promise<void> {
+    await writeSkillBundle(name, files, source ?? 'local')
+  }
+
+  async remove(name: string): Promise<void> {
+    if (!isSafeSkillName(name)) throw new Error(`Invalid skill name "${name}".`)
+    const dir = join(USER_SKILLS_DIR, name)
+    if (!(await pathExists(dir))) throw new Error(`Skill "${name}" not installed.`)
+    await rm(dir, { recursive: true, force: true })
+  }
+
+  /** Switch one installed skill off or on by rewriting its own frontmatter —
+   *  dsh's `disable-model-invocation` is the provider's switch, so the state
+   *  reads the same on every surface. */
+  async setEnabled(name: string, enabled: boolean): Promise<void> {
+    if (!isSafeSkillName(name)) throw new Error(`Invalid skill name "${name}".`)
+    const dir = join(USER_SKILLS_DIR, name)
+    const file = join(dir, 'SKILL.md')
+    if (!(await pathExists(file))) throw new Error(`Skill "${name}" not installed.`)
+    const { data, body } = parseSkillFrontmatter(await readFile(file, 'utf-8'))
+    // A file with no frontmatter gets one carrying the fields dsh requires, or
+    // the rewrite would turn a usable skill into one the provider skips. The
+    // registry lookup (and its full rescan) only runs for that rare shape.
+    const next: Record<string, unknown> = data ?? { name, description: (await this.get(name))?.description ?? '' }
+    next.name ??= name
+    if (enabled) delete next['disable-model-invocation']
+    else next['disable-model-invocation'] = true
+    await writeAtomicText(file, `---\n${stringifyYaml(next)}---\n\n${body}\n`)
+  }
+
+  /** The registry's own invalidation event. */
+  watch(listener: () => void): () => void {
+    const events = this.ctx as unknown as { on(event: string, callback: () => void): () => void }
+    return events.on('skills/change', listener)
   }
 }
 

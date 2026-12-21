@@ -7,20 +7,16 @@
  *  (`dsh.bundle.patch`) composed by dsh's own profile loader, and the browser
  *  half is lucky's `lucky.client` / `lucky.windows` faces. Installation,
  *  removal, updates and bundle selection belong to dsh's PluginManager; this
- *  module only reads the profile's lucky faces for the browser route, searches
- *  the npm registry, and migrates the pre-profile lucky roots. */
+ *  module only reads the profile's lucky faces for the browser route and
+ *  searches the npm registry. */
 
-import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { activeProfileName, getLuckyDir } from '@lucky/home-paths'
+import { activeProfileName } from '@lucky/home-paths'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { readProfileManifest, writeProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import { readProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import type { ClientPluginWindowSpec } from '@lucky/contracts/client-plugins.js'
-import logger from '@lucky/util-core/logger.js'
-
-const log = logger('plugin-manager')
 
 /** The npm keyword a package must carry to be recognized as a lucky plugin. */
 export const PLUGIN_TAG = 'lucky-agent'
@@ -191,69 +187,6 @@ export function listPlugins(): InstalledPlugin[] {
     })
   }
   return rows.sort((a, b) => a.id.localeCompare(b.id))
-}
-
-/** Adopt the lucky-invented profile roots of earlier builds into the active
- *  dsh profile once: `~/.lucky/profiles/default` (and the temporary
- *  `web`/`desktop` forms) plus the older `~/.lucky/plugins`. Their dependency
- *  declarations merge into the dsh profile manifest; a bundle selection joins
- *  `dsh.profile.bundles` only when the installed package declares dsh's own
- *  `dsh.bundle.patch` face. pnpm installs the merged dependencies, then the
- *  legacy roots are dropped. */
-export function migrateLegacyLuckyProfile(targetDir: string): void {
-  const legacyRoots = [
-    join(getLuckyDir(), 'profiles', 'default'),
-    join(getLuckyDir(), 'profiles', 'web'),
-    join(getLuckyDir(), 'profiles', 'desktop'),
-    join(getLuckyDir(), 'plugins'),
-  ].filter(dir => resolve(dir) !== resolve(targetDir) && existsSync(join(dir, 'package.json')))
-  if (legacyRoots.length === 0) return
-  const manifest = readManifest(targetDir)
-  manifest.dependencies ??= {}
-  manifest.dsh ??= {}
-  manifest.dsh.profile ??= {}
-  manifest.dsh.profile.bundles ??= []
-  const selected = manifest.dsh.profile.bundles
-  let added = false
-  const bundleCandidates = new Set<string>()
-  for (const legacy of legacyRoots) {
-    const source = readJson(join(legacy, 'package.json')) as {
-      dependencies?: Record<string, unknown>
-      lucky?: { profile?: { bundles?: unknown } }
-    } | null
-    if (source === null) continue
-    for (const [name, spec] of Object.entries(source.dependencies ?? {})) {
-      if (typeof spec === 'string' && !Object.hasOwn(manifest.dependencies, name)) {
-        manifest.dependencies[name] = spec
-        added = true
-      }
-    }
-    const bundles = source.lucky?.profile?.bundles
-    if (Array.isArray(bundles)) for (const name of bundles) if (typeof name === 'string') bundleCandidates.add(name)
-  }
-  writeProfileManifest(targetDir, manifest)
-  if (added) {
-    try {
-      execFileSync('pnpm', ['install'], { cwd: targetDir, stdio: 'ignore', shell: true })
-    } catch (e) {
-      log.warn({ err: e instanceof Error ? e.message : String(e) }, 'legacy lucky plugin install failed — keeping the old roots')
-      return
-    }
-  }
-  let changed = false
-  for (const name of bundleCandidates) {
-    if (selected.includes(name)) continue
-    const dir = packageDir(targetDir, name, manifest.dependencies[name] ?? '')
-    if (dir === null) continue
-    const pkg = readJson(join(dir, 'package.json')) as PackageJson | null
-    if (pkg !== null && bundlePatches(pkg, dir).length > 0) {
-      selected.push(name)
-      changed = true
-    }
-  }
-  if (changed) writeProfileManifest(targetDir, manifest)
-  for (const legacy of legacyRoots) rmSync(legacy, { recursive: true, force: true })
-  log.info({ merged: legacyRoots.length, bundles: selected.length }, 'legacy lucky plugin roots migrated into the dsh profile')
 }
 
 /** Search the npm registry for packages tagged `lucky-agent`. */

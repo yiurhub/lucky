@@ -44,8 +44,7 @@
     "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/skill": "workspace:*",
-    "@lucky/util-core": "workspace:*",
-    "lru-cache": "^11.5.1"
+    "@lucky/util-core": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

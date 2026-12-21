@@ -115,9 +115,8 @@ app.get('/', async (c) => {
   )
   const bindings = await persona.listPersonaBindings()
   const visible = data.filter(s => isVisibleSession(s, bindings))
-  // Hermes api_server.py:3278 pagination shape parity: {object:"list",
-  // data, limit, offset, has_more}. `sessions` kept as a legacy key for
-  // backward compat with frontend consumers that read `.sessions`.
+  // Hermes api_server.py:3278 pagination shape: {object:"list", data,
+  // limit, offset, has_more}.
   const body = JSON.stringify({
     object: 'list' as const,
     data: visible,
@@ -171,17 +170,7 @@ app.get('/:id/history', async (c) => {
   const currentTokens = views.contextPressure?.projectedTokens ?? views.contextPressure?.pressureTokens ?? 0
   // CC parity: system prompt is NOT shown in the message list (CC normalizes
   // it away in normalizeMessagesForAPI). It's only visible via /context.
-  // Slice the archive to the segment AFTER the most recent compaction_summary
-  // so the chat surface shows only post-compact content.
-  let afterCompaction = complete
-  for (let i = complete.length - 1; i >= 0; i--) {
-    const row = complete[i] as { kind?: unknown; id?: unknown }
-    if (row.kind === 'compaction_summary' || row.id === '__compaction_summary__') {
-      afterCompaction = complete.slice(i)
-      break
-    }
-  }
-  const transcript = afterCompaction.filter(m => m.role !== 'system')
+  const transcript = complete.filter(m => m.role !== 'system')
   const limited = limit !== undefined ? transcript.slice(-limit) : transcript
   const messages = limited
   return c.json({ id, count: messages.length, totalTokens, currentTokens, messages })

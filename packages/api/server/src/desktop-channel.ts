@@ -10,6 +10,8 @@
 import type { AgentContext, AgentHandle, AgentJobsService } from '@lucky/agent-contract'
 import type { DesktopHostEvent, DesktopHostRequest } from '@lucky/contracts/host.js'
 import { onBootState } from '@lucky/bootstrap'
+import { bus, EVENTS } from '@lucky/events'
+import { getAgentRuntimeInfo } from '@lucky/agent-runtime'
 import { getAgentContext } from '@lucky/agent-runtime'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
@@ -118,7 +120,7 @@ async function inspectQuit(): Promise<{ activeTasks: boolean; scheduledTasks: bo
   const activeTasks = hasActiveTasks(live, jobs)
   let scheduledTasks = false
   for (const agent of live) {
-    const activity = await ctx.waterfall<Array<{ kind: string }>>('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]))
+    const activity = ctx.sessionActivity === undefined ? [] : await ctx.sessionActivity(agent)
     if (activity.some(entry => entry.kind === 'schedule')) {
       scheduledTasks = true
       break
@@ -133,6 +135,11 @@ async function inspectQuit(): Promise<{ activeTasks: boolean; scheduledTasks: bo
  */
 export function installDesktopChannel(hooks: { shutdown: (signal: string) => Promise<void>; url: string }): void {
   if (process.send === undefined) return
+  // The agent runtime's state (ready, port, tokened entry URL, generation)
+  // reaches the shell by push — the shell never polls for it.
+  bus.on(EVENTS.AGENT_RUNTIME_CHANGED, () => {
+    void send({ type: 'agent-host', state: { ...getAgentRuntimeInfo() } })
+  })
   process.on('message', (message: unknown) => {
     if (!isDesktopHostRequest(message)) return
     if (message.type === 'shutdown') {

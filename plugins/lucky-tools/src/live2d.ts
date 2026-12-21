@@ -8,9 +8,9 @@
  * It mounts as a child fiber of this package's aggregate row.
  *
  * Registration is what makes a tool model-visible, so the settings toggle is
- * applied here rather than on a request: a tool disabled in ~/.lucky/tools.json
- * is simply not registered, and the catalog service re-syncs every mounted set
- * on each toggle.
+ * applied here rather than on a request: a tool disabled in the console (the
+ * row's own profile setting) is simply not registered, and the catalog service
+ * re-syncs every mounted set on each toggle.
  * The pet renderer keeps executing the calls — the host-side body reports
  * that and nothing else.
  */

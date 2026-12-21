@@ -84,9 +84,10 @@ export const EVENTS = {
    *  dismisses itself instead of accepting a second, stale verdict. */
   APPROVAL_SETTLED: 'approval:settled',
   SKILL_INSTALL_PROGRESS: 'skill:install:progress',
-  /** The checkpoint was rewritten by a compaction pass.
-   *  Payload: { sessionId, before, after, summary?, trigger: "auto"|"manual", focusTopic? }. */
-  COMPACTION_DONE: 'compaction:done',
+  /** The connected agent runtime's state changed (ready, port, entry URL,
+   *  generation) — adapters and the runtime emit it so surfaces follow without
+   *  polling. No payload; readers call getAgentRuntimeInfo(). */
+  AGENT_RUNTIME_CHANGED: 'agent:runtime-changed',
   /** A turn lucky's chat did not drive settled with a spoken reply — the dsh
    *  web UI, cron, a platform bridge. Payload: { sessionId, text }. Those
    *  turns stream to no surface that speaks: the pet speaks its OWN turns from
@@ -138,20 +139,6 @@ export const EVENTS = {
   GATEWAY_CHANGED: 'gateway:changed',
 } as const
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS]
-
-/** Typed payload for `compaction:done`. `trigger` distinguishes auto path
- *  (`compactContext` graph node) from manual `/compact` user invocation —
- *  the renderer uses this to pick between "Compact summary" (auto) and
- *  "Summarized conversation" (manual) headers. `focusTopic` carries the
- *  optional `/compact <focus>` argument for the dim "Context:" subline. */
-export type CompactionDonePayload = {
-  sessionId?: string
-  before?: number
-  after?: number
-  summary?: string
-  trigger: 'auto' | 'manual'
-  focusTopic?: string
-}
 
 /** Single unified emit entry — every producer goes through here so the
  *  bus stays the only place that knows event-name strings. */

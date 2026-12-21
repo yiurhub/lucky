@@ -53,7 +53,7 @@ const GROUP_ORDER: readonly { key: ToolSource; label: string; note?: string }[] 
   { key: 'mcp', label: 'MCP', note: 'MCP 工具随 server 生灭 · 在「MCP Servers」tab 管理' },
 ]
 
-export function ToolsTab(): React.JSX.Element {
+export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   const [data, setData] = useState<{ tools: ToolEntry[]; enabled: Record<string, boolean> } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   // Tools currently flipping ON/OFF — drives the 220 ms animation.
@@ -146,7 +146,7 @@ export function ToolsTab(): React.JSX.Element {
     // No wrapping Card — grouped flat page: one zone-head + hit-list per source.
     // Same shell as the other list tabs: the header keeps its row and the
     // grouped body scrolls under it, so the panel's tab strip stays put.
-    <section className="panel-page panel-page--list">
+    <section className="panel-page panel-page--list" hidden={hidden}>
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Tools</h3>

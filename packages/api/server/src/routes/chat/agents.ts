@@ -12,7 +12,7 @@ import type { SessionConfig } from '@lucky/session'
 import type { AgentListItem } from '@lucky/agent/registry.js'
 import { getSessionPersona } from '@lucky/persona'
 import { forgetSessionNotes } from '@lucky/memory'
-import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/bootstrap/agent-store.js'
+import { writeAgent, deleteAgentFile, listAgentDefs } from '@lucky/bootstrap/agent-store.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { randomUUID } from 'node:crypto'
@@ -36,13 +36,7 @@ app.get('/', async (c) => {
   const defs = await listAgentDefs()
   for (const def of defs) {
     if (!registry.getAgent(def.name)) {
-      // Conversation-side fields (title / pinned / pinOrder / sortOrder / type /
-      // cli / group / model) hydrate from the light session row; only a row the
-      // header list does not know needs the full session fold.
-      registry.registerAgent({
-        ...(await hydrateAgentFromDef(def, lightById.get(def.sessionId))),
-        status: 'idle',
-      })
+      registry.registerAgent({ ...def, status: 'idle' })
     }
   }
   // Sessions without a def file (created through the chat API directly) still
@@ -54,13 +48,7 @@ app.get('/', async (c) => {
       registry.registerAgent({
         name: s.id,
         sessionId: s.id,
-        type: s.type ?? 'lucky',
-        cli: s.cli,
-        group: s.group,
         customTitle: s.title,
-        pinned: s.pinned,
-        pinOrder: s.pinOrder,
-        sortOrder: s.sortOrder,
         description: '',
         status: 'idle',
       })
@@ -83,19 +71,12 @@ app.get('/', async (c) => {
           name: a.name,
           sessionId: a.sessionId,
           parentName: a.parentName,
-          type: a.type ?? 'lucky',
           status: a.status,
           description: a.description,
           createdAt: a.createdAt,
           lastActiveAt: a.lastActiveAt,
-          pendingApproval: a.pendingApproval,
           personaName: persona.name,
-          cli: a.cli,
-          group: a.group,
           customTitle: a.customTitle,
-          pinned: a.pinned ?? false,
-          pinOrder: a.pinOrder,
-          sortOrder: a.sortOrder,
           // Session-pinned workspace (the session's pinned cwd) — the Explorer
           // column's bound root, server-side.
           cwd: session?.cwd ?? null,
@@ -114,27 +95,11 @@ app.get('/:name', (c) => {
   return c.json(a)
 })
 
-const CliSpawnSpecSchema = z.object({
-  command: z.string().min(1),
-  args: z.array(z.string()).optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  cwd: z.string().optional(),
-})
-
 const CreateBody = z.object({
   name: z.string().min(1).max(64),
   description: z.string().max(500).optional(),
   model: z.string().optional(),
   parentName: z.string().optional(),
-  /** Conversation type: 'lucky' (the runtime pipeline, default).
-   *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read. */
-  type: z.enum(['lucky']).optional(),
-  /** CLI spawn spec — required for CLI-based agents. */
-  cli: CliSpawnSpecSchema.optional(),
-  /** Optional group label. */
-  group: z.string().max(120).optional(),
-  /** Custom-agent enable toggle. Default true. */
-  enabled: z.boolean().optional(),
   /** Optional. Bind the new agent to an existing session (so the agent
    *  inherits that session's history) instead of allocating a fresh one.
    *  Must not collide with a session another live agent already owns —
@@ -177,35 +142,21 @@ app.post('/', async (c) => {
     name: parsed.data.name,
     sessionId,
     parentName: parsed.data.parentName,
-    type: parsed.data.type,
-    cli: parsed.data.cli,
-    group: parsed.data.group,
-    enabled: parsed.data.enabled,
     description: parsed.data.description ?? '',
     status: 'idle',
   })
-  // Conversation-side fields persist to the SESSION file (type / cli / model /
-  // group are conversation properties; the session facade is the conversation entity).
-  // The def file keeps only agent identity.
-  const convPatch: Partial<SessionConfig> = {}
-  if (parsed.data.type !== undefined) convPatch.type = parsed.data.type
-  if (parsed.data.cli !== undefined) convPatch.cli = parsed.data.cli
-  if (parsed.data.model) convPatch.model = parsed.data.model
-  if (parsed.data.group !== undefined) convPatch.group = parsed.data.group
-  if (Object.keys(convPatch).length > 0) {
-    await svc.patch(sessionId, convPatch as Record<string, unknown>).catch(() => {
+  if (parsed.data.model) {
+    await svc.patch(sessionId, { model: parsed.data.model }).catch(() => {
       /* best-effort */
     })
   }
   // Persist the definition so the agent comes back on restart. Runtime
-  // fields (status / pendingApproval / pendingCommand / timestamps)
-  // stay memory-only — recomputed on load. `main` is registered in
-  // bootstrap directly and never reaches this path.
+  // fields (status / timestamps) stay memory-only — recomputed on load.
+  // `main` is registered in bootstrap directly and never reaches this path.
   await writeAgent({
     name: parsed.data.name,
     sessionId,
     parentName: parsed.data.parentName,
-    enabled: parsed.data.enabled,
     description: parsed.data.description ?? '',
   })
   return c.json({ ok: true, name: parsed.data.name, sessionId }, 201)
@@ -214,27 +165,18 @@ app.post('/', async (c) => {
 const UpdateBody = z.object({
   name: z.string().min(1).max(64),
   description: z.string().max(500).optional(),
-  group: z.string().max(120).nullable().optional(),
-  cli: CliSpawnSpecSchema.optional(),
   /** Conversation display title. null clears it so the derived firstPrompt
    *  shows again. The agent `name` (the registry id) is unchanged by a title
    *  edit — pass the same name. */
   customTitle: z.string().nullable().optional(),
-  /** Pin to the top of the conversation list. */
-  pinned: z.boolean().optional(),
-  /** Pinned-section drag order. */
-  pinOrder: z.number().nullable().optional(),
-  /** Assistants-page listing order. */
-  sortOrder: z.number().nullable().optional(),
 })
 
 /** Rename / edit an agent. The registry entry moves to the new name keeping
- *  sessionId + runtime fields (status / pendingApproval / pendingCommand);
- *  the def file is rewritten under the new name and the old file removed.
- *  `main` can't be renamed — it is hard-coded in bootstrap. Persona bindings
- *  key off sessionId, so a name change never orphans them. A title-only edit
- *  (customTitle set, name unchanged) skips the rename and just persists the
- *  display title. */
+ *  sessionId + status; the def file is rewritten under the new name and the
+ *  old file removed. `main` can't be renamed — it is hard-coded in bootstrap.
+ *  Persona bindings key off sessionId, so a name change never orphans them.
+ *  A title-only edit (customTitle set, name unchanged) skips the rename and
+ *  just persists the display title. */
 app.put('/:name', async (c) => {
   const oldName = c.req.param('name')
   const svc = await sessionConsole()
@@ -247,73 +189,35 @@ app.put('/:name', async (c) => {
   const isMain = oldName === 'main'
   // `main` can't be RENAMED (its id is hard-coded in bootstrap), but its
   // display title is a plain conversation property — a title-only edit must
-  // not hit the rename guard (the frontend's setAgentCustomTitle sends
-  // {name, customTitle} with name unchanged).
+  // not hit the rename guard.
   if (isMain && nextName === 'main' && parsed.data.customTitle !== undefined) {
     a.customTitle = parsed.data.customTitle || undefined
     await svc.setTitle(a.sessionId, parsed.data.customTitle ?? null)
-    if (parsed.data.pinned !== undefined || parsed.data.pinOrder !== undefined || parsed.data.sortOrder !== undefined) {
-      await svc.patch(a.sessionId, {
-        ...(parsed.data.pinned !== undefined ? { pinned: parsed.data.pinned } : {}),
-        ...(parsed.data.pinOrder !== undefined ? { pinOrder: parsed.data.pinOrder ?? undefined } : {}),
-        ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder ?? undefined } : {}),
-      })
-    }
     return c.json({ ok: true, name: nextName })
   }
   if (isMain && nextName === 'main') return c.json({ error: 'cannot rename main' }, 400)
   if (nextName !== oldName && registry.getAgent(nextName)) return c.json({ error: 'name in use' }, 409)
   const customTitle = parsed.data.customTitle !== undefined ? (parsed.data.customTitle ?? undefined) : a.customTitle
-  const pinned = parsed.data.pinned ?? a.pinned
-  const pinOrder = parsed.data.pinOrder !== undefined ? (parsed.data.pinOrder ?? undefined) : a.pinOrder
-  const sortOrder = parsed.data.sortOrder !== undefined ? (parsed.data.sortOrder ?? undefined) : a.sortOrder
   registry.unregisterAgent(oldName)
   registry.registerAgent({
     name: nextName,
     sessionId: a.sessionId,
     parentName: a.parentName,
-    type: a.type,
-    cli: parsed.data.cli ?? a.cli,
-    group: parsed.data.group !== undefined ? (parsed.data.group ?? undefined) : a.group,
     customTitle,
-    enabled: a.enabled,
-    pinned,
-    pinOrder,
-    sortOrder,
     description: parsed.data.description ?? a.description,
     status: a.status,
   })
-  registry.setPendingApproval(nextName, a.pendingApproval ?? null)
-  // Agent identity persists to the def file; conversation-side fields (title /
-  // pinned / pinOrder / sortOrder / group / cli) persist to the SESSION file
-  // (they are conversation properties — the session facade is the conversation entity).
   await writeAgent({
     name: nextName,
     sessionId: a.sessionId,
     parentName: a.parentName,
-    enabled: a.enabled,
     description: parsed.data.description ?? a.description,
   })
   if (parsed.data.customTitle !== undefined) await svc.setTitle(a.sessionId, parsed.data.customTitle ?? null)
-  if (
-    parsed.data.pinned !== undefined ||
-    parsed.data.pinOrder !== undefined ||
-    parsed.data.sortOrder !== undefined ||
-    parsed.data.group !== undefined ||
-    parsed.data.cli !== undefined
-  ) {
-    await svc.patch(a.sessionId, {
-      ...(parsed.data.pinned !== undefined ? { pinned: parsed.data.pinned } : {}),
-      ...(parsed.data.pinOrder !== undefined ? { pinOrder: parsed.data.pinOrder ?? undefined } : {}),
-      ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder ?? undefined } : {}),
-      ...(parsed.data.group !== undefined ? { group: parsed.data.group ?? undefined } : {}),
-      ...(parsed.data.cli !== undefined ? { cli: parsed.data.cli } : {}),
-    })
-  }
   if (nextName !== oldName) {
     await deleteAgentFile(oldName).catch((e: unknown) => {
-      log.warn({ err: errorMessage(e), name: oldName }, 'agent file delete failed') },
-    )
+      log.warn({ err: errorMessage(e), name: oldName }, 'agent file delete failed')
+    })
   }
   return c.json({ ok: true, name: nextName })
 })

@@ -23,6 +23,7 @@
   "license": "MIT",
   "dependencies": {
     "@lucky/agent-contract": "workspace:*",
+    "@lucky/events": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },

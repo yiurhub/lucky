@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 摘要
 
-`@lucky/dsh-theme` 是 `AgentThemeService` 的 dsh 实现。lucky 拥有持久主题偏好（`~/.lucky/theme.json`）、每个窗口的模式和 `theme:changed` 总线事件；dsh 的 agents 窗口有自己的 `ui-theme` 设置。本插件把该设置发布为 `ctx.themeSync`，控制台的主题路由因此只面对一个引擎无关的形状，其他 agent 适配器也能把同一偏好镜像进自己的主题设置。
+`@lucky/dsh-theme` 是 `AgentThemeService` 的 dsh 实现。dsh 的 `ui-theme` 设置就是持久主题偏好；本插件把它发布为 `ctx.themeSync`，并把变化转接到 lucky 的 `theme:changed` 总线事件。控制台的主题路由只面对这个缝，其他 agent 适配器也能把同一偏好映射进自己的主题设置。
 
 ## 目录
 
@@ -44,7 +44,7 @@ bundle patch 把它挂成 `lucky-theme` 行，无需其他配置。它等待 dsh
 <summary>实现内部——点击展开</summary>
 
 - **偏好归 lucky。** 持久文件与总线在 lucky 侧；本插件只把值镜像进 dsh 设置，并通过 `watch` 把 dsh 侧改动转回。
-- **这里没有主题引擎。** dsh 的客户端主题运行时与 token 表仍归 dsh；插件只碰一行设置。
+- **这里没有主题引擎。** dsh 的客户端主题运行时与 token 表仍归 dsh；插件只碰一行设置。写入在短定时器后合并并立即返回，慢速设置 reconcile 放到后台而不是卡在点击上；行值惰性读取并缓存，watch 读取推迟到触发事件的 describe 过程之外。
 
 </details>
 
@@ -54,7 +54,7 @@ bundle patch 把它挂成 `lucky-theme` 行，无需其他配置。它等待 dsh
 ## 延伸阅读
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) —— 本插件实现的 `AgentThemeService` 契约。
-- [`@lucky/settings`](../../packages/settings/settings/src/theme.ts) —— 持久偏好及其模式。
+- [`@lucky/events`](../../packages/util/events/src/index.ts) —— 主题变化转接到窗口总线。
 
 -----
 

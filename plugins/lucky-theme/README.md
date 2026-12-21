@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-theme` is the dsh implementation of `AgentThemeService`. Lucky owns the durable theme preference (`~/.lucky/theme.json`), every window's mode and the `theme:changed` bus event; dsh's agents window has its own `ui-theme` setting. This plugin publishes that setting as `ctx.themeSync`, so the console's theme route reads and writes one engine-neutral shape, and another engine adapter mirrors the same preference into whatever theme setting it owns.
+`@lucky/dsh-theme` is the dsh implementation of `AgentThemeService`. dsh's `ui-theme` setting is the durable theme preference; this plugin publishes it as `ctx.themeSync` and relays changes onto lucky's `theme:changed` bus event. The console's theme route only talks to that seam, and another engine adapter maps the same preference onto whatever theme setting it owns.
 
 ## Table of Contents
 
@@ -43,8 +43,8 @@ Use it whenever dsh is the connected agent — the default. A different agent ad
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-- **Lucky owns the preference.** The durable file and the bus live in lucky; this plugin only mirrors the value into dsh's setting and relays dsh-side changes back through `watch`.
-- **No theme engine here.** dsh's client theme runtime and the token sheets stay dsh's; the plugin touches one settings row.
+- **The engine owns the preference.** dsh's `ui-theme` setting is the only store; this plugin reads/writes it and relays dsh-side changes onto lucky's bus through `watch`. The last known mode is cached in memory so reads never rebuild the full settings projection.
+- **No theme engine here.** dsh's client theme runtime and the token sheets stay dsh's; the plugin touches one settings row. Writes are coalesced behind a short timer and resolve immediately, so the slow settings reconcile runs in the background instead of on the click; the row value is read lazily and cached, and watch reads are deferred out of the describe pass that emits the event.
 
 </details>
 
@@ -54,7 +54,7 @@ Use it whenever dsh is the connected agent — the default. A different agent ad
 ## Further Exploration
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) — the `AgentThemeService` contract this implements.
-- [`@lucky/settings`](../../packages/settings/settings/src/theme.ts) — the durable preference and its modes.
+- [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) — the `AgentThemeService` contract this implements.
 
 -----
 

@@ -14,7 +14,6 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { toolMeta, type ToolDecl, type ToolMeta } from '@lucky/tools'
 import type { ToolCatalog } from './index.js'
-import { enabledTools } from './tool-store.js'
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
 function presentCallOf(
@@ -78,17 +77,21 @@ function toDefinition(t: ToolDecl): ToolDefinition {
 class ToolSet extends Service {
   private readonly disposers = new Map<string, () => void>()
 
-  constructor(ctx: Context, serviceName: string, private readonly declared: readonly ToolDecl[]) {
+  constructor(
+    ctx: Context,
+    serviceName: string,
+    private readonly declared: readonly ToolDecl[],
+    private readonly catalog: ToolCatalog,
+  ) {
     super(ctx, serviceName)
   }
 
   /** Register every tool the store leaves enabled, drop the ones it turned
    *  off, and leave a name a dsh-shipped definition already owns alone — the
    *  reserved Code Mode transport is never taken. */
-  async sync(): Promise<void> {
-    const enabled = await enabledTools()
+  sync(): Promise<void> {
     for (const t of this.declared) {
-      const on = enabled[t.name] ?? true
+      const on = this.catalog.isEnabled(t.name)
       const disposer = this.disposers.get(t.name)
       if (on && !disposer && t.name !== 'run_code' && !this.ctx.tools.get(t.name)) {
         this.disposers.set(t.name, this.ctx.tools.register(toDefinition(t)))
@@ -97,6 +100,7 @@ class ToolSet extends Service {
         disposer()
       }
     }
+    return Promise.resolve()
   }
 
   /** Drop every registration this set owns (fiber disposal). */
@@ -126,7 +130,7 @@ export function mountToolSet(
 ): void {
   const catalog = ctx.get('toolCatalog') as ToolCatalog
   ctx.effect(() => {
-    const set = new ToolSet(ctx, opts.service, opts.tools)
+    const set = new ToolSet(ctx, opts.service, opts.tools, catalog)
     const untrack = catalog.track(opts.source, opts.tools, { toggleable: opts.toggleable, set })
     set.sync().catch((e: unknown) => { ctx.logger.warn(`${opts.label}: sync failed: ${String(e)}`) })
     return () => {

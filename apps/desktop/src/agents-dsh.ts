@@ -33,15 +33,14 @@ import { windowBackgroundColor } from './window-options.js'
 import dshTokenSheet from 'virtual:dsh-tokens.css?raw'
 import { scope } from './log.js'
 import { apiFetch } from './api-fetch.js'
+import { onAgentHostState } from './backend.js'
 
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
 const log = scope('agents-dsh')
 
-/** How often the main process re-reads the backend's dsh host state. */
-const POLL_INTERVAL_MS = 2000
-
-/** The backend's view of the embedded host (`GET /api/v1/dsh/info`). */
+/** The backend's view of the embedded host (`GET /api/v1/dsh/info`), pushed by
+ *  the spawned backend over IPC whenever the runtime state changes. */
 interface DshInfo {
   ready?: boolean
   port?: number | null
@@ -104,15 +103,27 @@ function isUnroutableHost(host: string): boolean {
   return lower === '::1' || lower === '::' || /^fe[89ab]/u.test(lower) || /^f[cd]/u.test(lower)
 }
 
+/** One host-info snapshot → the shell's navigation state, when ready. */
+function hostStateOf(info: DshInfo | null, baseUrl: string): { state: DshHostState; port: number } | null {
+  const port = info?.port ?? null
+  if (!info?.ready || typeof port !== 'number' || port <= 0) return null
+  // The advertised URL is the host's own loopback origin; re-root it onto the
+  // backend's machine so a remote install opens the remote dsh rather than a
+  // loopback that holds nothing.
+  const advertised = info.authUrl || `http://127.0.0.1:${port}`
+  return { state: { generation: info.generation ?? 0, url: reRootAuthUrl(advertised, baseUrl) }, port }
+}
+
 /**
- * Watch the backend's dsh host for this window's whole life and push the URL
- * its frame should load.
+ * Watch the backend's agent runtime for this window's whole life and push the
+ * URL its frame should load.
  *
  * The main process owns this the way dsh's own desktop shell owns its window
  * navigation: the app URL is loaded once the backend reports ready, and the
  * page itself never reloads (dsh's client only reconnects its event stream).
- * A dsh restart is a new boot generation with its own token on the same port,
- * so following it is the shell's job — not a timer the page keeps.
+ * A restart is a new boot generation with its own token on the same port, so
+ * following it is the shell's job. Updates are pushed by the spawned backend
+ * (`agent-host` IPC); adopted/external backends get one initial HTTP read.
  */
 function watchDshHost(
   win: BrowserWindow,
@@ -122,25 +133,12 @@ function watchDshHost(
   let current: DshHostState | null = null
   let port: number | null = null
   let loaded: string | null = null
-  const tick = async (): Promise<void> => {
-    let state: DshHostState | null = null
-    let listening: number | null = null
-    try {
-      const res = await apiFetch(`${baseUrl}/api/v1/dsh/info`)
-      const info = res.ok ? ((await res.json()) as DshInfo) : null
-      const p = info?.port ?? null
-      if (info?.ready && typeof p === 'number' && p > 0) {
-        listening = p
-        // The advertised URL is the host's own loopback origin; re-root it onto
-        // the backend's machine so a remote install opens the remote dsh rather
-        // than a loopback that holds nothing.
-        const advertised = info.authUrl || `http://127.0.0.1:${p}`
-        state = { generation: info.generation ?? 0, url: reRootAuthUrl(advertised, baseUrl) }
-      }
-    } catch {
-      /* backend not answering — the host went with it */
-    }
-    if (win.isDestroyed()) return
+  let disposed = false
+  const apply = (info: DshInfo | null): void => {
+    if (disposed || win.isDestroyed()) return
+    const next = hostStateOf(info, baseUrl)
+    const state = next?.state ?? null
+    const listening = next?.port ?? null
     port = listening
     if (state === null) {
       if (current !== null) log.info('dsh host not ready')
@@ -148,22 +146,29 @@ function watchDshHost(
       log.info(`dsh host ready at port ${listening}, generation ${state.generation}`)
     }
     current = state
-    // Published every tick, not only on change: this watch's first read can
-    // land before the shell subscribes, and a repeated state is a no-op there.
-    // The shell only needs it to hold its waiting state — the app itself is a
-    // view this process owns.
     win.webContents.send(DSH_HOST_STATE_CHANNEL, state)
     // A reboot is the one thing that navigates: dsh's client only reconnects
-    // its event stream, so the page must not reload on a poll that changed
-    // nothing (dsh's own desktop shell dedupes its navigation the same way).
+    // its event stream, so the page must not reload on an unchanged state.
     if (state !== null && state.url !== loaded && listening !== null) {
       loaded = state.url
       onReady(state.url, listening)
     }
   }
-  const timer = setInterval(() => void tick(), POLL_INTERVAL_MS)
-  win.on('closed', () => { clearInterval(timer) })
-  void tick()
+  // Spawned backend: state changes arrive over IPC as the runtime boots/restarts.
+  const offPush = onAgentHostState((pushed) => {
+    apply(pushed)
+  })
+  // Adopted/external backend (no IPC channel): one initial read.
+  let initialising = true
+  void apiFetch(`${baseUrl}/api/v1/dsh/info`)
+    .then(res => (res.ok ? (res.json() as Promise<DshInfo>) : null))
+    .then((info) => { if (disposed || !initialising) return; apply(info) })
+    .catch(() => undefined)
+    .finally(() => { initialising = false })
+  win.on('closed', () => {
+    disposed = true
+    offPush()
+  })
   return { port: () => port }
 }
 
@@ -202,6 +207,7 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
     const viewHeight = Math.max(0, height - titlebarHeight)
     if (viewHeight === 0) log.warn(`agents view has zero height (content ${height}, titlebar ${titlebarHeight})`)
     view.setBounds({ x: 0, y: titlebarHeight, width, height: viewHeight })
+    view.webContents.invalidate()
   }
 
   ipcMain.handle(AGENTS_TITLEBAR_CHANNEL, (event, height: unknown) => {
@@ -213,8 +219,12 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
   })
 
   win.on('resize', applyBounds)
+  let viewBackground = ''
   const syncViewBackground = (): void => {
-    if (view !== null && !win.isDestroyed()) view.setBackgroundColor(windowBackgroundColor())
+    const color = windowBackgroundColor()
+    if (color === viewBackground) return
+    viewBackground = color
+    if (view !== null && !win.isDestroyed()) view.setBackgroundColor(color)
   }
   nativeTheme.on('updated', syncViewBackground)
   win.on('closed', () => {
@@ -412,78 +422,29 @@ const BRIDGE_TOKENS = [
   '--dsw-shadow-lv3',
 ]
 
-const TOKEN_POLL_INTERVAL_MS = 2000
-let bridgeTimer: ReturnType<typeof setInterval> | null = null
+/** Marker a frame's token sample rides on (console.debug → console-message). */
+const TOKEN_MARKER = '__lucky_theme_tokens__'
 let lastTokenHash = ''
 
-/**
- * Start the theme token bridge for the given agents window.
- * Periodically samples computed token values from the dsh page's body
- * and broadcasts any changes to all renderer windows via IPC.
- */
-function startTokenBridge(appWc: WebContents): void {
-  const sampleAndBroadcast = async (): Promise<void> => {
-    if (appWc.isDestroyed()) {
-      stopTokenBridge()
-      return
-    }
-
-    try {
-      const tokens = await sampleTokens(appWc)
-      if (!tokens) return
-
-      const hash = hashTokens(tokens)
-      if (hash === lastTokenHash) return // nothing changed
-      lastTokenHash = hash
-
-      broadcastTokens(tokens)
-      log.debug(`broadcast ${Object.keys(tokens).length} token overrides`)
-    } catch (e) {
-      log.debug(`sample failed: ${(e as Error).message}`)
-    }
-  }
-
-  // Initial sample after a short delay (let the dsh page settle)
-  setTimeout(() => {
-    void sampleAndBroadcast()
-  }, 3000)
-
-  bridgeTimer = setInterval(() => {
-    void sampleAndBroadcast()
-  }, TOKEN_POLL_INTERVAL_MS)
-
-  // The view going away is the window going away (it is the window's child),
-  // so this is where the bridge stops.
-  appWc.on('destroyed', () => {
-    stopTokenBridge()
-  })
-}
-
-function stopTokenBridge(): void {
-  if (bridgeTimer) {
-    clearInterval(bridgeTimer)
-    bridgeTimer = null
-  }
-}
-
-/**
- * Sample computed token values from the agents window's document.body.
- * Returns a record of token name → resolved CSS value, or null if the
- * page isn't ready (e.g. still on placeholder).
- */
-async function sampleTokens(appWc: WebContents): Promise<Record<string, string> | null> {
-  const js = `
-    (() => {
-      const tokens = ${JSON.stringify(BRIDGE_TOKENS)};
+/** Installed once per dsh frame: re-samples the bridged tokens only when the
+ *  document changes, instead of polling the page on a timer. */
+function tokenObserverScript(): string {
+  return `(() => {
+    if (window.__luckyTokenObserver) return;
+    window.__luckyTokenObserver = true;
+    const tokens = ${JSON.stringify(BRIDGE_TOKENS)};
+    const MARKER = ${JSON.stringify(TOKEN_MARKER)};
+    let timer = 0;
+    const sample = () => {
+      timer = 0;
       const body = document.body;
-      if (!body) return null;
+      if (!body) return;
       const cs = getComputedStyle(body);
       const result = {};
       for (const t of tokens) {
         const v = cs.getPropertyValue(t).trim();
         if (v) result[t] = v;
       }
-      // Also check inline style on body for theme plugin overrides
       for (let i = 0; i < body.style.length; i++) {
         const prop = body.style[i];
         if (prop.startsWith('--dsw-') || prop.startsWith('--dsh-')) {
@@ -491,25 +452,70 @@ async function sampleTokens(appWc: WebContents): Promise<Record<string, string> 
           if (v) result[prop] = v;
         }
       }
-      // Mirror the dsh page's resolved color scheme so consumer windows
-      // flip their own data-ds-dark-theme in lockstep — the sampled
-      // values are meaningless without the mode that produced them.
       result['data-ds-dark-theme'] = body.hasAttribute('data-ds-dark-theme') ? '1' : '';
-      return result;
-    })()
-  `
+      try { console.debug(MARKER + JSON.stringify(result)); } catch {}
+    };
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(sample, 120);
+    };
+    const start = () => {
+      const root = document.documentElement;
+      const body = document.body;
+      if (!root || !body) return false;
+      const mo = new MutationObserver(schedule);
+      mo.observe(root, { attributes: true });
+      mo.observe(body, { attributes: true });
+      mo.observe(document.head, { childList: true, subtree: true });
+      schedule();
+      return true;
+    };
+    if (!start()) document.addEventListener('DOMContentLoaded', start, { once: true });
+  })()`
+}
 
-  // The dsh app is this view's own document — sample every live frame and
-  // prefer the first one that actually carries dsh tokens.
-  for (const wc of collectFrames(appWc.mainFrame)) {
-    try {
-      const result = (await wc.executeJavaScript(js, false)) as Record<string, string> | null
-      if (result && Object.keys(result).length > 0) return result
-    } catch {
-      // Frame not ready or cross-origin blocked — try the next one.
+/**
+ * Start the theme token bridge for the given agents window: inject the
+ * change observer into the dsh frames and broadcast any changed token set to
+ * the renderer windows.
+ */
+function startTokenBridge(appWc: WebContents): void {
+  const inject = async (): Promise<void> => {
+    if (appWc.isDestroyed()) return
+    const js = tokenObserverScript()
+    for (const frame of collectFrames(appWc.mainFrame)) {
+      try {
+        await frame.executeJavaScript(js, false)
+      } catch {
+        // Frame not ready or cross-origin blocked — the finish-load hook retries.
+      }
     }
   }
-  return null
+  const onConsole = (_event: unknown, _level: number, message: string): void => {
+    const at = message.indexOf(TOKEN_MARKER)
+    if (at < 0) return
+    try {
+      const tokens = JSON.parse(message.slice(at + TOKEN_MARKER.length)) as Record<string, string>
+      if (Object.keys(tokens).length === 0) return
+      const hash = hashTokens(tokens)
+      if (hash === lastTokenHash) return
+      lastTokenHash = hash
+      broadcastTokens(tokens)
+      log.debug(`broadcast ${Object.keys(tokens).length} token overrides`)
+    } catch (e) {
+      log.debug(`token sample parse failed: ${(e as Error).message}`)
+    }
+  }
+  appWc.on('did-frame-finish-load', () => { void inject() })
+  appWc.on('console-message', onConsole)
+  void inject()
+  appWc.on('destroyed', () => {
+    try {
+      appWc.removeListener('console-message', onConsole)
+    } catch {
+      /* already gone */
+    }
+  })
 }
 
 /** Depth-first frame collection (main frame first, then child iframes). */

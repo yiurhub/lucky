@@ -8,11 +8,14 @@
  * `AgentProvidersService` and writes edits back through the same seams —
  * credential first, then the section — so lucky's console reads and writes one
  * shape instead of dsh internals. It owns no store of its own.
+ *
+ * The rows pi-ai's profile cannot carry (non-chat models) and lucky's
+ * presentation facts live in this row's own volatile settings field
+ * (`extras`), persisted by dsh's settings service like any other plugin
+ * configuration.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -25,14 +28,13 @@ import type {
   AgentProvidersService,
 } from '@lucky/agent-contract'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
-import { getLuckyDir } from '@lucky/home-paths'
 import type { Model, Provider } from '@lucky/settings'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import logger from '@lucky/util-core/logger.js'
 import {
-  chatRows,
   deriveKeyRef,
   desiredProfile,
+  extraOf,
+  isMetaOnlyExtra,
   LUCKY_API,
   modalityOf,
   PI_AI_PROTOCOL,
@@ -43,83 +45,34 @@ import {
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-providers'
 
-/** Waits for the llm registry and the config services it reads and writes. */
-export const inject = ['llm', 'settings', 'credentials'] as const
+/** Waits for the llm registry, the config services and the profile row lookup. */
+export const inject = ['llm', 'settings', 'credentials', 'configEditor'] as const
 
-/** Plugin configuration schema (no options — the section owns its config). */
-export const Config = z.object({})
-
-export interface ResolvedConfig extends Record<string, unknown> {}
-
-// ── Sidecar: the rows the section cannot carry ───────────────────────
-// The pi-ai section carries chat rows only, so every non-chat model (tts /
-// image / video / audio / embedding), a provider whose models are all
-// non-chat, and provider-level art live in lucky's own file. lucky reads it as
-// a merge source; this adapter owns the write policy.
-
-const log = logger('providers')
-const SIDE_FILE = join(getLuckyDir(), 'provider-models.json')
-
-/** One provider's rows the section drops, or [] when it drops none. */
-function sideRows(provider: Provider): Model[] {
-  const chat = new Set(chatRows(provider).map(r => r.id))
-  return provider.models.filter(m => !chat.has(m.id))
+/** Lucky-only provider facts persisted in this row's own profile settings. */
+export interface Config {
+  extras: Volatile<Record<string, Provider>>
 }
 
-/** A sidecar row with no facts at all — the empty record a delete leaves on
- *  disk. It must never surface as a provider (it would reappear on restart). */
-function isEmptyRow(provider: Provider | undefined): boolean {
-  return provider !== undefined
-    && provider.models.length === 0
-    && !provider.baseUrl
-    && !provider.icon
-    && !provider.iconColor
+/** Plugin configuration schema — `extras` holds the lucky-only provider records. */
+export const Config = z.object({
+  extras: z.dict(z.any()).default({}).volatile(),
+})
+
+export interface ResolvedConfig {
+  extras: Volatile<Record<string, Provider>>
 }
 
-/** The whole sidecar. Unreadable reads as empty — a broken file must not cost
- *  the providers the section still carries. Empty tombstone rows from earlier
- *  deletes are dropped so they stop resurrecting as ghost providers. */
-function loadSide(): Record<string, Provider> {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(SIDE_FILE, 'utf-8'))
-    const side = raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
-    for (const [key, row] of Object.entries(side)) if (isEmptyRow(row)) Reflect.deleteProperty(side, key)
-    return side
-  } catch {
-    return {}
-  }
-}
-
-function saveSide(side: Record<string, Provider>): void {
-  try {
-    writeFileSync(SIDE_FILE, JSON.stringify(side, null, 2))
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'rows the section cannot carry were not persisted')
-  }
-}
-
-/** Persist the rows the section cannot carry for one provider. A custom icon
- *  is provider-level and the section profile never carries it, so the sidecar
- *  keeps the row alive even when it holds no non-chat models; the credential
- *  stays in the credential store, never in this file. An empty row (a delete)
- *  removes the sidecar entry instead of writing a ghost. */
-function writeSidecar(key: string, provider: Provider, hasProfile: boolean): void {
-  const side = loadSide()
-  const rows = sideRows(provider)
-  const keepsOwnRow = rows.length > 0 || Boolean(provider.icon) || Boolean(provider.iconColor)
-  if (isEmptyRow(provider) || (!keepsOwnRow && hasProfile)) Reflect.deleteProperty(side, key)
-  else side[key] = { ...provider, apiKey: '', models: rows.length > 0 ? rows : provider.models }
-  saveSide(side)
-}
-
-/** Presentation the contract has no slot for. The console's merged view reads
- *  it structurally; the curated table supplies what a route's brand facts look
- *  like (dsh carries none). */
+/** Presentation the contract has no slot for. The console's merged
+ *  view reads them structurally; the curated table supplies what a route's
+ *  brand facts look like (dsh carries none). */
 export interface DshProviderRow extends AgentProviderRow {
   icon?: string
   iconColor?: string
   category?: string
+  apiKeyField?: string
+  providerType?: string
   websiteUrl?: string
+  meta?: Provider['meta']
 }
 
 type SectionOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }
@@ -133,6 +86,10 @@ interface SettingsDescriptor {
 interface DshSettings {
   describe(options?: { redactSecrets?: boolean }): SettingsDescriptor[]
   mutate(ns: string, ops: SectionOp[]): Promise<void>
+}
+
+interface DshConfigEditor {
+  configuration(): Array<{ entry: { options: { id: string; name: string } } }>
 }
 
 interface DshCredentials {
@@ -202,9 +159,51 @@ function modelFromPiAi(row: PiAiModelRow): AgentProviderModel {
   return model
 }
 
+/** One lucky record (non-chat model row) as the contract's model row. */
+function modelFromLucky(m: Model): AgentProviderModel {
+  const model: AgentProviderModel = { id: m.id, name: m.name, input: m.input }
+  if (m.output) model.output = m.output
+  if (typeof m.contextWindow === 'number') model.contextWindow = m.contextWindow
+  if (typeof m.maxTokens === 'number') model.maxTokens = m.maxTokens
+  if (m.cost) model.cost = m.cost
+  if (typeof m.url === 'string') model.url = m.url
+  if (m.reasoningEfforts !== undefined) {
+    model.reasoningEfforts = m.reasoningEfforts
+    model.effort = m.reasoningEfforts !== false
+  }
+  return model
+}
+
+/** Overlay the lucky-only record's presentation facts onto a row. */
+function withExtra(row: DshProviderRow, extra: Provider | undefined): DshProviderRow {
+  if (extra === undefined) return row
+  if (extra.icon) row.icon = extra.icon
+  if (extra.iconColor) row.iconColor = extra.iconColor
+  if (extra.category) row.category = extra.category
+  if (extra.apiKeyField) row.apiKeyField = extra.apiKeyField
+  if (extra.providerType) row.providerType = extra.providerType
+  if (extra.websiteUrl) row.websiteUrl = extra.websiteUrl
+  if (extra.meta) row.meta = extra.meta
+  return row
+}
+
 class DshProviders extends Service implements AgentProvidersService {
-  constructor(ctx: Context) {
+  /** Projected settings view, cached until any settings document changes.
+   *  describe() rebuilds every plugin's form schema; a read-heavy list() call
+   *  used to pay for it twice per request. */
+  private describedView: SettingsDescriptor[] | undefined
+  /** Meta writes awaiting one coalesced settings mutate (the reconcile is slow). */
+  private readonly pendingMeta = new Map<string, Record<string, unknown> | undefined>()
+  private metaTimer: ReturnType<typeof setTimeout> | undefined
+  private metaFlushing: Promise<void> = Promise.resolve()
+
+  constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'providers')
+    ctx.on('settings/document-updated', () => { this.describedView = undefined })
+  }
+
+  private described(): SettingsDescriptor[] {
+    return (this.describedView ??= this.settings().describe())
   }
 
   private settings(): DshSettings {
@@ -225,9 +224,46 @@ class DshProviders extends Service implements AgentProvidersService {
     return PROVIDER_NS
   }
 
+  /** Lucky-only provider records, keyed by provider id, with pending meta
+   *  flips overlaid so reads see a just-saved usage query immediately. */
+  private extras(): Record<string, Provider | undefined> {
+    const stored = this.config.extras.get() as unknown as Record<string, Provider | undefined>
+    if (this.pendingMeta.size === 0) return stored
+    const out = { ...stored }
+    for (const [id, meta] of this.pendingMeta) {
+      const extra = out[id]
+      if (meta === undefined) {
+        if (extra === undefined) continue
+        const { meta: _meta, ...rest } = extra
+        if (isMetaOnlyExtra(rest as Provider)) Reflect.deleteProperty(out, id)
+        else out[id] = rest as Provider
+      } else {
+        const base: Provider = extra ?? { baseUrl: '', api: '', apiKey: '', models: [] }
+        out[id] = { ...base, meta: meta as Provider['meta'] }
+      }
+    }
+    return out
+  }
+
+  /** The profile entry id that owns this adapter row — its settings namespace. */
+  private rowId(): string {
+    const editor = this.ctx.get('configEditor') as DshConfigEditor
+    const row = editor.configuration().find(({ entry }) => entry.options.name === '@lucky/dsh-providers')
+    if (!row) throw new Error('lucky providers row is missing from the profile')
+    return row.entry.options.id
+  }
+
+  private async writeExtra(id: string, extra: Provider | undefined): Promise<void> {
+    await this.settings().mutate(this.rowId(), [
+      extra === undefined
+        ? { op: 'unset', path: ['extras', id] }
+        : { op: 'set', path: ['extras', id], value: extra },
+    ])
+  }
+
   /** One settings layer's provider profiles under the pi-ai namespace. */
   private profilesIn(layer: 'value' | 'user'): Record<string, PiAiProfile> {
-    const view = this.settings().describe().find(d => d.ns === this.namespace())
+    const view = this.described().find(d => d.ns === this.namespace())
     const providers = (view?.[layer] as { providers?: unknown } | undefined)?.providers
     return providers !== null && typeof providers === 'object' ? (providers as Record<string, PiAiProfile>) : {}
   }
@@ -263,8 +299,8 @@ class DshProviders extends Service implements AgentProvidersService {
 
   /** Remove the credential this page manages (the derived ref only). A named
    *  env ref the profile inherited is never touched. */
-  private async removeManagedCredential(id: string, profile: PiAiProfile | undefined): Promise<void> {
-    const ref = profile?.apiKeyEnv
+  private async removeManagedCredential(id: string, profile: PiAiProfile | undefined, extra: Provider | undefined): Promise<void> {
+    const ref = profile?.apiKeyEnv ?? (extra !== undefined ? deriveKeyRef(id) : undefined)
     if (ref === undefined || ref !== deriveKeyRef(id)) return
     const credentials = this.credentials()
     if (typeof credentials.describe !== 'function' || typeof credentials.unset !== 'function') return
@@ -273,18 +309,35 @@ class DshProviders extends Service implements AgentProvidersService {
     await credentials.unset(credentialRef(ref))
   }
 
-  /** One configured profile as a writable row. */
-  private async profileRow(key: string, profile: PiAiProfile): Promise<AgentProviderRow> {
-    const row: AgentProviderRow = {
+  /** One configured profile as a writable row, with its lucky-only facts. */
+  private async profileRow(key: string, profile: PiAiProfile, extra: Provider | undefined): Promise<AgentProviderRow> {
+    const row: DshProviderRow = {
       id: key,
       baseUrl: profile.baseURL ?? '',
       api: LUCKY_API[profile.api ?? ''] ?? 'openai_chat',
       apiKey: await this.resolveKey(profile.apiKeyEnv),
-      models: (profile.models ?? []).map(modelFromPiAi),
+      models: [
+        ...(profile.models ?? []).map(modelFromPiAi),
+        ...(extra?.models ?? []).map(modelFromLucky),
+      ],
     }
     if (profile.displayName) row.displayName = profile.displayName
     if (profile.apiKeyEnv) row.credentialRef = profile.apiKeyEnv
-    return row
+    return withExtra(row, extra)
+  }
+
+  /** A provider the section carries no profile for (no chat models) — its
+   *  lucky-only record is the whole row. */
+  private async extraRow(key: string, extra: Provider): Promise<AgentProviderRow> {
+    const row: DshProviderRow = {
+      id: key,
+      baseUrl: extra.baseUrl,
+      api: extra.api,
+      apiKey: await this.resolveKey(deriveKeyRef(key)),
+      models: extra.models.map(modelFromLucky),
+    }
+    if (extra.displayName) row.displayName = extra.displayName
+    return withExtra(row, extra)
   }
 
   /** Configured routes the pi-ai section does not carry — the dsh-shipped
@@ -296,9 +349,9 @@ class DshProviders extends Service implements AgentProvidersService {
    *  read-through of the host's own seams — the route's profile facts from
    *  the settings namespace its directory entry addresses, the key from the
    *  credential store, and the model list from the llm registry. */
-  private async shippedRows(configured: Set<string>): Promise<DshProviderRow[]> {
+  private async shippedRows(configured: Set<string>, extras: Record<string, Provider | undefined>): Promise<DshProviderRow[]> {
     const llm = this.llm()
-    const descriptors = new Map(this.settings().describe().map(d => [d.ns, d]))
+    const descriptors = new Map(this.described().map(d => [d.ns, d]))
     const directory = new Map(llm.listConfigurableProviders().map(e => [e.provider, e]))
     const registered = new Map(llm.listProviders().map(p => [p.id, p]))
     const ids = [
@@ -365,7 +418,7 @@ class DshProviders extends Service implements AgentProvidersService {
         models,
         readOnly: true,
       }
-      rows.push(row)
+      rows.push(withExtra(row, extras[id]))
     }
     return rows
   }
@@ -385,35 +438,53 @@ class DshProviders extends Service implements AgentProvidersService {
 
   async list(): Promise<AgentProviderRow[]> {
     const configured = this.profiles()
+    const extras = this.extras()
     const rows: AgentProviderRow[] = []
-    for (const [key, profile] of Object.entries(configured)) rows.push(await this.profileRow(key, profile))
-    rows.push(...(await this.shippedRows(new Set(Object.keys(configured)))))
+    const taken = new Set<string>()
+    for (const [key, profile] of Object.entries(configured)) {
+      taken.add(key)
+      rows.push(await this.profileRow(key, profile, extras[key]))
+    }
+    for (const [key, extra] of Object.entries(extras)) {
+      if (taken.has(key) || extra === undefined || isMetaOnlyExtra(extra)) continue
+      taken.add(key)
+      rows.push(await this.extraRow(key, extra))
+    }
+    rows.push(...(await this.shippedRows(taken, extras)))
     return rows
   }
 
   /** Write one provider row through dsh's own seams, in dsh's own profile
    *  shape: the section entry is the pi-ai profile, the key lands in the
-   *  credential store under that profile's reference. A rejected write throws
-   *  to the caller. */
+   *  credential store under that profile's reference, and the lucky-only
+   *  record (non-chat models, presentation) lands in this row's own
+   *  profile settings. A rejected write throws to the caller. */
   private async write(id: string, row: AgentProviderRow): Promise<void> {
     const { id: _address, ...facts } = row
     const provider = facts as unknown as Provider
     const existing = this.userProfiles()[id]
     const desired = desiredProfile(id, provider, existing)
-    writeSidecar(id, provider, desired !== undefined)
+    const extra = extraOf(provider)
+    // A partial update (the TTS engine route) carries no meta; the stored
+    // usage query survives it, and setMeta is the writer that clears it.
+    const previousExtra = this.extras()[id]
+    if (extra.meta === undefined && previousExtra?.meta !== undefined) extra.meta = previousExtra.meta
     // Credential first: the section write is what wakes the adoption path, and
     // it resolves the credential by ref, so the other order races it. A key the
     // form echoed back unchanged needs no write (it may come from the launch
     // environment, which the credential seam refuses to overwrite).
-    if (provider.apiKey && desired?.apiKeyEnv) {
-      const current = await this.resolveKey(desired.apiKeyEnv)
-      if (current !== provider.apiKey) await this.storeCredential(desired.apiKeyEnv, provider.apiKey)
+    const keyEnv = desired?.apiKeyEnv ?? deriveKeyRef(id)
+    if (provider.apiKey) {
+      const current = await this.resolveKey(keyEnv)
+      if (current !== provider.apiKey) await this.storeCredential(keyEnv, provider.apiKey)
     }
+    await this.writeExtra(id, extra)
     await this.settings().mutate(this.namespace(), [
       desired
         ? { op: 'set', path: ['providers', id], value: desired }
         : { op: 'unset', path: ['providers', id] },
     ])
+    this.describedView = undefined
   }
 
   async add(row: AgentProviderRow): Promise<void> {
@@ -425,20 +496,66 @@ class DshProviders extends Service implements AgentProvidersService {
   }
 
   /** Delete: the managed credential goes, the section profile is unset, and
-   *  the sidecar entry is dropped. */
+   *  the lucky-only record is dropped. */
   async remove(id: string): Promise<void> {
     const profile = this.profiles()[id]
-    await this.removeManagedCredential(id, profile)
+    const extra = this.extras()[id]
+    await this.removeManagedCredential(id, profile, extra)
     await this.settings().mutate(this.namespace(), [
       { op: 'unset', path: ['providers', id] },
     ])
-    const side = loadSide()
-    Reflect.deleteProperty(side, id)
-    saveSide(side)
+    this.describedView = undefined
+    this.pendingMeta.delete(id)
+    if (Object.hasOwn(this.config.extras.get(), id)) await this.writeExtra(id, undefined)
   }
 
   async setApiKey(id: string, value: string): Promise<void> {
     await this.storeCredential(deriveKeyRef(id), value)
+  }
+
+  /** Persist a provider's lucky meta (its usage query); an empty record clears
+   *  it. Works for shipped routes too. The settings write is coalesced in the
+   *  background — the dsh reconcile takes seconds and must not gate the route. */
+  setMeta(id: string, meta: Record<string, unknown> | undefined): Promise<void> {
+    this.pendingMeta.set(id, meta === undefined || Object.keys(meta).length === 0 ? undefined : meta)
+    if (this.metaTimer !== undefined) clearTimeout(this.metaTimer)
+    this.metaTimer = setTimeout(() => {
+      this.metaTimer = undefined
+      this.flushMeta()
+    }, 120)
+    this.metaTimer.unref()
+    return Promise.resolve()
+  }
+
+  private flushMeta(): void {
+    if (this.pendingMeta.size === 0) return
+    const snapshot = new Map(this.pendingMeta)
+    const stored = this.config.extras.get() as unknown as Record<string, Provider | undefined>
+    const ops: SectionOp[] = []
+    for (const [id, meta] of snapshot) {
+      const extra = stored[id]
+      if (meta === undefined) {
+        if (extra === undefined) continue
+        const { meta: _meta, ...rest } = extra
+        ops.push(isMetaOnlyExtra(rest as Provider)
+          ? { op: 'unset', path: ['extras', id] }
+          : { op: 'set', path: ['extras', id], value: rest })
+      } else {
+        const base: Provider = extra ?? { baseUrl: '', api: '', apiKey: '', models: [] }
+        ops.push({ op: 'set', path: ['extras', id], value: { ...base, meta: meta as Provider['meta'] } })
+      }
+    }
+    this.metaFlushing = this.metaFlushing.then(async () => {
+      try {
+        if (ops.length > 0) await this.settings().mutate(this.rowId(), ops)
+      } catch (e) {
+        this.ctx.logger.warn(`lucky-providers: meta write failed: ${errorMessage(e)}`)
+      }
+      for (const [id, meta] of snapshot) {
+        if (this.pendingMeta.get(id) === meta) this.pendingMeta.delete(id)
+      }
+      this.describedView = undefined
+    })
   }
 
   /** dsh's own model discovery seam (`ctx.llm.discoverModels` over the
@@ -491,9 +608,15 @@ class DshProviders extends Service implements AgentProvidersService {
  * Plugin apply function — publishes the dsh-backed provider service on the
  * tree.
  */
-export function apply(ctx: Context, _config: ResolvedConfig): void {
+export function apply(ctx: Context, config: ResolvedConfig): void {
+  // The extras record is internal state, not a settings page.
+  ctx.effect(
+    () => (ctx.get('settings') as { configure(presentation: { auto?: boolean }, owner?: unknown): () => void })
+      .configure({ auto: false }, ctx.fiber),
+    'lucky-providers.settings',
+  )
   ctx.effect(() => {
-    new DshProviders(ctx)
+    new DshProviders(ctx, config)
     return () => {}
   }, 'lucky-providers.apply()')
 }

@@ -744,6 +744,9 @@ importers:
       '@lucky/agent-contract':
         specifier: workspace:*
         version: link:../contract
+      '@lucky/events':
+        specifier: workspace:*
+        version: link:../../util/events
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -952,9 +955,6 @@ importers:
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../util/core
-      lru-cache:
-        specifier: ^11.5.1
-        version: 11.5.4
 
   packages/boot/cli:
     dependencies:
@@ -1057,9 +1057,6 @@ importers:
       '@deepseek-ai/dsh-util-crypto':
         specifier: 'catalog:'
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)
-      '@lucky/agent':
-        specifier: workspace:*
-        version: link:../../core/agent
       '@lucky/agent-contract':
         specifier: workspace:*
         version: link:../../agent/contract
@@ -1777,9 +1774,6 @@ importers:
 
   packages/core/agent:
     dependencies:
-      '@deepseek-ai/dsh-llm':
-        specifier: 'catalog:'
-        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
       '@lucky/agent-contract':
         specifier: workspace:*
         version: link:../../agent/contract
@@ -1789,12 +1783,6 @@ importers:
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../permissions/permissions
-      '@lucky/session':
-        specifier: workspace:*
-        version: link:../../session/session
-      '@lucky/util-core':
-        specifier: workspace:*
-        version: link:../../util/core
 
   packages/core/tools:
     dependencies:
@@ -1988,12 +1976,6 @@ importers:
       '@lucky/events':
         specifier: workspace:*
         version: link:../../util/events
-      '@lucky/home-paths':
-        specifier: workspace:*
-        version: link:../../util/home-paths
-      '@lucky/settings':
-        specifier: workspace:*
-        version: link:../../settings/settings
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../util/core
@@ -2138,9 +2120,6 @@ importers:
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
-      '@lucky/util-core':
-        specifier: workspace:*
-        version: link:../../util/core
 
   packages/providers/providers:
     dependencies:
@@ -2210,6 +2189,9 @@ importers:
 
   packages/skill/skill:
     dependencies:
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../agent/contract
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
@@ -2519,9 +2501,6 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.2.0
         version: 4.2.0(@deepseek-ai/cordis-plugin-include@1.2.0)(@deepseek-ai/cordis-plugin-loader@1.2.0)
-      '@deepseek-ai/dsh-storage-domain':
-        specifier: 'catalog:'
-        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-storage@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
       '@lucky/agent-contract':
         specifier: workspace:*
         version: link:../../packages/agent/contract
@@ -2531,12 +2510,6 @@ importers:
       '@lucky/dsh-core':
         specifier: workspace:*
         version: link:../../packages/dsh/core
-      '@lucky/util-core':
-        specifier: workspace:*
-        version: link:../../packages/util/core
-      zod:
-        specifier: 3.25.76
-        version: 3.25.76
 
   plugins/lucky-skill:
     dependencies:
@@ -2561,6 +2534,9 @@ importers:
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   plugins/lucky-theme:
     dependencies:

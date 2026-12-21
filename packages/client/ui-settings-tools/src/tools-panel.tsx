@@ -19,14 +19,22 @@ const TOOL_TABS: readonly NavItem<ToolTab>[] = [
 
 export function ToolsPanel(): React.JSX.Element {
   const [tab, setTab] = useState<ToolTab>('skills')
+  // Keep visited panels mounted (hidden while inactive): each tab holds its
+  // loaded rows and its event subscriptions, so switching back is instant and
+  // remote changes still refresh a hidden tab.
+  const [mounted, setMounted] = useState<ReadonlySet<ToolTab>>(() => new Set<ToolTab>(['skills']))
+  const select = (next: ToolTab): void => {
+    setTab(next)
+    setMounted(prev => prev.has(next) ? prev : new Set(prev).add(next))
+  }
   return (
     // The strip and the page share the panel's height: the strip keeps its
     // row, the page fills the rest and scrolls its own list.
     <div className={m('tools-panel')}>
-      <NavTabs variant="cards" items={TOOL_TABS} active={tab} onChange={setTab} />
-      {tab === 'skills' && <SkillsTab />}
-      {tab === 'mcp' && <McpTab />}
-      {tab === 'tools' && <ToolsTab />}
+      <NavTabs variant="cards" items={TOOL_TABS} active={tab} onChange={select} />
+      {mounted.has('skills') && <SkillsTab hidden={tab !== 'skills'} />}
+      {mounted.has('mcp') && <McpTab hidden={tab !== 'mcp'} />}
+      {mounted.has('tools') && <ToolsTab hidden={tab !== 'tools'} />}
     </div>
   )
 }

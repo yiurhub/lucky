@@ -48,9 +48,9 @@ The bundle patch mounts it as the `lucky-skill` row pointing at `@lucky/dsh-skil
 
 | Method | Behavior |
 |---|---|
-| `list(options?)` | Merged rows. Lucky's `~/.lucky/skills` rows are `managed: true`, provider `lucky`, carry their parsed `body` for the list view, and mirror the skill's frontmatter switch as `invocation`; the registry's native rows are `managed: false`, body-less, with the engine's own invocation policy. Native rows exclude provider `lucky` and every name the local store owns, so lucky wins a collision. |
-| `get(name, options?)` | One row plus `content` — the local `SKILL.md` body verbatim, or the registry's loaded body. Placeholder expansion belongs to the model-load path, not this read. |
-| `install(name, files, source?)` | Writes an already-quarantined bundle — `@lucky/skill`'s `fetchSkillBundle` runs the authoritative path-traversal and prompt-injection gate before any adapter's `install` is called. The write itself goes through `writeSkillBundle`, which re-checks path containment defensively and writes the `.skill-source.json` sidecar. |
+| `list(options?)` | Rows straight from dsh's registry (`ctx.skills` under the default preset's standing scope). Rows whose directory lies under `~/.lucky/skills` are `managed: true` (source/installedAt from the `.skill-source.json` sidecar); every other row is `managed: false`. The engine's invocation policy is the enabled flag. |
+| `get(name, options?)` | One row plus `content` — dsh's loaded skill body. Placeholder expansion belongs to the model-load path, not this read. |
+| `install(name, files, source?)` | Writes an already-quarantined bundle — `@lucky/skill`'s `fetchSkillBundle` runs the authoritative path-traversal and prompt-injection gate before any adapter's `install` is called. The write re-checks path containment defensively and writes the `.skill-source.json` sidecar. |
 | `remove(name)` | Deletes the skill's directory. |
 | `setEnabled(name, enabled)` | Rewrites the skill's own `disable-model-invocation` frontmatter, preserving every other key. |
 | `watch(listener)` | Subscribes to the registry's `skills/change` and returns the disposer. |
@@ -83,7 +83,7 @@ This section explains why the roots are resolved where they are; the observable 
 ### Design concept
 
 - **Roots, not a registry.** Everything the model reads about a skill — its frontmatter, its invocation policy, when it is invalidated — belongs to dsh's provider. Duplicating any of that here would give lucky a second catalog to keep synchronized with the one the model actually reads. The store service projects that catalog; it does not scan for skills of its own.
-- **One writable side.** `install`, `remove` and `setEnabled` delegate to `@lucky/skill`'s store, so every write lands in `~/.lucky/skills` and reaches the model through the provider's watcher. Engine-native rows are merged read-only — the service never writes another provider's skill.
+- **One writable side.** `install`, `remove` and `setEnabled` write `~/.lucky/skills` themselves (the bundle writer is this package's `writeSkillBundle`), so every write reaches the model through the provider's watcher. Engine-native rows are read-only — the service never writes another provider's skill.
 - **Two roots, one provider.** Both directories ride a single provider instance, so they share its watch and its identity; a consumer that needs to tell them apart cannot.
 - **Resolved in TypeScript, not in the patch.** A `!!js` expression in the composition patch sees the loader context and the Node globals, not lucky's own home helper — deriving `~/.lucky` a second time in YAML is exactly the duplicate this plugin exists to avoid.
 - **Additive to the global layer.** The row sits in the global layer, where the registry merges it under the preset's own provider; `includeDefaultRoots: false` is what keeps it from re-registering the roots the preset already covers.
@@ -107,7 +107,7 @@ dsh resolves its project-agents root against the session's workspace — and for
 
 Read these when the row's contract is not enough.
 
-- [`@lucky/skill`](../../packages/skill/skill/README.md) — the store behind the user root: hub search and download, the quarantine-checked bundle writer, uninstall, frontmatter validation, and the enable toggle that rewrites a skill's own frontmatter.
+- [`@lucky/skill`](../../packages/skill/skill/README.md) — the hub behind the user root: hub search and download and the quarantine-checked fetch; the store write lives in this plugin.
 - [bundle patch](../lucky-bundle/cordis.patch.yml) — the row that mounts this plugin, and the rest of lucky's dsh surface.
 - [Monorepo guide](../../CLAUDE.md) — where the skills root lives on disk and how the skill domain is laid out.
 

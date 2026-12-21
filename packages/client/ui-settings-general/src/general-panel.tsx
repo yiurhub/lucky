@@ -65,11 +65,34 @@ function cwdRowStatus(
   return { text: `${workspaces.length} 个工作区`, tone: workspaces.length > 0 ? 'live' : 'muted' }
 }
 
+/** The appearance cubes — their own subscriber so a theme switch re-renders
+ *  only this control, not the whole panel. */
+function ThemeGroup(): React.JSX.Element {
+  const { theme, setTheme } = useOptionalTheme()
+  return (
+    <GroupCard icon="palette" title="外观" hint="亮色、暗色或跟随系统；所有窗口与 agents 视图保持同一模式。">
+      <div className={m('theme-group')} role="group" aria-label="主题">
+        {THEMES.map(({ id, label, Icon: ThemeIcon }) => (
+          <button
+            key={id}
+            type="button"
+            className={m(`theme-cube${theme === id ? ' is-selected' : ''}`)}
+            aria-pressed={theme === id}
+            onClick={() => { setTheme(id) }}
+          >
+            <ThemeIcon />
+            <span className={m('theme-cube-label')}>{label}</span>
+          </button>
+        ))}
+      </div>
+    </GroupCard>
+  )
+}
+
 export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) => void }): React.JSX.Element {
   const [uiState, dispatchUI] = useUI()
   const [personasState] = usePersonas()
   const { navMode, setNavMode } = useAppearance()
-  const { theme, setTheme } = useOptionalTheme()
   const s = uiState.settings
 
   // Session list — the home panel stays mounted for the whole console
@@ -463,22 +486,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         </GroupRow>
       </GroupCard>
 
-      <GroupCard icon="palette" title="外观" hint="亮色、暗色或跟随系统；所有窗口与 agents 视图保持同一模式。">
-        <div className={m('theme-group')} role="group" aria-label="主题">
-          {THEMES.map(({ id, label, Icon: ThemeIcon }) => (
-            <button
-              key={id}
-              type="button"
-              className={m(`theme-cube${theme === id ? ' is-selected' : ''}`)}
-              aria-pressed={theme === id}
-              onClick={() => { setTheme(id) }}
-            >
-              <ThemeIcon />
-              <span className={m('theme-cube-label')}>{label}</span>
-            </button>
-          ))}
-        </div>
-      </GroupCard>
+      <ThemeGroup />
 
       <DesktopUpdateCard />
 

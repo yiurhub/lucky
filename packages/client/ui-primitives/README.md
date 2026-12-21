@@ -49,7 +49,7 @@ Reach for the kit before writing any element that another window already renders
 - **Window chrome** — `Titlebar` and `WindowControls` (the frameless-window buttons, over `shell.window.windowControls`), `useDragWindow` for the drag-to-move region, and `TITLEBAR_HEIGHT_VAR` — the `--ui-titlebar-h` custom property a mounted titlebar publishes its measured height under, for anything that has to sit clear of the chrome rather than assume an offset.
 - **State placeholders** — `EmptyState`, `Skeleton`, `AsyncContent` (loading/error/empty in one wrapper), `Badge`.
 - **The icon set** — `Icon` and the `IconName` union, over the inline `paths` map in `icon.tsx`.
-- **`code-editor.js` / `config-viewer.js`** — the CodeMirror editor and the JSON viewer, by subpath only.
+- **`code-editor.js`** — the CodeMirror editor, by subpath only.
 
 ### Observable success and failures
 
@@ -79,7 +79,7 @@ The kit is a leaf: it imports `react`, the icon packages and `@lucky/client-runt
 | [`src/titlebar.tsx`](src/titlebar.tsx) / [`src/window-controls.tsx`](src/window-controls.tsx) | The shared window chrome and its frameless controls |
 | [`src/modal.tsx`](src/modal.tsx) | `Modal`, `ModalShell`, `useModalPresence` |
 | [`src/async-content.tsx`](src/async-content.tsx) / [`src/skeleton.tsx`](src/skeleton.tsx) / [`src/empty-state.tsx`](src/empty-state.tsx) | The loading/error/empty triad every panel repeats |
-| [`src/code-editor.tsx`](src/code-editor.tsx) / [`src/config-viewer.tsx`](src/config-viewer.tsx) | The CodeMirror editor and JSON viewer — subpath-only |
+| [`src/code-editor.tsx`](src/code-editor.tsx) | The CodeMirror editor — subpath-only |
 | [`src/env.d.ts`](src/env.d.ts) | Pulls the `window.lucky` ambient declaration in, so the kit typechecks standalone |
 
 ### The icon set

@@ -24,7 +24,8 @@
     "@lucky/agent-contract": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/skill": "workspace:*",
-    "@lucky/util-core": "workspace:*"
+    "@lucky/util-core": "workspace:*",
+    "yaml": "^2.9.1"
   },
   "license": "MIT",
   "publishConfig": {

@@ -110,7 +110,7 @@ The zip path is `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`, 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the four tools this package declares: `@lucky/dsh-tools` registers them into `ctx.tools` — a tool disabled in `~/.lucky/tools.json` is simply not registered — so their names, descriptions and argument schemas reach the model in the tool catalog every turn, and a call runs its body in the web app with the returned stub line as the tool result.
+Indirectly, through the four tools this package declares: `@lucky/dsh-tools` registers them into `ctx.tools` — a tool disabled in the console (stored on the tools row's own dsh profile settings) is simply not registered — so their names, descriptions and argument schemas reach the model in the tool catalog every turn, and a call runs its body in the web app with the returned stub line as the tool result.
 
 #### KV Cache effect
 

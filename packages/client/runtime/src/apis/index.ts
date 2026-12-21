@@ -6,19 +6,6 @@ export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } fro
 export { streamChat, type ChatRequest } from './chat'
 export { tts, readTTSStream, type TtsOptions, type TTSStream } from './tts'
 export {
-  listAgents,
-  createAgent,
-  deleteAgent,
-  renameAgent,
-  clearAgentContext,
-  streamAgentMessage,
-  invalidateAgentsCache,
-  type AgentStatus,
-  type AgentRecord,
-  type CreateAgentInput,
-  type AgentStreamHandlers,
-} from './agents'
-export {
   listPermissionRules,
   addPermissionRule,
   deletePermissionRule,

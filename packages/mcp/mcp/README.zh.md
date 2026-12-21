@@ -46,9 +46,7 @@ kind: "package-reference"
 
 新增与修改只通过引擎持久化条目。引擎的 manager 负责挂载并用它自己的状态流报告连接结果，面板跟随 `mcp.status-changed` 刷新。lucky 绝不自己再开任何连接：没有保存时探测，也没有测试探测——探测连接会让 MCP server 对一个条目看到两条客户端（`dsh-mcp-client` + `dsh-mcp-probe`）。只存在 manager 的在线连接。
 
-### 旧配置导入
-
-启动时调用一次 `migrateLegacyMcpServers()`。已退休的 `~/.lucky/mcp.json`（以及 `config.json` 中被移除的 `mcpServers` 种子）通过同一个 service 导入引擎；全部落盘后文件改名为 `mcp.json.imported`。有失败条目时文件保留，下次启动重试。种子字段在下一次写 `config.json` 时消失。
+不存在 lucky 侧 MCP 存储，也没有旧配置导入：引擎的 manager 是唯一的条目存储。
 
 -----
 

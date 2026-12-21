@@ -38,8 +38,6 @@ import {
   truncateSessionFromMessage,
 } from '@lucky/dsh-core/session-messages.js'
 import { computeSessionStats, sessionReasoning, sessionViews } from '@lucky/dsh-core/session-stats.js'
-import { errorMessage } from '@lucky/util-core/errors.js'
-import { migrateEffortDomain } from './effort-migration.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-sessions'
@@ -154,10 +152,4 @@ export function apply(ctx: Context): void {
     new DshSessions(ctx)
     return () => {}
   }, 'lucky-sessions.apply()')
-  // One-shot legacy migration: the retired lucky-effort plugin's stored levels
-  // fold into each session's request/header binding, then its unit is dropped.
-  // It belongs to the dsh integration because both ends are dsh storage.
-  void migrateEffortDomain().catch((e: unknown) => {
-    ctx.logger.warn(`lucky-sessions: effort migration failed: ${errorMessage(e)}`)
-  })
 }

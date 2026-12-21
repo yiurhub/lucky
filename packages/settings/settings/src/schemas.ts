@@ -400,16 +400,8 @@ export type McpServerSpec = z.infer<typeof McpServerSchema>
 export const ProvidersRecordSchema = z.record(z.string(), ProviderSchema)
 
 export const LuckyConfigSchema = z.object({
-  /** Schema version — bump when a migration is added (`migrations.ts`).
-   *  Stored on disk so a load can detect an older file and migrate it
-   *  forward. Defaults flow from `createDefaultConfig()` (`defaults.ts`),
-   *  not from Zod — this schema is a pure validator + type source. */
-  configVersion: z.number().int().nonnegative(),
-  /** LLM provider definitions. Empty by default — bootstrap prompts the
-   *  user to add one on first run (or via the settings UI). */
-  models: z.object({
-    providers: ProvidersRecordSchema,
-  }),
+  /** Field defaults flow from `createDefaultConfig()` (`defaults.ts`), not
+   *  from Zod — this schema is a pure validator + type source. */
   /** REST / WebSocket server config */
   api: z.object({ port: z.number().int().positive() }),
   /** Agent engine selection: a built-in adapter id (`dsh`) or the name of an
@@ -469,62 +461,9 @@ export const LuckyConfigSchema = z.object({
      *  session is created — a dsh header's cwd is immutable. */
     cwd: z.string(),
   }),
-  /** One-time EffortCallout dismissal (CC `effortCalloutV2Dismissed` in its
-   *  global config). Set when the callout is shown and completed either way,
-   *  so it never re-appears for the session's opus-4-6 model. */
-  effortCalloutDismissed: z.boolean().optional(),
-  /** Session → persona-id binding (single source of truth — new dsh-native
-   *  sessions have no legacy session.json row to carry it). */
+  /** Session → persona-id binding (single source of truth — dsh-native
+   *  sessions have no session file of their own to carry it). */
   personas: z.record(z.string(), z.string()).optional(),
-  /** Session → conversation-list UI state the log cannot carry (pin order,
-   *  group, cli type). Same single-source pattern as `personas`. */
-  sessionMeta: z.record(z.string(), z.record(z.string(), z.any())).optional(),
-  /** Provider → coding-plan usage query. Same single-source pattern as
-   *  `personas`: the dsh settings section durably holds provider profiles but
-   *  its schema drops any key it does not declare, so lucky-only provider
-   *  extensions cannot ride the provider row. */
-  providerUsage: z.record(z.string(), UsageScriptSchema).optional(),
-  /** Context-compaction behaviour. All values are user-tunable from
-   *  `~/.lucky/config.json` — the agent reads them per turn and
-   *  never assumes defaults in code paths. */
-  compaction: z.object({
-    /** Token budget for the kept-tail block. The compressor walks back
-     *  from the latest message, summing tokens (BPE estimate), until
-     *  this budget is filled. Token-based (not message-count) because
-     *  one tool result can be 8K tokens and four messages can be 100. */
-    keepRecentTokens: z.number().int().positive(),
-    /** Token cap on the LLM-generated summary. Truncated defensively
-     *  if the model runs long. Token-based — chars and tokens diverge
-     *  ~4× across languages. */
-    summaryMaxTokens: z.number().int().positive(),
-    /** When a tool message's text content exceeds this length, the
-     *  compressor replaces it with a one-line placeholder before sending
-     *  the older slice to the summariser. The full text stays in the
-     *  session log — only the summary input is trimmed. */
-    toolOutputTrimChars: z.number().int().positive(),
-    /** Trigger: fraction of context window that fires the compression
-     *  flow (trim tool output, protect head/tail, LLM-summarise the
-     *  middle, flush as user message). 0.50 keeps the stable
-     *  system-prompt prefix cache-hot. */
-    threshold: z.number().min(0.1).max(0.95),
-    /** Tool/Human message content (text or base64 image) above this size
-     *  is externalised to ~/.lucky/file-history/<sid>/__blobs__/<sha1>;
-     *  the message itself keeps a small {blob,mime,size} reference. */
-    blobExternalizeBytes: z.number().int().nonnegative(),
-    /** Hermes parity: seconds the summary LLM is in cooldown after a
-     *  failed compaction. Subsequent auto-compaction attempts return
-     *  messages unchanged until the cooldown expires. Manual /compact
-     *  bypasses this (force=true). */
-    cooldownSeconds: z.number().positive(),
-    /** Anti-thrash trip: consecutive no-op compactions before automatic
-     *  compaction is blocked. Hermes `_ineffective_compression_count >= N`
-     *  parity. */
-    ineffectiveTripThreshold: z.number().int().positive(),
-    /** Anti-thrash trip: consecutive truncation-fallback compactions
-     *  before automatic compaction is blocked. Hermes
-     *  `_fallback_compression_streak >= N` parity. */
-    fallbackStreakTripThreshold: z.number().int().positive(),
-  }),
 })
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>

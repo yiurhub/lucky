@@ -3,7 +3,7 @@ import logger from '@lucky/util-core/logger.js'
 /**
  * Config loader/orchestrator — hermes config-engine port (load + save pipelines).
  *
- *  Load:  defaults → migrate → deep-merge → validate → `${VAR}` expand →
+ *  Load:  defaults → deep-merge → validate → `${VAR}` expand →
  *         mtime+env-snapshot cache → last-known-good fallback.
  *  Save:  preserve `${VAR}` templates → strip default-valued keys → atomic write.
  *
@@ -15,7 +15,7 @@ import { join, resolve } from 'path'
 import { homedir } from 'os'
 import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from 'fs'
 import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona } from './schemas.js'
-import { createDefaultConfig, CONFIG_VERSION } from './defaults.js'
+import { createDefaultConfig } from './defaults.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import {
   deepMerge,
@@ -28,12 +28,11 @@ import {
   atomicWriteJson,
   backupCorruptConfig,
 } from './engine.js'
-import { runMigrations } from './migrations.js'
 import { loadDotenv, getEnvPath } from './env.js'
 import { dispatch, EVENTS } from '@lucky/events'
 
 export type { Persona, LuckyConfig, Provider, Model }
-export { CONFIG_VERSION, getEnvPath, loadDotenv, cfgGet }
+export { getEnvPath, loadDotenv, cfgGet }
 
 const CONFIG_PATH = join(getLuckyDir(), 'config.json')
 
@@ -173,9 +172,7 @@ export function loadConfig(): LuckyConfig {
   }
 
   try {
-    const migrated = { ...raw }
-    runMigrations(migrated)
-    const merged = deepMerge(createDefaultConfig(), migrated as Partial<LuckyConfig>)
+    const merged = deepMerge(createDefaultConfig(), raw as Partial<LuckyConfig>)
     const validated = LuckyConfigSchema.parse(merged)
     const expanded = expandEnvVars(validated)
     commit(validated, expanded, sig)
@@ -189,7 +186,7 @@ export function loadConfig(): LuckyConfig {
 
 export interface WriteConfigOptions {
   /** Strip keys whose values equal the defaults before writing (default true —
-   *  programmatic saves persist only the user's overrides + configVersion). */
+   *  programmatic saves persist only the user's overrides). */
   stripDefaults?: boolean
 }
 
@@ -232,11 +229,8 @@ export function writeConfig(cfg: LuckyConfig, opts: WriteConfigOptions = {}): vo
 
   if (strip) {
     const preserve = new Set<string>(explicit)
-    // Always keep the version stamp even though it equals the default.
-    preserve.add('configVersion')
     normalized = stripDefaultValues(normalized, createDefaultConfig(), preserve)
   }
-  normalized.configVersion = CONFIG_VERSION
   atomicWriteJson(CONFIG_PATH, normalized)
   cachedSig = null // force the next loadConfig to re-read the new bytes
 }

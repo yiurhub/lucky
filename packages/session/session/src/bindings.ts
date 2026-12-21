@@ -1,6 +1,6 @@
-/** Session-keyed config cleanup: lucky's persona bindings and list UI state
- *  are keyed by session id, so a session the engine no longer holds must not
- *  leave its entries behind for a recreated id to inherit. */
+/** Session-keyed config cleanup: lucky's persona bindings are keyed by
+ *  session id, so a session the engine no longer holds must not leave its
+ *  entries behind for a recreated id to inherit. */
 
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
@@ -21,16 +21,14 @@ export function forgetMissingSessions(live: Iterable<string>): number {
     if (keep.size === 0) return 0
     const cfg = loadConfig()
     const stale = Object.keys(cfg.personas ?? {}).filter(id => !keep.has(id))
-    const metaStale = Object.keys(cfg.sessionMeta ?? {}).filter(id => !keep.has(id))
-    if (stale.length === 0 && metaStale.length === 0) return 0
+    if (stale.length === 0) return 0
     writeConfig({
       ...cfg,
       personas: pruneSessionKeys(cfg.personas, id => keep.has(id)),
-      sessionMeta: pruneSessionKeys(cfg.sessionMeta, id => keep.has(id)),
     })
     reloadConfig()
-    log.info({ personas: stale.length, sessionMeta: metaStale.length }, 'dropped bindings for sessions that no longer exist')
-    return stale.length + metaStale.length
+    log.info({ personas: stale.length }, 'dropped bindings for sessions that no longer exist')
+    return stale.length
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'session config sweep failed')
     return 0

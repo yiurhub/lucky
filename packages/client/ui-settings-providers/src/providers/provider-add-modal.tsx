@@ -6,7 +6,7 @@
 //
 // Universal generator kinds — every Model declares a `kind` from
 // KIND_OPTIONS; the picker drives both the visible field set AND the
-// derived input/output modality arrays written into providers.json. A
+// derived input/output modality arrays written into the provider row. A
 // single Provider can mix kinds.
 
 import { useEffect, useRef, useState } from 'react'
@@ -105,7 +105,7 @@ interface ModelRow {
   name: string
   kind: ModelKind
   /** Explicit input/output modalities — the source of truth written into
-   *  providers.json. The kind picker seeds these; the tags override per model. */
+   *  the provider row. The kind picker seeds these; the tags override per model. */
   input: Modality[]
   output: Modality[]
   /** LLM-style fields — used for chat/vision (and as a context hint
@@ -998,7 +998,7 @@ export function ProviderAddModal({
                       ? '官方服务商 · 可留空'
                       : category === 'cloud_provider'
                         ? '云服务商 · 可留空（托管账号认证）'
-                        : '保存到 ~/.lucky/providers.json'
+                        : '保存到 dsh 设置'
                   }
                   status={apiKeyStatus}
                 >
@@ -1263,7 +1263,7 @@ function parseFloatOrUndef(s: string): number | undefined {
 // ── ModelEditor — one collapsible row per model. The folded summary shows the
 //    id and display name; unfolding reveals the kind picker and every model
 //    parameter (dsh Models page row shape). The Kind picker drives both the
-//    field set AND the input/output modalities written into providers.json.
+//    field set AND the input/output modalities written into the provider row.
 function ModelEditor({
   model,
   api,

@@ -10,7 +10,6 @@ import { getDefaultCwd } from '@lucky/settings/store.js'
 import { initDefaultLive2DModel } from '@lucky/live2d'
 import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
-import { migrateLegacyMcpServers } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
 import { forgetMissingSessions, getActiveSessionId } from '@lucky/session'
 import logger from '@lucky/util-core/logger.js'
@@ -88,8 +87,7 @@ async function bootAgentRuntime(): Promise<void> {
   forgetMissingSessions(liveSessions)
   await pruneSessionNotes(liveSessions)
   // Provider store boot: the dsh settings section is the durable
-  // fact source; a first-boot providers.json is imported once and
-  // deleted. Throws through — no host, no providers.
+  // fact source. Throws through — no host, no providers.
   const { initProvidersBridge } = await import('@lucky/providers')
   await initProvidersBridge(getAgentContext)
   // The inbound gateway bridge is the gateway plugin's own dsh-side service
@@ -103,39 +101,34 @@ async function bootAgentRuntime(): Promise<void> {
   bridgeCtx.on('session/disposed', (session: { header: { id: unknown } }) => {
     void forgetSessionNotes(String(session.header.id))
   })
-  // Warm the session list off the request path: the first fold of a cold log
-  // set is the slow part, and every window's startup no longer waits for it
-  // (the active id has its own cheap route).
+  // Warm only the cheap header fold and the active session off the request
+  // path: replaying every session log at boot saturated the loop right as the
+  // windows opened (multi-second first responses). Other rows hydrate lazily.
   void (async () => {
     const svc = bridgeCtx.sessionConsole
-    // The light list is what the Sessions page asks for; warm its header fold
-    // before the heavier stats/views warm-up below.
     await svc.list({ light: true }).catch(() => undefined)
-    // The active row is what a window paints first; warm it before the rest.
     const active = getActiveSessionId()
     if (active !== null) {
       const views = await svc.views(active).catch(() => undefined)
       await svc.stats(active, views).catch(() => undefined)
     }
-    const rows = (await svc.list({ light: false })) as Array<{ id: string }>
-    // Warm the engine's observation cache and the version-keyed stats before a
-    // window asks; otherwise the first sessions page pays the fold.
-    await Promise.allSettled(rows.map(row => svc.views(row.id)))
-    // Only the first few rows are visible above the fold; the per-row
-    // hydration on the page fills the rest without a 12s background sweep.
-    await Promise.allSettled(rows.slice(0, 3).map(row => svc.stats(row.id)))
   })().catch((e: unknown) => { log.warn(`session prewarm failed: ${errorMessage(e)}`) })
 
   // MCP servers live in the agent layer's own manager (mounted by the dsh
-  // profile). One boot imports the retired lucky-side store into it; a broken
-  // legacy file fails nothing. The manager's status relay lives in the dsh
-  // adapter plugin, one listener per host tree.
-  await migrateLegacyMcpServers()
+  // profile). The manager's status relay lives in the dsh adapter plugin, one
+  // listener per host tree.
   // Warm the engine's skill catalog in the background: its first registry
   // walk costs seconds, and the Skills panel would otherwise pay for it on
   // the first open. The catalog is the agent integration's (skillStore); a
   // tree without one skips the warm-up.
   void getAgentContext().then(ctx => ctx.skillStore?.list()).catch(() => undefined)
+  // First boot seeds the default skill source through the agent layer's skill
+  // store (the contract seam); initDefaultSkills is a no-op once any skill exists.
+  const skillStore = bridgeCtx.skillStore
+  if (skillStore) {
+    void initDefaultSkills(skillStore)
+      .catch((e: unknown) => { log.warn(`default skill seed failed: ${errorMessage(e)}`) })
+  }
   // The persona panel's disk cards are read on every open; warm the cache once.
   void import('@lucky/persona').then(({ listPersonas }) => listPersonas()).catch(() => undefined)
   // The launch's own permission mode, if it named one.
@@ -177,7 +170,6 @@ export async function setup(): Promise<void> {
   const phases: Array<[string, PhaseFn, string?]> = [
     ['live2d', () => { initDefaultLive2DModel() }],
     ['knowledge', () => initKnowledge()],
-    ['skills', () => initDefaultSkills()],
     [
       'agent',
       async () => {
@@ -240,14 +232,14 @@ export async function setup(): Promise<void> {
 
 /** Reattach persisted agent defs into the in-memory registry (see the call
  *  site above). `listAgentDefs` is mtime-cached, so repeated boots are cheap;
- *  the scan never writes — runtime fields (status / pendingApproval /
- *  pendingCommand) stay recomputed by `registerAgent` on load. */
+ *  the scan never writes — runtime fields (status / timestamps) stay
+ *  recomputed by `registerAgent` on load. */
 async function loadPersistedAgents(): Promise<void> {
-  const { listAgentDefs, hydrateAgentFromDef } = await import('./agent-store.js')
+  const { listAgentDefs } = await import('./agent-store.js')
   const { getAgent, registerAgent } = await import('@lucky/agent/registry.js')
   const defs = await listAgentDefs()
   for (const def of defs) {
     if (getAgent(def.name)) continue
-    registerAgent({ ...(await hydrateAgentFromDef(def)), status: 'idle' })
+    registerAgent({ ...def, status: 'idle' })
   }
 }

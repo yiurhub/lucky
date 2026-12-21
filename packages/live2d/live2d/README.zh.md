@@ -110,7 +110,7 @@ zip 路径是 `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`，�
 <a id="model-experience"></a>
 ## 模型体验
 
-间接地，经由本包声明的四个工具：`@lucky/dsh-tools` 把它们注册进 `ctx.tools`——在 `~/.lucky/tools.json` 中禁用的工具根本不会被注册——因此它们的名称、描述与参数 schema 会随每轮的工具目录到达模型，而调用会在 web 应用中运行其实体，并以返回的存根行作为工具结果。
+间接地，经由本包声明的四个工具：`@lucky/dsh-tools` 把它们注册进 `ctx.tools`——在控制台里禁用的工具（保存在 tools 行自己的 dsh profile 设置中）根本不会被注册——因此它们的名称、描述与参数 schema 会随每轮的工具目录到达模型，而调用会在 web 应用中运行其实体，并以返回的存根行作为工具结果。
 
 #### KV Cache 影响
 

@@ -51,7 +51,7 @@ async function seedBubbles(
     type: 'reset',
     messages: items.map(m => ({
       id: m.id || randomUUID(),
-      role: m.role === 'user' && m.kind !== 'agent_notification' ? 'user' : 'ai',
+      role: m.role === 'user' ? 'user' : 'ai',
       text: m.content,
       createdAt: m.createdAt,
     })),

@@ -117,26 +117,8 @@ app.post('/distill', async (c) => {
   const provider = selection.slice(0, slash)
   const model = selection.slice(slash + 1)
   const ctx = await getAgentContext()
-  const llm = (ctx as unknown as {
-    llm?: {
-      stream(options: {
-        provider: string
-        model: string
-        /** The dsh request-routing key; adapters map it to transport metadata
-         *  (OpenCode rejects a request without its session header). */
-        sessionId?: string
-        messages: Array<{ role: 'user'; content: Array<{ type: 'text'; text: string }> }>
-        system?: string
-        temperature?: number
-        maxTokens?: number
-      }): AsyncIterable<{
-        type: string
-        text?: string
-        reason?: { kind?: string; failure?: { message?: string } }
-      }>
-    }
-  }).llm
-  if (!llm) return c.json({ error: 'dsh LLM runtime unavailable' }, 503)
+  const llm = ctx.llm
+  if (llm.stream === undefined) return c.json({ error: 'agent LLM stream unavailable' }, 503)
   try {
     let text = ''
     for await (const chunk of llm.stream({

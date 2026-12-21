@@ -5,16 +5,12 @@
  *  NOT created here; `setup()` registers main + creates the "main" session
  *  at boot, and `getPersona("lucky")` self-seeds the persona file.
  *  This avoids any disk write on process start when the user has nothing
- *  yet — a fresh install can boot without ever touching `~/.lucky/sessions/`
- *  or `~/.lucky/characters/`. User-defined agents from
- *  `~/.lucky/agents/<name>.json` are also lazy: they're reattached into the
- *  in-memory registry on the first `GET /agents` list (the route scans the
- *  dir and registers any def not already live), so a fresh boot still shows
- *  the saved agents without a boot-time scan. */
+ *  yet — a fresh install can boot without ever touching `~/.lucky/characters/`.
+ *  Persisted agent defs from `~/.lucky/agents/<name>.json` are reattached at
+ *  boot by `setup()`. */
 import { loadConfig } from '@lucky/settings/store.js'
 import { initPermissionStore } from '@lucky/permissions'
 import { loadDotenv } from '@lucky/settings/env.js'
-import { markLoaded } from './agent-store.js'
 import { tryClaimCore } from './state.js'
 
 /** Sync one-time warm-up. Idempotent via the state-machine latch; safe to
@@ -31,12 +27,6 @@ export function initOnce(): Promise<boolean> {
   //    "allow always" verdict (dsh has no allow-always outcome yet), so the
   //    store backs that persistence and nothing else.
   initPermissionStore()
-  // Persisted agent defs are pre-registered at boot by `setup()`'s
-  // `loadPersistedAgents()` (so the registry and HTTP both list saved agents
-  // at start); GET /agents keeps a same idempotent reattach as a fallback.
-  // markLoaded flips the gate that says "init is done" so async waiters
-  // can proceed.
-  markLoaded()
   return Promise.resolve(true)
 }
 

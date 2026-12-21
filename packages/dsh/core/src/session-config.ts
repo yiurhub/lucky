@@ -18,7 +18,6 @@ import type SessionPersistence from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionConfig } from '@lucky/session'
 import { pruneSessionKeys, resolveSessionCwd, SessionConfigSchema } from '@lucky/session'
-import { invalidate } from '@lucky/bootstrap/cache.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getDefaultCwd, loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
@@ -125,7 +124,6 @@ function configFromLog(
   const effort = route?.reasoningEffort
   const cwd = header.cwd
   const lastEventTime = events.length > 0 ? events[events.length - 1]?.time : undefined
-  const meta = readMeta(id)
   return Promise.resolve(SessionConfigSchema.parse({
     id,
     ...(cwd !== undefined ? { cwd } : {}),
@@ -134,30 +132,7 @@ function configFromLog(
     createdAt: header.createdAt,
     updatedAt: lastEventTime || header.createdAt,
     ...(fold.title !== undefined ? { title: fold.title } : {}),
-    ...(Object.fromEntries(Object.entries(meta).filter(([, v]) => v !== undefined)) as Record<string, unknown>),
   }))
-}
-
-/** Conversation-list UI state (pin/order/group/type/cli) — the fields the
- *  log cannot carry live in config.json's `sessionMeta` map, the same
- *  single-source pattern as the persona binding. */
-const META_KEYS = ['customTitle', 'pinned', 'pinOrder', 'sortOrder', 'type', 'cli', 'group'] as const
-type MetaKey = (typeof META_KEYS)[number]
-
-function readMeta(id: string): Partial<Record<MetaKey, unknown>> {
-  return loadConfig().sessionMeta?.[id] ?? {}
-}
-
-/** Merge one patch into a session's own config entry. The lifecycle stamps
- *  ride the same writer as the list-UI keys ({@link META_KEYS} stays the
- *  whitelist the PATCH route accepts). */
-function writeMeta(id: string, patch: Record<string, unknown>): void {
-  const cfg = loadConfig()
-  writeConfig({
-    ...cfg,
-    sessionMeta: { ...(cfg.sessionMeta ?? {}), [id]: { ...(cfg.sessionMeta?.[id] ?? {}), ...patch } },
-  })
-  reloadConfig()
 }
 
 /** Per-session config fold memo keyed on the log's change signal (live twin
@@ -480,24 +455,12 @@ export async function setSessionEffort(sessionId: string, effort: string): Promi
 }
 
 /** Merge a partial update into the session's metadata. A model change is a
- *  selection (dsh's own API, so dsh's UI and the next request see it);
- *  log-unrepresentable fields (pin/order/group/type/cli and the persona
- *  binding) go to their config.json maps. Returns false when the session id is
- *  unknown or the model change was refused. */
+ *  selection (dsh's own API, so dsh's UI and the next request see it); the
+ *  persona binding goes to config.json's `personas` map. Returns false when the
+ *  session id is unknown or the model change was refused. */
 export async function patchSession(sessionId: string, patch: Partial<SessionConfig>): Promise<boolean> {
   const s = await getSession(sessionId)
   if (!s) return false
-  const meta: Partial<Record<MetaKey, unknown>> = {}
-  for (const k of META_KEYS) {
-    const v = (patch as Record<string, unknown>)[k]
-    if (v !== undefined) meta[k] = v
-  }
-  // The memo folds meta from config.json at the log's version; a meta write
-  // leaves the log version unchanged, so the cached config must go.
-  if (Object.keys(meta).length > 0) {
-    writeMeta(sessionId, meta)
-    metaMemo.delete(sessionId)
-  }
   if (patch.persona !== undefined) {
     const cfg = loadConfig()
     writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sessionId]: patch.persona } })
@@ -640,10 +603,10 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
   }
 }
 
-/** Drop one session's own config entries — its persona binding and its list UI
- *  state — so a recreated id does not inherit them. Rewrites only when a key
- *  actually moved. The session's notes are its own store's business; the
- *  packages that hold both (`@lucky/memory`) drop them alongside. */
+/** Drop one session's own config entries — its persona binding — so a
+ *  recreated id does not inherit them. Rewrites only when a key actually
+ *  moved. The session's notes are its own store's business; the packages that
+ *  hold both (`@lucky/memory`) drop them alongside. */
 export function forgetSession(id: string): void {
   if (!id) return
   try {
@@ -654,7 +617,6 @@ export function forgetSession(id: string): void {
     writeConfig({
       ...cfg,
       personas: pruneSessionKeys(cfg.personas, key => key !== id),
-      sessionMeta: pruneSessionKeys(cfg.sessionMeta, key => key !== id),
     })
     reloadConfig()
   } catch (e) {
@@ -745,12 +707,6 @@ export async function resetSession(id: string): Promise<boolean> {
 /** Drop every per-session cache key so the next reader re-reads the store
  *  (called by delete/reset/removeMessage). */
 export function invalidateCacheFor(id: string): void {
-  invalidate(`full:${id}`)
-  invalidate(`hist:${id}`)
-  invalidate(`stats:${id}:h`)
-  invalidate(`stats:${id}:n`)
-  invalidate(`archive:${id}:i`)
-  invalidate(`archive:${id}:n`)
   metaMemo.delete(id)
   forgetFirstPrompt(id)
   invalidateDshReads(id)

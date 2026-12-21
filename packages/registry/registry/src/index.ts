@@ -7,7 +7,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  `registerRegistrySource` / `registerRegistryAdapter`; the core ships only
  *  the seam. User overrides live in `~/.lucky/registries.json`; built-in
  *  defaults are defined in code and never persisted. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { McpServerSpec } from '@lucky/settings'
@@ -425,10 +425,17 @@ interface RegistriesDisk {
   custom?: Array<Omit<RegistrySource, 'builtin'>>
 }
 
+let diskCache: { mtimeMs: number; data: RegistriesDisk } | undefined
+
 async function loadDisk(): Promise<RegistriesDisk> {
   try {
-    return JSON.parse(await readFile(REGISTRIES_FILE, 'utf-8')) as RegistriesDisk
+    const mtimeMs = (await stat(REGISTRIES_FILE)).mtimeMs
+    if (diskCache?.mtimeMs === mtimeMs) return diskCache.data
+    const data = JSON.parse(await readFile(REGISTRIES_FILE, 'utf-8')) as RegistriesDisk
+    diskCache = { mtimeMs, data }
+    return data
   } catch {
+    diskCache = undefined
     return {}
   }
 }
@@ -436,12 +443,7 @@ async function loadDisk(): Promise<RegistriesDisk> {
 async function saveDisk(d: RegistriesDisk): Promise<void> {
   await mkdir(getLuckyDir(), { recursive: true })
   await writeFile(REGISTRIES_FILE, JSON.stringify(d, null, 2))
-}
-
-/** Legacy provider rows written by older builds (models.dev dump source) are
- *  ignored on read: no fetch, no error, and the file is never rewritten here. */
-function isLegacyProviderSource(s: Pick<RegistrySource, 'kind' | 'id' | 'adapter'>): boolean {
-  return s.kind === 'provider' && (s.id === 'models.dev' || s.adapter === 'modelsdev')
+  diskCache = undefined
 }
 
 /** Effective sources for a kind = enabled built-ins + custom sources of that kind. */
@@ -452,7 +454,6 @@ export async function effectiveSources(kind: RegistryKind): Promise<RegistrySour
     .filter(s => s.kind === kind && !disabled.has(s.id))
   const customs = (d.custom ?? [])
     .filter(s => s.kind === kind && s.id && s.baseUrl)
-    .filter(s => !isLegacyProviderSource(s))
     .map(s => ({ ...s, builtin: false }))
   return [...builtins, ...customs]
 }
@@ -464,7 +465,6 @@ export async function listManageableSources(): Promise<Array<RegistrySource & { 
   const builtins = [...BUILTIN_SOURCES, ...registeredSources.values()].map(s => ({ ...s, enabled: !disabled.has(s.id) }))
   const customs = (d.custom ?? [])
     .filter(s => s.id && s.baseUrl)
-    .filter(s => !isLegacyProviderSource(s))
     .map(s => ({ ...s, builtin: false, enabled: true }))
   return [...builtins, ...customs]
 }

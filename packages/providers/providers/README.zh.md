@@ -42,10 +42,6 @@ kind: "package-reference"
 | `ctx.providers`（agent 接缝） | 持久的 provider 行与所有写入。`@lucky/dsh-providers` 以 `llm-pi-ai` settings section、credential store 与 llm registry 实现它。 |
 | dsh settings section `llm-pi-ai` | 持久 provider 档案——endpoint、protocol、模型行、credential-ref 名称。stock Models 页面编辑同一 section；接缝监听它。 |
 | dsh credential store | provider 密钥，位于约定 ref `<PROVIDER_ID>_API_KEY`（`key-ref.js` 的 `deriveKeyRef`） |
-| `~/.lucky/config.json` → `models.providers` | 访问时合并的只读种子；引擎行按 key 覆盖它 |
-| `~/.lucky/config.json` → `providerUsage` | 按 provider 的 usage-script 配置，由 providers 路由写入，不由本包写入 |
-| `~/.lucky/provider-models.json` | 引擎适配器的 sidecar：其 provider section 携带不了的行（非 chat 模型、provider 图标）。本包把它作为合并来源读取；写入归适配器。 |
-| `~/.lucky/providers.json` | 遗留。首次启动经接缝导入一次后删除——不保留回退读取路径 |
 
 ### @lucky/providers 提供什么
 
@@ -53,7 +49,7 @@ kind: "package-reference"
 - **全局默认模型。** `getGlobalDefaultModel()` 读取引擎自己的 `agentDefaultModel` 选择（返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经引擎的 `saveSelection` 移动它——与 dsh 模型选择器同一个调用。lucky 不保留副本：选择器、健康行与未绑定会话的一轮对话都读同一个访问器，因此不会互相矛盾。
 - **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——路由已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到规范词汇，迁移前的数据继续可用。
 - **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），先 await 接缝写入，再提交快照并通知监听者。`deleteProvider(name)` 先 await 接缝的 `remove`，再删除该行，由它 unset 引擎的 section 条目。
-- **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key（`providers.json` 已不存在，不再用文件 mtime）；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
+- **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
 - **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读已注册 provider 预置；openai/anthropic 读缓存转储），兄弟模型上限 50。
 - **预置形状。** `presets.ts` 只保留 `ProviderPreset` / `ProviderPresetItem` 类型。预置、模型列表与图标目录由已注册的 provider 来源通过 registry 适配器钩子提供。
 - **Coding-plan 配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回新添加 provider 时应播种的 `usage_script` 行（`templateType: 'token_plan'`、空 `code`），无需配置即可查询。
@@ -64,7 +60,7 @@ kind: "package-reference"
 
 经 `addProvider` 写入的 provider 在接缝接受写入后出现在合并视图，引擎的 provider 存储持有它，stock Models 页面即可看到，密钥落在其约定 ref 下，Models 页面无需额外接线即可解析。引擎侧编辑（Models 页面、密钥轮换、适配器注册新路由）经接缝的 watch 到达并刷新快照；没有变化的刷新不会 bump 版本。
 
-引擎 provider 存储拒绝的写入会把引擎的消息抛给调用方，内存快照停留在上一次被接受的状态，而不是保留幽灵行。损坏的 `providers.json` 记录告警、不导入任何内容，然后照常删除。刷新失败保留上一份快照，而不是清空行。
+引擎 provider 存储拒绝的写入会把引擎的消息抛给调用方，内存快照停留在上一次被接受的状态，而不是保留幽灵行。刷新失败保留上一份快照，而不是清空行。
 
 配额查询刻意区分两类失败：传输失败、超时或响应体读取中断会抛错，调用方可以重试并保留上一个好值；缺凭据、未知主机、认证拒绝、非 2xx 或厂商业务错误以 `success: false` 加各自消息返回。`notFound` 结果不带 `queriedAt`。Volcengine 查询需要账户的 AccessKey ID/Secret（不是推理密钥），并把“签名 OK 但没有订阅”与认证失败分开报告。
 
@@ -84,7 +80,7 @@ kind: "package-reference"
 
 本包只有一个核心理念：agent 引擎是事实来源，lucky 的快照是可重建的投影。快照是 `Record<string, { provider, readOnly }>` 加一个监听者集合。`initProvidersBridge(getCtx)` 把 `ctx.providers.list()` 读入快照，并按运行时 generation 订阅一次接缝的 `watch`，因此受监管的引擎重启会在启动钩子里重新接线。所有读取保持同步——请求路径上从不 await 接缝。
 
-第二个理念：接缝的行类型携带持久的一半，lucky 额外的 provider 字段结构化地随行传递——写入时把 lucky 完整的 `Provider`（图标、category、apiKeyField、`meta`）作为 `AgentProviderRow` 传过去，dsh 适配器持久化其 section 能携带的部分，其余留在 lucky 的 sidecar；读回时适配器的行叠加在 sidecar 上，provider 级图标与非 chat 模型行因此能在引擎往返中存活。
+第二个理念：接缝的行类型携带持久的一半，lucky 额外的 provider 字段结构化地随行传递——写入时把 lucky 完整的 `Provider`（图标、category、apiKeyField、`meta`）作为 `AgentProviderRow` 传过去，dsh 适配器把 section 能携带的部分持久化在 `llm-pi-ai`，其余（展示字段、非 chat 行）存在自己 profile 行的 `extras` 设置里；读回时适配器把这些事实挂在行上返回，provider 级图标与非 chat 模型行因此能在引擎往返中存活。
 
 投影本身归适配器（`@lucky/dsh-providers/src/section-profile.ts`）：模型行整行传递，pi-ai 未声明的字段——模型的 `output` modalities、cost、生成 `url`——进入 section 并在下次启动时回来。section 的 schemastery schema 保留它未声明的键（dsh 的 pi-ai 校验器只拒绝*已声明*字段的坏值），这才使整行传递成立；只有 pi-ai 拼写不同的字段被压缩（`input` 压到 `text`/`image`）；`reasoningEfforts` 以 pi-ai 原形随行传递，供控制台模型编辑器往返编辑。
 
@@ -105,13 +101,13 @@ kind: "package-reference"
 
 ### 快照与它的持久归宿
 
-`initProvidersBridge(getCtx)` 在启动时做一个判断：如果 `~/.lucky/providers.json` 存在，就把每个 provider 经接缝导入（`add` + `setApiKey`）并删除该文件（连同 `.bak`）——一次性迁移，之后不保留回退读取路径。否则先播种 sidecar 合并来源（每个仅存在于 sidecar 的 provider 通过 `ctx.credentials` 解析密钥），再读接缝。两条路径都汇入同一次刷新：采纳每条引擎行，叠加 sidecar 的行与 provider 级字段，并在接缝没有对应行时补上仅存在于 sidecar 的 provider（模型全部非 chat 的 provider）。产生的 JSON 没变化的刷新不 bump 版本。
+`initProvidersBridge(getCtx)` 启动时读取接缝并订阅它的 watch：采纳每条引擎行（包括适配器只存在于 `extras` 中的 provider），产生的 JSON 没变化的刷新不 bump 版本。
 
 `ensureWatch` 按运行时 generation 只订阅一次 `ctx.providers.watch`。Cordis 每次访问服务都给出新的可追踪代理，受监管重启会重跑启动钩子，所以订阅以 `getAgentRuntimeInfo().generation` 为键，绝不按服务对象——与 MCP relay 同一模式。接缝背后的适配器负责事件扇出：dsh 实现监听 pi-ai section、`llm/adapters-updated` 与 `credentials/record-updated`，重读其行并调用监听者。
 
 ### 合并视图
 
-`getEffectiveProviders()` 把 `config.json` 的 `models.providers` 作为种子，叠加引擎快照的可写行，再加入适配器自带的行（仅补无行遮蔽的 id）。路由层再从已注册的 provider 来源叠加展示信息（图标、分类、网站）；本函数负责 api 别名。模型级合并按 id：引擎模型逐字段覆盖同 id 种子模型；引擎行完全没有模型时保留种子的列表。
+`getEffectiveProviders()` 返回引擎快照的可写行，再加入适配器自带的行（仅补无行遮蔽的 id）；本函数负责 api 别名。路由层再从已注册的 provider 来源叠加展示信息（图标、分类、网站）。
 
 适配器自带的路由也走接缝，以 `readOnly: true` 行出现：注册路由来自引擎的 llm registry，路由档案来自它自己的 settings section，密钥来自 credential store；呈现信息由 provider 路由从已注册的 provider 来源补齐。没有变化的快照不 bump 版本。
 
@@ -160,8 +156,8 @@ Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，�
 这些限制界定了 provider 行、目录浏览或配额查询何时不合适。它们是当前的包约束，不是任务清单。
 
 - **快照的新鲜度取决于接缝的 watch** —— 不提供 `watch` 的引擎会让合并视图冻结在启动读取那一刻，直到下次启动。dsh 适配器总是提供。
-- **非 chat 行住在 sidecar，不在引擎存储** —— pi-ai 只接受 text/image modalities，非 chat 模型行（tts / image / video / embedding）永远无法声明在 section 里；适配器把它保存在 `~/.lucky/provider-models.json`，本包在启动与写入时合并回来。
-- **`config.json` 的 provider 种子是历史包袱** —— 已无任何代码写 `models.providers`，且同 id 的种子行会让适配器自带的路由完全不出现，因为快照只补无人占用的 id。
+- **非 chat 行随适配器的 `extras` 存储** —— pi-ai 只接受 text/image modalities，非 chat 模型行（tts / image / video / embedding）永远无法声明在 section 里；适配器把它保存在自己 profile 行的 `extras` 设置里，并随接缝行返回。
+- **config.json 的旧 provider 键启动时迁移一次** —— 旧的 `models.providers` 种子与 `providerUsage` 脚本在启动时经接缝导入，随后重写掉这两个键。
 - **预置 id 是 lucky 的，不是上游的** —— 表刻意保留 lucky 的 id 与图标名，上游改名不会让配置变孤儿；这意味着盲目从上游重新同步会破坏图标或 id。
 - **智谱 Team 无法按 URL 识别** —— 它与个人版共享 base URL，必须显式指定（`codingPlanProvider: 'zhipu_team'`）并提供组织与项目 id，否则查询以 `not_found` 拒绝。
 - **已知 coding plan 只有八个** —— `detectCodingPlanProvider` 是有序子串扫描；其它宿主回答 `Unknown coding plan provider`，套餐端点迁移时要在代码里加规则，而不是配置。
@@ -177,6 +173,6 @@ Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，�
 
 - 引擎接缝是唯一的持久路径：新的持久 provider 字段应进入 contract 的行类型与适配器的投影，绝不另建 lucky 侧存储。只活在内存里的字段会在下次冷启动时丢失，且无人察觉。
 - 快照的 `readOnly` 位把适配器自带的路由挡在可写 CRUD 路径之外；新的引擎适配器如果自带路由，必须设置它，否则控制台会允许编辑一条无法持久化的行。
-- `deriveKeyRef` 刻意经 `key-ref.js` 共享：适配器按该 ref 写密钥，本包按同一规则解析仅存在于 sidecar 的 provider 的密钥。两份实现必然漂移。
+- `deriveKeyRef` 刻意经 `key-ref.js` 共享：适配器按该 ref 写密钥，并按同一规则解析仅存在于 `extras` 的 provider 的密钥。两份实现必然漂移。
 
 </details>

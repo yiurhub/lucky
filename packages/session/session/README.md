@@ -38,7 +38,7 @@ Use it when a module needs a session's metadata, its transcript, its stats or it
 - **Stats.** `computeSessionStats` (dsh's own projections — cumulative provider-reported token usage, context pressure and the trajectory-kind counts — plus a cost derived from the model's cost table), `sessionReasoning` (the bound model's dsh effort ids and its resolved default), and `aggregateUsage` on `stats.js` (sums every assistant row's usage fields).
 - **The contract.** `SessionConfigSchema` / `SessionConfig`, `SessionMessage`, `SessionAttachment`, `SessionStats`, `TrajectoryKind`, `MessagePage`, `SessionListItem`, and `estimateTokens`; `countTokens`, `countTokensAll` and gpt-tokenizer's own `gptCountTokens` from `token.js`.
 - **The active-session pointer.** `setActiveSession`, `getActiveSession`, `getActiveSessionId` — a module singleton the routes flip so an optional session id can default to the one the user was last on.
-- **Subpath-only modules.** `ids.js` (canonical message id and role derivation), `read-state.js` (the post-compact fast-resume tracker), `selection.js` (the `modelSelection` fold), `effort-migration.js` (the retired effort domain's one-shot migration), and `sessions.js` (a compatibility shim re-exporting the barrel).
+- **Subpath-only modules.** `selection.js` (the `modelSelection` fold) and `sessions.js` (a compatibility shim re-exporting the barrel).
 
 The log is the only metadata store, but it cannot carry every field a conversation row shows. What is durable lives in three places:
 
@@ -47,7 +47,6 @@ The log is the only metadata store, but it cannot carry every field a conversati
 | `id`, `createdAt`, `cwd` | the dsh session log header |
 | `title` | a `session/title` event in the log; a `null` title clears it through dsh's own refresh |
 | `model`, `effort` | the log's `model/selection` / `request/header` records, folded by `selection.js`; written through dsh's `sessionController.selectModel` |
-| `pinned`, `pinOrder`, `sortOrder`, `group`, `type`, `cli` | `config.json`'s `sessionMeta` map |
 | the bound persona | `config.json`'s `personas` map |
 
 ### Observable success and failures
@@ -82,21 +81,18 @@ Reads are folds with a change signal. A per-session config is memoized on the lo
 | [`src/stats.ts`](src/stats.ts) | Aggregate stats, the cost calculation, the effort vocabulary, and `aggregateUsage` |
 | [`src/active.ts`](src/active.ts) | The process-wide active-session pointer |
 | [`src/selection.ts`](src/selection.ts) | The standalone `modelSelection` fold — `pending` outranks `lastUsed` until a matching request consumes it |
-| [`src/ids.ts`](src/ids.ts) | Canonical message id and role derivation (explicit id, else `tool:<id>`, else a content hash) |
-| [`src/read-state.ts`](src/read-state.ts) | The post-compact fast-resume tracker: recorded paths, exclusions, and the pick rule |
-| [`src/effort-migration.ts`](src/effort-migration.ts) | One-shot migration of the removed effort storage domain onto native request bindings |
 | [`src/sessions.ts`](src/sessions.ts) | Compatibility shim re-exporting the barrel for callers of the older path |
 | [`src/selection.selfcheck.mts`](src/selection.selfcheck.mts) | The `node:test` self-check for the selection fold (run with the server's `selfcheck` script) |
 
 ### The folds
 
-`configFromLog` folds one log observation into a `SessionConfig`: the header supplies `id`, `createdAt` and `cwd`; the last `session/title` event supplies the title; the selection fold supplies model and effort; `config.json`'s `sessionMeta` supplies the list UI state; `updatedAt` is the last event's time. A live twin's in-memory `modelSelection` projection is overlaid when the tree still holds the session, so a pick made a moment ago is visible before the next flush.
+`configFromLog` folds one log observation into a `SessionConfig`: the header supplies `id`, `createdAt` and `cwd`; the last `session/title` event supplies the title; the selection fold supplies model and effort; `updatedAt` is the last event's time. A live twin's in-memory `modelSelection` projection is overlaid when the tree still holds the session, so a pick made a moment ago is visible before the next flush.
 
 `deleteSession` archives first because dsh's delete is a one-way workspace archive no surface reports: the log line naming the caller (`api:sessions`, `api:agent`, `gateway:reset`) is the only way a stranded archive can be attributed afterwards. `resetSession` deliberately keeps the log — the transcript is an audit log, not state — and drops only the caches.
 
 ### Caching and invalidation
 
-Every fold is cached and no cache has a TTL. The config fold lives in a module-level memo keyed by session id and the log's change signal, and `listSessions` prunes that memo down to the sessions it just listed. Stats ride `@lucky/bootstrap/cache`'s LRU under a key that also carries the log version and the effective model id, so a moved log — or a switched default model, which changes nothing else — re-reads on its own. Invalidation is by exact key: `invalidateCacheFor(id)` drops the module memo, the session's historic LRU keys and the dsh-side read caches, and calling it after a write that bypasses this package is the caller's job.
+Every fold is cached and no cache has a TTL. The config fold lives in a module-level memo keyed by session id and the log's change signal, and `listSessions` prunes that memo down to the sessions it just listed. Invalidation is by exact key: `invalidateCacheFor(id)` drops the module memo and the dsh-side read caches, and calling it after a write that bypasses this package is the caller's job.
 
 </details>
 
@@ -130,7 +126,7 @@ These limits define when the facade needs special care. They are current package
 - **A session's working directory is fixed at creation** — it lives in the immutable log header (and drives dsh's workspace grouping), so `setSessionCwd` can only restate the creation binding; re-homing a session means creating a new one.
 - **`resetSession` keeps the transcript** — it drops caches only; the conversation stays in the log by design.
 - **Caching is invalidation-driven, not watched** — a writer that bypasses this package must call `invalidateCacheFor`, and a field change that moves neither the log version nor the effective model id (for stats) is not re-read.
-- **Several modules are subpath-only** — `aggregateUsage`, `splitModelId`, `resolveSessionCwd`, `ids.js`, `read-state.js`, `selection.js` and `effort-migration.js` are not in the barrel, so a consumer must name the subpath.
+- **Several modules are subpath-only** — `aggregateUsage`, `splitModelId`, `resolveSessionCwd` and `selection.js` are not in the barrel, so a consumer must name the subpath.
 - **`listSessions` hides rows** — archived sessions and subagent children are filtered out (dsh's own sidebar rule); a caller that needs them reads the persistence list directly.
 - **Stats depend on reported usage** — `contextWindow`, `maxTokens` and `cost` come from the model's config and `cost` stays undefined until a provider reports usage, so a session with no completed call shows zeros rather than an error.
 

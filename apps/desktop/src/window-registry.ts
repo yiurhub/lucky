@@ -46,10 +46,17 @@ export function isAppQuitting(): boolean {
 
 const windows = new Map<string, BrowserWindow>()
 
+/** Opaque windows only: a transparent window (the Live2D pet) has no OS
+ *  background to paint, and touching its background forces a full repaint. */
+const opaqueWindows = new WeakSet<BrowserWindow>()
+let appliedBackground = ''
 /** Keep every opaque standard window's OS background on the active theme. */
 export function syncWindowBackgrounds(): void {
+  const color = windowBackgroundColor()
+  if (color === appliedBackground) return
+  appliedBackground = color
   for (const win of windows.values()) {
-    if (!win.isDestroyed()) win.setBackgroundColor(windowBackgroundColor())
+    if (!win.isDestroyed() && opaqueWindows.has(win)) win.setBackgroundColor(color)
   }
 }
 nativeTheme.on('updated', syncWindowBackgrounds)
@@ -197,12 +204,20 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
     y: Math.max(0, Math.round((sh - height) / 2)),
     title: preset.title,
     ...chrome,
+    // Windows resizable standard windows keep the native OS frame with the
+    // title bar hidden: the renderer still draws the same title bar and
+    // buttons, while DWM paints resize borders instead of exposing black
+    // strips while the renderer catches up.
+    ...(process.platform === 'win32' && chrome.transparent !== true && chrome.resizable === true
+      ? { frame: true, titleBarStyle: 'hidden' as const }
+      : {}),
     ...(chrome.transparent === true ? {} : { backgroundColor: windowBackgroundColor() }),
     webPreferences: {
       ...(chrome.webPreferences ?? {}),
       preload: findPreloadScript(),
     },
   })
+  if (chrome.transparent !== true) opaqueWindows.add(win)
   // Per-open alwaysOnTop layered on top of the preset. `false` is
   // explicit "demote" — only the caller can do that, the preset
   // alone never demotes (so adding a `true` preset is sticky).
@@ -270,5 +285,8 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
   }
   win.on('maximize', emitMaximized)
   win.on('unmaximize', emitMaximized)
+  win.on('resize', () => {
+    if (!win.isDestroyed()) win.webContents.invalidate()
+  })
   return win
 }

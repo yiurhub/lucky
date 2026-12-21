@@ -10,6 +10,10 @@
  * the registry and execution, lucky owns the declarations, and the service is
  * only the seam between them.
  *
+ * The console's switches are this row's own volatile profile setting
+ * (`disabledTools`), persisted by dsh's settings service like any other
+ * plugin configuration — lucky keeps no store file of its own.
+ *
  * A new tool is a module beside the ones below — declaring which const it
  * projects and under which source — never a plugin of its own. The tool
  * itself stays in its owning package (`@lucky/persona`, `@lucky/live2d`), so
@@ -20,39 +24,36 @@
  * `ctx.tools.register` throws on duplicates within one layer, and the
  * dsh-native definition keeps the slot.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { type Context, type Plugin, Service } from '@deepseek-ai/cordis'
+import { type Context, type Plugin, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { AgentToolCatalogService, AgentToolRow } from '@lucky/agent-contract'
-import { getLuckyDir } from '@lucky/home-paths'
 import * as toolPersona from './persona.js'
 import * as toolLive2d from './live2d.js'
-import { enabledTools } from './tool-store.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tools'
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['tools'] as const
+export const inject = ['tools', 'settings', 'configEditor'] as const
 
-/** Plugin configuration schema (no options — the children carry the rows). */
-export const Config = z.object({})
-
-const TOOLS_FILE = join(getLuckyDir(), 'tools.json')
-
-/** `~/.lucky/tools.json` as the toggle path reads it: the enabled map plus any
- *  other top-level keys a hand edit added, which the rewrite carries over. */
-interface ToolState {
-  enabled: Record<string, boolean>
+/** Console tool switches, persisted in this row's profile settings. */
+export interface Config {
+  disabledTools: Volatile<string[]>
 }
 
-async function readState(): Promise<ToolState> {
-  try {
-    return JSON.parse(await readFile(TOOLS_FILE, 'utf-8')) as ToolState
-  } catch {
-    return { enabled: {} }
-  }
+/** Plugin configuration schema — names in `disabledTools` read as off. */
+export const Config = z.object({
+  disabledTools: z.array(z.string()).default([]).volatile(),
+})
+
+export interface ResolvedConfig extends Record<string, unknown> {}
+
+interface SettingsFace {
+  update(ns: string, patch: object): Promise<void>
+}
+
+interface ConfigEditorFace {
+  configuration(): Array<{ entry: { options: { id: string; name: string } } }>
 }
 
 /** One registered declaration set. `set` is the live `ctx.tools` projection a
@@ -66,17 +67,31 @@ interface TrackedGroup {
 
 /** The console's view of lucky's injected tool pool: the rows the tools route
  *  lists and toggles. The registration itself stays in `ctx.tools` (this
- *  plugin's children); this service owns the declaration rows, the persisted
+ *  plugin's children); this service owns the declaration rows, the profile
  *  switch and the re-sync a toggle triggers. */
 export class ToolCatalog extends Service implements AgentToolCatalogService {
   private readonly groups: TrackedGroup[] = []
   private readonly listeners = new Set<(rows: AgentToolRow[]) => void>()
-  /** Serialise writes so concurrent toggles don't interleave on the file
-   *  (Windows file locking rejects overlapping writes). */
-  private saveQueue: Promise<void> = Promise.resolve()
+  /** Live switch set; the profile write follows debounced in the background. */
+  private readonly disabledTools: Set<string>
+  private persistTimer: ReturnType<typeof setTimeout> | undefined
+  private persisting: Promise<void> = Promise.resolve()
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config: Config) {
     super(ctx, 'toolCatalog')
+    this.disabledTools = new Set(config.disabledTools.get())
+    ctx.effect(() => () => {
+      if (this.persistTimer !== undefined) {
+        clearTimeout(this.persistTimer)
+        this.persistTimer = undefined
+        this.queuePersist()
+      }
+    })
+  }
+
+  /** The current switch for one tool name. */
+  isEnabled(name: string): boolean {
+    return !this.disabledTools.has(name)
   }
 
   /** Register one module's declarations with the console catalog. Returns the
@@ -100,23 +115,23 @@ export class ToolCatalog extends Service implements AgentToolCatalogService {
     }
   }
 
-  async list(): Promise<AgentToolRow[]> {
-    const enabled = await enabledTools()
-    return this.groups.flatMap(g => g.rows.map(t => ({
+  list(): Promise<AgentToolRow[]> {
+    return Promise.resolve(this.groups.flatMap(g => g.rows.map(t => ({
       name: t.name,
       description: t.description,
       source: g.source,
-      enabled: enabled[t.name] ?? true,
+      enabled: !this.disabledTools.has(t.name),
       toggleable: g.toggleable,
-    })))
+    }))))
   }
 
+  /** Flip the registration immediately; the profile write is coalesced in the
+   *  background — the dsh settings reconcile takes seconds and must not gate
+   *  the console. */
   async setEnabled(name: string, enabled: boolean): Promise<void> {
-    // The read-modify-write is one queued task, so two toggles fired together
-    // both land instead of the second overwriting the first's snapshot.
-    await this.save((state) => { state.enabled[name] = enabled })
-    // The write settles before the registration re-sync — the sync reads the
-    // store back, so a queued write would hand it the previous toggle.
+    if (this.settings() === undefined) throw new Error('tool toggles require the dsh settings service')
+    if (enabled) this.disabledTools.delete(name)
+    else this.disabledTools.add(name)
     await this.sync()
     const rows = await this.list()
     for (const listener of this.listeners) {
@@ -126,10 +141,35 @@ export class ToolCatalog extends Service implements AgentToolCatalogService {
         this.ctx.logger.warn(`toolCatalog: watch listener failed: ${String(e)}`)
       }
     }
+    if (this.persistTimer !== undefined) clearTimeout(this.persistTimer)
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = undefined
+      this.queuePersist()
+    }, 120)
+    this.persistTimer.unref()
   }
 
-  /** Re-sync every mounted set from the store; one set's failure is logged and
-   *  never blocks the others or the toggle that triggered it. */
+  private settings(): SettingsFace | undefined {
+    return this.ctx.get('settings')
+  }
+
+  private queuePersist(): void {
+    const next = [...this.disabledTools]
+    this.persisting = this.persisting.then(async () => {
+      const settings = this.settings()
+      const editor = this.ctx.get('configEditor') as ConfigEditorFace | undefined
+      const row = editor?.configuration().find(({ entry }) => entry.options.name === '@lucky/dsh-tools')
+      if (!settings || !row) return
+      try {
+        await settings.update(row.entry.options.id, { disabledTools: next })
+      } catch (e) {
+        this.ctx.logger.warn(`toolCatalog: persist failed: ${String(e)}`)
+      }
+    })
+  }
+
+  /** Re-sync every mounted set from the stored switches; one set's failure is
+   *  logged and never blocks the others or the toggle that triggered it. */
   async sync(): Promise<void> {
     for (const group of this.groups) {
       try {
@@ -143,17 +183,6 @@ export class ToolCatalog extends Service implements AgentToolCatalogService {
   watch(listener: (rows: AgentToolRow[]) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
-  }
-
-  private save(mutate: (state: ToolState) => void): Promise<void> {
-    const next = this.saveQueue.then(async () => {
-      const state = await readState()
-      mutate(state)
-      await mkdir(getLuckyDir(), { recursive: true })
-      await writeFile(TOOLS_FILE, JSON.stringify(state, null, 2))
-    })
-    this.saveQueue = next.catch(() => undefined)
-    return next
   }
 }
 
@@ -172,10 +201,17 @@ function mount(ctx: Context, plugin: Plugin): void {
  * console catalog, then mounts every per-tool plugin as a child fiber; each
  * child's disposal (this fiber's disposal) unregisters its tools.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => {
-    new ToolCatalog(ctx)
+    new ToolCatalog(ctx, config)
     return () => {}
   }, 'lucky-tools.catalog')
+  // The switch field is internal state, not a settings page.
+  ctx.inject(['settings'], (scope: Context) => {
+    const settings = scope.get('settings') as
+      | { configure(presentation: { auto?: boolean }, owner?: unknown): () => void }
+      | undefined
+    scope.effect(() => settings ? settings.configure({ auto: false }, ctx.fiber) : () => {})
+  })
   for (const plugin of TOOL_PLUGINS) mount(ctx, plugin)
 }

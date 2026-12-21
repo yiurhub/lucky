@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/skill` owns `~/.lucky/skills/` — one directory per skill, `<name>/SKILL.md` with YAML frontmatter and a markdown body. It lists and parses the store, installs bundles fetched from any of seven registry adapters (skills.sh by default), quarantines a bundle that would escape the install directory or smuggle prompt injection into its SKILL.md, and renders a skill's body with the base-directory prefix and the skill-scoped placeholders. It is the store the engine's skill seam (`ctx.skillStore`, published by the lucky-skill plugin) serves beside the engine's own native skill rows; the model-facing catalog itself is dsh's. It includes no skill content of its own and no discovery outside this root.
+`@lucky/skill` owns the skill hub round-trip and the two roots lucky registers with the agent layer: `~/.lucky/skills/` (one directory per skill, `<name>/SKILL.md`) and the tree's `.agents/skills`. It fetches bundles from any of seven registry adapters (skills.sh by default), quarantines a bundle that would escape the install directory or smuggle prompt injection into its SKILL.md, and seeds the default skill source on first boot (`initDefaultSkills`) through the agent layer's `ctx.skillStore.install`. Discovery, parsing, catalog and enable/disable/uninstall belong to the agent layer's skill service (`ctx.skillStore`, published by the lucky-skill plugin over dsh's registry). It includes no skill content of its own.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The store is managed through the HTTP layer (`/api/v1/skills`) and the settings panel: list, search (local and hub), preview, install, update, uninstall, toggle. The backend imports it directly — `bootstrap/setup.ts` calls `initDefaultSkills()` as its `skills` phase, the skills route reads and writes through the engine's `ctx.skillStore` seam, and `@lucky/dsh-skill` registers the same directory on `ctx.skills` beside the engine's native rows.
+The console manages skills through the HTTP layer (`/api/v1/skills`) and the settings panel: list, search (local and hub), preview, install, uninstall, toggle — every catalog read and store write goes through the engine's `ctx.skillStore` seam. The backend imports this package directly for the hub surface and the first-boot seed: the agent boot hook calls `initDefaultSkills(write)` with the contract seam's `skillStore.install`, and `@lucky/dsh-skill` registers the same directory on `ctx.skills` beside the engine's native rows.
 
 ### When to choose it
 
@@ -44,21 +44,16 @@ Hub hosts are not configured here: a skill source is a `/api/v1/registry` source
 
 ### What skill gives you
 
-- **The store.** `USER_SKILLS_DIR`, `list()`, `get(name)`, `exists(name)`, `search(keyword)`, plus the integrity pair `verify(name)` / `verifyAll()` — directory, SKILL.md, validated frontmatter, and the source sidecar.
-- **The hub.** `searchHub(query, baseUrl?)`, `downloadHub(id, baseUrl?)`, `install(hubId, registryId?, write?)`, `installSource(source, write?)`, `initDefaultSkills()`, `update(name)`, `uninstall(name)`.
-- **The install pipeline.** `fetchSkillBundle(hubId, registryId?)` resolves the source adapter and runs the authoritative quarantine (path traversal + prompt-injection scan) before anything can be written; `install` / `installSource` take the final write as a callback, defaulting to lucky's own store. A store adapter receives only already-quarantined files.
-- **The bundle writer.** `writeSkillBundle(name, files, source)` — the default write callback: re-checks path containment defensively, then writes the files plus the `.skill-source.json` sidecar.
-- **Prompt helpers.** `preprocessSkillContent(content, skillDir?, sessionId?)`, `validate(content)`.
-- **The toggles.** `setDisabled(name, enabled)` rewrites the skill's own `disable-model-invocation` frontmatter — the provider's switch, so the state reads the same on every surface — and `InstalledSkill.enabled` reports it.
+- **The roots.** `USER_SKILLS_DIR` and `PROJECT_SKILLS_DIR` — the two directories lucky registers with dsh's skill provider.
+- **The hub.** `searchHub(query, baseUrl?)`, `downloadHub(id, baseUrl?)`, `install(hubId, registryId, store)`, `installSource(source, store)`, `initDefaultSkills(store)` — `store` is the agent contract's `AgentSkillStoreService`.
+- **The install pipeline.** `fetchSkillBundle(hubId, registryId?)` resolves the source adapter and runs the authoritative quarantine (path traversal + prompt-injection scan) before anything can be written; `install` / `installSource` / `initDefaultSkills` take the agent contract's `AgentSkillStoreService` (`@lucky/agent-contract`) and call its `install()` — the agent implementation layer owns the store write. A store adapter receives only already-quarantined files.
 - **The adapters.** `SKILL_ADAPTERS` and the `SkillSourceAdapter` contract from `@lucky/skill/sources/index.js` and `/sources/types.js`.
 
 ### Observable success and failures
 
-An install either lands a complete directory or refuses: a bundle whose file path resolves outside the install directory, or whose SKILL.md matches an injection pattern, fails quarantine and nothing is written; an existing directory is never overwritten (uninstall first). A lenient parse means a SKILL.md with a missing or malformed frontmatter still lists — the name falls back to the directory name and the description to the first non-heading line — while `verify()` reports the frontmatter problem as an integrity issue rather than hiding the skill.
+An install either lands a complete directory or refuses: a bundle whose file path resolves outside the install directory, or whose SKILL.md matches an injection pattern, fails quarantine and nothing is written; an existing directory is never overwritten (uninstall first).
 
-A disabled skill is invisible to the model — the provider filters it from the index and the skill tool's loader never serves its body. A `modelInvocable: false` entry is filtered the same way. The engine seam's `get()` returns the parsed SKILL.md body verbatim, exactly as the detail view has always shown it; placeholder substitution belongs to the model-load path, not this read.
-
-The catalog the model reads is dsh's, not this service's: `plugins/lucky-skill` mounts `@deepseek-ai/dsh-skill-filesystem` over the skills root, and dsh's `tool-skill` renders the `<available_skills>` index and serves the per-skill body. What lives here is the hub round-trip and the on-disk store — install writes files, the provider's watcher picks them up, and `frontmatter.ts` applies the provider's own parsing rules so both sides agree on what a skill is.
+The catalog the model reads and the console lists is dsh's, not this package's: `plugins/lucky-skill` mounts `@deepseek-ai/dsh-skill-filesystem` over the two roots, `ctx.skillStore` serves dsh's registry (invocation policy, enable/disable, detail body, uninstall), and dsh's `tool-skill` renders the `<available_skills>` index and serves the per-skill body. What lives here is the hub round-trip, the quarantine and the first-boot seed.
 
 -----
 
@@ -73,7 +68,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 ### Design concept
 
 - **The directory is the store.** `~/.lucky/skills/<name>/SKILL.md` is what a user can read, edit and delete by hand; nothing is mirrored into a second format that can drift. The sidecar `.skill-source.json` records only what the file cannot carry (where it came from, when).
-- **One fetch, one gate, one default writer.** `fetchSkillBundle` is the only path from a hub id to files, and it quarantines before returning, so no store adapter has to reimplement the security scan. The final write is a callback: `writeSkillBundle` is the default that lands files in this store, while an engine adapter passes its own writer. Native rows belong to the engine's registry and are merged read-only by the plugin; lucky's own rows always win a name collision.
+- **One fetch, one gate, one writer contract.** `fetchSkillBundle` is the only path from a hub id to files, and it quarantines before returning, so no store adapter has to reimplement the security scan. The final write goes through the agent contract's `AgentSkillStoreService.install` (dsh's implementation lives in `@lucky/dsh-skill`).
 - **Adapters are the only source vocabulary.** `@lucky/registry` and this package both import `SKILL_ADAPTERS`, so adapter selection is never duplicated and a new source is one module plus one map entry.
 - **Quarantine before any write.** Both checks run over the whole bundle before the first byte lands, so a hostile bundle leaves no partial directory behind.
 
@@ -81,8 +76,8 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Store scan and parse, hub search/download, authoritative fetch + quarantine, bundle write, integrity checks, default bootstrap |
-| [`src/frontmatter.ts`](src/frontmatter.ts) | SKILL.md frontmatter by dsh's provider rules — the split, the lenient field fallbacks, the invocation switch |
+| [`src/index.ts`](src/index.ts) | The two roots, hub search/download, authoritative fetch + quarantine, bundle write, default bootstrap |
+| [`src/frontmatter.ts`](src/frontmatter.ts) | SKILL.md frontmatter split by dsh's provider rules |
 | [`src/sources/index.ts`](src/sources/index.ts) | The `SKILL_ADAPTERS` map — the single dispatch table for every source |
 | [`src/sources/types.ts`](src/sources/types.ts) | `SkillAdapter` discriminator, `SkillBundle`, and the `SkillSourceAdapter` contract |
 | [`src/sources/skillsh.ts`](src/sources/skillsh.ts) | skills.sh-compatible hub: `/api/search`, `/api/download/<owner>/<repo>/<slug>` |
@@ -96,7 +91,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 
 ### The store and its write path
 
-`list()` scans the registered roots (one: `USER_SKILLS_DIR`), taking a root-level `SKILL.md` and every `<child>/SKILL.md`, parsing each leniently and deduplicating by name with the earliest root winning. `fetchSkillBundle` resolves a hub id through its source adapter and refuses the whole bundle if a path escapes the install directory or a SKILL.md matches an injection pattern; `install()` then hands the quarantined files to its writer, which defaults to `writeSkillBundle` — a defensive containment re-check, the files, and the `.skill-source.json` sidecar. The lucky-skill plugin publishes these rows beside the engine's own skill registry as `ctx.skillStore` — through the default preset's standing scope, since a scope-less read would miss native discovery contributions — and never writes the engine's rows.
+`fetchSkillBundle` resolves a hub id through its source adapter and refuses the whole bundle if a path escapes the install directory or a SKILL.md matches an injection pattern; `install()` then hands the quarantined files to the agent contract's `store.install(name, files, source)` (dsh's implementation re-checks containment, writes the files and the `.skill-source.json` sidecar). The lucky-skill plugin registers both roots on dsh's `ctx.skills` and publishes dsh's registry as `ctx.skillStore` — through the default preset's standing scope, since a scope-less read would miss native discovery contributions — and never writes the engine's native rows.
 
 </details>
 
@@ -120,7 +115,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 
 #### What the model sees
 
-The index is dsh's, not this package's. dsh's `tool-skill` renders the `<available_skills>` list from `ctx.skills` and serves each body through the `skill` tool; this package decides what files that provider finds and what each one's frontmatter says. A skill whose frontmatter carries `disable-model-invocation` is filtered out of the index by the provider — the same switch `setDisabled` writes.
+The index is dsh's, not this package's. dsh's `tool-skill` renders the `<available_skills>` list from `ctx.skills` and serves each body through the `skill` tool; the plugin registers the roots that provider scans, and the console's toggle writes the same frontmatter switch (`disable-model-invocation`) through `ctx.skillStore`.
 
 #### Token effect
 
@@ -155,8 +150,7 @@ These limits describe what this package cannot do today and when it needs operat
 - **One root only** — the store is exactly `~/.lucky/skills`; project-local or user-directory discovery is dsh's `skill-filesystem`, merged read-only into `ctx.skillStore` as unmanaged rows. The skills lucky's own tree carries (`.agents/skills` above the app package) reach the model as a second root of that same provider (`PROJECT_SKILLS_DIR`).
 - **Install refuses rather than repairs** — an existing directory, a quarantine hit, or an empty hub reply all abort the install; there is no merge, diff, or partial-install mode.
 - **Hub ids are positional** — `install()` derives the skill's directory name from the last path segment of the hub id, and `downloadHub` rejects anything that is not exactly `owner/repo/slug`.
-- **The agent-facing catalog is not built here** — this package supplies the store and the body loader; the listing the model reads is dsh's `ctx.skills`, whose own `catalogDescriptionMaxLength` (500 by default) is where a description gets truncated.
-- **Native-registry reads are best-effort** — a failing registry read logs and falls back to this store, so a dsh-native skill can be missing from the panel for a turn without any visible error.
+- **The agent-facing catalog is not built here** — this package supplies the hub and the roots; the listing the model reads is dsh's `ctx.skills`, whose own `catalogDescriptionMaxLength` (500 by default) is where a description gets truncated.
 
 <a id="dev-note"></a>
 ### Dev Note

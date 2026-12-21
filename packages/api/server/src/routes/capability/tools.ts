@@ -9,27 +9,20 @@
 //     attributed to their server.
 //
 // Toggle goes through the catalog service while the agent tree is up: it
-// persists ~/.lucky/tools.json and re-syncs every mounted registration, which
-// is the only thing the switch reaches. With the tree down the route still
-// persists the setting — there is no registration to re-sync until the next
-// boot.
+// stores the switch in the tools plugin row's own dsh profile settings and
+// re-syncs every mounted registration, which is the only thing the switch
+// reaches. lucky keeps no tools store of its own.
 
-import { mkdir, readFile, writeFile } from 'fs/promises'
-import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AgentToolCatalogService } from '@lucky/agent-contract'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { agentMcpServerNames } from '@lucky/mcp/index.js'
-import { getLuckyDir } from '@lucky/home-paths'
 import { dispatch, EVENTS } from '@lucky/events'
-import { cachedJson, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('tools-route')
-
-const TOOLS_FILE = join(getLuckyDir(), 'tools.json')
 
 /** The agent tree's tool catalog; undefined while the host is down or the
  *  engine declares no catalog. */
@@ -66,44 +59,9 @@ interface ConsoleToolRow {
   mcpServer?: string
 }
 
-interface ToolState {
-  enabled: Record<string, boolean>
-}
-
-async function loadState(): Promise<ToolState> {
-  return cachedJson<ToolState>('tools:state', TOOLS_FILE, async () => {
-    try {
-      return JSON.parse(await readFile(TOOLS_FILE, 'utf-8')) as ToolState
-    } catch {
-      return { enabled: {} }
-    }
-  })
-}
-
-// Serialise writes so concurrent toggles don't interleave on the file
-// (Windows file locking rejects overlapping writes). The catalog owns the
-// normal path; this is the host-down fallback, kept in the same format.
-let saveQueue: Promise<void> = Promise.resolve()
-function saveState(name: string, enabled: boolean): Promise<void> {
-  const next = saveQueue.then(async () => {
-    let state: ToolState = { enabled: {} }
-    try {
-      state = JSON.parse(await readFile(TOOLS_FILE, 'utf-8')) as ToolState
-    } catch {
-      // A missing/unreadable file is the empty state.
-    }
-    state.enabled[name] = enabled
-    await mkdir(getLuckyDir(), { recursive: true })
-    await writeFile(TOOLS_FILE, JSON.stringify(state, null, 2))
-  })
-  saveQueue = next.catch(() => undefined)
-  return next
-}
-
 const app = new Hono()
 
 app.get('/', async (c) => {
-  const state = await loadState()
   const catalog = await toolCatalog()
   const declared = catalog ? await catalog.list() : []
   const declaredByName = new Map(declared.map(t => [t.name, t]))
@@ -120,7 +78,7 @@ app.get('/', async (c) => {
       list.push({
         name: t.name,
         description: t.description,
-        enabled: state.enabled[t.name] ?? true,
+        enabled: true,
         source: 'mcp',
         toggleable: false,
         mcpServer,
@@ -129,7 +87,7 @@ app.get('/', async (c) => {
       list.push({
         name: t.name,
         description: t.description,
-        enabled: state.enabled[t.name] ?? true,
+        enabled: declaredRow.enabled,
         source: declaredRow.source,
         toggleable: declaredRow.toggleable,
       })
@@ -146,7 +104,7 @@ app.get('/', async (c) => {
       })
     }
   }
-  // A tool the store turned off is not registered, so the registry list above
+  // A tool the switch turned off is not registered, so the registry list above
   // does not contain it — append it from the catalog, or the console could
   // never show it back to be re-enabled.
   for (const t of declared) {
@@ -154,12 +112,13 @@ app.get('/', async (c) => {
     list.push({
       name: t.name,
       description: t.description,
-      enabled: state.enabled[t.name] ?? true,
+      enabled: t.enabled,
       source: t.source,
       toggleable: t.toggleable,
     })
   }
-  return c.json({ tools: list, enabled: state.enabled })
+  const enabled = Object.fromEntries(list.filter(t => t.toggleable).map(t => [t.name, t.enabled]))
+  return c.json({ tools: list, enabled })
 })
 
 const ToggleSchema = z.object({
@@ -174,14 +133,12 @@ app.post('/toggle', async (c) => {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
   const catalog = await toolCatalog()
-  if (catalog) {
+  if (!catalog) return c.json({ error: 'agent tool catalog unavailable' }, 503)
+  try {
     await catalog.setEnabled(parsed.data.name, parsed.data.enabled)
-  } else {
-    // Host down: the setting is still the console's — persist it in the same
-    // format; there is no registration to re-sync until the next boot.
-    await saveState(parsed.data.name, parsed.data.enabled)
+  } catch (e) {
+    return c.json({ error: errorMessage(e) }, 502)
   }
-  invalidate('tools:state')
   log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, 'tool toggled')
   dispatch(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled })
   return c.json({ ok: true })

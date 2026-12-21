@@ -12,9 +12,10 @@
  *  fields an existing row carries that lucky does not own (`compat`, …) survive
  *  an edit instead of being rebuilt.
  *
- *  The sidecar (`~/.lucky/provider-models.json`) is the same asymmetry from the
- *  other side: the rows the section cannot carry — every non-chat model, and a
- *  provider whose models are all non-chat — exist only there.
+ *  The rows the chat projection cannot carry (non-chat models, and a provider
+ *  whose models are all non-chat) plus lucky's presentation facts travel
+ *  in the adapter row's own settings (`extras` in `index.ts`) — never in a
+ *  lucky file.
  */
 import { supportedProtocols } from '@deepseek-ai/dsh-llm-pi-ai'
 import { deriveKeyRef } from '@lucky/providers/key-ref.js'
@@ -147,3 +148,23 @@ export function desiredProfile(
   profile.models = rows.map(row => mergeModelRow(row, existingModels.get(row.id)))
   return profile
 }
+
+/** Store models the chat projection does not carry (non-chat kinds). */
+export function nonChatRows(provider: Provider): Model[] {
+  const chat = new Set(chatRows(provider).map(r => r.id))
+  return provider.models.filter(m => !chat.has(m.id))
+}
+
+/** The lucky-only record persisted beside a provider's dsh profile: provider
+ *  facts the pi-ai profile does not carry (art, category, field flags, meta)
+ *  and the non-chat model rows. The credential stays in the credential store. */
+export function extraOf(provider: Provider): Provider {
+  return { ...provider, apiKey: '', models: nonChatRows(provider) }
+}
+
+/** Whether an extra record only carries meta for a route that has no profile
+ *  of its own (a shipped route's usage query). */
+export function isMetaOnlyExtra(extra: Provider): boolean {
+  return extra.models.length === 0 && !extra.baseUrl && !extra.api && !extra.displayName
+}
+

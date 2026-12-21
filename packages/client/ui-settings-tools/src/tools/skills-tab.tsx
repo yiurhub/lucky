@@ -27,7 +27,7 @@ interface InstalledSkill {
 
 const SKILL_PROMPTS = ['pdf', 'github', 'code review', 'sql', 'image', 'aws', 'figma']
 
-export function SkillsTab(): React.JSX.Element {
+export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   const { toast } = useUIActions()
   const [skills, setSkills] = useState<InstalledSkill[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -174,7 +174,7 @@ export function SkillsTab(): React.JSX.Element {
   return (
     // No wrapping Card — the panel IS the page: dsh-style header row
     // (title left, actions right) above a flat hit-list on the canvas.
-    <section className="panel-page panel-page--list">
+    <section className="panel-page panel-page--list" hidden={hidden}>
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Skills</h3>

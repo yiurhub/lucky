@@ -9,7 +9,7 @@
 //
 // Shared so main and the renderer cannot drift on a channel name or a shape.
 
-/** Main → agents shell, one message per host poll. */
+/** Main → agents shell, pushed whenever the embedded host state changes. */
 export const DSH_HOST_STATE_CHANNEL = 'agents-dsh:state'
 
 /** Agents shell → main, once and then on every titlebar resize. The titlebar's
@@ -20,8 +20,8 @@ export const AGENTS_TITLEBAR_CHANNEL = 'agents-dsh:titlebar-height'
 
 /** One boot of the embedded dsh host, as the shell must show it. */
 export interface DshHostState {
-  /** Boot generation (`GET /api/v1/dsh/info`) — one tree's lifetime identity,
-   *  so a restart is observable even when nothing else moved. */
+  /** Boot generation — one tree's lifetime identity, so a restart is
+   *  observable even when nothing else moved. */
   generation: number
   /** Tokened root URL of that boot: dsh web authenticates the browser session
    *  through the token exchange, so the view never loads the bare origin. */

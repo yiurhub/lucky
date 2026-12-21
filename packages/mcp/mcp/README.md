@@ -46,9 +46,7 @@ Use it whenever the console should show and edit whatever MCP servers the connec
 
 Add and amend only persist the entry through the engine. The engine's manager mounts the server and reports the connection on its own status stream, which the panel follows (`mcp.status-changed`). lucky never opens a connection of its own — no save-time probe and no test probe: a probe connection made the MCP server see two clients (`dsh-mcp-client` + `dsh-mcp-probe`) for one entry. Only the live manager connection exists.
 
-### Legacy import
-
-One boot calls `migrateLegacyMcpServers()`. The retired `~/.lucky/mcp.json` (and `config.json`'s removed `mcpServers` seed) is imported into the engine through the same service; every server that lands renames the file to `mcp.json.imported`. A failed entry leaves the file in place so the next boot retries. The seed field is dropped from `config.json` on its next write.
+There is no lucky-side MCP store and no legacy import: the engine's manager is the only entry store.
 
 -----
 

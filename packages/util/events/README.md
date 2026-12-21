@@ -44,7 +44,7 @@ Use it when something must happen in another part of the process as a consequenc
 - **`EVENTS`** — the named events, each documented with its payload inline in the source.
 - **`dispatch(event, payload?)`** — the single emit entry point.
 - **`bus`** — the shared emitter; `on`/`once`/`off` from `EventEmitter` plus `onAny(fn)` (returns an unsubscribe function) and `offAny(fn)`.
-- **`EventName`** and **`CompactionDonePayload`** — the event-name union, and the one payload type that is modelled.
+- **`EventName`** — the event-name union.
 
 ### The events
 
@@ -59,7 +59,6 @@ Use it when something must happen in another part of the process as a consequenc
 | `APPROVAL_PENDING` | `approval:pending` | A turn parked on approval with no live chat stream |
 | `APPROVAL_SETTLED` | `approval:settled` | A parked approval or ask was settled from any channel |
 | `SKILL_INSTALL_PROGRESS` | `skill:install:progress` | Skill install progress |
-| `COMPACTION_DONE` | `compaction:done` | A compaction pass rewrote the checkpoint |
 | `TOOL_ENABLED_CHANGED` | `tool:enabled-changed` | A tool's enabled state was toggled |
 | `SKILL_ENABLED_CHANGED` | `skill:enabled-changed` | A skill's enabled state was toggled |
 | `MCP_ENABLED_CHANGED` | `mcp:enabled-changed` | An MCP server's enabled state was toggled |
@@ -93,7 +92,7 @@ Two decisions, both about reachability. First, **one bus instance across everyth
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The `BusWithAny` emitter, the shared-instance bridge, `EVENTS`, `EventName`, `CompactionDonePayload` and `dispatch` |
+| [`src/index.ts`](src/index.ts) | The `BusWithAny` emitter, the shared-instance bridge, `EVENTS`, `EventName` and `dispatch` |
 | — | No runtime invariant companion is published; the bus is a plain in-process emitter with no persisted state to cross-check. |
 
 ### Emission order and the global instance
@@ -123,7 +122,7 @@ None — no prompt surface. The bus carries no model-facing content; the events 
 
 These limits define when the bus is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **Payloads are untyped** — only `compaction:done` has a declared type; every other event's payload is `unknown` at the listener, and its shape is documented in a comment. A producer and a consumer can drift without any compile error.
+- **Payloads are untyped** — every event's payload is `unknown` at the listener, and its shape is documented in a comment. A producer and a consumer can drift without any compile error.
 - **Nothing is stored or replayed** — no history, no late-subscriber catch-up, no persistence across a restart; a subscriber that attaches after an event has missed it for good.
 - **Delivery is synchronous and unordered across producers** — listener order is subscription order, and a slow listener delays the producer's own call; there is no queue or backpressure.
 - **A throwing named listener propagates** — only `onAny` failures are contained, so a careless `bus.on` subscriber can break the producer that emitted.

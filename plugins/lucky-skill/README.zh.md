@@ -48,9 +48,9 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 
 | 方法 | 行为 |
 |---|---|
-| `list(options?)` | 合并行。lucky 的 `~/.lucky/skills` 行是 `managed: true`、provider 为 `lucky`，携带解析后的 `body` 供列表渲染，并把技能自身的 frontmatter 开关镜像成 `invocation`；注册表的原生行是 `managed: false`、无 body，沿用引擎自己的调用策略。原生行排除 provider 为 `lucky` 的行与本地仓库已占用的每个名字，因此同名碰撞由 lucky 胜出。 |
-| `get(name, options?)` | 一行加 `content` —— 本地 `SKILL.md` 正文原样返回，或注册表加载出的正文。占位符展开属于模型加载路径，不属于这次读取。 |
-| `install(name, files, source?)` | 写入已隔离的包 —— `@lucky/skill` 的 `fetchSkillBundle` 在任何适配器的 `install` 被调用之前就跑完权威的路径穿越/提示词注入检查。写入本身经由 `writeSkillBundle`，它再防御性地复核路径包含关系并写 `.skill-source.json` sidecar。 |
+| `list(options?)` | 直接来自 dsh 注册表（默认预设常驻作用域下的 `ctx.skills`）的行。目录位于 `~/.lucky/skills` 之下的行是 `managed: true`（source/installedAt 来自 `.skill-source.json` sidecar）；其余行是 `managed: false`。引擎的 invocation 策略就是启用标志。 |
+| `get(name, options?)` | 一行加 `content` —— dsh 加载出的技能正文。占位符展开属于模型加载路径，不属于这次读取。 |
+| `install(name, files, source?)` | 写入已隔离的包 —— `@lucky/skill` 的 `fetchSkillBundle` 在任何适配器的 `install` 被调用之前就跑完权威的路径穿越/提示词注入检查。写入会防御性地复核路径包含关系并写 `.skill-source.json` sidecar。 |
 | `remove(name)` | 删除技能目录。 |
 | `setEnabled(name, enabled)` | 重写技能自身的 `disable-model-invocation` frontmatter，保留其余所有键。 |
 | `watch(listener)` | 订阅注册表的 `skills/change` 并返回 disposer。 |
@@ -83,7 +83,7 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 ### 设计理念
 
 - **给根，不给注册表。** 模型读到的关于一个 skill 的一切 —— frontmatter、调用策略、何时失效 —— 都属于 dsh 的 provider。在这里复制其中任何一件，都会让 lucky 多出一份需要与模型实际读的那份保持同步的目录。仓库服务只是把那份目录投影出来，自己不做扫描。
-- **只有一侧可写。** `install`、`remove` 与 `setEnabled` 都委托给 `@lucky/skill` 的仓库，因此每次写入都落在 `~/.lucky/skills`，并靠 provider 的监听器抵达模型。引擎原生行以只读方式合并 —— 服务永不写其他 provider 的技能。
+- **只有一侧可写。** `install`、`remove` 与 `setEnabled` 直接写 `~/.lucky/skills`（包写入器是本包的 `writeSkillBundle`），因此每次写入都靠 provider 的监听器抵达模型。引擎原生行只读 —— 服务永不写其他 provider 的技能。
 - **两个根，一个 provider。** 两个目录挂在同一个 provider 实例上，因此共享它的监听与身份；需要区分二者的消费方区分不了。
 - **在 TypeScript 里解析，而不是在 patch 里。** 组合 patch 中的 `!!js` 表达式看到的是加载器上下文与 Node 全局，而不是 lucky 自己的家目录辅助函数 —— 在 YAML 里把 `~/.lucky` 再推导一遍，正是本插件要避免的重复。
 - **对全局层做加法。** 该行位于全局层，注册表在这里把它合并到预设自己的 provider 之下；`includeDefaultRoots: false` 让它不去重复注册预设已覆盖的那些根。
@@ -107,7 +107,7 @@ dsh 把它的 project-agents 根解析到会话的工作区上 —— 而对 luc
 
 该行的契约不够用时，读这些。
 
-- [`@lucky/skill`](../../packages/skill/skill/README.md) —— 用户根背后的仓库：hub 搜索与下载、带隔离审查的包写入器、卸载、frontmatter 校验，以及重写技能自身 frontmatter 的启停开关。
+- [`@lucky/skill`](../../packages/skill/skill/README.md) —— 用户根背后的枢纽：hub 搜索与下载与带隔离审查的抓取；仓库写入在本插件里。
 - [bundle patch](../lucky-bundle/cordis.patch.yml) —— 挂载本插件的行，以及 lucky 的其余 dsh 面。
 - [Monorepo 指南](../../CLAUDE.md) —— skills 根在磁盘上的位置与 skill 域的布局。
 

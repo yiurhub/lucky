@@ -1,7 +1,7 @@
-/** `SKILL.md` frontmatter, parsed by dsh's own rules — the first line must be
- *  exactly `---`, the block is real YAML, and the closing delimiter is a line
- *  of its own (the provider's `parseSkillFile`). Kept apart from the skills
- *  service so the rules can be exercised without its logger and store. */
+/** `SKILL.md` frontmatter, parsed by dsh's provider rules — the first line
+ *  must be exactly `---`, the block is real YAML, and the closing delimiter
+ *  is a line of its own. Kept apart from the hub so bundle preview and the
+ *  installed-skill toggle split a file the same way the provider does. */
 import { parse as parseYaml } from 'yaml'
 
 /** Frontmatter split. A file without frontmatter, or with malformed YAML,
@@ -29,40 +29,4 @@ export function parseSkillFrontmatter(content: string): {
 export function stringField(data: Record<string, unknown> | null, key: string): string | undefined {
   const v = data?.[key]
   return typeof v === 'string' && v.trim() ? v.trim() : undefined
-}
-
-/** First non-empty, non-heading markdown line — the fallback description when
- *  frontmatter omits one (CC loadSkillsDir tolerance: a valid skill without a
- *  description shouldn't be silently dropped). */
-export function firstMarkdownLine(md: string): string {
-  const first = md
-    .split('\n')
-    .map(l => l.trim())
-    .find(l => l && !l.startsWith('#'))
-  return (first ?? '').slice(0, 120)
-}
-
-/** Lenient SKILL.md parse — CC `loadSkillsDir` tolerance. A missing or
- *  unparseable field falls back: name from the dir name, description from the
- *  first markdown line, rather than dropping the skill. */
-export function parseSkillLenient(
-  content: string,
-  fallbackName: string,
-): { name: string; description: string; body: string; data: Record<string, unknown> | null } {
-  const { data, body } = parseSkillFrontmatter(content)
-  return {
-    name: stringField(data, 'name') ?? fallbackName,
-    description: stringField(data, 'description') ?? firstMarkdownLine(body),
-    body,
-    data,
-  }
-}
-
-/** Whether a skill's frontmatter switches model invocation off — dsh's own
- *  `disable-model-invocation` key, the only switch the provider honors, so a
- *  skill toggled here reads the same on every surface. The value ladder is
- *  dsh's (`frontmatterBoolean`). */
-export function invocationDisabled(data: Record<string, unknown> | null): boolean {
-  const v = data?.['disable-model-invocation']
-  return v === true || v === 1 || v === '1' || v === 'true' || v === 'yes' || v === 'on'
 }

@@ -44,7 +44,7 @@ off(); offAny();
 - **`EVENTS`**——具名事件，每个都在源码中紧随其名注明了载荷。
 - **`dispatch(event, payload?)`**——唯一的发射入口。
 - **`bus`**——共享发射器；来自 `EventEmitter` 的 `on`/`once`/`off`，外加 `onAny(fn)`（返回取消订阅函数）与 `offAny(fn)`。
-- **`EventName`** 与 **`CompactionDonePayload`**——事件名联合类型，以及唯一被建模的载荷类型。
+- **`EventName`**——事件名联合类型。
 
 ### 事件清单
 
@@ -59,7 +59,6 @@ off(); offAny();
 | `APPROVAL_PENDING` | `approval:pending` | 某个回合停在审批上，且没有活跃聊天流可承载 |
 | `APPROVAL_SETTLED` | `approval:settled` | 停驻的审批或提问已从任一渠道落定 |
 | `SKILL_INSTALL_PROGRESS` | `skill:install:progress` | 技能安装进度 |
-| `COMPACTION_DONE` | `compaction:done` | 一次压缩重写了检查点 |
 | `TOOL_ENABLED_CHANGED` | `tool:enabled-changed` | 某工具的启用状态被切换 |
 | `SKILL_ENABLED_CHANGED` | `skill:enabled-changed` | 某技能的启用状态被切换 |
 | `MCP_ENABLED_CHANGED` | `mcp:enabled-changed` | 某 MCP server 的启用状态被切换 |
@@ -93,7 +92,7 @@ off(); offAny();
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `BusWithAny` 发射器、共享实例桥、`EVENTS`、`EventName`、`CompactionDonePayload` 与 `dispatch` |
+| [`src/index.ts`](src/index.ts) | `BusWithAny` 发射器、共享实例桥、`EVENTS`、`EventName` 与 `dispatch` |
 | — | 未发布运行时不变式伴生模块；总线是纯进程内发射器，没有持久化状态可供交叉核对。 |
 
 ### 发射顺序与全局实例
@@ -123,7 +122,7 @@ off(); offAny();
 
 这些限制界定了总线何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
-- **载荷没有类型**——只有 `compaction:done` 有声明类型；其他事件的载荷在监听器处都是 `unknown`，形状只写在注释里。生产者与消费者可以彼此漂移而不产生任何编译错误。
+- **载荷没有类型**——所有事件的载荷在监听器处都是 `unknown`，形状只写在注释里。生产者与消费者可以彼此漂移而不产生任何编译错误。
 - **不存储也不重放**——没有历史、没有迟到订阅者的追赶、没有跨重启的持久化；在事件之后才挂上的订阅者永远错过了它。
 - **投递是同步的，跨生产者无序**——监听器顺序即订阅顺序，缓慢的监听器会拖慢生产者自身的调用；没有队列也没有背压。
 - **具名监听器抛错会传播**——只有 `onAny` 的失败被隔离，因此一个粗心的 `bus.on` 订阅者可以弄坏发射它的生产者。

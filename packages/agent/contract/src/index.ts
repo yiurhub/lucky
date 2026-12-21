@@ -274,6 +274,30 @@ export interface AgentLlmReasoning {
  *  console's effort control's stops. */
 export type AgentModelReasoning = AgentLlmReasoning
 
+/** One chat message in an engine-neutral one-shot LLM call. */
+export interface AgentLlmMessage {
+  role: string
+  content: Array<{ type: 'text'; text: string }>
+}
+
+/** One-shot generation request (a utility call that opens no agent turn). */
+export interface AgentLlmStreamOptions {
+  provider: string
+  model: string
+  sessionId?: string
+  messages: AgentLlmMessage[]
+  system?: string
+  temperature?: number
+  maxTokens?: number
+}
+
+/** One streamed chunk of a one-shot LLM call. */
+export interface AgentLlmStreamChunk {
+  type: string
+  text?: string
+  reason?: { kind?: string; failure?: { message?: string } }
+}
+
 export interface AgentLlmService {
   resolveModelInfo(provider: string, model: string): Promise<unknown>
   resolveCallConfig(route: AgentRoute): Promise<{
@@ -282,6 +306,15 @@ export interface AgentLlmService {
     reasoningEffort?: string
     adapterDefaults?: { reasoningEffort?: boolean }
   }>
+  /** Stream one utility generation through the engine's LLM layer. Engines
+   *  without a one-shot surface omit this. */
+  stream?(options: AgentLlmStreamOptions): AsyncIterable<AgentLlmStreamChunk>
+}
+
+/** The engine's model picker catalog (provider-grouped rows). Engines without
+ *  one omit the service. */
+export interface AgentModelCatalogService {
+  catalog(): Promise<unknown>
 }
 
 export interface AgentCommandsService {
@@ -584,6 +617,10 @@ export interface AgentProvidersService {
   update(id: string, row: AgentProviderRow): Promise<void>
   remove(id: string): Promise<void>
   setApiKey(id: string, value: string): Promise<void>
+  /** Persist engine-neutral provider meta (usage-query records, presentation)
+   *  beside the provider row; undefined clears it. Engines without a meta
+   *  store omit this. */
+  setMeta?(id: string, meta: Record<string, unknown> | undefined): Promise<void>
   /** Ask the engine what models a draft provider endpoint serves. Engines
    *  without a discovery surface leave this absent. */
   discoverModels?(request: AgentProviderDiscoveryRequest, signal?: AbortSignal): Promise<AgentDiscoveredModel[]>
@@ -838,6 +875,10 @@ export interface AgentContext {
   /** The messaging gateway owned by the agent integration. */
   readonly gateway?: AgentGatewayService
   readonly jobs?: AgentJobsService
+  /** The engine's model picker catalog; engines without one omit it. */
+  readonly modelCatalog?: AgentModelCatalogService
+  /** Scheduled/background activity a session holds; engines without one omit it. */
+  readonly sessionActivity?: (session: unknown) => Promise<Array<{ kind: string }>>
   readonly webServer?: AgentWebServerService
   readonly profileContext?: AgentProfileContext
   readonly fs?: AgentFsService

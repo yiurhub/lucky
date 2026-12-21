@@ -29,8 +29,6 @@
     "@lucky/agent-contract": "workspace:*",
     "@lucky/agent-runtime": "workspace:*",
     "@lucky/events": "workspace:*",
-    "@lucky/home-paths": "workspace:*",
-    "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "publishConfig": {

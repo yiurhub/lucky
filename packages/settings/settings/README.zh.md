@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@lucky/settings` 是 lucky 配置形状的唯一声明处。它把同一份 Zod schema（`LuckyConfigSchema` 及其组合所用的各行 schema）、同一份默认文档（`createDefaultConfig()`）、同一套 `~/.lucky` 路径和同一个已加载单例交给后端、Electron 客户端与 dsh 插件共用——同时提供负责迁移、合并、校验、展开 `${VAR}`、按 mtime 加环境快照缓存、从损坏文件自愈并以原子方式写回的引擎。任何读取或写入用户配置的模块都使用它。它是库而不是插件：不注册任何 ctx 服务、不暴露路由、不向组合中挂载任何行。
+`@lucky/settings` 是 lucky 配置形状的唯一声明处。它把同一份 Zod schema（`LuckyConfigSchema` 及其组合所用的各行 schema）、同一份默认文档（`createDefaultConfig()`）、同一套 `~/.lucky` 路径和同一个已加载单例交给后端、Electron 客户端与 dsh 插件共用——同时提供负责合并、校验、展开 `${VAR}`、按 mtime 加环境快照缓存、从损坏文件自愈并以原子方式写回的引擎。任何读取或写入用户配置的模块都使用它。它是库而不是插件：不注册任何 ctx 服务、不暴露路由、不向组合中挂载任何行。
 
 ## 目录
 
@@ -26,10 +26,9 @@ kind: "package-reference"
 ## 使用本包
 
 ```ts
-import { CONFIG_VERSION } from '@lucky/settings';
 import { loadConfig, writeConfig, getSessionPersona } from '@lucky/settings/store.js';
 
-const cfg = loadConfig();          // ~/.lucky/config.json，已迁移 + 合并 + 校验 + 展开
+const cfg = loadConfig();          // ~/.lucky/config.json，已合并 + 校验 + 展开
 cfg.api.port = 14521;
 writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原子写入
 ```
@@ -44,28 +43,25 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 
 | 区段 | 承载内容 |
 |---|---|
-| `models.providers` | provider 映射：base URL、密钥、API 协议、类别，以及各 provider 的模型行（模态、成本与限额） |
 | `api.port` | 后端 HTTP 端口 |
 | `defaults` | TTS 那一块（`primary`，加上音色注册表、每个引擎的音色与请求体模板）与新会话的起始工作目录。没有 model 键 —— 全局默认模型是 dsh 自己的（`ctx.agentDefaultModel`），lucky 不保留副本 |
-| `compaction` | token 预算、摘要上限、触发阈值、blob 外置大小、冷却期与防抖阈值 |
-| `personas`、`sessionMeta`、`providerUsage` | 会话日志无法承载的按会话绑定：persona id、会话列表 UI 状态，以及某 provider 的编码套餐用量查询 |
+| `personas` | 会话日志无法承载的按会话 persona 绑定 |
 
 外部 MCP server **不属于** lucky 配置：它们存放在已接入 agent 自己的设置里（dsh 的 `mcp-manager` profile 条目）。`McpServerSchema`/`McpServerSpec` 仍留在这里，作为 registry 预览的形状。
 
 ### @lucky/settings 提供什么
 
 - **schema**（`schemas.ts`）—— `LuckyConfigSchema` 及其组成部分：`ModelSchema`、`ProviderSchema`、`ProvidersRecordSchema`、`PersonaSchema`、`McpServerSchema`、`UsageScriptSchema`、`ProviderMetaSchema`，以及推断类型 `LuckyConfig`、`Model`、`Provider`、`Persona`、`PersonaCard`、`McpServerSpec`、`UsageScript`、`ProviderMeta`、`ClickAction`、`Live2DConfig`、`ExpressionRegistry`。共享词表以常量形式一并提供：`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`、`CODING_PLAN_PROVIDERS`、`TEMPLATE_TYPES`、`NATIVE_USAGE_TEMPLATES`、`USAGE_SCRIPT_DEFAULTS`。
-- **默认值**（`defaults.ts`）—— `createDefaultConfig()`，一个返回全新可变文档的工厂，以及 `CONFIG_VERSION`。
+- **默认值**（`defaults.ts`）—— `createDefaultConfig()`，一个返回全新可变文档的工厂。
 - **已加载文档**（`store.ts`）—— 实时的 `config` 单例（由 `loadConfig` 原地重新赋值）、`loadConfig`、`reloadConfig`、`writeConfig`、`onConfigChange`、`ensureLuckyDir`，以及小型派生函数 `getApiPort`、`getDefaultCwd`、`getSessionPersona`。
-- **引擎**（`engine.ts`）—— 加载器所基于的纯变换（`deepMerge`、`expandEnvVars`、`envRefSnapshot`、`explicitConfigPaths`、`stripDefaultValues`、`preserveEnvRefTemplates`、`cfgGet`、`coerceConfigVersion`、`deepEqual`），加上两个 I/O 原语 `atomicWriteJson` 与 `backupCorruptConfig`。
+- **引擎**（`engine.ts`）—— 加载器所基于的纯变换（`deepMerge`、`expandEnvVars`、`envRefSnapshot`、`explicitConfigPaths`、`stripDefaultValues`、`preserveEnvRefTemplates`、`cfgGet`、`deepEqual`），加上两个 I/O 原语 `atomicWriteJson` 与 `backupCorruptConfig`。
 - **env 加载器**（`env.ts`）—— 针对 `~/.lucky/.env` 的 `loadDotenv` / `loadEnv` / `parseEnvValue` / `invalidateEnvCache` / `getEnvPath`。
-- **迁移**（`migrations.ts`）—— `Migration` 形状、有序的 `MIGRATIONS` 列表与 `runMigrations`。
 
 ### 可观察的成功与失败
 
 首次运行且没有 `config.json` 时会种下一份完整默认文档，新用户看到的是全部选项而不是空文件。此后 `loadConfig()` 读取文件、执行迁移、把文件深合并到默认值之上、用 Zod 校验、把 `${VAR}` 展开为 `process.env`，并以文件的 mtime+size 和所有被引用环境变量的快照为键缓存结果——同一进程内的第二次调用直接返回缓存单例，不触碰磁盘。
 
-无法解析或校验失败的文件会被复制为 `config.json.corrupt.<YYYYMMDDHHMMSS>.bak`，按签名只告警一次，且绝不会被覆盖：进程继续使用最近一次可用的文档，冷启动时则使用新构造的默认值。对着无法解析的文件保存会直接抛错而不是写入。由于成功的保存会剥离仍等于默认值的键，磁盘上的文件记录的是用户的覆盖项，而不是当前状态的转储；`configVersion` 始终保留，已展开的 `${VAR}` 值会在写入前换回模板，因此明文密钥不会落盘。文件在磁盘上变化时，2 秒一次的 `watchFile` 轮询会重新加载，调用每个 `onConfigChange` 监听器，并在总线上派发 `config:changed`。
+无法解析或校验失败的文件会被复制为 `config.json.corrupt.<YYYYMMDDHHMMSS>.bak`，按签名只告警一次，且绝不会被覆盖：进程继续使用最近一次可用的文档，冷启动时则使用新构造的默认值。对着无法解析的文件保存会直接抛错而不是写入。由于成功的保存会剥离仍等于默认值的键，磁盘上的文件记录的是用户的覆盖项，而不是当前状态的转储；已展开的 `${VAR}` 值会在写入前换回模板，因此明文密钥不会落盘。文件在磁盘上变化时，2 秒一次的 `watchFile` 轮询会重新加载，调用每个 `onConfigChange` 监听器，并在总线上派发 `config:changed`。
 
 -----
 
@@ -81,7 +77,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 
 有两个决定塑造了这个包。第一，**默认值负责提供，Zod 负责校验**——`schemas.ts` 是纯校验器与类型来源，不带 `.default()` 兜底，`createDefaultConfig()` 是默认值唯一被写下的地方，由加载器把两者组合起来。第二，本模块是**带缓存的单例**而不是服务：`config` 是可重新赋值的 `let`，插件实时读取；加载器是建立在 `engine.ts` 辅助函数之上的纯流水线，因此真正有意思的逻辑无需文件系统即可测试。
 
-加载：默认值 → 迁移 → 深合并 → 校验 → 展开 `${VAR}` → mtime + 环境快照缓存 → 最近可用文档兜底。
+加载：默认值 → 深合并 → 校验 → 展开 `${VAR}` → mtime + 环境快照缓存 → 最近可用文档兜底。
 保存：保留 `${VAR}` 模板 → 剥离默认值键 → 原子写入。
 
 环境快照之所以存在，是因为 mtime 和 size 看不见真正要紧的变化：一次迟到的 `.env` 加载或进程内的密钥轮换，会让文件字节完全相同，而其中的 `${VAR}` 引用本会解析成别的值，因此缓存键包含所引用变量的当前值。
@@ -90,23 +86,18 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 汇总出口——浏览器安全的契约：schema 与默认值。Node 侧的一半（`store`、`engine`、`env`、`migrations`）只能按子路径 import |
+| [`src/index.ts`](src/index.ts) | 汇总出口——浏览器安全的契约：schema 与默认值。Node 侧的一半（`store`、`engine`、`env`）只能按子路径 import |
 | [`src/schemas.ts`](src/schemas.ts) | 全部 Zod schema 与推断类型：模型、provider、用量脚本、persona、Live2D 配置、MCP server、顶层配置 |
-| [`src/defaults.ts`](src/defaults.ts) | `CONFIG_VERSION` 与 `createDefaultConfig()` 工厂——默认值的唯一来源 |
+| [`src/defaults.ts`](src/defaults.ts) | `createDefaultConfig()` 工厂——默认值的唯一来源 |
 | [`src/store.ts`](src/store.ts) | 已加载单例、加载与保存流水线、`watchFile` 热重载、损坏文件恢复，以及小型配置派生函数 |
-| [`src/engine.ts`](src/engine.ts) | 纯配置变换（合并、展开、环境快照、显式路径、默认值剥离、env 模板还原、`cfgGet`、版本强制转换）以及 `atomicWriteJson` 与 `backupCorruptConfig` |
+| [`src/engine.ts`](src/engine.ts) | 纯配置变换（合并、展开、环境快照、显式路径、默认值剥离、env 模板还原、`cfgGet`）以及 `atomicWriteJson` 与 `backupCorruptConfig` |
 | [`src/env.ts`](src/env.ts) | `~/.lucky/.env` 的解析，以及 shell 优先的 `process.env` 填充 |
-| [`src/migrations.ts`](src/migrations.ts) | 有序迁移注册表与 `runMigrations` |
 
 ### 加载与保存
 
-`loadConfig` 在缓存签名命中时短路；文件不存在时种下完整文件；否则解析、迁移、合并、校验、展开——并把校验后的（展开前）树提交为环境快照的来源，这样 `${VAR}` 模板仍然可见。两个失败点都汇入 `recoverFromParseFailure`：备份文件、按签名告警一次、返回最近可用文档或默认值，且不写盘。
+`loadConfig` 在缓存签名命中时短路；文件不存在时种下完整文件；否则解析、合并、校验、展开——并把校验后的（展开前）树提交为环境快照的来源，这样 `${VAR}` 模板仍然可见。两个失败点都汇入 `recoverFromParseFailure`：备份文件、按签名告警一次、返回最近可用文档或默认值，且不写盘。
 
-`writeConfig` 需要一份可读的原始文件才能工作：它依据原始文件显式携带的路径构建保留集合，在值与当前结果、已加载展开结果或重新展开结果仍然一致时把 `${VAR}` 换回模板，剥离其余默认值，盖上版本号，再通过 `atomicWriteJson` 写入——临时文件、fsync、rename 在 Windows 瞬时 `EPERM`/`EBUSY` 上退避重试，最终退回覆盖拷贝，因此被锁定的目标绝不会被 unlink。内存中的签名随后被丢弃，下一次加载会重新读取新字节。
-
-### 迁移策略
-
-`runMigrations` 会应用所有 `version` 高于文件已存 `configVersion` 的步骤，然后盖上当前版本号。版本号经过防御性强制转换（布尔、垃圾值或缺失都变成 0），因此被损坏的版本字段会无害地重跑全部步骤而不是跳过；抛错的步骤被跳过而非致命。已发布的步骤永不修改——新步骤以新的版本号追加。
+`writeConfig` 需要一份可读的原始文件才能工作：它依据原始文件显式携带的路径构建保留集合，在值与当前结果、已加载展开结果或重新展开结果仍然一致时把 `${VAR}` 换回模板，剥离其余默认值，再通过 `atomicWriteJson` 写入——临时文件、fsync、rename 在 Windows 瞬时 `EPERM`/`EBUSY` 上退避重试，最终退回覆盖拷贝，因此被锁定的目标绝不会被 unlink。内存中的签名随后被丢弃，下一次加载会重新读取新字节。
 
 </details>
 
@@ -137,7 +128,6 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 - **热重载是 2 秒轮询而非事件**——对 `config.json` 的 `watchFile` 只能通过 mtime+size 感知变化，环境快照检查覆盖 `${VAR}` 漂移；一次同时保持这两者的重写要等到下次保存或重启才会被看见。
 - **未建模的键会未经校验地往返**——provider 行及其 `meta` 是 `.passthrough()`，未知或拼错的键会挺过一次加载/保存循环而不会校验失败。这保护了用户数据，同时也意味着这些子树里的拼写错误是静默的。
 - **只保留原始文件中显式存在的路径**——剥离阶段保留文件本就携带的路径；文件中不存在且等于默认值的键会被写掉（下次加载会重新提供默认值）。
-- **被跳过的迁移步骤仍会盖上版本号**——抛错的步骤被吞掉，而 `runMigrations` 仍写入当前版本，因此部分迁移不会在下次加载时重试。
 - **每进程一份文档**——`config` 是模块级单例；不同进程中的两个模块，或本包的第二份拷贝，各自持有自己的已加载文档，只能通过文件达成一致。
 
 <a id="dev-note"></a>

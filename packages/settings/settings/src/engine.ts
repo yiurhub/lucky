@@ -128,7 +128,7 @@ export function explicitConfigPaths(
 /** Strip keys whose values equal `defaults` (config.py:6464). Paths in
  *  `preserve` are always kept (user-authored even when they equal a default).
  *  Nested dicts that collapse entirely are removed so default-only subtrees
- *  never bloat the file. The caller must seed `preserve` with `configVersion`. */
+ *  never bloat the file. */
 export function stripDefaultValues(config: Plain, defaults: Plain, preserve: Set<string>): Plain {
   const strip = (value: unknown, def: unknown, path: readonly string[]): unknown => {
     if (preserve.has(joinPath(path))) return clone(value)
@@ -195,14 +195,6 @@ export function cfgGet(cfg: unknown, ...keys: string[]): unknown {
     node = (node as Plain)[k]
   }
   return node
-}
-
-/** Coerce a stored `configVersion` to a non-negative int (config.py:5181).
- *  bool→0, NaN/garbage/missing→0. */
-export function coerceConfigVersion(v: unknown): number {
-  if (typeof v === 'boolean') return 0
-  const n = Number(v)
-  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0
 }
 
 /** Sync sleep — blocks the thread via `Atomics.wait` (no busy spin); a spinning

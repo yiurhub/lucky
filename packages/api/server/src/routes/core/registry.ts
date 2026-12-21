@@ -7,7 +7,6 @@ import {
   listManageableSources,
   setManageableSources,
 } from '@lucky/registry'
-import { invalidate } from '@lucky/bootstrap/cache.js'
 
 const app = new Hono()
 
@@ -35,7 +34,6 @@ app.put('/', async (c) => {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
   await setManageableSources(parsed.data.sources)
-  invalidate('registries:manageable')
   return c.json({ sources: await listManageableSources() })
 })
 

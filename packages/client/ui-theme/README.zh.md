@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-theme` 掌管 Lucky 的全局样式 token 层。每个窗口都用 `--lucky-*` 词汇渲染；`dsh-tokens.ts` 里是可读的 `LUCKY_TOKEN_MAP` 表（每行一个 Lucky token → 默认 dsh token），并生成 Web 构建前置到 `dsh-theme.css` 的别名表，因此 dsh 设计系统是默认实现，社区 dsh 主题的内联覆写也照样穿透。`tokens.ts` 是扩展接缝：client 插件或另一个 agent 接入按 dsh 自己的 `overrideTokens` 形态叠加 token 层（source id + `--token` → light/dark 值），默认 dsh 表是回退。`theme.ts` 是文档级运行时：一个亮/暗/跟随系统偏好，经 `prefers-color-scheme` 解析，投影到 `body[data-ds-dark-theme]` 和 `html[data-ds-theme-source]`，并在各窗口间保持一致。`plugin.ts` 是 Cordis 面：内置 client 插件，提供 `ctx.theme`（含 `overrideTokens`）并以自身 fiber 的生命周期持有监听器。`/api/v1/theme` 持久化偏好并镜像进 dsh 自己的 `ui-theme` 设置，任一侧切换另一侧都会跟随。
+`@lucky/ui-theme` 掌管 Lucky 的全局样式 token 层。每个窗口都用 `--lucky-*` 词汇渲染；`dsh-tokens.ts` 里是可读的 `LUCKY_TOKEN_MAP` 表（每行一个 Lucky token → 默认 dsh token），并生成 Web 构建前置到 `dsh-theme.css` 的别名表，因此 dsh 设计系统是默认实现，社区 dsh 主题的内联覆写也照样穿透。`tokens.ts` 是扩展接缝：client 插件或另一个 agent 接入按 dsh 自己的 `overrideTokens` 形态叠加 token 层（source id + `--token` → light/dark 值），默认 dsh 表是回退。`theme.ts` 是文档级运行时：一个亮/暗/跟随系统偏好，经 `prefers-color-scheme` 解析，投影到 `body[data-ds-dark-theme]` 和 `html[data-ds-theme-source]`，并在各窗口间保持一致；本地调色板切换会清掉上一模式的内联 token 采样，来自其他模式的过期采样会被忽略。`plugin.ts` 是 Cordis 面：内置 client 插件，提供 `ctx.theme`（含 `overrideTokens`）并以自身 fiber 的生命周期持有监听器。`/api/v1/theme` 持久化偏好并镜像进 dsh 自己的 `ui-theme` 设置，任一侧切换另一侧都会跟随。
 
 ## Table of Contents
 

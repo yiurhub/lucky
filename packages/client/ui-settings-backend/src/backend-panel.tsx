@@ -298,7 +298,7 @@ function ConfigSkeleton(): React.JSX.Element {
 }
 
 interface BackendConfig {
-  models?: { providers?: Record<string, unknown> }
+  agent?: { runtime?: string }
   defaults?: { model?: { primary?: string }; tts?: { primary?: string } }
   api?: { port?: number }
   /** Session → persona-id bindings (config schema: z.record(string, string)). */
@@ -309,7 +309,6 @@ interface BackendConfig {
  *  service rows, providers/MCP pills and the session→persona bindings first;
  *  the raw document stays available under 高级. */
 function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Element {
-  const providers = Object.keys(config.models?.providers ?? {})
   const personaRows = Object.entries(config.personas ?? {})
   return (
     <div className={m('config-form')}>
@@ -326,14 +325,8 @@ function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Eleme
         <FormRow label="API 端口">
           <code className={m('config-form-code')}>{String(config.api?.port ?? '—')}</code>
         </FormRow>
-        <FormRow label="Providers">
-          {providers.length === 0 ? (
-            <span className={m('config-form-code')}>—</span>
-          ) : (
-            <span className={m('config-form-pills')}>
-              {providers.map(p => <span key={p} className={m('config-form-pill')}>{p}</span>)}
-            </span>
-          )}
+        <FormRow label="Agent 引擎">
+          <code className={m('config-form-code')}>{config.agent?.runtime ?? 'dsh'}</code>
         </FormRow>
       </FormSection>
 

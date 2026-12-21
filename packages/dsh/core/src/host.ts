@@ -21,9 +21,9 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { appPackageJson } from '@lucky/util-core/app-paths.js'
 import { activeProfileName } from '@lucky/home-paths'
-import { migrateLegacyLuckyProfile } from '@lucky/plugin-manager'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
 import logger from '@lucky/util-core/logger.js'
+import { bus, EVENTS } from '@lucky/events'
 
 const log = logger('dsh')
 
@@ -203,8 +203,7 @@ function hostArg(): string[] {
  *  web template's bundles and loaded directly (dsh desktop's design,
  *  `apps/desktop-host`). The browser-facing web head boots dsh's ordinary
  *  `web` profile through `loadProfile`. Both live at
- *  `$DSH_HOME/profiles/<web|desktop>` and receive lucky's one-time legacy
- *  plugin migration before the bundle layers are read. */
+ *  `$DSH_HOME/profiles/<web|desktop>`. */
 function resolveBootProfile(installAnchor: string): {
   name: 'desktop' | 'web'
   profile: ReturnType<typeof loadProfile>
@@ -212,7 +211,6 @@ function resolveBootProfile(installAnchor: string): {
   const name = activeProfileName()
   const dir = resolveProfileDir(name)
   initProfile(dir, PROFILE_TEMPLATES.web.bundles)
-  migrateLegacyLuckyProfile(dir)
   ensureLuckyBundle(dir)
   removeLinkProjections(dir)
   const profile = name === 'web'
@@ -288,6 +286,25 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         },
         write: (text: string): Promise<void> => writeFileAtomic(instructionsFile, text, { mode: 0o644 }),
       })
+      // The engine's model picker catalog (dsh's modelController) under the
+      // contract's seam name.
+      ctx.provide('modelCatalog', {
+        catalog: () => {
+          const controller = ctx.get('modelController') as { catalog?: () => Promise<unknown> } | undefined
+          if (controller?.catalog === undefined) throw new Error('model catalog unavailable')
+          return controller.catalog()
+        },
+      })
+      // The engine's session-activity contributions (schedules, …) under the
+      // contract's seam name.
+      const waterfall = ctx as unknown as {
+        waterfall<T>(event: string, payload: unknown, next: () => Promise<T>): Promise<T>
+      }
+      ctx.provide('sessionActivity', (session: unknown) => waterfall.waterfall(
+        'workspace/session-activity',
+        { sessionId: (session as { id?: unknown } | undefined)?.id },
+        () => Promise.resolve([]),
+      ))
 
       const version = readDshVersion()
       // The tokened entry URL comes from the engine's adapter plugin over the
@@ -327,6 +344,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
   const runtime = await bootPromise
   const { port, version, authUrl } = runtime
   hostGlobal.state = { ...hostGlobal.state, ready: true, port, version, authUrl, generation: hostGlobal.state.generation + 1 }
+  bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
   hostGlobal.armed = true
   hostGlobal.fails = 0
   hostGlobal.attempts = 0
@@ -358,6 +376,7 @@ export async function stopDshHost(): Promise<void> {
   hostGlobal.runtime = undefined
   hostGlobal.up = false
   hostGlobal.state = { ...hostGlobal.state, ready: false, port: null, version: null, authUrl: null }
+  bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
 }
 
 /** Get the current host state without booting (for /api/v1/dsh/info). */

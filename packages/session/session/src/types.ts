@@ -40,39 +40,8 @@ export const SessionConfigSchema = z.object({
   /** Conversation display title. User-set title wins over the derived firstPrompt;
    *  absent → the route derives the title from the first user message. */
   title: z.string().optional(),
-  /** Pinned to the top of the conversation list. */
-  pinned: z.boolean().optional(),
-  /** Pinned-section drag order. */
-  pinOrder: z.number().optional(),
-  /** Assistants-page listing order. */
-  sortOrder: z.number().optional(),
-  /** Conversation type: 'lucky' (the runtime pipeline, default). Absent = 'lucky'.
-   *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read. */
-  type: z
-    .preprocess(v => (v && (v === 'aionrs' || v === 'acp') ? 'lucky' : v), z.literal('lucky').optional())
-    .optional(),
-  /** CLI spawn spec for conversations. Present only when a CLI agent is active. */
-  cli: z
-    .object({
-      command: z.string(),
-      args: z.array(z.string()).optional(),
-      env: z.record(z.string(), z.string()).optional(),
-      cwd: z.string().optional(),
-    })
-    .optional(),
-  /** Project/group label — the sidebar renders conversations sharing a group
-   *  under a project header. */
-  group: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
-  /** Set while a turn is running; cleared on clean finalize. If present at
-   *  hydrate, the previous turn never finished (killed / crashed / aborted) —
-   *  the recovery path injects a [System note] so stale tool calls aren't
-   *  re-executed. Hermes restart hot-recovery parity. */
-  inFlightTurn: z.object({ startedAt: z.number(), reason: z.string().optional() }).optional(),
-  /** Explicitly set on an in-process abort (carries the reason). Same recovery
-   *  trigger as a stale `inFlightTurn`. */
-  resumePending: z.object({ reason: z.string().optional(), since: z.number() }).optional(),
 })
 
 export type SessionConfig = z.infer<typeof SessionConfigSchema>
@@ -109,14 +78,6 @@ export interface SessionMessage {
    *  provider routed it through `additional_kwargs.reasoning_content` (that
    *  path is not re-derivable from the archived shape — see extractReasoning). */
   reasoning?: string
-  /** Synthetic row kinds: compaction_summary renders as a folded card;
-   *  agent_notification (a background-agent writeback stored as HumanMessage)
-   *  renders as an injected agent reply. Both are flagged so they never show
-   *  as a regular user turn. */
-  kind?: 'compaction_summary' | 'agent_notification'
-  /** Message counts before/after compaction (only on compaction_summary rows). */
-  before?: number
-  after?: number
   /** Best-effort BPE estimate, display-only. */
   tokenCount: number
   /** Real token count from `usage_metadata.total_tokens` (assistant only). */

@@ -24,7 +24,7 @@ The MCP family connects lucky's console to external Model Context Protocol serve
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`mcp/`](mcp/README.md) | Console seam over `AgentMcpService`: rows, write orchestration, restart, authorization start, engine-event relay, and the one-time legacy `mcp.json` import | — (plain module, reads `ctx.mcp`) |
+| [`mcp/`](mcp/README.md) | Console seam over `AgentMcpService`: rows, write orchestration, restart, authorization start, and engine-event relay | — (plain module, reads `ctx.mcp`) |
 | [`@lucky/dsh-mcp`](../../plugins/lucky-mcp/src/index.ts) | dsh adapter: implements `AgentMcpService` over `dsh-mcp-manager` (list/write/restart/authorize), so dsh's MCP layer is the default engine backing | provides `mcp` |
 
 -----

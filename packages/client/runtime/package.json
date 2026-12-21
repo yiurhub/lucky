@@ -33,7 +33,6 @@
     "@deepseek-ai/dsh-api-settings-controller": "catalog:",
     "@deepseek-ai/dsh-llm": "catalog:",
     "@deepseek-ai/dsh-util-crypto": "catalog:",
-    "@lucky/agent": "workspace:*",
     "@lucky/agent-contract": "workspace:*",
     "@lucky/api-server": "workspace:*",
     "@lucky/api-types": "workspace:*",

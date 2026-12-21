@@ -15,6 +15,7 @@ import {
   getGlobalDefaultModel,
   searchCatalog,
   setGlobalDefaultModel,
+  setProviderMeta,
   updateProvider,
 } from '@lucky/providers'
 import { codingPlanUsageFor } from '@lucky/providers/coding-plan.js'
@@ -35,22 +36,18 @@ import {
   UsageScriptSchema,
 } from '@lucky/settings'
 import type { UsageScript } from '@lucky/settings'
-import { loadConfig, reloadConfig, writeConfig } from '@lucky/settings/store.js'
 import { dispatch, EVENTS } from '@lucky/events'
 
 const app = new Hono()
 
-/** Coding-plan usage configs live in config.json, never on the provider row:
- *  the dsh settings section that durably holds profiles drops any key its
- *  schema does not declare, so a lucky-only extension would not survive. */
-function writeUsageConfig(name: string, config: UsageScript | undefined): void {
-  const cfg = loadConfig()
-  const usage = { ...(cfg.providerUsage ?? {}) }
-  if (config) usage[name] = config
-  else Reflect.deleteProperty(usage, name)
-  cfg.providerUsage = usage
-  writeConfig(cfg)
-  reloadConfig()
+/** Persist (or clear) one provider's usage query in the provider's meta record
+ *  through the connected agent's provider seam — no lucky-side store. */
+async function writeUsageConfig(name: string, config: UsageScript | undefined): Promise<void> {
+  const provider = getEffectiveProvider(name)
+  const meta = { ...(provider?.meta ?? {}) }
+  if (config) meta.usage_script = config
+  else Reflect.deleteProperty(meta, 'usage_script')
+  await setProviderMeta(name, Object.keys(meta).length > 0 ? meta : undefined)
 }
 
 /** Contextual URL for a plugin-served provider icon (route below). */
@@ -90,8 +87,6 @@ function resolvedIconUrl(icon: string | undefined): string | undefined {
 }
 
 app.get('/', async (c) => {
-  const cfg = loadConfig()
-  const usageConfigs = (cfg.providerUsage ?? {}) as Record<string, UsageScript | undefined>
   const localPresets = await localProviderPresets()
   const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => {
     const preset = localPresets.get(name) ?? localPresets.get(name.split('-')[0] ?? '')
@@ -115,7 +110,7 @@ app.get('/', async (c) => {
       websiteUrl,
       // Carries the coding-plan usage config — the row renders its quota from
       // this, and the edit form seeds from it.
-      meta: usageConfigs[name] ? { usage_script: usageConfigs[name] } : undefined,
+      meta: p.meta,
       source: p.source,
       models: p.models.map(m => ({
         id: m.id,
@@ -382,7 +377,7 @@ app.post('/', async (c) => {
   const usage = meta?.usage_script ?? codingPlanUsageFor(provider.baseUrl)?.usage_script
   try {
     const p = await addProvider(name, provider)
-    writeUsageConfig(name, usage)
+    if (usage) await writeUsageConfig(name, usage)
     dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true, provider: p }, 201)
   } catch (e) {
@@ -402,7 +397,7 @@ app.put('/:name', async (c) => {
     // provider row — so an absent script means "leave it alone", never "clear
     // it". Writing unconditionally deleted a configured usage query on every
     // edit of that provider. The usage panel has its own endpoint to change it.
-    if (meta?.usage_script) writeUsageConfig(name, meta.usage_script)
+    if (meta?.usage_script) await writeUsageConfig(name, meta.usage_script)
     dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true, provider: p })
   } catch (e) {
@@ -414,7 +409,6 @@ app.delete('/:name', async (c) => {
   const name = c.req.param('name')
   try {
     await deleteProvider(name)
-    writeUsageConfig(name, undefined)
     dispatch(EVENTS.CONFIG_CHANGED)
     return c.json({ ok: true })
   } catch (e) {
@@ -432,7 +426,7 @@ app.get('/:name/usage', async (c) => {
   const provider = getEffectiveProvider(name)
   if (!provider) return c.json({ error: `Provider "${name}" not found` }, 404)
   try {
-    return c.json(await queryProviderUsage(provider, loadConfig().providerUsage?.[name], c.req.raw.signal))
+    return c.json(await queryProviderUsage(provider, provider.meta?.usage_script, c.req.raw.signal))
   } catch (e) {
     return c.json({ error: errorMessage(e) }, 502)
   }
@@ -459,7 +453,7 @@ app.put('/:name/usage', async (c) => {
   const raw = (await c.req.json().catch(() => null)) as unknown
   const parsed = UsageScriptSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid usage script', details: parsed.error.issues }, 400)
-  writeUsageConfig(name, parsed.data)
+  await writeUsageConfig(name, parsed.data)
   return c.json({ ok: true })
 })
 
@@ -468,8 +462,7 @@ app.post('/:name/default', async (c) => {
   const parsed = DefaultBody.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) return c.json({ error: 'Invalid body' }, 400)
   const name = c.req.param('name')
-  const cfg = loadConfig()
-  if (!(name in cfg.models.providers) && getEffectiveProvider(name) === undefined) {
+  if (getEffectiveProvider(name) === undefined) {
     return c.json({ error: `Provider "${name}" not found` }, 404)
   }
   // Through the ONE writer: dsh's own `agentDefaultModel.saveSelection` is

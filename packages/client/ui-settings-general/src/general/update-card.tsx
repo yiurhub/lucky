@@ -115,9 +115,11 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
             安装并重启
           </Button>
         ) : null}
-        <Button disabled={busy || active} onClick={() => { run(() => updates.check()) }}>
-          {state.phase === 'error' ? '重试' : '检查更新'}
-        </Button>
+        {(state.phase !== 'available' && state.phase !== 'ready') || version === undefined ? (
+          <Button disabled={busy || active} onClick={() => { run(() => updates.check()) }}>
+            {state.phase === 'error' ? '重试' : '检查更新'}
+          </Button>
+        ) : null}
       </GroupRow>
     </GroupCard>
   )

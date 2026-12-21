@@ -13,6 +13,7 @@ import {
   type AgentTurnsService,
   type AgentUpdateProvider,
 } from '@lucky/agent-contract'
+import { bus, EVENTS } from '@lucky/events'
 import { loadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -64,6 +65,7 @@ export async function startAgentRuntime(options: AgentRuntimeStartOptions = {}):
     assertAgentContext(context)
     slot.info = provider.info()
     log.info({ id: provider.id, version: slot.info.version }, 'agent runtime ready')
+    bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
   })()
     .catch((e: unknown) => {
       slot.provider = undefined
@@ -125,6 +127,8 @@ export function getAgentUpdateProvider(): AgentUpdateProvider | undefined {
 
 export async function stopAgentRuntime(): Promise<void> {
   await slot.provider?.stop()
+  if (slot.provider) slot.info = { ...slot.info, ready: false }
+  bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
 }
 
 export async function restartAgentRuntime(): Promise<void> {
@@ -132,6 +136,7 @@ export async function restartAgentRuntime(): Promise<void> {
   if (!provider) throw new Error('agent runtime is not started')
   await provider.restart()
   slot.info = provider.info()
+  bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
 }
 
 /** Log a failed start with the engine's own message; the callers decide

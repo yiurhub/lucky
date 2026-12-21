@@ -117,7 +117,7 @@ None. A resolved command executes off-model — the registry runs the handler wi
 These limits describe what this package does not do today.
 
 - **A taken name is skipped, not reported to the user** — the `apply` catch logs the failure and moves on, so a plugin that claimed a lucky command's name leaves the command missing from the registry while the boot stays healthy. The log line is the only signal.
-- **No enable/disable store** — unlike `@lucky/dsh-tools`, which reads `~/.lucky/tools.json`, nothing here toggles a command: every entry in `COMMANDS` registers whenever the row is composed.
+- **No enable/disable store** — unlike `@lucky/dsh-tools`, which stores tool switches on its own dsh profile row, nothing here toggles a command: every entry in `COMMANDS` registers whenever the row is composed.
 - **The catalog is dsh's** — descriptors and their discovery UI come from dsh's registry; this package ships no listing surface of its own.
 - **Registration is one-shot** — commands register at `apply` and leave with the fiber (a host restart or a re-mount); nothing unregisters one at runtime.
 

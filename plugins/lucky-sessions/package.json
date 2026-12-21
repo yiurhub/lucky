@@ -19,12 +19,9 @@
     "@deepseek-ai/cordis": "~4.2.0"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-storage-domain": "catalog:",
     "@lucky/agent-contract": "workspace:*",
     "@lucky/agent-runtime": "workspace:*",
-    "@lucky/dsh-core": "workspace:*",
-    "@lucky/util-core": "workspace:*",
-    "zod": "3.25.76"
+    "@lucky/dsh-core": "workspace:*"
   },
   "license": "MIT",
   "publishConfig": {

@@ -4,10 +4,36 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import type {
+  DesktopHostAgentRuntime,
   DesktopHostEvent,
   DesktopHostQuitInspection,
 } from '@lucky/contracts/host.js'
 import { scope } from './log.js'
+
+/** The connected agent runtime's state as the backend pushes it. */
+export type AgentHostState = NonNullable<DesktopHostAgentRuntime['state']>
+
+let agentHostState: AgentHostState | null = null
+const agentHostListeners = new Set<(state: AgentHostState | null) => void>()
+
+/** Subscribe to agent runtime state pushes from the backend child (a spawned
+ *  backend only; an adopted/external one has no channel). */
+export function onAgentHostState(listener: (state: AgentHostState | null) => void): () => void {
+  agentHostListeners.add(listener)
+  listener(agentHostState)
+  return () => { agentHostListeners.delete(listener) }
+}
+
+function publishAgentHostState(state: AgentHostState | null): void {
+  agentHostState = state
+  for (const listener of agentHostListeners) {
+    try {
+      listener(state)
+    } catch {
+      /* a listener must not break the message loop */
+    }
+  }
+}
 
 /** The backend child, shell side (dsh desktop's `host-process`): the web head
  *  is spawned with an IPC channel and speaks the lifecycle protocol in
@@ -172,6 +198,8 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
         && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
     case 'shutdown-complete':
       return true
+    case 'agent-host':
+      return candidate.state === null || typeof candidate.state === 'object'
     case 'update-tasks':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.active === 'boolean'
         && (candidate.error === undefined || typeof candidate.error === 'string')
@@ -317,6 +345,11 @@ class BackendHost {
       env: {
         ...process.env,
         LUCKY_DESKTOP: '1',
+        // dsh's desktop profile interpolates its telemetry rows' serviceVersion
+        // from DSH_CLIENT_VERSION (dsh's own desktop shell sets it on spawn);
+        // absent, those rows fail validation and every settings reconcile
+        // waits on the pending analytics fiber.
+        DSH_CLIENT_VERSION: process.env.DSH_CLIENT_VERSION ?? app.getVersion(),
         ...(app.isPackaged ? { LUCKY_PACKAGED: '1' } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -344,6 +377,7 @@ class BackendHost {
       err.flush()
       clearTimeout(stable)
       if (this.child === spawned) this.child = undefined
+      publishAgentHostState(null)
       // An exit we caused is not a failure, and the quit path has no logger
       // left to say so: pino's transport worker is already ending, and a write
       // against it throws "the worker is ending" straight into the main process.
@@ -386,6 +420,10 @@ class BackendHost {
     if (message.type === 'shutdown-complete') {
       if (this.stopping) this.shutdownCompleted = true
       else log.warn('backend acknowledged an unrequested shutdown')
+      return
+    }
+    if (message.type === 'agent-host') {
+      publishAgentHostState(message.state)
       return
     }
     const request = this.controls.get(message.requestId)

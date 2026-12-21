@@ -67,7 +67,6 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 | [`src/setup.ts`](src/setup.ts) | 阶段列表、即发即忘的驱动、ready 观察者、持久化 agent 重挂载，以及 dsh 启动钩子（`bootDshRuntime`） |
 | [`src/init.ts`](src/init.ts) | `initOnce()`（dotenv → 配置 → 权限 → 模式 → loaded 闸门）与 `initAndWait()` |
 | [`src/state.ts`](src/state.ts) | 启动状态机：`BootState`、阶段记录、各 mark、core 闩锁、`awaitAllPhases()` |
-| [`src/cache.ts`](src/cache.ts) | mtime 驱动的 LRU（256 条，2 s TTL 下限）与四个 loader 包装 |
 | [`src/agent-store.ts`](src/agent-store.ts) | `~/.lucky/agents/<name>.json`——读取、写入、删除，以及旧字段向 session 门面的 hydrate |
 
 ### dsh 启动钩子
@@ -110,7 +109,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 - **失败策略按阶段写死**——`agent` 阶段退出、其余阶段警告；没有第三种策略，也没有按阶段重试。
 - **缓存是进程内、按路径 mtime 索引的**——同用一个 `~/.lucky` 的两个进程不会互相失效，2 s 的 TTL 是漏掉的 mtime 能服务陈旧数据的唯一上界。
 - **状态机不留历史**——`getBootState()` 返回活动对象，因此阶段结束后才到达的订阅者只能看到最终状态，永远看不到转换过程。
-- **barrel 是唯一不走子路径的入口**——`src/index.ts` 导出 `initCoreServices()` 与状态机的各标记；缓存、agent 存储与阶段驱动都经子路径抵达（`@lucky/bootstrap/cache.js`、`@lucky/bootstrap/agent-store.js`）。
+- **barrel 是唯一不走子路径的入口**——`src/index.ts` 导出 `initCoreServices()` 与状态机的各标记；agent 存储与阶段驱动都经子路径抵达（`@lucky/bootstrap/agent-store.js`）。
 
 <a id="dev-note"></a>
 ### 开发者备注

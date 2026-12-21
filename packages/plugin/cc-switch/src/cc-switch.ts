@@ -4,8 +4,9 @@
  *  JS chunks in memory and uses Acorn's standard JS parser to locate the preset
  *  arrays, icon maps and metadata. Nothing is copied into lucky; local app
  *  updates flow through on the next read. */
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
 import { parse } from 'acorn'
@@ -663,6 +664,46 @@ function extractFromExe(exePath: string, key: string): Extracted {
   return { key, presets, icons, iconList }
 }
 
+/** Disk cache under the OS temp dir, keyed by the exe's mtime: decompressing
+ *  and AST-parsing the 60 MB binary costs ~2s of blocking CPU on every app
+ *  start; the extracted maps are immutable for one binary. */
+function cachePath(exePath: string, key: string): string {
+  const id = createHash('sha1').update(exePath).digest('hex').slice(0, 12)
+  return join(tmpdir(), `lucky-cc-switch-${id}-${key.replace(/D/gu, '')}.json`)
+}
+
+function loadCachedExtract(exePath: string, key: string): Extracted | null {
+  try {
+    const raw = JSON.parse(readFileSync(cachePath(exePath, key), 'utf-8')) as {
+      presets?: ProviderPresetItem[]
+      iconList?: ProviderIconItem[]
+      icons?: Array<{ name: string; contentType: string; base64: string }>
+    }
+    if (!Array.isArray(raw.presets) || !Array.isArray(raw.icons)) return null
+    const icons = new Map<string, CcSwitchIcon>()
+    for (const icon of raw.icons) icons.set(icon.name, { bytes: Buffer.from(icon.base64, 'base64'), contentType: icon.contentType })
+    return { key, presets: raw.presets, icons, iconList: raw.iconList ?? [] }
+  } catch {
+    return null
+  }
+}
+
+function saveCachedExtract(exePath: string, extracted: Extracted): void {
+  try {
+    writeFileSync(cachePath(exePath, extracted.key), JSON.stringify({
+      presets: extracted.presets,
+      iconList: extracted.iconList,
+      icons: [...extracted.icons].map(([name, icon]) => ({
+        name,
+        contentType: icon.contentType,
+        base64: icon.bytes.toString('base64'),
+      })),
+    }))
+  } catch {
+    /* a cache write failure leaves the in-memory extract authoritative */
+  }
+}
+
 function getExtracted(): Extracted | null {
   const exePath = ccSwitchExePath()
   let key: string
@@ -674,8 +715,15 @@ function getExtracted(): Extracted | null {
   }
   if (cached?.key === key) return cached
   if (lastFailure?.key === key && Date.now() - lastFailure.at < FAIL_TTL_MS) return null
+  const fromDisk = loadCachedExtract(exePath, key)
+  if (fromDisk !== null) {
+    cached = fromDisk
+    lastFailure = null
+    return cached
+  }
   try {
     cached = extractFromExe(exePath, key)
+    saveCachedExtract(exePath, cached)
     lastFailure = null
     return cached
   } catch {

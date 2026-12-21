@@ -5,20 +5,16 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  * The durable facts belong to the connected agent engine: its provider
  * profiles (dsh's `llm-pi-ai` settings section), its credential store and its
  * own llm registry. This module keeps the lucky-shaped merged view in memory —
- * seeded at boot from the engine's `ctx.providers` seam (or from a first-boot
- * providers.json import, which is then deleted), written through the seam on
- * every mutation, and refreshed when the seam reports a change. The merged view
- * stays synchronous for every consumer: the seam's rows are snapshotted, never
- * awaited per read.
+ * seeded at boot from the engine's `ctx.providers` seam, written through the
+ * seam on every mutation, and refreshed when the seam reports a change. The
+ * merged view stays synchronous for every consumer: the seam's rows are
+ * snapshotted, never awaited per read.
  *
- * `loadConfig().models.providers` remains a read-only seed merged at access
- * time. `~/.lucky/provider-models.json` is the adapter's sidecar for the rows
- * its provider section cannot carry; it is read here as one more merge source.
- * Custom `/v1/models` catalog fetches go through `fetchCatalogCached` (TTL +
- * single-flight), so a refresh is shared rather than re-downloaded per request.
+ * The adapter's lucky-only provider facts (presentation, non-chat rows, meta)
+ * ride on the seam's rows. Custom `/v1/models` catalog fetches go through
+ * `fetchCatalogCached` (TTL + single-flight), so a refresh is shared rather
+ * than re-downloaded per request.
  */
-import { existsSync, readFileSync, rmSync } from 'fs'
-import { join } from 'path'
 import { getAgentRuntimeInfo } from '@lucky/agent-runtime'
 import type {
   AgentContext,
@@ -27,39 +23,11 @@ import type {
   AgentProviderRow,
   AgentProvidersService,
 } from '@lucky/agent-contract'
-import { deriveKeyRef } from './key-ref.js'
-import { getLuckyDir } from '@lucky/home-paths'
-import { loadConfig } from '@lucky/settings/store.js'
 import { ProvidersRecordSchema, type Model, type Provider } from '@lucky/settings'
 import type { RegistrySource } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('providers')
-const STORE_FILE = join(getLuckyDir(), 'providers.json')
-
-/** The adapter's sidecar for the rows its provider section cannot carry —
- *  every non-chat model (tts / image / video / audio / embedding), a provider
- *  whose models are all non-chat, and provider-level art. Read here as a merge
- *  source; the adapter owns the writes. */
-const SIDE_FILE = join(getLuckyDir(), 'provider-models.json')
-
-/** The whole sidecar. Unreadable reads as empty — a broken file must not cost
- *  the providers the engine still carries. Empty tombstone rows from earlier
- *  deletes are dropped so they never surface as ghost providers. */
-function loadSide(): Record<string, Provider> {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(SIDE_FILE, 'utf-8'))
-    const side = raw !== null && typeof raw === 'object' ? (raw as Record<string, Provider>) : {}
-    for (const [key, row] of Object.entries(side)) {
-      if (row.models.length === 0 && !row.baseUrl && !row.icon && !row.iconColor) {
-        Reflect.deleteProperty(side, key)
-      }
-    }
-    return side
-  } catch {
-    return {}
-  }
-}
 const FETCH_TIMEOUT_MS = 30_000
 
 // ── Local store (memory; durable state = the engine's provider seam) ──
@@ -73,19 +41,13 @@ let engineProviders: Record<string, Provider | undefined> = {}
 /** Routes the engine's adapter ships without a store row behind them —
  *  read-only, and shadowed by any writable row of the same id. */
 let shippedProviders: Record<string, Provider | undefined> = {}
-/** Rows the engine's section cannot carry, keyed by provider. Seeded from the
- *  sidecar at boot and refreshed on every programmatic write; the adapter
- *  persists the file. A provider whose models are all non-chat exists only
- *  here, so it stays in the writable view. */
-let sideProviders: Record<string, Provider | undefined> = {}
 let version = 0
 let agentCtx: AgentContext | null = null
 let providersService: AgentProvidersService | null = null
 type StoreListener = () => void
 const storeListeners = new Set<StoreListener>()
 
-/** Monotonic mutation counter — cache keys fold it in instead of a file
- *  mtime (providers.json no longer exists). */
+/** Monotonic mutation counter — cache keys fold it in. */
 export function providersVersion(): number {
   return version
 }
@@ -153,72 +115,69 @@ export async function setGlobalDefaultModel(modelId: string): Promise<string> {
 
 /** One provider row as the engine seam takes it. Lucky's own provider fields
  *  ride along structurally: the seam's row type declares the durable half, and
- *  the adapter reads the rest it needs to persist the sidecar. */
+ *  the adapter reads the rest it needs to persist in its own settings row. */
 function providerRow(name: string, provider: Provider): AgentProviderRow {
   return { ...provider, id: name }
 }
 
-/** Adopt one engine row into the snapshot: the section's facts overlaid on the
- *  sidecar row, which keeps the provider-level fields the projection never
- *  writes (icon / category / websiteUrl) and the rows the section drops
- *  outright. */
-function engineProvider(row: AgentProviderRow): Provider {
-  const prev = sideProviders[row.id]
-  const seen = new Set<string>()
-  const models: Model[] = row.models.map((m) => {
-    seen.add(m.id)
-    const model: Model = {
-      ...prev?.models.find(x => x.id === m.id),
-      id: m.id,
-      name: m.name,
-      input: m.input as Model['input'],
-    }
-    if (typeof m.contextWindow === 'number') model.contextWindow = m.contextWindow
-    if (typeof m.maxTokens === 'number') model.maxTokens = m.maxTokens
-    if (Array.isArray(m.output)) model.output = m.output as Model['output']
-    if (m.cost) model.cost = m.cost
-    if (typeof m.url === 'string') model.url = m.url
-    if (m.effort !== undefined) model.effort = m.effort
-    if (m.reasoningEfforts !== undefined) model.reasoningEfforts = m.reasoningEfforts
-    return model
-  })
-  models.push(...(prev?.models ?? []).filter(m => !seen.has(m.id)))
-  const next: Provider = {
-    ...prev,
-    baseUrl: row.baseUrl,
-    apiKey: row.apiKey ?? '',
-    api: row.api,
-    models,
-  }
-  if (row.displayName) next.displayName = row.displayName
-  else Reflect.deleteProperty(next, 'displayName')
-  return next
-}
-
-/** Presentation the contract has no slot for. The adapter's shipped rows carry
- *  it structurally; preset art is the only source, since no engine seam carries
- *  a route's brand. */
-type PresentationRow = AgentProviderRow & {
+/** Lucky-only provider facts the adapter carries structurally on its rows. */
+type LuckyEngineRow = AgentProviderRow & {
   icon?: string
   iconColor?: string
   category?: string
+  apiKeyField?: string
+  providerType?: string
   websiteUrl?: string
+  meta?: Provider['meta']
+}
+
+/** One engine model row as lucky's Model. */
+function modelOf(m: AgentProviderRow['models'][number]): Model {
+  const model: Model = { id: m.id, name: m.name, input: m.input as Model['input'] }
+  if (typeof m.contextWindow === 'number') model.contextWindow = m.contextWindow
+  if (typeof m.maxTokens === 'number') model.maxTokens = m.maxTokens
+  if (Array.isArray(m.output)) model.output = m.output as Model['output']
+  if (m.cost) model.cost = m.cost
+  if (typeof m.url === 'string') model.url = m.url
+  if (m.effort !== undefined) model.effort = m.effort
+  if (m.reasoningEfforts !== undefined) model.reasoningEfforts = m.reasoningEfforts
+  return model
+}
+
+/** Overlay the lucky-only facts the adapter carries on a row. */
+function withLuckyFacts<T extends Provider>(provider: T, row: LuckyEngineRow): T {
+  if (row.icon) provider.icon = row.icon
+  if (row.iconColor) provider.iconColor = row.iconColor
+  if (row.category) provider.category = row.category as Provider['category']
+  if (row.apiKeyField) provider.apiKeyField = row.apiKeyField as Provider['apiKeyField']
+  if (row.providerType) provider.providerType = row.providerType
+  if (row.websiteUrl) provider.websiteUrl = row.websiteUrl
+  if (row.meta) provider.meta = row.meta
+  return provider
+}
+
+/** Adopt one engine row into the snapshot. */
+function engineProvider(row: AgentProviderRow): Provider {
+  const next: Provider = {
+    baseUrl: row.baseUrl,
+    apiKey: row.apiKey ?? '',
+    api: row.api,
+    models: row.models.map(modelOf),
+  }
+  if (row.displayName) next.displayName = row.displayName
+  return withLuckyFacts(next, row as LuckyEngineRow)
 }
 
 /** Project one adapter-shipped route as a read-only provider row. */
 function shippedProvider(row: AgentProviderRow): Provider {
-  const presentation = row as PresentationRow
-  return {
+  const provider: Provider = {
     baseUrl: row.baseUrl,
     apiKey: row.apiKey ?? '',
     api: row.api,
     ...(row.displayName ? { displayName: row.displayName } : {}),
-    ...(presentation.icon ? { icon: presentation.icon } : {}),
-    ...(presentation.iconColor ? { iconColor: presentation.iconColor } : {}),
-    ...(presentation.category ? { category: presentation.category as Provider['category'] } : {}),
-    ...(presentation.websiteUrl ? { websiteUrl: presentation.websiteUrl } : {}),
-    models: row.models.map(m => ({ ...m, input: m.input as Model['input'] }) as Model),
+    models: row.models.map(modelOf),
   }
+  return withLuckyFacts(provider, row as LuckyEngineRow)
 }
 
 /** Rebuild the synchronous snapshot from the engine's rows. A snapshot that
@@ -229,11 +188,6 @@ function applyEngineRows(rows: AgentProviderRow[]): void {
   for (const row of rows) {
     if (row.readOnly) shipped[row.id] = shippedProvider(row)
     else engine[row.id] = engineProvider(row)
-  }
-  // A provider the section dropped whole (all non-chat models) exists only on
-  // the sidecar and survives on it alone.
-  for (const [key, provider] of Object.entries(sideProviders)) {
-    if (provider && !(key in engine)) engine[key] = provider
   }
   if (JSON.stringify({ engine, shipped }) === JSON.stringify({ engine: engineProviders, shipped: shippedProviders })) {
     return
@@ -257,10 +211,8 @@ function ensureWatch(svc: AgentProvidersService): void {
   svc.watch((rows) => { applyEngineRows(rows) })
 }
 
-/** Boot the bridge: one-time providers.json import (file deleted after), or
- *  seed the sidecar and read the engine's rows, then follow the seam. Throws
- *  when the engine is unavailable — the connected engine is the only runtime
- *  form. */
+/** Boot the bridge: read the engine's rows and follow the seam. Throws when
+ *  the engine is unavailable — the connected engine is the only runtime form. */
 export async function initProvidersBridge(getCtx: () => Promise<AgentContext>): Promise<void> {
   const ctx = await getCtx()
   agentCtx = ctx
@@ -274,57 +226,9 @@ export async function initProvidersBridge(getCtx: () => Promise<AgentContext>): 
   }
   if (!svc) throw new Error('agent runtime has no provider service')
   providersService = svc
-  sideProviders = {}
-  if (existsSync(STORE_FILE)) {
-    // One-time migration: import, project, then remove the file — no fallback
-    // read path remains after this. A provider whose write fails is logged and
-    // skipped (the seam's own writes are best-effort, as before); the file is
-    // deleted either way, like every previous boot.
-    let raw: { providers?: Record<string, Provider | undefined> } = {}
-    try {
-      raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8')) as { providers?: Record<string, Provider | undefined> }
-    } catch (e) {
-      log.warn({ err: errorMessage(e) }, 'providers.json unreadable — importing nothing')
-    }
-    let imported = 0
-    for (const [key, provider] of Object.entries(raw.providers ?? {})) {
-      if (!provider) continue
-      // The in-memory row stays whole for this boot; the adapter persists the
-      // rows its section cannot carry.
-      sideProviders[key] = provider
-      try {
-        await svc.add(providerRow(key, provider))
-        if (provider.apiKey) await svc.setApiKey(key, provider.apiKey)
-        imported++
-      } catch (e) {
-        log.warn({ err: errorMessage(e), key }, 'provider import failed')
-      }
-    }
-    try {
-      rmSync(STORE_FILE, { force: true })
-      rmSync(`${STORE_FILE}.bak`, { force: true })
-    } catch {
-      /* best-effort removal */
-    }
-    log.info({ imported }, 'providers.json imported through the agent provider seam and deleted')
-  } else {
-    // Seed the sidecar first: the merge below overlays the engine's rows on
-    // whatever the section cannot carry. A provider the section dropped whole
-    // survives on the sidecar alone, its key resolved by the same ref the
-    // adapter writes.
-    for (const [key, row] of Object.entries(loadSide())) {
-      let apiKey = ''
-      try {
-        apiKey = (await ctx.credentials?.resolve(deriveKeyRef(key)))?.value ?? ''
-      } catch {
-        /* unreadable ref — keyless until a key is stored */
-      }
-      sideProviders[key] = { ...row, apiKey }
-    }
-  }
   ensureWatch(svc)
   // `list()` awaits the adapter's one-time projection heal, so the first turn
-  // already reads the healed rows (the old bridge healed inside this step).
+  // already reads the healed rows.
   applyEngineRows(await svc.list())
 }
 
@@ -341,39 +245,28 @@ const API_ALIASES: Record<string, string> = {
   ollama: 'openai_chat',
 }
 
-export type ProviderSource = 'seed' | 'local' | 'default'
+export type ProviderSource = 'local' | 'default'
 
 export interface EffectiveProvider extends Provider {
-  /** "seed" = sourced from config.json, read-only; "local" = from the engine's
-   *  provider seam, editable; "default" = a route the engine's adapter ships,
-   *  read-only and backed by no store row */
+  /** "local" = from the engine's provider seam, editable; "default" = a route
+   *  the engine's adapter ships, read-only and backed by no store row */
   source: ProviderSource
 }
 
-/** Merged view: config.json seeds + engine rows (latter wins), plus the
- *  adapter-shipped routes as read-only rows. Per-provider source flag tells the
- *  UI which rows are editable. */
+/** Merged view: engine rows plus the adapter-shipped routes as read-only rows.
+ *  Per-provider source flag tells the UI which rows are editable. */
+let effectiveCache: { version: number; rows: Record<string, EffectiveProvider> } | undefined
+
+/** Merged view, memoized on the store's mutation counter — consumers read it
+ *  several times per request/turn. */
 export function getEffectiveProviders(): Record<string, EffectiveProvider> {
-  const cfg = loadConfig()
-  const seed = cfg.models.providers
+  if (effectiveCache?.version === version) return effectiveCache.rows
   const out: Record<string, EffectiveProvider> = {}
-  for (const [name, p] of Object.entries(seed)) out[name] = { ...p, source: 'seed' }
   for (const [name, localP] of Object.entries(engineProviders)) {
-    if (!localP) continue
-    if (!(name in out)) {
-      out[name] = { ...localP, source: 'local' }
-    } else {
-      const seedP = out[name]
-      const seedModelsById = new Map(seedP.models.map(m => [m.id, m]))
-      const mergedModels: Model[] =
-        localP.models.length > 0
-          ? localP.models.map(m => (seedModelsById.get(m.id) ? { ...seedModelsById.get(m.id), ...m } : m))
-          : seedP.models
-      out[name] = { ...seedP, ...localP, models: mergedModels, source: 'seed' }
-    }
+    if (localP) out[name] = { ...localP, source: 'local' }
   }
   // Adapter-shipped routes ride along as read-only rows. They exist in no
-  // store, so a seed/local row of the same id shadows them and nothing can
+  // store, so a local row of the same id shadows them and nothing can
   // write them back out.
   for (const [name, d] of Object.entries(shippedProviders)) {
     if (d && !(name in out)) out[name] = { ...d, source: 'default' }
@@ -384,6 +277,7 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
       api: API_ALIASES[out[name].api] ?? out[name].api,
     }
   }
+  effectiveCache = { version, rows: out }
   return out
 }
 
@@ -435,7 +329,6 @@ async function commitProvider(
   const svc = requireService()
   await write(svc, providerRow(name, provider))
   engineProviders[name] = provider
-  sideProviders[name] = provider
   notifyStoreChange()
   return provider
 }
@@ -451,12 +344,25 @@ export async function updateProvider(name: string, payload: unknown): Promise<Pr
   return commitProvider(name, provider, (svc, row) => svc.update(name, row))
 }
 
+/** Persist a provider's lucky meta (its usage query) through the seam through
+ *  the adapter; undefined clears it. Works for shipped routes too. */
+export async function setProviderMeta(name: string, meta: Provider['meta'] | undefined): Promise<void> {
+  const svc = requireService()
+  if (!svc.setMeta) throw new Error('agent runtime has no provider metadata writer')
+  await svc.setMeta(name, meta as Record<string, unknown> | undefined)
+  const provider = engineProviders[name] ?? shippedProviders[name]
+  if (provider) {
+    if (meta && Object.keys(meta).length > 0) provider.meta = meta
+    else Reflect.deleteProperty(provider, 'meta')
+  }
+  notifyStoreChange()
+}
+
 export async function deleteProvider(name: string): Promise<void> {
   if (!engineProviders[name]) throw new Error(`Provider "${name}" not found`)
   const svc = requireService()
   await svc.remove(name)
   Reflect.deleteProperty(engineProviders, name)
-  Reflect.deleteProperty(sideProviders, name)
   notifyStoreChange()
 }
 

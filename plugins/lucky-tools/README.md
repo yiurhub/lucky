@@ -34,7 +34,7 @@ The bundle patch declares the row and nothing else:
   name: '@lucky/dsh-tools'
 ```
 
-dsh resolves a row by package name, so the directory (`plugins/lucky-tools`) and the package name (`@lucky/dsh-tools`) are two identities that must both stay as they are. `Config` is an empty schema — there is nothing to configure here; the tool modules carry their own rows.
+dsh resolves a row by package name, so the directory (`plugins/lucky-tools`) and the package name (`@lucky/dsh-tools`) are two identities that must both stay as they are. `Config` declares one volatile `disabledTools` list — the console's switches, persisted by dsh's settings service on this row; the tool modules carry their own rows.
 
 ### What mounting does
 
@@ -47,7 +47,7 @@ Use it whenever a lucky tool should be callable by the model: this is the row th
 ### User-visible effect
 
 - `edit_persona`, `live2d_expression`, `live2d_expression_stack_control`, `live2d_set_param` and `play_motion` appear in the console's tool list (`GET /api/v1/tools`), attributed by source (`builtin` vs `live2d`).
-- Every child follows `~/.lucky/tools.json`: a tool disabled there is not registered at all, so the console is the only place it can be turned back on — the `toolCatalog` service writes the file and re-syncs every mounted set on each toggle.
+- Every child follows the row's own profile setting (`disabledTools`): a tool listed there is not registered at all, so the console is the only place it can be turned back on — the `toolCatalog` service updates that profile setting through dsh's settings service and re-syncs every mounted set on each toggle.
 - The card a pending call draws comes from the tool's own `toolMeta`: `edit_persona` renders as an edit titled with the new name.
 
 ### Name collisions
@@ -78,7 +78,6 @@ This section explains how the plugin mounts its modules and what each one contri
 |---|---|
 | [`src/index.ts`](src/index.ts) | The plugin: `name`/`inject`/`Config`, the `toolCatalog` service, the `TOOL_PLUGINS` list, the contained `mount`, `apply` |
 | [`src/dsh.ts`](src/dsh.ts) | The projection: `mountToolSet`, `ToolSet`, `toDefinition`, the card hints |
-| [`src/tool-store.ts`](src/tool-store.ts) | `enabledTools()` — the `~/.lucky/tools.json` read every set applies |
 | [`src/persona.ts`](src/persona.ts) | The `edit_persona` child — service `personaTools`, source `builtin` |
 | [`src/live2d.ts`](src/live2d.ts) | The Live2D stage-tool child — `LIVE2D_TOOLS` under service `live2dTools`, source `live2d` |
 
@@ -86,7 +85,7 @@ This section explains how the plugin mounts its modules and what each one contri
 
 Each child calls `mountToolSet(ctx, { service, tools, label, source })` from `./dsh.js` and nothing else. That call `ctx.effect`s a `ToolSet`, which adapts each `ToolDecl` into a dsh `ToolDefinition`: `name` and `description` pass through, the declaration's parameter schema reaches dsh's `defineTool` verbatim, `output.schema` stays open with a renderer that emits the returned value as one text block, `execute` calls the lucky implementation with `exec.signal` and the calling session (`exec.agent.session.header.id`) as `configurable.sessionId`, and `presentCall` reads the tool's `toolMeta` entry (`customLabel` first, else the `displayKeys` values joined) to title a generic card whose kind is `execute` for `bash`, `edit` when the meta mutates, `read` when it is read-only, and `other` otherwise. Forwarding the session matters wherever a body resolves one — the persona it edits, the voice it speaks in — and a call that arrives without one reads lucky's default session.
 
-The set's service name stays the child's own, but the console does not read it: `mountToolSet` also registers the module's declarations with the plugin's `toolCatalog` service (`source`, `toggleable`, plus the live set so a toggle can re-sync it). That service is what `GET /api/v1/tools` lists and `POST /api/v1/tools/toggle` drives — the `~/.lucky/tools.json` write lands first, then every tracked set re-syncs. The memory plugin registers its two rows through the same `track` face, non-toggleable, because nothing gates them.
+The set's service name stays the child's own, but the console does not read it: `mountToolSet` also registers the module's declarations with the plugin's `toolCatalog` service (`source`, `toggleable`, plus the live set so a toggle can re-sync it). That service is what `GET /api/v1/tools` lists and `POST /api/v1/tools/toggle` drives — the profile-setting write lands first, then every tracked set re-syncs. The memory plugin registers its two rows through the same `track` face, non-toggleable, because nothing gates them.
 
 ### The two children
 
@@ -135,7 +134,7 @@ These limits describe what this package does not do today.
 
 - **A failed child mount is only a log line** — a module whose plugin fails to mount is simply absent from the catalog and from the console list; nothing retries it before the next boot.
 - **The tool set is static** — `TOOL_PLUGINS` is a module constant, so a tool can only join by being added there and rebuilding the plugin lib; there is no runtime add. That is the intended shape, not an oversight.
-- **The settings toggle only reaches sets that registered with the catalog** — a tool module that bypasses `mountToolSet`/`track` and registers on `ctx.tools` directly is neither listed nor re-synced, so it would keep its tool registered until the next boot, whatever `~/.lucky/tools.json` says.
+- **The settings toggle only reaches sets that registered with the catalog** — a tool module that bypasses `mountToolSet`/`track` and registers on `ctx.tools` directly is neither listed nor re-synced, so it would keep its tool registered until the next boot, whatever the profile setting says.
 - **A collision is silent** — when a dsh-shipped definition already owns a name, the child skips it with no warning; the tool simply keeps the dsh behavior.
 - **The projection trusts the declaration's schema** — `toDefinition` hands `parameters` to dsh's `defineTool` unchanged, so an invalid schema fails `register` at `sync()` rather than being repaired; the set logs the failure and its tools stay unregistered.
 - **The result is unconstrained text** — `output.schema` declares lossless JSON and `render` emits whatever the body returned as one text block.

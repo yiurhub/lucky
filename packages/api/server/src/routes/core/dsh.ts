@@ -14,19 +14,16 @@ app.get('/info', (c) => {
   return c.json(getAgentRuntimeInfo())
 })
 
-/** dsh's own model catalog — the provider-grouped list its model picker
- *  renders (`ModelController.catalog()` since dsh 0.3), so the console offers
- *  exactly dsh's screens. `null` while the host is down: an unavailable
- *  catalog must not read as an empty one. Live (provider failures included) —
- *  uncached. */
+/** The engine's model catalog — the provider-grouped list its picker renders,
+ *  so the console offers exactly the routes the connected agent serves.
+ *  `null` while the host is down: an unavailable catalog must not read as an
+ *  empty one. Live (provider failures included) — uncached. */
 app.get('/model-catalog', async (c) => {
   if (!isAgentRuntimeReady()) return c.json({ catalog: null })
   try {
-    const ctx = (await getAgentContext()) as unknown as {
-      modelController?: { catalog(): Promise<unknown> }
-    }
-    if (ctx.modelController === undefined) return c.json({ catalog: null })
-    return c.json({ catalog: await ctx.modelController.catalog() })
+    const svc = (await getAgentContext()).modelCatalog
+    if (svc === undefined) return c.json({ catalog: null })
+    return c.json({ catalog: await svc.catalog() })
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'model catalog read failed')
     return c.json({ catalog: null })

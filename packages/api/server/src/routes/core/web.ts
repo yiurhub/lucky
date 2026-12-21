@@ -55,7 +55,13 @@ app.get('*', async (c) => {
   if (!target.startsWith(root + sep)) return c.notFound()
   const file = await readFile(target).catch(() => null)
   if (file !== null) {
-    return c.body(new Uint8Array(file), 200, { 'Content-Type': MIME[extname(target)] ?? 'application/octet-stream' })
+    // Vite's hashed build assets never change under one name; the entry
+    // documents revalidate so a rebuild is picked up at once.
+    const asset = pathname.startsWith('/assets/')
+    return c.body(new Uint8Array(file), 200, {
+      'Content-Type': MIME[extname(target)] ?? 'application/octet-stream',
+      'Cache-Control': asset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    })
   }
   // No SPA fallback: the app is MPA (`?window=` picks the document), so a path
   // with no file behind it is a miss, not a client route.

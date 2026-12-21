@@ -36,7 +36,7 @@ export interface ProviderModel {
   reasoningEfforts?: false | Record<string, string | null>
 }
 
-/** One provider row, merged from the config seed and the local file. */
+/** One provider row, from the connected agent's provider seam. */
 export interface Provider {
   id: string
   displayName: string
@@ -50,7 +50,7 @@ export interface Provider {
   category?: string
   websiteUrl?: string
   meta?: ProviderMeta
-  source: 'seed' | 'local' | 'default'
+  source: 'local' | 'default'
   models: ProviderModel[]
 }
 
