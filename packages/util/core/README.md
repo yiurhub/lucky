@@ -29,7 +29,6 @@ English | [中文](README.zh.md)
 import logger from '@lucky/util-core';                    // default export IS the logger factory
 import { installProcessLog } from '@lucky/util-core';
 import { hasInjectionPattern } from '@lucky/util-core/scan.js';
-import { decodeBuffer } from '@lucky/util-core/bash/decode.js';
 import { appPackageJson } from '@lucky/util-core/app-paths.js';
 
 const log = logger('registry');                            // records carry scope:"registry"
@@ -52,16 +51,13 @@ The logger reads its level and destination from the environment; nothing is writ
 
 ### What @lucky/util-core gives you
 
-- **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance whose records carry `scope: "<name>"`), the named `ScopedLogger` type, `scoped(instance, name)` — the only way to bind a scope, because pino concatenates a child's bindings rather than replacing them — `logOptions(level)` for a process that keeps its own destination, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file, and `onceProcessOn(category, event, handler)` to register a process listener exactly once.
+- **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance whose records carry `scope: "<name>"`), the named `ScopedLogger` type, `scoped(instance, name)` — the only way to bind a scope, because pino concatenates a child's bindings rather than replacing them — `logOptions(level)` for a process that keeps its own destination, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file.
 - **The injection scan** (`scan.ts`) — `hasInjectionPattern(content)`: a fixed pattern list; a tripping string is refused on write and rendered as a blocked placeholder on read.
-- **Buffer decoding** (`bash/decode.ts`) — `decodeBuffer(buf)`: UTF-8, with a GBK fallback when the UTF-8 decode produced replacement characters.
-- **Abort deadlines** (`abort.ts`) — `withTimeout(signal, ms)`: combines a parent signal with a deadline into one signal plus a `cancel()`, and `TimeoutError`.
 - **App paths** (`app-paths.ts`) — `appPackageJson()`: the one node-resolution anchor for the `lucky` app package, found by walking up from `process.argv[1]`. Subpath-only — not in the barrel.
-- **The primitive** — `arraysEqual` (`token/compare.ts`) for mtime-vector comparison.
 
 ### Observable success and failures
 
-Log records land in `~/.lucky/logs/process.log` by default, never on stdout, so the serve banner and CLI output stay readable; the file rotates at process start once it passes 5 MB, keeping three generations. `installProcessLog` is idempotent per category — a second call with the same category merges only its new event names, and a fatal event is logged, echoed to stderr, then exits 1 after a 200 ms drain, with a latch that makes a second fatal event exit immediately instead of recursing. `fileLogger` never throws on the cache-miss path, because its callers are the last line of defence. `decodeBuffer` returns the UTF-8 text untouched unless it actually contains a replacement character, so a clean decode never pays the GBK branch.
+Log records land in `~/.lucky/logs/process.log` by default, never on stdout, so the serve banner and CLI output stay readable; the file rotates at process start once it passes 5 MB, keeping three generations. `installProcessLog` is idempotent per category — a second call with the same category merges only its new event names, and a fatal event is logged, echoed to stderr, then exits 1 after a 200 ms drain, with a latch that makes a second fatal event exit immediately instead of recursing. `fileLogger` never throws on the cache-miss path, because its callers are the last line of defence.
 
 -----
 
@@ -81,14 +77,11 @@ Every module here is a pure function or a lazily-created singleton, with no cros
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Barrel — the logger default export, then the logger, scan, abort, browser, decode and token modules |
-| [`src/logger.ts`](src/logger.ts) | The logger factory, its file destination and rotation, `fileLogger`, `installProcessLog`, `onceProcessOn`, `ScopedLogger` |
+| [`src/index.ts`](src/index.ts) | Barrel — the logger default export, then the logger, scan, console, browser and errors modules |
+| [`src/logger.ts`](src/logger.ts) | The logger factory, its file destination and rotation, `fileLogger`, `installProcessLog`, `ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | The prompt-injection pattern list and `hasInjectionPattern` |
-| [`src/bash/decode.ts`](src/bash/decode.ts) | UTF-8 decode with a GBK fallback |
-| [`src/abort.ts`](src/abort.ts) | `withTimeout` and `TimeoutError` |
 | [`src/app-paths.ts`](src/app-paths.ts) | `appPackageJson` — the `lucky` package anchor, walking up from the process entry |
 | [`src/browser.ts`](src/browser.ts) | `openDefaultBrowser` — the `open` package handoff (dsh's own opener), so query strings survive |
-| [`src/token/compare.ts`](src/token/compare.ts) | `arraysEqual` |
 
 ### Logger mechanics
 
@@ -118,10 +111,8 @@ Indirectly, through consumers. `hasInjectionPattern` decides whether a memory no
 
 These limits define when the bundle is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
-- **It is a bundle, not one seam** — the modules have unrelated lifecycles and no shared contract; importing the barrel pulls all of them (pino and iconv-lite included). A consumer that needs one function should use the subpath.
-- **One helper has no in-tree caller today** — `withTimeout` and `TimeoutError` are exercised by nothing but their own module. They are a port kept for parity, not a live path.
+- **It is a bundle, not one seam** — the modules have unrelated lifecycles and no shared contract; importing the barrel pulls all of them (pino included). A consumer that needs one function should use the subpath.
 - **Logging is file-first and warn-level** — info and debug records are dropped unless `LUCKY_LOG_LEVEL` says otherwise, so a missing log line is the default rather than a symptom.
-- **`decodeBuffer` guesses** — the GBK fallback keys off a replacement character in the UTF-8 decode, so a genuinely UTF-8 buffer that legitimately contains U+FFFD is re-decoded as GBK, and a non-GBK legacy encoding falls through to the raw UTF-8 text.
 - **`installProcessLog` exits the process** — with `fatal` left at its default, capturing an `uncaughtException` or `unhandledRejection` ends the process after the drain window; a passive recorder must pass `fatal: false`.
 
 <a id="dev-note"></a>

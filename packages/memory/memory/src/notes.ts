@@ -18,7 +18,7 @@ const NOTES_DIR = join(getLuckyDir(), 'memory')
 
 /** One path segment — session ids arrive from routes and query strings, and
  *  every notes path (including the recursive delete) joins them under NOTES_DIR. */
-function isSafeSegment(sid: string): boolean {
+export function isSafeSegment(sid: string): boolean {
   if (!sid || sid === '.' || sid === '..') return false
   if (/[\\/:\x00-\x1f]/.test(sid)) return false
   return sid === sid.trim() && !sid.endsWith('.')

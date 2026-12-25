@@ -98,6 +98,7 @@ function refresh(): void {
 // write that lands while nothing is subscribed must still drop it.
 window.addEventListener('storage', (e) => {
   if (e.key === KEY) refresh()
+  else if (e.key === BASE_KEY || e.key === LEGACY_BASE_KEY || e.key === null) invalidateBackendUrl()
 })
 
 /** Notified on every change, in this window and in any other on this origin. */
@@ -139,8 +140,21 @@ async function hostSettings(): Promise<Partial<Settings>> {
  *  window's host published (the shell resolves a configured remote origin or
  *  its bundled loopback port), else a browser's own page origin, which is the
  *  backend that served it. There is no second source to disagree with it. */
+let backendUrl: string | null = null
+let backendUrlPromise: Promise<string> | null = null
+
+function invalidateBackendUrl(): void {
+  backendUrl = null
+  backendUrlPromise = null
+}
+
+function backendUrlValue(): string {
+  if (backendUrl === null) backendUrl = localBase() || injectedBase() || location.origin
+  return backendUrl
+}
+
 export function getBackendUrl(): Promise<string> {
-  return Promise.resolve(localBase() || injectedBase() || location.origin)
+  return backendUrlPromise ??= Promise.resolve(backendUrlValue())
 }
 
 /** The backend's active session. That flag is the only authority both hosts
@@ -148,7 +162,7 @@ export function getBackendUrl(): Promise<string> {
  *  has no file at all, and the bind RPC is what moves it. Cached — a read per
  *  caller is not free, and one window's first paint asks from several modules
  *  at once. */
-let activeSessionId: string | null = null
+let activeSessionPromise: Promise<string> | null = null
 let inFlight: Promise<string> | null = null
 /** Bumped by {@link invalidateSessionCache}: a read that started before a bind
  *  must not put the session it saw back in the cache. */
@@ -165,30 +179,31 @@ async function readActiveSession(): Promise<string> {
 }
 
 async function resolveSessionId(): Promise<string> {
-  if (activeSessionId !== null) return activeSessionId
+  if (activeSessionPromise !== null) return activeSessionPromise
   const gen = generation
   const pending = (inFlight ??= readActiveSession().finally(() => { inFlight = null }))
   const id = await pending
   // A bind landed while this read was in flight — its id is the newer truth.
   if (gen !== generation) return resolveSessionId()
-  activeSessionId = id
+  activeSessionPromise = Promise.resolve(id)
   return id
 }
 
 /** The backend announced which session is active: no read needed. */
 export function setActiveSession(id: string): void {
-  activeSessionId = id
+  activeSessionPromise = Promise.resolve(id)
 }
 
 /** The session this client follows. */
-export async function getSessionId(): Promise<string> {
+export function getSessionId(): Promise<string> {
+  if (activeSessionPromise !== null) return activeSessionPromise
   return resolveSessionId()
 }
 
 /** Drop the cached active session so the next read re-resolves it — a bind
  *  moved it. */
 export function invalidateSessionCache(): void {
-  activeSessionId = null
+  activeSessionPromise = null
   generation += 1
 }
 
@@ -206,7 +221,7 @@ export async function getSettings(): Promise<Settings> {
     alwaysOnTop: host.alwaysOnTop ?? false,
     ...clientSettings(),
     // Resolved last: the backend's active session outranks the host's record.
-    sessionId: await resolveSessionId(),
+    sessionId: await getSessionId(),
     baseUrl,
   }
 }
@@ -229,6 +244,7 @@ export async function updateSettings(patch: Partial<Settings>): Promise<Settings
     const clean = cleanBase(baseUrl)
     if (clean) localStorage.setItem(BASE_KEY, clean)
     else localStorage.removeItem(BASE_KEY)
+    invalidateBackendUrl()
     for (const cb of subscribers) cb()
   }
   return getSettings()

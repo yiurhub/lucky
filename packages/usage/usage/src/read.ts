@@ -36,7 +36,9 @@ export interface ReadFilter {
   statusCode?: number
 }
 
-let reader: { file: string; db: Database.Database } | undefined
+type Statement = Database.Statement
+
+let reader: { file: string; db: Database.Database; statements: Map<string, Statement> } | undefined
 
 function dropReader(): void {
   try {
@@ -57,11 +59,22 @@ function readDb(): Database.Database | null {
   if (reader?.file === file && reader.db.open) return reader.db
   dropReader()
   try {
-    reader = { file, db: new Database(file, { readonly: true }) }
+    reader = { file, db: new Database(file, { readonly: true }), statements: new Map() }
     return reader.db
   } catch {
     return null
   }
+}
+
+function statement(db: Database.Database, sql: string): Statement {
+  const cached = reader?.db === db ? reader.statements.get(sql) : undefined
+  if (cached !== undefined) return cached
+  const prepared = db.prepare(sql)
+  if (reader?.db === db) {
+    if (reader.statements.size >= 64) reader.statements.clear()
+    reader.statements.set(sql, prepared)
+  }
+  return prepared
 }
 
 function filterOf(f: ReadFilter): { where: string; params: unknown[] } {
@@ -114,8 +127,7 @@ export function readUsageRows(f: ReadFilter): UsageRec[] {
     params.push(f.statusCode)
   }
   try {
-    const rows = db
-      .prepare(`SELECT ${COLS} FROM usage_log WHERE ${conds.join(' AND ')} ORDER BY created_at DESC`)
+    const rows = statement(db, `SELECT ${COLS} FROM usage_log WHERE ${conds.join(' AND ')} ORDER BY created_at DESC`)
       .all(...(params as never[])) as UsageRec[]
     if (rowsCache.size >= ROWS_CACHE_MAX) rowsCache.clear()
     rowsCache.set(key, { gen, at: Date.now(), rows })
@@ -126,19 +138,30 @@ export function readUsageRows(f: ReadFilter): UsageRec[] {
   }
 }
 
+interface PageCacheEntry { gen: number; at: number; page: { rows: UsageRec[]; total: number } }
+const pageCache = new Map<string, PageCacheEntry>()
+const PAGES_CACHE_MAX = 32
+
 /** Paged request-log slice — newest first, total before the window. */
 export function readUsagePage(f: ReadFilter, page: number, pageSize: number): { rows: UsageRec[]; total: number } {
+  const live = Date.now() - f.to <= 5000
+  const key = `${f.thread ?? ''}|${f.statusCode ?? ''}|${f.from}|${live ? '' : f.to}|${page}|${pageSize}`
+  const gen = usageGeneration()
+  const hit = pageCache.get(key)
+  if (hit !== undefined && hit.gen === gen && Date.now() - hit.at < ROWS_TTL_MS) return hit.page
   const db = readDb()
   if (!db) return { rows: [], total: 0 }
   const { where, params } = filterOf(f)
   try {
     const total = (
-      db.prepare(`SELECT COUNT(*) AS n FROM usage_log ${where}`).get(...(params as never[])) as { n: number }
+      statement(db, `SELECT COUNT(*) AS n FROM usage_log ${where}`).get(...(params as never[])) as { n: number }
     ).n
-    const rows = db
-      .prepare(`SELECT ${COLS} FROM usage_log ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+    const rows = statement(db, `SELECT ${COLS} FROM usage_log ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
       .all(...(params as never[]), pageSize, page * pageSize) as UsageRec[]
-    return { rows, total }
+    const result = { rows, total }
+    if (pageCache.size >= PAGES_CACHE_MAX) pageCache.clear()
+    pageCache.set(key, { gen, at: Date.now(), page: result })
+    return result
   } catch {
     dropReader()
     return { rows: [], total: 0 }

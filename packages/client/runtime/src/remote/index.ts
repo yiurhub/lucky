@@ -74,7 +74,7 @@ export async function invoke<T = unknown>(
   if (dot <= 0) throw new Error(`invalid remote endpoint: ${endpoint}`)
   const namespace = endpoint.slice(0, dot)
   const method = endpoint.slice(dot + 1)
-  const remote = await ensureRemote()
+  const remote = mount ?? await ensureRemote()
   const ns = remote[namespace] as Record<string, unknown> | undefined
   const fn = ns?.[method]
   if (typeof fn !== 'function') throw new Error(`remote method unavailable: ${endpoint}`)

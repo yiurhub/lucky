@@ -795,11 +795,6 @@ export function getGatewayStatus(): GatewayStatusSnapshot['platforms'] {
   return [...status.entries()].map(([id, s]) => ({ id, ...s }))
 }
 
-/** Recent in-memory log ring (visualization log viewer). */
-export function getGatewayLogs(): GatewayLogEntry[] {
-  return gatewayLogs()
-}
-
 /** Visualization snapshot for the gateway page. Every row is one instance:
  *  `id` addresses it, `platform` says which adapter type runs it. */
 export interface GatewayStatusSnapshot {

@@ -46,3 +46,20 @@ export interface CatalogHit {
     toolCall: boolean
   }
 }
+
+/** Host of a URL for compact link labels; raw string on parse failure. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+/** Frontmatter → single-line dl rows; nested values stringify with a trailing …. */
+export function frontmatterRows(props: Record<string, unknown>): Array<[string, string]> {
+  return Object.entries(props).map(([k, v]) => {
+    const s = typeof v === 'string' ? v : JSON.stringify(v)
+    return [k, s.length > 80 ? s.slice(0, 77) + '…' : s]
+  })
+}

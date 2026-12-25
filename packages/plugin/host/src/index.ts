@@ -19,7 +19,6 @@ import { pluginRoot } from '@lucky/plugin-manager'
 import { registerRegistryAdapter, registerRegistrySource } from '@lucky/registry'
 import { loadConfig } from '@lucky/settings/store.js'
 import logger from '@lucky/util-core/logger.js'
-import { apply as applyCcSwitch } from '@lucky/cc-switch'
 import { clearTrayItems, registerTrayItem } from './tray.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
@@ -72,8 +71,6 @@ function makeServices(): LuckyHost {
  *  `plugins:changed` refresh ride those frames). */
 export function apply(ctx: Context): void {
   ctx.provide('lucky', makeServices())
-  // Built-in lucky plugins (not dsh rows): mounted on the same lucky host.
-  void applyCcSwitch(ctx)
   ctx.on('plugin-manager/install-state', (progress) => {
     bus.emit('plugin-manager:install-state', { requestId: String(progress.requestId), state: progress.phase })
   })

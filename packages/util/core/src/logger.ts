@@ -247,22 +247,3 @@ export function installProcessLog(opts: ProcessLogOpts = {}): void {
   }
 }
 
-const processListeners = new Set<[string, string]>()
-/** Subscribe a (category, event) pair to a handler on `process` exactly
- *  once. Without this, modules that register exit/SIGINT handlers at
- *  top level (cron, mcp-client) accumulate duplicate listeners on
- *  every reload / HMR cycle / `serve` re-entry, tripping Node's
- *  MaxListeners=10 warning. Mirrors the dedupe inside
- *  installProcessLog so any process-level hook in the codebase has one
- *  place to go. Returns true if the listener was actually registered. */
-export function onceProcessOn(
-  category: string,
-  event: NodeJS.Signals | 'beforeExit' | 'uncaughtException' | 'unhandledRejection' | 'warning',
-  handler: (...args: unknown[]) => void,
-): boolean {
-  const key: [string, string] = [category, event]
-  if (processListeners.has(key)) return false
-  processListeners.add(key)
-  ;(process as NodeJS.EventEmitter).on(event, handler)
-  return true
-}

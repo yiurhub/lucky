@@ -175,11 +175,6 @@ export function applyDshTheme(): void {
   applyThemeAttributes()
 }
 
-/** Set the global theme mode. */
-export const applyTheme = (next: ThemeMode): void => {
-  setThemeMode(next)
-}
-
 /** Subscribe a component to the shared mode. */
 export function useThemeMode(): ThemeMode {
   return useSyncExternalStore(subscribeTheme, () => snapshot.mode, () => snapshot.mode)

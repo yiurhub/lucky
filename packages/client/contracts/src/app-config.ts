@@ -30,9 +30,6 @@ export const WINDOW_DEFAULTS = {
  *  at build time, when no config file is in play.) */
 export const WEB_PORT = Number(process.env.LUCKY_WEB_PORT) || 5173
 
-/** Filename pattern for the preload entry point. */
-export const PRELOAD_GLOB = 'index.*'
-
 /** Filename patterns we treat as Live2D model descriptors. */
 export const MODEL_GLOBS: readonly string[] = ['*.model3.json']
 

@@ -42,7 +42,7 @@ function success(data: UsageData[]): UsageResult {
   return { success: true, data: data.length === 0 ? undefined : data, error: undefined }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined

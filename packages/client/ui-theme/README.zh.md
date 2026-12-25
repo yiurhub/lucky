@@ -45,7 +45,6 @@ const { mode, tokens } = useOptionalTheme();   // 窗口需要时，在 React �
 
 - **`dsh-theme.css`** —— token 表（base、corner-shape、design-platform、focus、onboarding、scrollbar、gradient-shadow-text、shiki）以及 Lucky 对 `--ink-*`、`--mac-*` 和字体/动效别名的兼容映射。
 - **`applyDshTheme()`** —— 读取存储的模式（`system` 跟随 `prefers-color-scheme`），设置或清除 `body[data-ds-dark-theme]`，并设置 `color-scheme` 让表单控件跟随。
-- **`applyTheme(mode)`** —— 同上，但用显式模式而非存储值。
 - **`connectDshThemeBridge()`** —— 订阅主进程从 dsh 页面转发来的覆写，并内联重新应用到本窗口的 `body`。
 - **`applyDshTokenOverrides(tokens)` / `clearDshTokenOverrides()`** —— 该桥的应用/清除两半，供已经拿到值的调用方使用。
 - **`useOptionalTheme()`** —— React 面：当前模式与 token 记录，无需 provider。

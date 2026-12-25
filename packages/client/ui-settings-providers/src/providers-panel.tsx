@@ -16,7 +16,7 @@ import { EmptyState, Button, AdaptiveGridSkeleton, Badge, Modal, TextInput } fro
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { HubSearch, type CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
-import { PROVIDER_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
+import { PROVIDER_ROW_PX, ROW_STAGGER_MS, hostOf, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 import { ProviderAddModal } from './providers/provider-add-modal'
 import { UsageFooter } from './providers/usage-footer'
 import { UsageScriptModal } from './providers/usage-script-modal'
@@ -82,16 +82,6 @@ interface ProviderRow {
   meta?: ProviderMeta
   source: 'local' | 'default'
   models: ProviderModel[]
-}
-
-/** Hostname of a URL for the compact website link (cc-switch shows one
- *  URL line per card). Falls back to the raw string on parse failure. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  } catch {
-    return url
-  }
 }
 
 export function ProvidersPanel(): React.JSX.Element {

@@ -45,7 +45,6 @@ Every Lucky window loads it — pet, console, ask, approval, flyout, bubbles. Th
 
 - **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, focus, onboarding, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--ink-*`, `--mac-*` and the typography/motion aliases.
 - **`applyDshTheme()`** — read the stored mode (`system` follows `prefers-color-scheme`), set or clear `body[data-ds-dark-theme]`, set `color-scheme` so form controls follow, and publish `html[data-ds-theme-source]` for Electron's native theme mirror.
-- **`applyTheme(mode)`** — the same, for an explicit mode rather than the stored one.
 - **`plugin.ts`** — the built-in client plugin behind `ctx.theme`: `get()`, `set(mode)`, `subscribe(fn)`. It starts the OS-preference and cross-window listeners as fiber effects; `@lucky/theme-sync` installs the backend read/write face.
 - **`connectDshThemeBridge()`** — subscribe to the overrides the main process relays from the dsh page and re-apply them inline on this window's `body`.
 - **`applyDshTokenOverrides(tokens)` / `clearDshTokenOverrides()`** — the apply/clear halves of that bridge, for a caller that already has the values.

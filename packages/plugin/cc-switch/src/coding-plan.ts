@@ -12,6 +12,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import type { UsageDetector, UsageScript } from '@lucky/providers/usage-types.js'
 import { detectUsageProvider } from './cc-switch.js'
+import { asRecord as record } from './balance.js'
 
 export type CredentialStatus = 'valid' | 'expired' | 'not_found'
 
@@ -88,12 +89,6 @@ function parseF64(value: unknown): number | undefined {
     return Number.isFinite(n) ? n : undefined
   }
   return undefined
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined
 }
 
 function asArray(value: unknown): unknown[] {

@@ -55,7 +55,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 - **默认值**（`defaults.ts`）—— `createDefaultConfig()`，一个返回全新可变文档的工厂。
 - **已加载文档**（`store.ts`）—— 实时的 `config` 单例（由 `loadConfig` 原地重新赋值）、`loadConfig`、`reloadConfig`、`writeConfig`、`onConfigChange`、`ensureLuckyDir`，以及小型派生函数 `getApiPort`、`getDefaultCwd`、`getSessionPersona`。
 - **引擎**（`engine.ts`）—— 加载器所基于的纯变换（`deepMerge`、`expandEnvVars`、`envRefSnapshot`、`explicitConfigPaths`、`stripDefaultValues`、`preserveEnvRefTemplates`、`cfgGet`、`deepEqual`），加上两个 I/O 原语 `atomicWriteJson` 与 `backupCorruptConfig`。
-- **env 加载器**（`env.ts`）—— 针对 `~/.lucky/.env` 的 `loadDotenv` / `loadEnv` / `parseEnvValue` / `invalidateEnvCache` / `getEnvPath`。
+- **env 加载器**（`env.ts`）—— 针对 `~/.lucky/.env` 的 `loadDotenv` / `loadEnv` / `parseEnvValue` / `getEnvPath`。
 
 ### 可观察的成功与失败
 

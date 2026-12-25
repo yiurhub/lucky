@@ -34,11 +34,6 @@ export type { ClickAction, Live2DConfig }
  *  string default it themselves. */
 export type { Persona } from '@lucky/settings'
 
-/** TTS provider identifier — backend-only concept. The renderer
- *  does NOT pick providers; backend config (`defaults.tts.primary`)
- *  selects the active engine. */
-export type TtsProviderKind = 'edge' | 'elevenlabs' | 'openai' | 'azure' | 'custom'
-
 /** One transcript row — the backend's own `SessionMessage`, taken by import.
  *  The renderer consumes it directly for the SessionDetail modal. */
 export type { SessionMessage }

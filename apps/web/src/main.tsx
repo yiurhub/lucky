@@ -23,9 +23,8 @@ const StandardWindowFrame = React.lazy(() =>
 
 const { createRoot } = ReactDOMClient
 
-// live2dcubismcore is imported (as a side-effect) inside renderer/live2d/stage.ts
-// so non-pet windows (console, ask, flyout, bubbles) don't pay for
-// the Cubism WASM on every window boot.
+// The Cubism 4 core script is injected by the pet window's stage on demand,
+// so non-pet windows (console, ask, flyout, bubbles) never load it.
 
 const params = new URLSearchParams(window.location.search)
 const winName = params.get('window') ?? ''

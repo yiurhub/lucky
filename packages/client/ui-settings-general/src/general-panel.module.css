@@ -175,10 +175,14 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 0;
+  padding: 0 2px 12px;
+  border-bottom: 0;
 }
 .command-card-titles { flex: 1; min-width: 0; }
 .command-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--lucky-font-family);
   font-size: 16px;
   line-height: 24px;
@@ -202,35 +206,11 @@
   padding-top: 4px;
 }
 .command-card-body > .command-row:last-child { border-bottom: 0; }
-.command-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  font-family: var(--lucky-font-family);
-  font-size: 12px;
-  line-height: 18px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 14px;
-  background: transparent;
-  border: 1px solid var(--lucky-alias-border-l2);
-  color: var(--lucky-alias-label-primary);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
-              border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-              color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-              transform var(--lucky-transition-duration) var(--ease-spring);
-}
-.command-action:hover {
-  background: var(--lucky-alias-interactive-bg-hover);
-}
-.command-action:active { transform: translateY(0) scale(0.98); }
 .command-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
   padding: 16px 2px;
   border-radius: 0;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
@@ -366,21 +346,6 @@
   font-size: 12px;
   color: var(--lucky-alias-state-business-primary);
 }
-:root[data-card-style="glass"] .command-card{
-  background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 72%, transparent);
-  border-color: var(--lucky-alias-border-l2);
-  box-shadow: 0 0 0 1px var(--lucky-alias-border-l1), 0 2px 12px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
-}
-:root[data-card-style="bordered"] .command-card{
-  background: var(--lucky-alias-bg-layer-1);
-  border: 1.5px solid var(--lucky-alias-state-business-tertiary);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 3%, transparent);
-}
-:root[data-card-style="minimal"] .command-card{
-  background: var(--lucky-alias-bg-layer-1);
-  border: 0;
-  box-shadow: none;
-}
 .command-card.home-hero {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -401,8 +366,6 @@
   background: linear-gradient(135deg, var(--lucky-alias-state-business-tertiary), transparent 55%);
   pointer-events: none;
 }
-:root[data-card-style="bordered"] .home-hero::before,
-:root[data-card-style="minimal"] .home-hero::before { display: none; }
 .home-hero-deco {
   position: absolute;
   right: -18px;
@@ -537,101 +500,21 @@
   background: var(--lucky-alias-state-business-tertiary);
   border-color: transparent;
 }
-.home-status {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--lucky-static-neutral-1000) 7%, transparent);
-}
-.home-chip {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--lucky-alias-border-l1);
-  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-50) 70%, transparent);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  transition:
-    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    transform var(--lucky-transition-duration) var(--ease-spring);
-}
-.home-chip:hover {
-  background: var(--lucky-alias-state-business-tertiary);
-  border-color: transparent;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px -3px var(--lucky-alias-state-business-tertiary);
-}
-.home-chip:focus-visible {
-  outline: 2px solid var(--lucky-alias-state-business-primary);
-  outline-offset: 2px;
-}
-.home-chip.is-loading {
-  cursor: default;
-  pointer-events: none;
-  opacity: 0.85;
-}
-.home-chip-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--lucky-alias-label-secondary);
-}
-.home-chip-value {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--lucky-alias-label-primary);
-  font-variant-numeric: tabular-nums;
-}
-.home-chip.is-live .home-chip-value { color: var(--lucky-alias-state-business-primary); }
-.home-chip-hint {
-  font-size: 11px;
-  color: var(--lucky-alias-label-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.command-card {
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  transition: none;
-}
 .command-card:hover {
   transform: none;
   box-shadow: none;
 }
-.command-card-head { gap: 8px; padding: 0 2px 12px; border-bottom: 0; }
 .command-card-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  margin-top: 2px;
+  width: auto;
+  height: auto;
   background: none;
   box-shadow: none;
   color: var(--lucky-alias-state-business-primary);
   border-radius: 0;
-}
-.command-card-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
-  letter-spacing: 0;
 }
 .command-card-sparkle {
   color: var(--lucky-alias-state-business-primary);
@@ -640,13 +523,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .command-card:hover { transform: none; }
-}
-.command-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 24px;
-  padding: 16px 2px;
 }
 .command-row-main {
   display: flex;
@@ -690,14 +566,6 @@
 }
 .command-row.is-full .command-row-right { justify-content: stretch; }
 .command-row.is-full .command-row-control > * { width: 100%; }
-.command-card-icon {
-  background: none;
-  box-shadow: none;
-  color: var(--lucky-alias-state-business-primary);
-  width: auto;
-  height: auto;
-  border-radius: 0;
-}
 .voice-models {
   display: flex;
   flex-direction: column;
@@ -732,7 +600,6 @@
   background: var(--lucky-alias-state-business-primary);
   transition: width 0.3s ease;
 }
-.command-card-icon { margin-top: 2px; }
 @keyframes command-row-blink {
   0%, 100% { opacity: 1; }
   50%      { opacity: 0.4; }

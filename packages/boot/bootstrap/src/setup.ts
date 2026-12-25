@@ -85,11 +85,13 @@ async function bootAgentRuntime(): Promise<void> {
   // authoritative id list; a healthy store leaves everything untouched.
   const liveSessions = await bridgeCtx.sessionConsole.ids()
   forgetMissingSessions(liveSessions)
-  await pruneSessionNotes(liveSessions)
-  // Provider store boot: the dsh settings section is the durable
-  // fact source. Throws through — no host, no providers.
-  const { initProvidersBridge } = await import('@lucky/providers')
-  await initProvidersBridge(getAgentContext)
+  // Provider store boot and stale-note pruning are independent: run them
+  // together so the provider bridge does not wait on filesystem work.
+  // Throws through — no host, no providers.
+  await Promise.all([
+    import('@lucky/providers').then(({ initProvidersBridge }) => initProvidersBridge(getAgentContext)),
+    pruneSessionNotes(liveSessions),
+  ])
   // The inbound gateway bridge is the gateway plugin's own dsh-side service
   // (`provideGatewayBridge` in @lucky/dsh-core); this hook no longer carries it.
   // A disposal is the only removal dsh announces: drop that session's own
@@ -164,8 +166,9 @@ export async function setup(): Promise<void> {
   // registry at boot so the registry and HTTP both list the user's saved
   // agents immediately (previously only GET /agents reattached them, so the
   // list showed just "main"). Read-only scan; `registerAgent` recomputes the
-  // runtime fields. Idempotent — skips names already registered.
-  await loadPersistedAgents()
+  // runtime fields. Idempotent — skips names already registered. Runs
+  // alongside phase startup; setup still resolves only once it finishes.
+  const persistedAgents = loadPersistedAgents()
 
   const phases: Array<[string, PhaseFn, string?]> = [
     ['live2d', () => { initDefaultLive2DModel() }],
@@ -228,6 +231,7 @@ export async function setup(): Promise<void> {
     const off = onBootState(tick)
     void off
   })()
+  await persistedAgents
 }
 
 /** Reattach persisted agent defs into the in-memory registry (see the call

@@ -29,7 +29,7 @@ import type {
 import toolsCss from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { CatalogHit } from './hub-search'
-import { tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { frontmatterRows, hostOf, tileInitial } from '@lucky/ui-settings/tools/shared.js'
 import css from './hub-preview.module.css'
 import { previewMcp } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalogDetail } from '@lucky/client-runtime/apis/providers.js'
@@ -67,24 +67,6 @@ export function formatCtx(n: number): string {
 /** $/M cost — catalog rates are often sub-cent (0.000003). */
 function money(n: number): string {
   return `$${n >= 0.01 ? n.toFixed(2) : Number(n.toPrecision(2))}`
-}
-
-/** Host of a URL for compact link labels; raw string on parse failure. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  } catch {
-    return url
-  }
-}
-
-/** Frontmatter → single-line dl rows (skill-detail-modal parity): nested
- *  values stringified with a trailing `…` to keep rows single-line. */
-function frontmatterRows(props: Record<string, unknown>): Array<[string, string]> {
-  return Object.entries(props).map(([k, v]) => {
-    const s = typeof v === 'string' ? v : JSON.stringify(v)
-    return [k, s.length > 80 ? s.slice(0, 77) + '…' : s]
-  })
 }
 
 /** McpPreview.icon rides as an absolute http(s) URL only — anything else

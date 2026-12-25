@@ -405,20 +405,6 @@
   .skills-search-pulse::after,
   :global(.toast--success) :global(.toast-icon) { animation: none; }
 }
-.reg-card-spinner {
-  display: inline-block;
-  font-family: var(--lucky-font-family-code);
-  color: var(--lucky-alias-state-business-primary);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-}
-.reg-card-spinner::before { content: '✶'; }
-/* Inside the mini test button the spinner rides the .is-testing fill —
-   the button's own color (white) must win, or the ✶ renders business-
-   primary on business-primary and vanishes. */
-:global(.reg-card-mini-btn) .reg-card-spinner,
-:global(.reg-card-mini-btn.is-testing) .reg-card-spinner {
-  color: inherit;
-}
 /* OAuth entry point — same mini-button shell, its own loading language.
    The test button answers in a round-trip (fill + breathing ✶, "probing
    now"); this one waits on a browser tab the panel cannot see, so it reads
@@ -440,7 +426,6 @@
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
-  .reg-card-spinner { animation: none; opacity: 1; }
   .mcp-auth-ring { animation: none; }
 }
 .reg-card-flash {
@@ -1019,10 +1004,7 @@ aside.manifest-aside {
   font-size: 0.92em;
   overflow-x: auto;
 }
-@keyframes compaction-glyph-breath {
-  0%, 100% { opacity: 0.45; }
-  50%      { opacity: 1;    }
-}
+
 
 /* Installed-list search: one compact field in every zone head. */
 .skills-filter {

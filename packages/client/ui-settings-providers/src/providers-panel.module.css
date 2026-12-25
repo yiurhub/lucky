@@ -126,33 +126,6 @@
 
 /* A provider id the store does not have yet, typed into the engine editor:
    the fields the create needs to bring that provider into being. */
-.tce-new-provider {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 10px;
-  background: var(--lucky-alias-bg-layer-1);
-}
-.tce-new-provider-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.tce-new-provider-field > span {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--lucky-alias-label-secondary);
-}
-.tce-new-provider-hint {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--lucky-alias-label-tertiary);
-}
 
 /* A capability pill: the same shell the chat rows wear, with no dot, no
    pointer and no hover — the only difference the eye needs. */
@@ -556,7 +529,6 @@
 /* Time + refresh travel as one unit: in the wrapping row above they could be
    split across lines, leaving the icon off the text it belongs beside. */
 .cp-usage-tail { display: inline-flex; align-items: center; gap: 5px; }
-.cp-usage-label { letter-spacing: 0.07em; text-transform: uppercase; }
 .cp-usage-value { font-weight: 600; font-variant-numeric: tabular-nums; }
 .cp-usage-value.is-ok { color: var(--lucky-alias-state-success-primary); }
 .cp-usage-value.is-warn { color: var(--lucky-alias-state-warn-primary); }
@@ -597,12 +569,10 @@
 
 /* Stacked sub-fields inside a strip's control slot — the slot itself is a
    gap-less column, so the rhythm is owned here. */
-.cp-config { display: flex; flex-direction: column; gap: 10px; }
 
 /* Plan badge + plain numeric + the truncated extra note on a generic row. */
 .cp-usage-plan { font-weight: 600; color: var(--lucky-alias-label-secondary); }
 .cp-usage-plain { font-variant-numeric: tabular-nums; }
-.cp-usage-extra { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
 
 /* ── Usage-query configuration panel ────────────────────────────────
    Section cards inside the FormModal body, in the same quiet register
@@ -616,7 +586,6 @@
 .cp-template { padding: 5px 11px; border: 1px solid var(--lucky-alias-border-l1); border-radius: 9px; background: transparent; color: var(--lucky-alias-label-secondary); font: 500 11.5px/1.4 var(--lucky-font-family); cursor: pointer; transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out); }
 .cp-template:hover { border-color: var(--lucky-alias-border-l2); color: var(--lucky-alias-label-primary); }
 .cp-template.is-selected { background: var(--lucky-alias-state-business-tertiary); border-color: var(--lucky-alias-state-business-primary); color: var(--lucky-alias-state-business-primary); }
-.cp-pre { margin: 0; padding: 10px 12px; border: 1px solid var(--lucky-alias-border-l1); border-radius: 9px; background: color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 4%, transparent); font: 400 11px/1.6 ui-monospace, monospace; color: var(--lucky-alias-label-secondary); overflow-x: auto; }
 
 /* Long catalogs render a capped list; the rest stays one click away. */
 .provider-more {

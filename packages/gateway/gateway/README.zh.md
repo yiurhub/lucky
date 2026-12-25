@@ -93,7 +93,7 @@ await initGateway()
 - **入站路径。** `dispatchInbound(msg, onDelta?)` —— 发送者准入、待决停泊的裁决、然后驱动回合（空增量标记两个 assistant 段落的断点）；`deliverReply(msg, reply, sink?)` —— 流式收尾、媒体、然后是文本。
 - **投递。** `deliver(target, content, replyTo?)` 配合 `parseDeliveryTarget` 的 `platform[:chat_id[:thread_id]]`、`origin` 与 `local`；`sendWithRetry` 给每次发送 3 次尝试（1s/2s 退避），永久失败与超时不重试，并等待服务器要求的 `retry after`。
 - **停泊机制。** `noteTurn` / `clearTurn` / `turnTargetOf` / `gatewayInstanceOf`（回合归属）、`parkTargetOf`（会话上的停泊属于哪个聊天）、`takeVerdict`（把一条入站聊天消息吃成答案）、`parkTimeoutOf`、`relay` / `relayQuestions`、提示渲染与审批选项语法。集成的瀑布监听器调用这些；引擎自己从不安装监听器。
-- **快照、配置与凭据。** `getGatewayStatus()`、`getGatewayLogs()`（内存环）、`loadGatewayConfig()`、`gatewayConfigExists()`、`readGatewayConfigFile()`、`writeGatewayConfigDocument()`、`secretRef()`、`credentialRefsOf()`、`resolveSecrets(host, instanceId, config)` 与 `secretSlotsOf(platform)`。
+- **快照、配置与凭据。** `getGatewayStatus()`、`loadGatewayConfig()`、`gatewayConfigExists()`、`readGatewayConfigFile()`、`writeGatewayConfigDocument()`、`secretRef()`、`credentialRefsOf()`、`resolveSecrets(host, instanceId, config)` 与 `secretSlotsOf(platform)`。
 - **承载一切的服务。** `createGateway(host)` 返回 `status`、`logs`、`config`、`updateConfig`、`reconnect`、`setSessionBinding`、`resetSession`、`send`、`credentialRef`、`credentialValue`、`setCredential`、`turnTargetOf`、`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin`、`voiceChannelLeave`、`voiceChannelInfo`、`handleWebhook(request)`、`handleFeishu(request, instanceId?)` 与 `inbound(source, text, attachments?)`。控制台面是 provider 服务端的 `gateway.*` RPC 命名空间；入站仍是 HTTP：`/hooks/webhook/*`、`/hooks/feishu/webhook` 与 `/hooks/feishu/:instance/webhook`。
 
 ### 可观察的成功与失败

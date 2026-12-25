@@ -11,7 +11,7 @@
    strings inlined into the theme package's client bundle rather than as
    stylesheets. Everything below is Lucky's own map onto them. */
 
-/* Console/ask/approval windows still consume the legacy --ink-* / --mac-* /
+/* Console/ask/approval windows still consume the legacy --ink-* /
    --font-* / --t-* indirections; bind them to the dsh-backed lucky tokens. */
 html[data-window='console'] body,
 html[data-window='ask'] body,
@@ -29,21 +29,6 @@ html[data-window='agents'] body {
   --font-mono: var(--lucky-font-family-code);
   --font-telegraph: var(--lucky-font-family-code);
   --font-letterpress: var(--lucky-font-family);
-
-  /* — macOS-style tokens (approval window) — */
-  --mac-ink: var(--lucky-alias-label-primary);
-  --mac-ink-dim: var(--lucky-alias-label-secondary);
-  --mac-accent: var(--lucky-alias-state-business-primary);
-  --mac-accent-soft: var(--lucky-alias-state-business-tertiary);
-  --mac-ok: var(--lucky-alias-state-success-primary);
-  --mac-ok-soft: var(--lucky-alias-state-success-tertiary);
-  --mac-ok-ink: var(--lucky-alias-label-primary-foreground);
-  --mac-danger-soft: var(--lucky-alias-state-error-secondary);
-  --mac-danger-ink: var(--lucky-alias-state-error-primary);
-  --mac-warn: var(--lucky-alias-state-warn-primary);
-  --mac-warn-soft: var(--lucky-alias-state-warn-tertiary);
-  --mac-hairline: var(--lucky-alias-border-l1);
-  --mac-card: var(--lucky-alias-bg-layer-1);
 
   /* — Motion — use dsh upstream base variables — */
   --t-instant: var(--lucky-transition-duration-fast);

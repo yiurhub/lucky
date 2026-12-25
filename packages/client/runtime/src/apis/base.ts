@@ -6,11 +6,19 @@ import { getBackendUrl, getSessionId, invalidateSessionCache } from '@lucky/clie
 
 export { getBackendUrl, getSessionId, invalidateSessionCache as invalidateSettingsCache }
 
+let agentSearch: string | undefined
+let agentPromise: Promise<string> | null = null
+
 /** The session this window follows: its own `?agent=` when it has one (a
  *  per-agent pet window), otherwise the backend's active session. */
-export async function windowSessionId(): Promise<string> {
-  const agent = new URLSearchParams(location.search).get('agent')
-  return agent && agent !== 'main' ? agent : getSessionId()
+export function windowSessionId(): Promise<string> {
+  const search = location.search
+  if (agentSearch !== search) {
+    agentSearch = search
+    const agent = new URLSearchParams(search).get('agent')
+    agentPromise = agent && agent !== 'main' ? Promise.resolve(agent) : null
+  }
+  return agentPromise ?? getSessionId()
 }
 
 /**

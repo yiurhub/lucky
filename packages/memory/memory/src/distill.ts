@@ -9,6 +9,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { MemoryLayers } from './layers.js'
+import { isSafeSegment } from './notes.js'
 
 export interface DistilledScene {
   title: string
@@ -20,13 +21,6 @@ export interface DistilledMemory {
   model: string
   scenes: DistilledScene[]
   profile: string[]
-}
-
-/** Mirror of notes.ts's segment guard — the file sits beside the session's notes. */
-function isSafeSegment(sid: string): boolean {
-  if (!sid || sid === '.' || sid === '..') return false
-  if (/[\\/:\x00-\x1f]/.test(sid)) return false
-  return sid === sid.trim() && !sid.endsWith('.')
 }
 
 export function distilledFile(sessionId: string): string {

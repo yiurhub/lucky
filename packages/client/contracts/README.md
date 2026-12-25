@@ -27,12 +27,11 @@ English | [中文](README.zh.md)
 
 ```ts
 import { WINDOW_LIMITS, WINDOW_DEFAULTS } from '@lucky/contracts/app-config.js';
-import { AskRequestSchema, ASK_DEFAULTS, askConfigToCssVars } from '@lucky/contracts/ask-config.js';
+import { AskRequestSchema, ASK_DEFAULTS } from '@lucky/contracts/ask-config.js';
 import { DSH_HOST_STATE_CHANNEL } from '@lucky/contracts/dsh-host.js';
 import type { BackendEnvelope, MessageCursorPage } from '@lucky/contracts/types.js';
 
 const ask = AskRequestSchema.parse(payload);          // both IPC ends validate with the same schema
-document.body.style.cssText = askConfigToCssVars(ask.config);   // renderer derives its own styles
 ipcRenderer.on(DSH_HOST_STATE_CHANNEL, (_e, state: DshHostState) => { /* … */ });
 ```
 
@@ -45,7 +44,7 @@ Reach for it when a shape must cross the main/preload/renderer boundary. Do not 
 ### What `@lucky/contracts` gives you
 
 - **`app-config.ts`** — `WINDOW_LIMITS`, `WINDOW_DEFAULTS`, the model-file globs the main process scans for, `TTS_DEFAULTS`, `VOICE_INPUT_DEFAULTS` and `CHAT_INPUT_DEFAULTS`, plus the speech input model catalogue: `VOICE_MODELS`, `resolveVoiceModel(id)` with its default fallback, and `hfMirrorUrl(url, host)` for routing a Hugging Face URL through the configured mirror.
-- **`ask-config.ts`** — the ask window's whole contract: the Zod request/reply schemas, geometry and anchor policy, the copy and style-token shapes, `ASK_DEFAULTS`, `mergeAskConfig(base, override)` and `askConfigToCssVars(c)` so the window's colours come from data rather than a stylesheet.
+- **`ask-config.ts`** — the ask window's whole contract: the Zod request/reply schemas, geometry and anchor policy, the copy and style-token shapes, `ASK_DEFAULTS` and `mergeAskConfig(base, override)`.
 - **`approval-config.ts`** — the approval window's Zod request/reply schemas, its option and destination unions, and `APPROVAL_DEFAULTS`.
 - **`dsh-host.ts`** — the two IPC channel names the dsh bridge uses (`DSH_HOST_STATE_CHANNEL`, `AGENTS_TITLEBAR_CHANNEL`) and the `DshHostState` the main process pushes.
 - **`types.ts`** — the structural vocabulary: expression and click-action registries, `BackendEnvelope<T>`, `MessageCursorPage`, the persona/session/registry re-exports, and `ManageableSource`.
@@ -74,7 +73,7 @@ The package owns no state and does no I/O, so every module is either a constant 
 |---|---|
 | [`src/types.ts`](src/types.ts) | The structural vocabulary plus the settings/session/registry re-exports |
 | [`src/app-config.ts`](src/app-config.ts) | Window metric limits and defaults, model globs, the TTS/voice/chat input defaults, and the speech-input model catalogue (`resolveVoiceModel`, `hfMirrorUrl`) |
-| [`src/ask-config.ts`](src/ask-config.ts) | Ask schemas, geometry/anchor/copy/style types, `ASK_DEFAULTS`, `mergeAskConfig`, `askConfigToCssVars` |
+| [`src/ask-config.ts`](src/ask-config.ts) | Ask schemas, geometry/anchor/copy/style types, `ASK_DEFAULTS`, `mergeAskConfig` |
 | [`src/approval-config.ts`](src/approval-config.ts) | Approval schemas, option/destination unions, `APPROVAL_DEFAULTS` |
 | [`src/dsh-host.ts`](src/dsh-host.ts) | The dsh-host IPC channel names and `DshHostState` |
 

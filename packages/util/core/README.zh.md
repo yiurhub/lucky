@@ -29,7 +29,6 @@ kind: "package-reference"
 import logger from '@lucky/util-core';                    // 默认导出就是日志器工厂
 import { installProcessLog } from '@lucky/util-core';
 import { hasInjectionPattern } from '@lucky/util-core/scan.js';
-import { decodeBuffer } from '@lucky/util-core/bash/decode.js';
 import { appPackageJson } from '@lucky/util-core/app-paths.js';
 
 const log = logger('registry');                            // 记录携带 scope:"registry"
@@ -52,16 +51,13 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 ### @lucky/util-core 提供什么
 
-- **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例，其记录携带 `scope: "<name>"`）、具名类型 `ScopedLogger`、绑定 scope 的唯一方式 `scoped(instance, name)`（pino 会拼接子绑定而不是替换，因此必须唯一）、供自持目标的进程复用的 pino 选项 `logOptions(level)`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`，以及只注册一次进程监听器的 `onceProcessOn(category, event, handler)`。
+- **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例，其记录携带 `scope: "<name>"`）、具名类型 `ScopedLogger`、绑定 scope 的唯一方式 `scoped(instance, name)`（pino 会拼接子绑定而不是替换，因此必须唯一）、供自持目标的进程复用的 pino 选项 `logOptions(level)`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`。
 - **注入扫描**（`scan.ts`）—— `hasInjectionPattern(content)`：固定模式清单；命中的字符串在写入时被拒，在读取时渲染为被拦截的占位内容。
-- **缓冲解码**（`bash/decode.ts`）—— `decodeBuffer(buf)`：UTF-8，当 UTF-8 解码产生替换字符时回退到 GBK。
-- **中止截止时间**（`abort.ts`）—— `withTimeout(signal, ms)`：把父信号与截止时间合成一个信号，外加一个 `cancel()`，以及 `TimeoutError`。
 - **应用路径**（`app-paths.ts`）—— `appPackageJson()`：`lucky` 应用包在 node 解析中的唯一锚点，从 `process.argv[1]` 向上查找。仅子路径——不在汇总出口中。
-- **原语**—— 用于 mtime 向量比较的 `arraysEqual`（`token/compare.ts`）。
 
 ### 可观察的成功与失败
 
-日志记录默认落在 `~/.lucky/logs/process.log`，绝不写 stdout，因此 serve 提示行与 CLI 输出保持可读；文件在进程启动时一旦超过 5 MB 即轮转，保留三代。`installProcessLog` 按类别幂等——同类别再次调用只合并新增的事件名；致命事件会被记录、回显到 stderr，并在 200 ms 排空后以状态码 1 退出，同时有一个闭锁让第二个致命事件立即退出而不是递归。`fileLogger` 在缓存未命中路径上永不抛错，因为它的调用方是最后一道防线。`decodeBuffer` 除非确实含替换字符，否则原样返回 UTF-8 文本，因此干净的解码永远不必走 GBK 分支。
+日志记录默认落在 `~/.lucky/logs/process.log`，绝不写 stdout，因此 serve 提示行与 CLI 输出保持可读；文件在进程启动时一旦超过 5 MB 即轮转，保留三代。`installProcessLog` 按类别幂等——同类别再次调用只合并新增的事件名；致命事件会被记录、回显到 stderr，并在 200 ms 排空后以状态码 1 退出，同时有一个闭锁让第二个致命事件立即退出而不是递归。`fileLogger` 在缓存未命中路径上永不抛错，因为它的调用方是最后一道防线。
 
 -----
 
@@ -81,14 +77,11 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 汇总出口——日志器默认导出，随后是 logger、scan、abort、browser、decode 与 token 模块 |
-| [`src/logger.ts`](src/logger.ts) | 日志器工厂、它的文件目标与轮转、`fileLogger`、`installProcessLog`、`onceProcessOn`、`ScopedLogger` |
+| [`src/index.ts`](src/index.ts) | 汇总出口——日志器默认导出，随后是 logger、scan、console、browser 与 errors 模块 |
+| [`src/logger.ts`](src/logger.ts) | 日志器工厂、它的文件目标与轮转、`fileLogger`、`installProcessLog`、`ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | 提示词注入模式清单与 `hasInjectionPattern` |
-| [`src/bash/decode.ts`](src/bash/decode.ts) | 带回退到 GBK 的 UTF-8 解码 |
-| [`src/abort.ts`](src/abort.ts) | `withTimeout` 与 `TimeoutError` |
 | [`src/app-paths.ts`](src/app-paths.ts) | `appPackageJson`——`lucky` 包锚点，从进程入口向上查找 |
 | [`src/browser.ts`](src/browser.ts) | `openDefaultBrowser`——`open` 包的系统浏览器交接（dsh 自己用的 opener），查询串不会被截断 |
-| [`src/token/compare.ts`](src/token/compare.ts) | `arraysEqual` |
 
 ### 日志器机制
 
@@ -118,10 +111,8 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 这些限制界定了这个打包体何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
-- **它是打包体而不是单一接缝**——各模块生命周期互不相关，也没有共享契约；import 汇总出口会把它们全部拉进来（含 pino 与 iconv-lite）。只需要一个函数的消费者应使用子路径。
-- **有一个辅助函数目前没有调用方**—— `withTimeout` 与 `TimeoutError` 除了自身模块之外无人调用。它们是为对齐而保留的移植，不是活跃路径。
+- **它是打包体而不是单一接缝**——各模块生命周期互不相关，也没有共享契约；import 汇总出口会把它们全部拉进来（含 pino）。只需要一个函数的消费者应使用子路径。
 - **日志文件优先且级别为 warn**——除非 `LUCKY_LOG_LEVEL` 另行指定，info 与 debug 记录会被丢弃，因此日志缺行是默认行为而不是症状。
-- **`decodeBuffer` 依靠猜测**——GBK 回退以 UTF-8 解码中的替换字符为判据，因此一个合法包含 U+FFFD 的真 UTF-8 缓冲会被当作 GBK 重新解码，而非 GBK 的传统编码则回落到原始 UTF-8 文本。
 - **`installProcessLog` 会结束进程**—— `fatal` 保持默认时，捕获 `uncaughtException` 或 `unhandledRejection` 会在排空窗口后终止进程；被动记录器必须传 `fatal: false`。
 
 <a id="dev-note"></a>

@@ -65,6 +65,12 @@
     - id: lucky-host
       name: '@lucky/plugin-host'
 
+    # Builtin cc-switch provider source, mounted as its own Loader row so
+    # rebuilding its lib hot-reloads the adapter (dispose + re-register) through
+    # dsh HMR instead of requiring a backend restart.
+    - id: lucky-cc-switch
+      name: '@lucky/cc-switch'
+
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh
     # ecosystem visibility).
     - id: lucky-tools

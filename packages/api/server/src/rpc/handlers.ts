@@ -36,6 +36,7 @@ import {
   getEffectiveProvider,
   getEffectiveProviders,
   getGlobalDefaultModel,
+  providersVersion,
   searchCatalog,
   setGlobalDefaultModel,
   setProviderMeta,
@@ -357,8 +358,7 @@ let iconSnapshot: { key: readonly unknown[]; resolved: Map<string, string | unde
 async function adapterPresets(reg: RegistryAdapterRegistration): Promise<readonly ProviderPresetItem[] | undefined> {
   if (reg.presets === undefined) return undefined
   try {
-    const raw = await reg.presets()
-    return Array.isArray(raw) ? raw : [...raw]
+    return await reg.presets()
   } catch { /* one source failing does not blank the others */
     return undefined
   }
@@ -368,7 +368,7 @@ async function adapterPresets(reg: RegistryAdapterRegistration): Promise<readonl
  *  a source rebuilds its arrays when its data changes (mtime-keyed
  *  extraction), so the same references prove the merged view is unchanged. */
 async function localPresets(): Promise<PresetSnapshot> {
-  const adapters = [...registeredRegistryAdapters()].filter(([, reg]) => reg.meta.kind === 'provider')
+  const adapters = registeredRegistryAdapters().filter(([, reg]) => reg.meta.kind === 'provider')
   const loaded = await Promise.all(adapters.map(async ([id, reg]) => {
     const presets = await adapterPresets(reg)
     let icons: readonly ProviderIconItem[] | undefined
@@ -411,8 +411,13 @@ function decoratedPreset(adapterId: string, adapter: RegistryAdapterRegistration
   if (preset.iconUrl !== undefined || preset.icon === undefined || adapter.icon === undefined) return preset
   return { ...preset, iconUrl: iconUrl(adapterId, preset.icon) }
 }
+const NO_PRESETS: ProviderPresetItem[] = []
+const NO_ICON_ROWS: Array<Record<string, unknown>> = []
 const presetCache = new Map<string, { reg: RegistryAdapterRegistration; source: readonly ProviderPresetItem[]; out: ProviderPresetItem[] }>()
 const iconListCache = new Map<string, { reg: RegistryAdapterRegistration; source: readonly ProviderIconItem[]; out: Array<Record<string, unknown>> }>()
+let presetsResponse: { key: unknown[]; value: { presets: ProviderPresetItem[] } } | undefined
+let iconsResponse: { key: unknown[]; value: { icons: Array<Record<string, unknown>> } } | undefined
+let listedProviders: { version: number; presets: PresetSnapshot; providers: Array<Record<string, unknown>> } | undefined
 async function writeUsageConfig(name: string, config: UsageScript | undefined): Promise<void> {
   const provider = getEffectiveProvider(name)
   const meta = { ...(provider?.meta ?? {}) }
@@ -443,6 +448,10 @@ function providerBody(input: Record<string, unknown>): { raw: Record<string, unk
 const providers: Record<string, Handler> = {
   async listProviders() {
     const snapshot = await localPresets()
+    const version = providersVersion()
+    if (listedProviders?.version === version && listedProviders.presets === snapshot) {
+      return { providers: listedProviders.providers, defaultModel: getGlobalDefaultModel() }
+    }
     const presets = snapshot.map
     const list = Object.entries(getEffectiveProviders()).map(([name, p]) => {
       const preset = presets.get(name) ?? presets.get(name.split('-')[0] ?? '')
@@ -456,6 +465,7 @@ const providers: Record<string, Handler> = {
         models: p.models.map(m => ({ id: m.id, name: m.name, input: m.input, output: m.output, cost: m.cost, contextWindow: m.contextWindow, maxTokens: m.maxTokens, url: m.url, reasoningEfforts: m.reasoningEfforts })),
       }
     })
+    listedProviders = { version, presets: snapshot, providers: list }
     return { providers: list, defaultModel: getGlobalDefaultModel() }
   },
   async providerCatalog(input) {
@@ -508,38 +518,48 @@ const providers: Record<string, Handler> = {
     return { results, error: errors.length ? errors.join('; ') : undefined }
   },
   async providerPresets() {
-    const lists = await Promise.all([...registeredRegistryAdapters()].map(async ([id, reg]): Promise<ProviderPresetItem[]> => {
-      if (reg.meta.kind !== 'provider' || reg.presets === undefined) return []
+    const loaded = await Promise.all(registeredRegistryAdapters().map(async ([id, reg]) => {
+      if (reg.meta.kind !== 'provider') return { id, reg, mode: 'skip', out: NO_PRESETS }
+      if (reg.presets === undefined) return { id, reg, mode: 'none', out: NO_PRESETS }
       try {
-        const raw = await reg.presets()
-        const source = Array.isArray(raw) ? raw : [...raw]
+        const source = await reg.presets()
         const hit = presetCache.get(id)
-        if (hit !== undefined && hit.reg === reg && hit.source === source) return hit.out
+        if (hit !== undefined && hit.reg === reg && hit.source === source) return { id, reg, mode: 'out', out: hit.out }
         const out = source.map(preset => decoratedPreset(id, reg, preset))
         presetCache.set(id, { reg, source, out })
-        return out
+        return { id, reg, mode: 'out', out }
       } catch { /* skip source */
-        return []
+        return { id, reg, mode: 'error', out: NO_PRESETS }
       }
     }))
-    return { presets: lists.flat() }
+    const key: unknown[] = []
+    for (const item of loaded) key.push(item.id, item.reg, item.mode, item.out)
+    if (presetsResponse !== undefined && sameKey(presetsResponse.key, key)) return presetsResponse.value
+    const value = { presets: loaded.flatMap(item => item.out) }
+    presetsResponse = { key, value }
+    return value
   },
   async providerIcons() {
-    const lists = await Promise.all([...registeredRegistryAdapters()].map(async ([adapterId, reg]): Promise<Array<Record<string, unknown>>> => {
-      if (reg.meta.kind !== 'provider' || reg.icons === undefined) return []
+    const loaded = await Promise.all(registeredRegistryAdapters().map(async ([adapterId, reg]) => {
+      if (reg.meta.kind !== 'provider') return { id: adapterId, reg, mode: 'skip', out: NO_ICON_ROWS }
+      if (reg.icons === undefined) return { id: adapterId, reg, mode: 'none', out: NO_ICON_ROWS }
       try {
-        const raw = await reg.icons()
-        const source = Array.isArray(raw) ? raw : [...raw]
+        const source = await reg.icons()
         const hit = iconListCache.get(adapterId)
-        if (hit !== undefined && hit.reg === reg && hit.source === source) return hit.out
+        if (hit !== undefined && hit.reg === reg && hit.source === source) return { id: adapterId, reg, mode: 'out', out: hit.out }
         const out = source.map(icon => ({ ...icon, iconUrl: iconUrl(adapterId, icon.id) }))
         iconListCache.set(adapterId, { reg, source, out })
-        return out
+        return { id: adapterId, reg, mode: 'out', out }
       } catch { /* skip source */
-        return []
+        return { id: adapterId, reg, mode: 'error', out: NO_ICON_ROWS }
       }
     }))
-    return { icons: lists.flat() }
+    const key: unknown[] = []
+    for (const item of loaded) key.push(item.id, item.reg, item.mode, item.out)
+    if (iconsResponse !== undefined && sameKey(iconsResponse.key, key)) return iconsResponse.value
+    const value = { icons: loaded.flatMap(item => item.out) }
+    iconsResponse = { key, value }
+    return value
   },
   providerUsageConfig() {
     for (const [, reg] of registeredRegistryAdapters()) {

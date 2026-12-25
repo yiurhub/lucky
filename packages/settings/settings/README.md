@@ -55,7 +55,7 @@ External MCP servers are **not** lucky config: they live in the connected agent'
 - **The defaults** (`defaults.ts`) — `createDefaultConfig()`, a factory returning a fresh mutable document.
 - **The loaded document** (`store.ts`) — the live `config` singleton (reassigned in place by `loadConfig`), `loadConfig`, `reloadConfig`, `writeConfig`, `onConfigChange`, `ensureLuckyDir`, and the small derivations `getApiPort`, `getDefaultCwd`, `getSessionPersona`.
 - **The engine** (`engine.ts`) — the pure transformations the loader is built from (`deepMerge`, `expandEnvVars`, `envRefSnapshot`, `explicitConfigPaths`, `stripDefaultValues`, `preserveEnvRefTemplates`, `cfgGet`, `deepEqual`), plus the two I/O primitives `atomicWriteJson` and `backupCorruptConfig`.
-- **The env loader** (`env.ts`) — `loadDotenv` / `loadEnv` / `parseEnvValue` / `invalidateEnvCache` / `getEnvPath` for `~/.lucky/.env`.
+- **The env loader** (`env.ts`) — `loadDotenv` / `loadEnv` / `parseEnvValue` / `getEnvPath` for `~/.lucky/.env`.
 
 ### Observable success and failures
 

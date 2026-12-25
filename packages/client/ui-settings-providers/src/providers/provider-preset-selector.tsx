@@ -24,7 +24,7 @@ type SortMode = 'original' | 'name'
 
 /** Per-category hint line — cc-switch's getCategoryHint vocabulary, with the
  *  official hint adapted to lucky (no browser-login flow). */
-const CATEGORY_HINTS: Record<string, string> = {
+export const CATEGORY_HINTS: Record<string, string> = {
   official: '💡 官方服务商 · 直连官方 API',
   cn_official: '💡 国内官方 · 只需填写 API Key，请求地址已预设',
   cloud_provider: '💡 云服务商 · 托管账号认证（如 AWS Bedrock），无需 API Key',

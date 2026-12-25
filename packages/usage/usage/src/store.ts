@@ -50,6 +50,7 @@ export interface UsageRow {
 
 const COLUMNS =
   'message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model, provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, task'
+const INSERT_SQL = `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 export function usageDbFile(): string {
   return join(getLuckyDir(), 'usage.db')
@@ -77,13 +78,13 @@ function ensureColumns(db: Database.Database): void {
   }
 }
 
-let writer: { file: string; db: Database.Database } | undefined
+let writer: { file: string; db: Database.Database; insert: Database.Statement } | undefined
 
 /** The process's one write connection — reopening and re-running the schema
  *  on every model call was the hot-path cost; WAL keeps one handle safe. */
-function open(): Database.Database {
+function open(): { file: string; db: Database.Database; insert: Database.Statement } {
   const file = usageDbFile()
-  if (writer?.file === file && writer.db.open && existsSync(file)) return writer.db
+  if (writer?.file === file && writer.db.open && existsSync(file)) return writer
   try {
     writer?.db.close()
   } catch {
@@ -119,19 +120,16 @@ function open(): Database.Database {
   ensureColumns(db)
   db.exec('CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)')
   db.exec('CREATE INDEX IF NOT EXISTS usage_log_created ON usage_log(created_at)')
-  writer = { file, db }
-  return db
+  writer = { file, db, insert: db.prepare(INSERT_SQL) }
+  return writer
 }
 
 /** Write one per-LLM-call row (INSERT OR IGNORE on message_id). */
 export function writeUsageRow(threadId: string, row: UsageRow): void {
   if (!threadId || !row.messageId) return
   try {
-    const db = open()
-    const info = db
-      .prepare(
-        `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
+    const { insert } = open()
+    const info = insert
       .run(
         row.messageId,
         threadId,

@@ -24,7 +24,7 @@ import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import type { CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
 import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
-import { ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
+import { CATEGORY_HINTS, ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
 import {
   addProvider,
   discoverProviderModels,
@@ -321,21 +321,6 @@ const CATEGORY_OPTIONS: { value: string; label: string; sub: string }[] = [
   { value: 'omo', label: 'OMO', sub: 'Oh My OpenCode' },
   { value: 'omo-slim', label: 'OMO Slim', sub: 'Oh My OpenCode Slim' },
 ]
-
-/** cc-switch `getCategoryHint` vocabulary — the four auth combos: official (no
- *  key), cn_official / aggregator (key only, endpoint preset), third_party (key
- *  + endpoint), custom (everything manual); cloud_provider rides the managed-
- *  account path and omo / omo-slim are the OpenCode-native configs. */
-const CATEGORY_HINTS: Record<string, string> = {
-  official: '💡 官方服务商 · 直连官方 API',
-  cn_official: '💡 国内官方 · 只需填写 API Key，请求地址已预设',
-  cloud_provider: '💡 云服务商 · 托管账号认证（如 AWS Bedrock），无需 API Key',
-  aggregator: '💡 聚合服务 · 只需填写 API Key 即可使用',
-  third_party: '💡 第三方 · 需要填写 API Key 和请求地址',
-  custom: '💡 自定义配置需手动填写所有必要字段',
-  omo: '💡 OMO 配置管理 Agent 模型分配（oh-my-opencode 兼容）',
-  'omo-slim': '💡 OMO Slim · Oh My OpenCode 精简配置',
-}
 
 function categoryHint(category?: string): string {
   return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '💡 分类决定认证字段组合 · 可随时调整'

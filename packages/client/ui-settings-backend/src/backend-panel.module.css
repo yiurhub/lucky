@@ -97,63 +97,7 @@
   border-bottom: 0.5px solid var(--lucky-alias-border-l2);
 }
 .config-summary-row:last-child { border-bottom: none; }
-.config-summary-label {
-  font-family: var(--lucky-font-family);
-  font-size: 13px;
-  line-height: 22px;
-  font-weight: 400;
-  color: var(--lucky-alias-label-secondary);
-  white-space: nowrap;
-}
-.config-summary-val {
-  margin: 0 0 0 auto;
-  font-family: var(--lucky-font-family);
-  font-size: 14px;
-  line-height: 22px;
-  font-weight: 400;
-  color: var(--lucky-alias-label-primary);
-  text-align: right;
-  min-width: 0;
-}
-.config-summary-val.is-mono {
-  font-family: var(--lucky-font-family-code);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-}
-.summary-pills {
-  min-width: 0;
-  max-width: 100%;
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
 /* dsh Pill primitive: 24px chip, radius 12, layer-2 fill, borderless. */
-.summary-pill {
-  min-width: 0;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 12px;
-  font-family: var(--lucky-font-family);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--lucky-alias-label-secondary);
-  background: var(--lucky-alias-bg-layer-2);
-}
-.summary-pill-key { color: var(--lucky-alias-label-secondary); }
-.summary-pill-arrow { color: var(--lucky-alias-label-tertiary); }
-.summary-pill-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--lucky-alias-label-primary);
-}
 .backend-source-head {
   display: flex;
   align-items: baseline;
@@ -221,22 +165,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.config-form-pills {
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-  max-width: 100%;
-}
-.config-form-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 12px;
-  background: var(--lucky-alias-bg-layer-2);
-  font-family: var(--lucky-font-family);
-  font-size: 12px;
-  color: var(--lucky-alias-label-secondary);
 }

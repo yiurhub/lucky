@@ -22,7 +22,7 @@ import { builtinLuckyPlugins, invokeTrayItem, listTrayItems } from '@lucky/plugi
 import { bus } from '@lucky/events'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
-import { getEffectiveProviders, getGlobalDefaultModel } from '@lucky/providers'
+import { getEffectiveProviders, getGlobalDefaultModel, providersVersion } from '@lucky/providers'
 import type { AgentThemeMode, AgentThemeService } from '@lucky/agent-contract'
 import { webDistRoot } from '@lucky/api-server/routes/core/web.js'
 
@@ -275,16 +275,27 @@ const theme: Record<string, Handler> = {
 
 // ── Model list ─────────────────────────────────────────────────────
 
+interface ModelListSnapshot {
+  version: number
+  providers: ReturnType<typeof getEffectiveProviders>
+  models: Array<{
+    id: string
+    provider: string
+    contextWindow: number
+    maxTokens: number
+    displayName?: string
+  }>
+}
+let modelListSnapshot: ModelListSnapshot | undefined
+
 const model: Record<string, Handler> = {
   list() {
     const providers = getEffectiveProviders()
-    const models: Array<{
-      id: string
-      provider: string
-      contextWindow: number
-      maxTokens: number
-      displayName?: string
-    }> = []
+    const version = providersVersion()
+    if (modelListSnapshot?.version === version && modelListSnapshot.providers === providers) {
+      return { defaultModel: getGlobalDefaultModel(), models: modelListSnapshot.models }
+    }
+    const models: ModelListSnapshot['models'] = []
     for (const [providerName, provider] of Object.entries(providers)) {
       for (const entry of provider.models) {
         // Drop models that declare a modality but not text — tts/image/audio-only
@@ -300,6 +311,7 @@ const model: Record<string, Handler> = {
         })
       }
     }
+    modelListSnapshot = { version, providers, models }
     return { defaultModel: getGlobalDefaultModel(), models }
   },
 }

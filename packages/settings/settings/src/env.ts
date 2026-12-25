@@ -63,12 +63,6 @@ export function loadEnv(): Record<string, string> {
   return { ...vars }
 }
 
-/** Drop the in-memory `.env` cache. Writers (none in-tree today) should call
- *  this so the next `loadEnv` rebuilds even on filesystems with coarse mtime. */
-export function invalidateEnvCache(): void {
-  envCache = null
-}
-
 /** Populate `process.env` from `~/.lucky/.env` without overriding existing
  *  shell values. Idempotent + mtime-cached; call once at bootstrap before
  *  `loadConfig` so `${VAR}` references expand. */

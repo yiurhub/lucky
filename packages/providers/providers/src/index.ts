@@ -31,11 +31,6 @@ const log = logger('providers')
 const FETCH_TIMEOUT_MS = 30_000
 
 // ── Local store (memory; durable state = the engine's provider seam) ──
-interface StoreShape {
-  /** Keyed by provider name; a lookup by a name the store lacks misses. */
-  providers: Record<string, Provider | undefined>
-}
-
 /** Writable rows the engine's provider store carries, keyed by provider. */
 let engineProviders: Record<string, Provider | undefined> = {}
 /** Routes the engine's adapter ships without a store row behind them —
@@ -68,12 +63,6 @@ function notifyStoreChange(): void {
       log.warn({ err: errorMessage(e) }, 'providers store listener failed')
     }
   }
-}
-
-/** Read the in-memory store. Populated by {@link initProvidersBridge}; an
- *  uninitialized read sees an empty store. */
-export function loadLocalStore(): StoreShape {
-  return { providers: engineProviders }
 }
 
 // ── Engine bridge (the durable store) ────────────────────────────────

@@ -20,8 +20,9 @@ import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
  *  so a bare `/media/...` path would not reach the backend. */
 function assetUrl(base: string, path?: string): string | undefined {
   if (!path) return undefined
+  if (path.charCodeAt(0) === 47) return `${base}${path}`
   if (/^(?:https?:|data:|blob:)/i.test(path)) return path
-  return `${base}${path.startsWith('/') ? '' : '/'}${path}`
+  return `${base}/${path}`
 }
 
 /** One provider's model row — the fields the panels read. */
@@ -76,7 +77,7 @@ export async function listProviders(): Promise<{ providers: Provider[]; defaultM
   return {
     providers: (r?.providers ?? []).map((provider) => {
       const iconUrl = assetUrl(base, provider.iconUrl) ?? provider.iconUrl
-      return iconUrl === undefined ? provider : { ...provider, iconUrl }
+      return iconUrl === provider.iconUrl ? provider : { ...provider, iconUrl }
     }),
     defaultModel: r?.defaultModel ?? '',
   }
@@ -89,7 +90,7 @@ export async function providerIcons(): Promise<ProviderIconOption[]> {
   const base = await getBackendUrl()
   return (r?.icons ?? []).map((icon) => {
     const iconUrl = assetUrl(base, icon.iconUrl) ?? icon.iconUrl
-    return iconUrl === undefined ? icon : { ...icon, iconUrl }
+    return iconUrl === icon.iconUrl ? icon : { ...icon, iconUrl }
   })
 }
 
@@ -173,7 +174,13 @@ export async function providerCatalog(
   }>('providers.providerCatalog', { q, source: sourceId, limit: opts.limit, offset: opts.offset })
   if (!r) return r
   const base = await getBackendUrl()
-  return { ...r, results: r.results.map(row => ({ ...row, iconUrl: assetUrl(base, row.iconUrl) ?? (row.iconUrl ?? undefined) })) }
+  return {
+    ...r,
+    results: r.results.map((row) => {
+      const iconUrl = assetUrl(base, row.iconUrl) ?? row.iconUrl
+      return iconUrl === row.iconUrl ? row : { ...row, iconUrl }
+    }),
+  }
 }
 
 /** Deep preview of one catalog provider (+ optional pinned model). */
@@ -190,9 +197,10 @@ export async function providerCatalogDetail(
   if (!r.ok) return r
   const base = await getBackendUrl()
   const preview = r.data.preview
+  const iconUrl = preview.iconUrl === undefined ? undefined : assetUrl(base, preview.iconUrl) ?? preview.iconUrl
   return {
     ok: true,
-    data: preview.iconUrl ? { ...preview, iconUrl: assetUrl(base, preview.iconUrl) ?? preview.iconUrl } : preview,
+    data: iconUrl === preview.iconUrl ? preview : { ...preview, iconUrl },
   }
 }
 
@@ -242,7 +250,7 @@ export async function providerPresets(): Promise<
   const base = await getBackendUrl()
   return presets.map((p) => {
     const resolved = assetUrl(base, p.iconUrl)
-    return resolved === undefined ? p : { ...p, iconUrl: resolved }
+    return resolved === undefined || resolved === p.iconUrl ? p : { ...p, iconUrl: resolved }
   })
 }
 

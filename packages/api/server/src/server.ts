@@ -19,15 +19,13 @@ import {
   dispatch,
   sendBytes,
   sendJson,
-  sendWebResponse,
-  toWebRequest,
   type HttpContext,
   type HttpRoute,
 } from './http.js'
 import { live2dRoutes } from './routes/capability/live2d.js'
 import { personaRoutes } from './routes/org/persona.js'
 import { gatewayRoutes } from './routes/org/gateway.js'
-import { dispatchRpc } from './rpc/index.js'
+import { handleRpcRequest } from './rpc/index.js'
 import { webRoutes } from './routes/core/web.js'
 import { coreRoutes } from './routes/core/static.js'
 
@@ -71,9 +69,7 @@ const rpcRoutes: HttpRoute[] = [
   {
     method: 'POST',
     path: '/api/:namespace/:method',
-    handler: async (ctx) => {
-      await sendWebResponse(ctx.res, await dispatchRpc(await toWebRequest(ctx)))
-    },
+    handler: handleRpcRequest,
   },
 ]
 
@@ -110,11 +106,11 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
             })
           },
         }]),
+    ...rpcRoutes,
     ...live2dRoutes,
     ...personaRoutes,
     ...gatewayRoutes,
     ...coreRoutes,
-    ...rpcRoutes,
   ]
 
   /** One request through the same pipeline the middlewares gave: CORS, slow

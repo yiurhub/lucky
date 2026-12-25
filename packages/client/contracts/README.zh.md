@@ -27,12 +27,11 @@ kind: "package-reference"
 
 ```ts
 import { WINDOW_LIMITS, WINDOW_DEFAULTS } from '@lucky/contracts/app-config.js';
-import { AskRequestSchema, ASK_DEFAULTS, askConfigToCssVars } from '@lucky/contracts/ask-config.js';
+import { AskRequestSchema, ASK_DEFAULTS } from '@lucky/contracts/ask-config.js';
 import { DSH_HOST_STATE_CHANNEL } from '@lucky/contracts/dsh-host.js';
 import type { BackendEnvelope, MessageCursorPage } from '@lucky/contracts/types.js';
 
 const ask = AskRequestSchema.parse(payload);          // IPC 两端用同一个 schema 校验
-document.body.style.cssText = askConfigToCssVars(ask.config);   // 渲染层自行推导样式
 ipcRenderer.on(DSH_HOST_STATE_CHANNEL, (_e, state: DshHostState) => { /* … */ });
 ```
 
@@ -45,7 +44,7 @@ ipcRenderer.on(DSH_HOST_STATE_CHANNEL, (_e, state: DshHostState) => { /* … */ 
 ### What `@lucky/contracts` gives you
 
 - **`app-config.ts`** —— `WINDOW_LIMITS`、`WINDOW_DEFAULTS`、主进程扫描用的模型文件 glob、`TTS_DEFAULTS`、`VOICE_INPUT_DEFAULTS` 与 `CHAT_INPUT_DEFAULTS`，以及语音输入模型目录：`VOICE_MODELS`、带默认回退的 `resolveVoiceModel(id)`，和把 Hugging Face 链接改走已配置镜像的 `hfMirrorUrl(url, host)`。
-- **`ask-config.ts`** —— ask 窗口的整套契约：Zod 请求/回复 schema、几何与锚点策略、文案与样式 token 形状、`ASK_DEFAULTS`、`mergeAskConfig(base, override)`，以及让窗口配色来自数据而非样式表的 `askConfigToCssVars(c)`。
+- **`ask-config.ts`** —— ask 窗口的整套契约：Zod 请求/回复 schema、几何与锚点策略、文案与样式 token 形状、`ASK_DEFAULTS`、`mergeAskConfig(base, override)`。
 - **`approval-config.ts`** —— approval 窗口的 Zod 请求/回复 schema、选项与目标联合类型，以及 `APPROVAL_DEFAULTS`。
 - **`dsh-host.ts`** —— dsh 桥使用的两个 IPC 通道名（`DSH_HOST_STATE_CHANNEL`、`AGENTS_TITLEBAR_CHANNEL`）与主进程推送的 `DshHostState`。
 - **`types.ts`** —— 结构性词汇：expression 与 click-action 注册表、`BackendEnvelope<T>`、`MessageCursorPage`、persona/session/registry 的再导出，以及 `ManageableSource`。
@@ -74,7 +73,7 @@ Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边�
 |---|---|
 | [`src/types.ts`](src/types.ts) | 结构性词汇，以及 settings/session/registry 的再导出 |
 | [`src/app-config.ts`](src/app-config.ts) | 窗口尺寸限值与默认值、模型 glob、TTS/voice/chat 输入默认值，以及语音输入模型目录（`resolveVoiceModel`、`hfMirrorUrl`） |
-| [`src/ask-config.ts`](src/ask-config.ts) | ask schema、几何/锚点/文案/样式类型、`ASK_DEFAULTS`、`mergeAskConfig`、`askConfigToCssVars` |
+| [`src/ask-config.ts`](src/ask-config.ts) | ask schema、几何/锚点/文案/样式类型、`ASK_DEFAULTS`、`mergeAskConfig` |
 | [`src/approval-config.ts`](src/approval-config.ts) | approval schema、选项/目标联合类型、`APPROVAL_DEFAULTS` |
 | [`src/dsh-host.ts`](src/dsh-host.ts) | dsh host IPC 通道名与 `DshHostState` |
 

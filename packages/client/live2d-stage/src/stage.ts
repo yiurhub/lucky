@@ -4,14 +4,12 @@
 // The Cubism 4 Core is injected on demand by ensureCubismCore() below —
 // NOT a global <script> in index.html — so non-pet windows never reach this
 // module and pay nothing for the 200 KB core on boot. Models are Cubism 4
-// only, so the Cubism 2 runtime is not imported at all.
-
-import 'live2dcubismcore/live2d.min.js'
+// only, so the SDK's Cubism 4 entry is the one loaded (no Cubism 2 runtime).
 
 import { onShellEvent } from '@lucky/client-runtime/host.js'
 import { MODEL_FIT_SCALE } from '@lucky/client-runtime/core/config.js'
 import { attachStage } from '@lucky/live2d/tools.js'
-import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display'
+import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display/cubism4'
 import type { Point } from 'pixi.js'
 import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js'
 import createLog from '@lucky/client-runtime/logging.js'
@@ -42,7 +40,7 @@ export function preloadStageRuntime(): void {
   void Promise.all([import('@pixi/unsafe-eval'), import('pixi.js')])
     .catch((e: unknown) => { log.warn(`stage runtime preload failed: ${String(e)}`) })
   void ensureCubismCore()
-    .then(() => import('pixi-live2d-display'))
+    .then(() => import('pixi-live2d-display/cubism4'))
     .catch((e: unknown) => { log.warn(`cubism4 preload failed: ${String(e)}`) })
 }
 
@@ -88,7 +86,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
   await import('@pixi/unsafe-eval')
   const PIXI = await import('pixi.js')
   const { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager } =
-    await import('pixi-live2d-display')
+    await import('pixi-live2d-display/cubism4')
 
   // pixi-live2d-display v0.5 looks up a GLOBAL `window.PIXI` in several
   // internal places (Automator's ticker fallback, loaders). We import PIXI

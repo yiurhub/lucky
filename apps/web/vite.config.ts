@@ -96,6 +96,72 @@ function chunkTest(...fragments: string[]): (id: string) => boolean {
   }
 }
 
+/** The console's idle vendor warmup dynamic-imports the recharts root barrel,
+ *  which forces every chart type into the bundle even though the usage panel
+ *  uses only its area/bar charts. Redirect that one warmup specifier to a
+ *  narrow re-export so the unused chart families tree-shake out. */
+function rechartsWarmupSubset(): Plugin {
+  const virtualId = 'virtual:lucky-recharts-subset'
+  const resolved = `\0${virtualId}`
+  return {
+    name: 'lucky:recharts-warmup-subset',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source !== 'recharts' || importer === undefined) return null
+      if (!importer.replace(/\\/gu, '/').endsWith('/ui-settings/src/prefetch-vendors.ts')) return null
+      return resolved
+    },
+    load(id) {
+      if (id !== resolved) return null
+      return 'export { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"\n'
+    },
+  }
+}
+
+/** Vite emits CSS-referenced font files while transforming a stylesheet even
+ *  when tree-shaking later drops the stylesheet chunk (dsh's KaTeX CSS dies
+ *  with the unused markdown export). Drop emitted font assets no surviving
+ *  chunk or stylesheet references. */
+function pruneOrphanFonts(): Plugin {
+  return {
+    name: 'lucky:prune-orphan-fonts',
+    generateBundle(_, bundle) {
+      const texts: string[] = []
+      for (const item of Object.values(bundle)) {
+        if (item.type === 'chunk') texts.push(item.code)
+        else if (typeof item.source === 'string') texts.push(item.source)
+      }
+      for (const [fileName, item] of Object.entries(bundle)) {
+        if (item.type !== 'asset' || !/\.(woff2?|ttf|otf|eot)$/u.test(fileName)) continue
+        const base = fileName.split('/').pop()!
+        if (!texts.some(text => text.includes(base))) delete bundle[fileName]
+      }
+    },
+  }
+}
+
+/** dsh's primitives barrel re-exports markdown/KaTeX/shiki components that
+ *  carry side-effect CSS imports; Rolldown keeps every side-effectful
+ *  re-export even when nothing imports the binding. Marking the package's TS
+ *  modules side-effect-free lets unused exports (and their heavy trees)
+ *  tree-shake away while used components keep their CSS imports. */
+function dshPrimitivesSideEffects(): Plugin {
+  const pkg = '/@deepseek-ai/dsh-client-ui-primitives/src/client/'
+  return {
+    name: 'lucky:dsh-primitives-side-effects',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (importer === undefined) return null
+      if (!importer.replace(/\\/gu, '/').includes(pkg)) return null
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
+      if (resolved === null || resolved.external) return resolved
+      const id = resolved.id.replace(/\\/gu, '/')
+      if (!id.includes(pkg) || !/\.(ts|tsx)$/u.test(id)) return resolved
+      return { ...resolved, moduleSideEffects: false }
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,
   base: './',
@@ -106,15 +172,18 @@ export default defineConfig(({ mode }) => ({
   // different origin with an empty store — the prefs silently read as
   // defaults. `strictPort` turns that into a loud failure instead.
   server: { port: WEB_PORT, strictPort: true },
-  plugins: [dshTokenSheetPlugin(), clientPlugins(), react()],
+  plugins: [dshTokenSheetPlugin(), dshPrimitivesSideEffects(), rechartsWarmupSubset(), pruneOrphanFonts(), clientPlugins(), react()],
   resolve: {
-    alias: {
-      '@web': resolve(import.meta.dirname, 'src'),
-      '@deepseek-ai/dsh-client-ui-primitives/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'),
-      '@deepseek-ai/dsh-client-connection/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-connection/src/client/index.ts'),
-      '@deepseek-ai/dsh-typert-registry/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-typert-registry/src/client/index.ts'),
-      '@deepseek-ai/dsh-api-gateway/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-api-gateway/src/client/index.ts'),
-    },
+    alias: [
+      // Every syntax-highlight consumer (diff viewer, console vendor warmup)
+      // gets highlight.js's common-language build instead of the full bundle.
+      { find: /^highlight\.js$/u, replacement: 'highlight.js/lib/common' },
+      { find: '@web', replacement: resolve(import.meta.dirname, 'src') },
+      { find: '@deepseek-ai/dsh-client-ui-primitives/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts') },
+      { find: '@deepseek-ai/dsh-client-connection/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-connection/src/client/index.ts') },
+      { find: '@deepseek-ai/dsh-typert-registry/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-typert-registry/src/client/index.ts') },
+      { find: '@deepseek-ai/dsh-api-gateway/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-api-gateway/src/client/index.ts') },
+    ],
     // Single physical copy. react/react-dom so each entry shares one copy;
     // @codemirror/* so a custom HighlightStyle registers on the facet the
     // editor actually reads.
@@ -182,6 +251,10 @@ export default defineConfig(({ mode }) => ({
             // keeping it out of the UI-primitives chunk is what lets a window
             // boot without dsh's markdown/KaTeX/shiki tree.
             { name: 'vendor-dsh-util', test: chunkTest('/@deepseek-ai/dsh-util-'), priority: 92, includeDependenciesRecursively: false },
+            // The icon-artwork data table boots with every window (the icon
+            // sprite mounts before first render); keeping it out of the dsh
+            // component chunk keeps that boot load to the glyph table alone.
+            { name: 'vendor-dsh-icons', test: chunkTest('/@deepseek-ai/dsh-client-ui-primitives/src/client/icons/artwork'), priority: 91, includeDependenciesRecursively: false },
             { name: 'vendor-dsh', test: chunkTest('/@deepseek-ai/'), priority: 90, includeDependenciesRecursively: false },
             { name: 'vendor-editor', test: chunkTest('/codemirror/', '/@codemirror/', '/@uiw/react-codemirror/', '/@lezer/'), priority: 70, includeDependenciesRecursively: false },
             { name: 'vendor-highlight', test: chunkTest('/highlight.js/', '/shiki/', '/refractor/'), priority: 70, includeDependenciesRecursively: false },

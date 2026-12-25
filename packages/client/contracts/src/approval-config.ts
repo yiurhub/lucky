@@ -31,7 +31,6 @@ export const ApprovalRequestSchema = z.object({
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>
 
 export type ApprovalOption = 'allowed-once' | 'allowed-always' | 'rejected'
-export type ApprovalDestination = 'userSettings' | 'projectSettings' | 'localSettings' | 'session'
 
 /** Wire shape: approval window → main → opener. The verdict names are dsh's own
  *  approval decisions — `allowed-once` and `rejected` — plus `allowed-always`,

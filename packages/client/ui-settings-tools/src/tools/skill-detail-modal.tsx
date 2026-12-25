@@ -11,6 +11,7 @@ import { md } from '@lucky/client-runtime/utils/markdown.js'
 import { readSkill } from '@lucky/client-runtime/apis/skills.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { frontmatterRows } from '@lucky/ui-settings/tools/shared.js'
 import { PreviewSkeleton } from './hub-preview'
 
 const m = makeScoped(css)
@@ -29,17 +30,6 @@ interface Props {
   /** Name of the skill to load. Pass `null` to keep the modal closed. */
   name: string | null
   onClose: () => void
-}
-
-/** Render `Record<string, unknown>` as a definition list. Nested
- *  values are stringified with a trailing `…` to keep rows single-line;
- *  the SKILL.md frontmatter is shallow by convention so the
- *  stringification rarely triggers. */
-function renderFrontmatter(props: Record<string, unknown>): Array<[string, string]> {
-  return Object.entries(props).map(([k, v]) => {
-    const s = typeof v === 'string' ? v : JSON.stringify(v)
-    return [k, s.length > 80 ? s.slice(0, 77) + '…' : s]
-  })
 }
 
 export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | null {
@@ -66,7 +56,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
   }, [name])
 
   if (!name) return null
-  const frontmatter = data ? renderFrontmatter(data.properties) : []
+  const frontmatter = data ? frontmatterRows(data.properties) : []
   return (
     <Modal
       open

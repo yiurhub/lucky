@@ -36,17 +36,32 @@ function emptyBucket(date: string): Bucket {
 
 interface DayTemplate {
   dates: string[]
-  index: Map<string, number>
+  index: Map<number, number>
 }
+
+/** Local calendar day encoded as an integer so row folds group by day without
+ *  formatting a date string per row. */
+const dayKeyOf = (d: Date): number => d.getFullYear() * 512 + d.getMonth() * 32 + d.getDate()
+
+let templateCache: { key: string; template: DayTemplate } | undefined
 
 /** The window's day labels, computed once per fold so every session shares the
  *  same date keys instead of rebuilding them. */
 function dayTemplate(days: number): DayTemplate {
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const key = `${days}:${todayStart}`
+  if (templateCache?.key === key) return templateCache.template
   const dates: string[] = []
-  for (let i = days - 1; i >= 0; i--) dates.push(localDate(todayStart - i * 86_400_000))
-  return { dates, index: new Map(dates.map((date, i) => [date, i])) }
+  const index = new Map<number, number>()
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(todayStart - i * 86_400_000)
+    index.set(dayKeyOf(d), dates.length)
+    dates.push(formatDate(d))
+  }
+  const template = { dates, index }
+  templateCache = { key, template }
+  return template
 }
 
 const num = (v: number | null | undefined): number => (typeof v === 'number' ? v : 0)
@@ -68,14 +83,16 @@ interface Totals {
 
 interface FoldAcc {
   daily: Bucket[]
-  heat: Map<string, { day: number; hour: number; count: number }>
+  heat: Int32Array
+  heatOrder: number[]
   totals: Totals
 }
 
 function newAcc(tpl: DayTemplate): FoldAcc {
   return {
     daily: tpl.dates.map(date => emptyBucket(date)),
-    heat: new Map(),
+    heat: new Int32Array(7 * 24),
+    heatOrder: [],
     totals: {
       messages: 0,
       tokens: 0,
@@ -111,7 +128,7 @@ function foldRow(r: UsageRec, tpl: DayTemplate): RowFold {
   const inTotal = num(r.input_tokens)
   const out = num(r.output_tokens)
   return {
-    dayIdx: tpl.index.get(formatDate(t)),
+    dayIdx: tpl.index.get(dayKeyOf(t)),
     dayNum: (t.getDay() + 6) % 7,
     hour: t.getHours(),
     cr,
@@ -145,10 +162,9 @@ function applyRow(acc: FoldAcc, f: RowFold): void {
   t.cacheWrite += f.cw
   t.reasoningTokens += f.reasoning
   t.cost += f.c
-  const key = `${f.dayNum}:${f.hour}`
-  const cell = acc.heat.get(key) ?? { day: f.dayNum, hour: f.hour, count: 0 }
-  cell.count += 1
-  acc.heat.set(key, cell)
+  const cell = f.dayNum * 24 + f.hour
+  if (acc.heat[cell] === 0) acc.heatOrder.push(cell)
+  acc.heat[cell] += 1
 }
 
 function finishBlock(id: string, acc: FoldAcc): Record<string, unknown> {
@@ -161,7 +177,11 @@ function finishBlock(id: string, acc: FoldAcc): Record<string, unknown> {
   return {
     id,
     daily,
-    heatmap: [...acc.heat.values()],
+    heatmap: acc.heatOrder.map(cell => ({
+      day: Math.floor(cell / 24),
+      hour: cell % 24,
+      count: acc.heat[cell],
+    })),
     totalMessages: totals.messages,
     totalTokens: totals.tokens,
     totalInputTokens: totals.inputTokens,
@@ -213,6 +233,7 @@ function windowStart(days: number): number {
  *  the read cache hands back the same array until its generation/TTL window
  *  expires, so a new array is the invalidation signal. */
 const aggregateCache = new WeakMap<UsageRec[], Map<string, Record<string, unknown>>>()
+const sessionCache = new WeakMap<UsageRec[], Map<string, Record<string, unknown>>>()
 
 function aggregate(input: Record<string, unknown>): Record<string, unknown> {
   const rawDays = Number(input.days)
@@ -252,7 +273,17 @@ function session(input: Record<string, unknown>): Record<string, unknown> {
   const rawDays = Number(input.days)
   const d = Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : 30
   const rows = readUsageRows({ from: windowStart(d), to: Date.now(), thread: id })
-  return { available: true, ...foldBlock(id, rows, d) }
+  let cache = sessionCache.get(rows)
+  if (cache === undefined) {
+    cache = new Map()
+    sessionCache.set(rows, cache)
+  }
+  const key = `${id}|${d}`
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  const result = { available: true, ...foldBlock(id, rows, d) }
+  cache.set(key, result)
+  return result
 }
 
 function requestLogs(input: Record<string, unknown>): Record<string, unknown> {
@@ -318,9 +349,9 @@ interface GroupStat {
   latencyN: number
 }
 
-function groupStats(input: Record<string, unknown>, keyOf: (r: UsageRec) => string): GroupStat[] {
+function groupStats(rows: UsageRec[], keyOf: (r: UsageRec) => string): GroupStat[] {
   const groups = new Map<string, GroupStat>()
-  for (const r of statsRows(input)) {
+  for (const r of rows) {
     const key = keyOf(r)
     if (!key) continue
     const g = groups.get(key) ?? { key, requests: 0, tokens: 0, cost: 0, ok: 0, latencySum: 0, latencyN: 0 }
@@ -337,8 +368,14 @@ function groupStats(input: Record<string, unknown>, keyOf: (r: UsageRec) => stri
   return [...groups.values()].sort((a, b) => b.tokens - a.tokens)
 }
 
+const providerStatsCache = new WeakMap<UsageRec[], Record<string, unknown>[]>()
+const modelStatsCache = new WeakMap<UsageRec[], Record<string, unknown>[]>()
+
 function providerStats(input: Record<string, unknown>): Record<string, unknown>[] {
-  return groupStats(input, r => r.provider ?? '').map(s => ({
+  const rows = statsRows(input)
+  const hit = providerStatsCache.get(rows)
+  if (hit !== undefined) return hit
+  const result = groupStats(rows, r => r.provider ?? '').map(s => ({
     provider: s.key,
     requests: s.requests,
     tokens: s.tokens,
@@ -346,16 +383,23 @@ function providerStats(input: Record<string, unknown>): Record<string, unknown>[
     successRate: s.requests > 0 ? (s.ok / s.requests) * 100 : 0,
     avgLatencyMs: s.latencyN > 0 ? Math.round(s.latencySum / s.latencyN) : 0,
   }))
+  providerStatsCache.set(rows, result)
+  return result
 }
 
 function modelStats(input: Record<string, unknown>): Record<string, unknown>[] {
-  return groupStats(input, r => r.model ?? '').map(s => ({
+  const rows = statsRows(input)
+  const hit = modelStatsCache.get(rows)
+  if (hit !== undefined) return hit
+  const result = groupStats(rows, r => r.model ?? '').map(s => ({
     model: s.key,
     requests: s.requests,
     tokens: s.tokens,
     cost: s.cost.toFixed(6),
     avgCostPerRequest: (s.cost / Math.max(1, s.requests)).toFixed(6),
   }))
+  modelStatsCache.set(rows, result)
+  return result
 }
 
 const MAX_FILL_DAYS = 366
@@ -378,26 +422,39 @@ function fillDailyRange(
   return out
 }
 
+const trendsCache = new WeakMap<UsageRec[], Map<string, unknown[]>>()
+
 function trends(input: Record<string, unknown>): unknown[] {
   const { from, to } = statsWindow(input)
   const rows = statsRows(input)
   if (rows.length === 0) return []
-  const byDate = new Map<string, { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>()
+  const key = `${dayKeyOf(new Date(from))}|${dayKeyOf(new Date(to))}`
+  let cache = trendsCache.get(rows)
+  if (cache === undefined) {
+    cache = new Map()
+    trendsCache.set(rows, cache)
+  }
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  const byDate = new Map<number, { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>()
   for (const r of rows) {
-    const date = localDate(r.created_at)
-    const p = byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
+    const d = new Date(r.created_at)
+    const dayKey = dayKeyOf(d)
+    const p = byDate.get(dayKey) ?? { date: formatDate(d), input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
     p.input += Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write))
     p.output += num(r.output_tokens)
     p.cacheRead += num(r.cache_read)
     p.cacheWrite += num(r.cache_write)
     p.cost += cost(r)
-    byDate.set(date, p)
+    byDate.set(dayKey, p)
   }
-  return fillDailyRange(
-    [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+  const result = fillDailyRange(
+    [...byDate.entries()].sort((a, b) => a[0] - b[0]).map(([, p]) => p),
     from,
     to,
   )
+  cache.set(key, result)
+  return result
 }
 
 export const usageMethods = {

@@ -22,7 +22,6 @@ export const AskQuestionOptionSchema = z.object({
   label: z.string().min(1).max(200),
   description: z.string().max(2_000).optional(),
 })
-export type AskQuestionOption = z.infer<typeof AskQuestionOptionSchema>
 
 /** One question — dsh-user-questions `AskUserQuestionItem`: id-keyed,
  *  options optional (an optionless question answers through free text),
@@ -320,53 +319,5 @@ export function mergeAskConfig(base: AskConfig, override?: Partial<AskConfig>): 
     behavior: { ...base.behavior, ...override.behavior },
     style: { ...base.style, ...override.style },
     copy: { ...base.copy, ...override.copy },
-  }
-}
-
-// ─── CSS variable binder ───────────────────────────────────────────────
-
-/** Map of `--ask-*` CSS custom property names this module exposes.
- *  The renderer applies these to the ask window's root element on
- *  mount via `style.setProperty`. The stylesheet ONLY consumes these
- *  for ask-specific tuning (typography, motion timings, line clamps);
- *  color reads go straight to the shared `--lucky-*` tokens in
- *  `renderer/style.css`. */
-export interface AskCssVars {
-  // motion timings (ms)
-  '--ask-option-stagger': string
-  '--ask-press-in': string
-  '--ask-option-in': string
-  '--ask-waiting-breath': string
-  // typography
-  '--ask-font-letterpress': string
-  '--ask-font-telegraph': string
-  '--ask-msg-px': string
-  '--ask-option-px': string
-  '--ask-numeral-px': string
-  '--ask-ornament-px': string
-  // line clamps
-  '--ask-msg-line-clamp': string
-  '--ask-option-line-clamp': string
-}
-
-/** Convert an `AskConfig` to the flat object the renderer feeds into
- *  `element.style.setProperty`. Pixel values get a `px` suffix where
- *  the CSS expects a length; everything else passes through as-is.
- *  Colors are deliberately NOT emitted — the stylesheet reads the
- *  shared `--lucky-*` tokens directly. */
-export function askConfigToCssVars(c: AskConfig): AskCssVars {
-  return {
-    '--ask-option-stagger': `${c.behavior.optionStaggerMs}ms`,
-    '--ask-press-in': `${c.behavior.pressInMs}ms`,
-    '--ask-option-in': `${c.behavior.optionInMs}ms`,
-    '--ask-waiting-breath': `${c.behavior.waitingBreathMs}ms`,
-    '--ask-font-letterpress': c.style.fontLetterpress,
-    '--ask-font-telegraph': c.style.fontTelegraph,
-    '--ask-msg-px': `${c.style.msgPx}px`,
-    '--ask-option-px': `${c.style.optionPx}px`,
-    '--ask-numeral-px': `${c.style.numeralPx}px`,
-    '--ask-ornament-px': `${c.style.ornamentPx}px`,
-    '--ask-msg-line-clamp': String(c.style.msgLineClamp),
-    '--ask-option-line-clamp': String(c.style.optionLineClamp),
   }
 }
