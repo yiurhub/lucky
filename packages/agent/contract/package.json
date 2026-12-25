@@ -23,7 +23,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
-    "zod": "^4.6.6"
+    "zod": "4.6.6"
   },
   "publishConfig": {
     "access": "public"
