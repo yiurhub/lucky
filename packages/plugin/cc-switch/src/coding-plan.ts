@@ -1,16 +1,17 @@
-import { errorMessage } from '@lucky/util-core/errors.js'
-/** Coding-plan (Token Plan / 编程套餐) quota query — 1:1 port of cc-switch's
- *  `src-tauri/src/services/coding_plan.rs`. Seven providers, each queried over
- *  its own endpoint and shape; the provider is picked from the configured
- *  `baseUrl` (cc-switch's `detect_provider` substring rules), except Zhipu Team
- *  whose base URL is identical to the personal plan and must be named explicitly.
+/** Coding-plan (Token Plan / 编程套餐) quota query — the query side of
+ *  cc-switch's `services/coding_plan.rs`, driven by the provider detection
+ *  table extracted from the installed cc-switch app. Each provider is queried
+ *  over its own endpoint and shape; the provider is picked from the configured
+ *  `baseUrl` through the extracted detectors, except Zhipu Team whose base URL
+ *  is identical to the personal plan and must be named explicitly.
  *
  *  Transient failures (network, timeout, body-read interruption) throw and the
  *  route surfaces them as an error; deterministic failures (missing credentials,
  *  unknown host, auth rejection, non-2xx, business error) come back as a
  *  `success: false` result carrying its own message. */
 import { createHash, createHmac } from 'node:crypto'
-import { TEMPLATE_TYPES, type UsageScript } from '@lucky/settings'
+import type { UsageDetector, UsageScript } from '@lucky/providers/usage-types.js'
+import { detectUsageProvider } from './cc-switch.js'
 
 export type CredentialStatus = 'valid' | 'expired' | 'not_found'
 
@@ -52,24 +53,10 @@ const TIER_MONTHLY = 'monthly'
 const TIMEOUT_MS = 15_000
 const TOOL = 'coding_plan'
 
-type CodingPlanProvider =
-  'kimi' | 'zhipu' | 'zhipu_en' | 'minimax_cn' | 'minimax_en' | 'zenmux' | 'volcengine' | 'opencode_go'
-
-/** Map the configured base URL to a provider. Mirrors cc-switch's ordered
- *  substring scan; Zhipu Team is unreachable here by design. */
-export function detectCodingPlanProvider(baseUrl: string): CodingPlanProvider | null {
-  const url = baseUrl.toLowerCase()
-  if (url.includes('api.kimi.com/coding')) return 'kimi'
-  if (url.includes('bigmodel.cn')) return 'zhipu'
-  if (url.includes('api.z.ai')) return 'zhipu_en'
-  if (url.includes('api.minimaxi.com')) return 'minimax_cn'
-  if (url.includes('api.minimax.io')) return 'minimax_en'
-  if (url.includes('zenmux')) return 'zenmux'
-  if (url.includes('opencode.ai/zen/go')) return 'opencode_go'
-  // Agent Plan (/api/plan) and Coding Plan (/api/coding) only; pay-as-you-go
-  // DouBaoSeed traffic on /api/v3 and /api/compatible has no plan quota.
-  if (url.includes('volces.com/api/plan') || url.includes('volces.com/api/coding')) return 'volcengine'
-  return null
+/** Map the configured base URL to a provider through the source's extracted
+ *  detectors, in their own order; Zhipu Team has no pattern by design. */
+export function detectCodingPlanProvider(baseUrl: string, codingPlans: readonly UsageDetector[]): string | null {
+  return detectUsageProvider(codingPlans, baseUrl)?.id ?? null
 }
 
 // ── shared parsing helpers ─────────────────────────────────
@@ -206,12 +193,12 @@ async function getJson(url: string, headers: Record<string, string>, signal?: Ab
     res = await fetch(url, { headers, signal: composed })
     text = await res.text()
   } catch (e) {
-    throw new Error(`Network error: ${e instanceof Error ? errorMessage(e) : String(e)}`, { cause: e })
+    throw new Error(`Network error: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
   }
   try {
     return { status: res.status, body: JSON.parse(text), text }
   } catch (e) {
-    return { status: res.status, body: undefined, text, parseError: e instanceof Error ? errorMessage(e) : String(e) }
+    return { status: res.status, body: undefined, text, parseError: e instanceof Error ? e.message : String(e) }
   }
 }
 
@@ -419,6 +406,13 @@ export function parseMinimaxTiers(body: unknown): QuotaTier[] {
     }
   }
   return tiers
+}
+
+/** The CN site is `api.minimaxi.com` (or `api.minimax.cn`); the international
+ *  one is `api.minimax.io`. */
+function isMinimaxCn(baseUrl: string): boolean {
+  const url = baseUrl.toLowerCase()
+  return url.includes('minimaxi.com') || url.includes('minimax.cn')
 }
 
 async function queryMinimax(apiKey: string, isCn: boolean, signal?: AbortSignal): Promise<SubscriptionQuota> {
@@ -825,35 +819,62 @@ async function queryVolcengine(
 
 // ── entry point ────────────────────────────────────────────
 
-/** cc-switch's `codingPlanProvider` ids, which are coarser than the detected
- *  ones above: MiniMax and Zhipu collapse to one id each because the CN/EN
- *  split is read off the base URL at query time. */
-const CONFIG_ID: Record<CodingPlanProvider, UsageScript['codingPlanProvider']> = {
-  kimi: 'kimi',
-  zhipu: 'zhipu',
-  zhipu_en: 'zhipu',
-  minimax_cn: 'minimax',
-  minimax_en: 'minimax',
-  zenmux: 'zenmux',
-  volcengine: 'volcengine',
-  opencode_go: 'opencode_go',
+/** One ported native handler per cc-switch provider id; ids outside this map
+ *  are reported as unsupported rather than guessed at. */
+type CodingPlanQuery = (creds: CodingPlanCredentials, signal?: AbortSignal) => Promise<SubscriptionQuota>
+
+const QUERIES: Record<string, CodingPlanQuery> = {
+  kimi: async (creds, signal) => {
+    if (creds.apiKey.trim() === '') return notFound('API key is empty')
+    return queryKimi(creds.apiKey, signal)
+  },
+  zhipu: async (creds, signal) => {
+    if (creds.apiKey.trim() === '') return notFound('API key is empty')
+    return queryZhipu(creds.baseUrl, creds.apiKey, signal)
+  },
+  minimax: async (creds, signal) => {
+    if (creds.apiKey.trim() === '') return notFound('API key is empty')
+    return queryMinimax(creds.apiKey, isMinimaxCn(creds.baseUrl), signal)
+  },
+  zenmux: async (creds, signal) => {
+    if (creds.apiKey.trim() === '') return notFound('API key is empty')
+    return queryZenmux(creds.baseUrl, creds.apiKey, signal)
+  },
+  opencode_go: async (creds, signal) => {
+    if (creds.apiKey.trim() === '') return notFound('API key is empty')
+    return queryOpencodeGo(creds.apiKey, signal)
+  },
+  volcengine: (creds, signal) => {
+    const accessKeyId = creds.accessKeyId?.trim() ?? ''
+    const secretAccessKey = creds.secretAccessKey?.trim() ?? ''
+    if (accessKeyId === '' || secretAccessKey === '') {
+      return Promise.resolve(notFound('Volcengine usage query needs the account AccessKey ID + Secret (not the inference API key)'))
+    }
+    return queryVolcengine(creds.baseUrl, accessKeyId, secretAccessKey, signal)
+  },
 }
 
-/** Usage config to seed on a provider whose base URL is a known coding plan, so
- *  a freshly added row queries without setup. Undefined when the host is not a
- *  coding plan — callers leave the provider untouched. Zhipu Team is never
- *  seeded: it is indistinguishable from the personal plan by URL alone. */
-export function codingPlanUsageFor(baseUrl: string): { usage_script: UsageScript } | undefined {
-  const detected = detectCodingPlanProvider(baseUrl)
-  if (!detected) return undefined
-  // `code` stays empty and the template is named: the dispatcher answers this one
+/** Usage config to seed on a provider whose base URL matches an implemented
+ *  coding plan, so a freshly added row queries without setup. Undefined when
+ *  the host is not a coding plan (or the detected plan has no ported query).
+ *  Zhipu Team is never seeded: it is indistinguishable from the personal plan
+ *  by URL alone. */
+export function codingPlanUsageFor(
+  baseUrl: string,
+  codingPlans: readonly UsageDetector[],
+  templateType: string | undefined,
+): { usage_script: UsageScript } | undefined {
+  if (templateType === undefined) return undefined
+  const detected = detectCodingPlanProvider(baseUrl, codingPlans)
+  if (!detected || !Object.hasOwn(QUERIES, detected)) return undefined
+  // `code` stays empty and the template is named: the adapter answers this one
   // with the native coding-plan query instead of running a script.
   return {
     usage_script: {
       enabled: true,
-      templateType: TEMPLATE_TYPES.TOKEN_PLAN,
+      templateType,
       code: '',
-      codingPlanProvider: CONFIG_ID[detected],
+      codingPlanProvider: detected,
     },
   }
 }
@@ -862,6 +883,7 @@ export function codingPlanUsageFor(baseUrl: string): { usage_script: UsageScript
  *  transport failures, so the caller can retry and keep the last good value. */
 export async function getCodingPlanQuota(
   creds: CodingPlanCredentials,
+  codingPlans: readonly UsageDetector[],
   signal?: AbortSignal,
 ): Promise<SubscriptionQuota> {
   if (creds.codingPlanProvider?.toLowerCase() === 'zhipu_team') {
@@ -873,33 +895,9 @@ export async function getCodingPlanQuota(
     return queryZhipuTeam(creds.apiKey, organizationId, projectId, signal)
   }
 
-  const provider = detectCodingPlanProvider(creds.baseUrl)
+  const provider = detectCodingPlanProvider(creds.baseUrl, codingPlans)
   if (!provider) return notFound('Unknown coding plan provider')
-
-  if (provider === 'volcengine') {
-    const accessKeyId = creds.accessKeyId?.trim() ?? ''
-    const secretAccessKey = creds.secretAccessKey?.trim() ?? ''
-    if (accessKeyId === '' || secretAccessKey === '') {
-      return notFound('Volcengine usage query needs the account AccessKey ID + Secret (not the inference API key)')
-    }
-    return queryVolcengine(creds.baseUrl, accessKeyId, secretAccessKey, signal)
-  }
-
-  if (creds.apiKey.trim() === '') return notFound('API key is empty')
-
-  switch (provider) {
-    case 'kimi':
-      return queryKimi(creds.apiKey, signal)
-    case 'zhipu':
-    case 'zhipu_en':
-      return queryZhipu(creds.baseUrl, creds.apiKey, signal)
-    case 'minimax_cn':
-      return queryMinimax(creds.apiKey, true, signal)
-    case 'minimax_en':
-      return queryMinimax(creds.apiKey, false, signal)
-    case 'zenmux':
-      return queryZenmux(creds.baseUrl, creds.apiKey, signal)
-    case 'opencode_go':
-      return queryOpencodeGo(creds.apiKey, signal)
-  }
+  const query = Object.hasOwn(QUERIES, provider) ? QUERIES[provider] : undefined
+  if (query === undefined) return notFound(`Unsupported coding plan provider: ${provider}`)
+  return query(creds, signal)
 }

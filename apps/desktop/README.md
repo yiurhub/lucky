@@ -8,7 +8,7 @@ The scheme is what dsh's desktop uses in place of `file://`: a standard, secure 
 
 One build pass produces the shell. `src/` is a flat TypeScript program compiled by `tsc -b` and bundled by `tsdown` into `lib/main.js` (ESM) and `lib/preload.cjs` (CJS, because a sandboxed preload is CommonJS even in an ESM package). The main process externalizes every third-party dependency — `pino`, `pino-pretty` and `sherpa-onnx-node` by name, because their worker and native binding must exist beside the artifact, and the rest because the staged app closure already ships them — and inlines only the workspace packages, which are consumed as TypeScript sources. A third-party module that ever reaches the bundle fails the build rather than shipping a second copy.
 
-The preload exposes `window.lucky`: the capabilities only a shell has. Every data surface goes through `@lucky/client-runtime/apis/*` — the provider-layer method RPC over the Remote client, pushed frames over the `/api/events` WebSocket, static/media bytes over the media routes — so the same document runs in a browser, where the bridge is simply absent and `@lucky/client-runtime/host.js` resolves that once.
+The preload exposes `window.lucky`: the capabilities only a shell has. Every data surface goes through `@lucky/client-runtime/apis/*` — the provider-layer method RPC over the Remote client, pushed frames over the `/ws` WebSocket, static/media bytes over the media routes — so the same document runs in a browser, where the bridge is simply absent and `@lucky/client-runtime/host.js` resolves that once.
 
 ## Develop
 
@@ -21,11 +21,11 @@ pnpm --filter lucky-live2d start      # skip the shell build, relaunch electron
 
 Main-process edits need a launcher restart: `tsc -b` + `tsdown` write `lib/`, and Electron holds the old bundle. A change under `packages/client/*` reaches the next web-app build, and needs the shell rebuilt too whenever the main process or the preload imports it, because `tsdown` inlines the workspace packages.
 
-Chat turns start over the `chat.send` RPC and stream their frames over the `/api/events` WebSocket; the request carries no tools, because the Live2D stage tools are registered in `ctx.tools` like every other Lucky tool and the *pet window* executes the calls it receives on the stream (`client-tool:<name>` / `client-tool-end:<name>`).
+Chat turns start over the `chat.send` RPC and stream their frames over the `/ws` WebSocket; the request carries no tools, because the Live2D stage tools are registered in `ctx.tools` like every other Lucky tool and the *pet window* executes the calls it receives on the stream (`client-tool:<name>` / `client-tool-end:<name>`).
 
 ### Runtime hot load
 
-Nothing in the shell watches the filesystem. A persona or config edit — by hand, by an RPC method, or by an agent's tool call — is observed by the backend, announced on its event bus, and relayed over the `/api/events` WebSocket to every open window. That is why the shell has no `chokidar` dependency and why the earlier per-window IPC broadcast channels are gone: one observer, one announcement, every client.
+Nothing in the shell watches the filesystem. A persona or config edit — by hand, by an RPC method, or by an agent's tool call — is observed by the backend, announced on its event bus, and relayed over the `/ws` WebSocket to every open window. That is why the shell has no `chokidar` dependency and why the earlier per-window IPC broadcast channels are gone: one observer, one announcement, every client.
 
 Which session a window follows is not shell state either: it is the backend's active-session flag, so the `sessions.bind` RPC announces the move on the same bus and every window re-reads what it shows.
 

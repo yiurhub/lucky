@@ -46,21 +46,20 @@ export async function listAgentDefs(): Promise<AgentDef[]> {
     return cache?.entries ?? []
   }
   if (cache && cache.mtimeMs === dirStat.mtimeMs) return cache.entries
-  const out: AgentDef[] = []
   try {
-    const dirs = await readdir(AGENTS_DIR, { withFileTypes: true })
-    for (const d of dirs) {
-      if (!d.isFile() || !d.name.endsWith('.json')) continue
+    const dirs = (await readdir(AGENTS_DIR, { withFileTypes: true }))
+      .filter(d => d.isFile() && d.name.endsWith('.json'))
+    const out = (await Promise.all(dirs.map(async (d) => {
       try {
-        const raw = await readFile(join(AGENTS_DIR, d.name), 'utf-8')
-        out.push(JSON.parse(raw) as AgentDef)
+        return JSON.parse(await readFile(join(AGENTS_DIR, d.name), 'utf-8')) as AgentDef
       } catch {
-        /* skip corrupted */
+        return null
       }
-    }
+    }))).filter((def): def is AgentDef => def !== null)
+    cache = { mtimeMs: dirStat.mtimeMs, entries: out }
+    return out
   } catch {
     /* no dir yet */
+    return []
   }
-  cache = { mtimeMs: dirStat.mtimeMs, entries: out }
-  return out
 }

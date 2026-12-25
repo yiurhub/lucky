@@ -6,8 +6,11 @@
 // parsers against captured response shapes, and the Volcengine signing string.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { UsageDetector } from '@lucky/providers/usage-types.js'
 import {
+  codingPlanUsageFor,
   detectCodingPlanProvider,
+  getCodingPlanQuota,
   parseCodingPlanTiers,
   parseKimiTiers,
   parseMinimaxTiers,
@@ -18,29 +21,71 @@ import {
   volcengineSign,
 } from './coding-plan.js'
 
+/** Detector fixtures shaped like cc-switch's extracted table. */
+const PLAN_DETECTORS: UsageDetector[] = [
+  { id: 'kimi', label: 'Kimi For Coding', pattern: { source: 'api\\.kimi\\.(?:com|ai)/coding', flags: 'i' } },
+  { id: 'zhipu', label: 'Zhipu GLM (智谱)', pattern: { source: 'bigmodel\\.cn|api\\.z\\.ai', flags: 'i' } },
+  { id: 'zhipu_team', label: 'Zhipu GLM Team (智谱团队)', pattern: null },
+  { id: 'minimax', label: 'MiniMax', pattern: { source: 'api\\.(?:minimaxi\\.com|minimax\\.(?:io|cn))', flags: 'i' } },
+  { id: 'zenmux', label: 'ZenMux', pattern: { source: 'zenmux\\.ai', flags: 'i' } },
+  { id: 'volcengine', label: '火山方舟 (Volcengine)', pattern: { source: 'volces\\.com/api/(?:plan|coding)', flags: 'i' } },
+  { id: 'opencode_go', label: 'OpenCode Go', pattern: { source: 'opencode\\.ai/(?:zen|inference)/go', flags: 'i' } },
+  { id: 'command_code', label: 'Command Code', pattern: { source: 'api\\.commandcode\\.ai/provider', flags: 'i' } },
+]
+
 void test('detection follows the base URL, in cc-switch order', () => {
-  assert.equal(detectCodingPlanProvider('https://api.kimi.com/coding'), 'kimi')
-  assert.equal(detectCodingPlanProvider('https://open.bigmodel.cn/api/anthropic'), 'zhipu')
-  assert.equal(detectCodingPlanProvider('https://api.z.ai/api/anthropic'), 'zhipu_en')
-  assert.equal(detectCodingPlanProvider('https://api.minimaxi.com/anthropic'), 'minimax_cn')
-  assert.equal(detectCodingPlanProvider('https://api.minimax.io/anthropic'), 'minimax_en')
-  assert.equal(detectCodingPlanProvider('https://zenmux.ai/api/v1'), 'zenmux')
-  assert.equal(detectCodingPlanProvider('https://ark.cn-beijing.volces.com/api/plan'), 'volcengine')
-  assert.equal(detectCodingPlanProvider('https://ark.cn-beijing.volces.com/api/coding/v3'), 'volcengine')
+  assert.equal(detectCodingPlanProvider('https://api.kimi.com/coding', PLAN_DETECTORS), 'kimi')
+  assert.equal(detectCodingPlanProvider('https://open.bigmodel.cn/api/anthropic', PLAN_DETECTORS), 'zhipu')
+  assert.equal(detectCodingPlanProvider('https://api.z.ai/api/anthropic', PLAN_DETECTORS), 'zhipu')
+  assert.equal(detectCodingPlanProvider('https://api.minimaxi.com/anthropic', PLAN_DETECTORS), 'minimax')
+  assert.equal(detectCodingPlanProvider('https://api.minimax.io/anthropic', PLAN_DETECTORS), 'minimax')
+  assert.equal(detectCodingPlanProvider('https://api.minimax.cn/anthropic', PLAN_DETECTORS), 'minimax')
+  assert.equal(detectCodingPlanProvider('https://zenmux.ai/api/v1', PLAN_DETECTORS), 'zenmux')
+  assert.equal(detectCodingPlanProvider('https://ark.cn-beijing.volces.com/api/plan', PLAN_DETECTORS), 'volcengine')
+  assert.equal(detectCodingPlanProvider('https://ark.cn-beijing.volces.com/api/coding/v3', PLAN_DETECTORS), 'volcengine')
+  assert.equal(detectCodingPlanProvider('https://api.commandcode.ai/provider', PLAN_DETECTORS), 'command_code')
 })
 
 void test('pay-as-you-go and unknown hosts stay unmatched', () => {
   // OpenCode Zen has no usage API — only the Go subscription does.
-  assert.equal(detectCodingPlanProvider('https://opencode.ai/zen/v1'), null)
+  assert.equal(detectCodingPlanProvider('https://opencode.ai/zen/v1', PLAN_DETECTORS), null)
   // DouBaoSeed pay-as-you-go has no plan quota.
-  assert.equal(detectCodingPlanProvider('https://ark.cn-beijing.volces.com/api/v3'), null)
-  assert.equal(detectCodingPlanProvider('https://api.deepseek.com/v1'), null)
-  assert.equal(detectCodingPlanProvider(''), null)
+  assert.equal(detectCodingPlanProvider('https://ark.cn-beijing.volces.com/api/v3', PLAN_DETECTORS), null)
+  assert.equal(detectCodingPlanProvider('https://api.deepseek.com/v1', PLAN_DETECTORS), null)
+  assert.equal(detectCodingPlanProvider('', PLAN_DETECTORS), null)
 })
 
 void test('OpenCode Go matches both base variants', () => {
-  assert.equal(detectCodingPlanProvider('https://opencode.ai/zen/go'), 'opencode_go')
-  assert.equal(detectCodingPlanProvider('https://opencode.ai/zen/go/v1'), 'opencode_go')
+  assert.equal(detectCodingPlanProvider('https://opencode.ai/zen/go', PLAN_DETECTORS), 'opencode_go')
+  assert.equal(detectCodingPlanProvider('https://opencode.ai/zen/go/v1', PLAN_DETECTORS), 'opencode_go')
+})
+
+void test('usage seeding claims implemented coding plans only', () => {
+  assert.deepEqual(codingPlanUsageFor('https://api.kimi.com/coding', PLAN_DETECTORS, 'token_plan'), {
+    usage_script: { enabled: true, templateType: 'token_plan', code: '', codingPlanProvider: 'kimi' },
+  })
+  assert.equal(codingPlanUsageFor('https://api.commandcode.ai/provider', PLAN_DETECTORS, 'token_plan'), undefined)
+  assert.equal(codingPlanUsageFor('https://api.deepseek.com/v1', PLAN_DETECTORS, 'token_plan'), undefined)
+  assert.equal(codingPlanUsageFor('https://api.kimi.com/coding', PLAN_DETECTORS, undefined), undefined)
+})
+
+void test('detected plans without a ported query fail deterministically', async () => {
+  const quota = await getCodingPlanQuota(
+    { baseUrl: 'https://api.commandcode.ai/provider', apiKey: 'sk-x' },
+    PLAN_DETECTORS,
+  )
+  assert.equal(quota.success, false)
+  assert.equal(quota.error, 'Unsupported coding plan provider: command_code')
+})
+
+void test('Zhipu Team requires explicit credentials', async () => {
+  const quota = await getCodingPlanQuota(
+    { baseUrl: 'https://open.bigmodel.cn/api/anthropic', apiKey: 'sk-x', codingPlanProvider: 'zhipu_team' },
+    PLAN_DETECTORS,
+  )
+  assert.equal(quota.success, false)
+  assert.equal(quota.credentialStatus, 'not_found')
+  assert.equal(quota.error, 'Zhipu team plan needs the API key + organization ID + project ID')
 })
 
 void test('Kimi reads the 5-hour window from limits[] and the weekly one from usage', () => {

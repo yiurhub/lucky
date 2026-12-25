@@ -39,7 +39,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 在写任何别的窗口已经渲染过的元素之前，先用套件。新的视觉处理属于原语本身，而不是调用方：手写按钮的面板，就是下一次 token 变更时会与主题漂移的面板。**不**属于这里的是任何绑定应用状态的东西 —— `HeartbeatDot` 会读健康 store，所以它住在上一层包里，`@lucky/ui-components/heartbeat-dot.js`，而不是把 store 拖进套件。
 
-`CodeEditor` 与 `ConfigViewer` 刻意不在 barrel 中：它们会拉入 CodeMirror 与 `@uiw/react-json-view`，而 barrel 再导出会让每个导入了任意原语的窗口 —— 包括经由窗口外壳的 ask 与 approval —— 都下载这两者。请用子路径导入，上面的两个 specifier 就是这么写的。
+`CodeEditor` 刻意不在 barrel 中：它会拉入 CodeMirror，而 barrel 再导出会让每个导入了任意原语的窗口 —— 包括经由窗口外壳的 ask 与 approval —— 都下载它。请用子路径导入（`@lucky/ui-primitives/code-editor.js`）。
 
 ### What `@lucky/ui-primitives` gives you
 
@@ -67,13 +67,13 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 ### Design concept
 
-套件是叶子节点：它只导入 `react`、图标包与 `@lucky/client-runtime/host.js` 那个空安全的 `shell`，不导入任何携带应用状态的东西。正是这个属性让每个窗口 —— 包括两个轻量 MPA 入口 —— 都能依赖它而不把应用图一起拉进来，也正是那个绑定状态的组件被推回去的原因。样式是 token 优先的：组件携带解析为 `--lucky-*` 变量的类名，主题通过层叠而非 props 到达，社区 dsh 主题覆写别名 token 后无需改动即可影响这些组件。
+套件是叶子节点：它只导入 `react` 与 `@lucky/client-runtime/host.js` 那个空安全的 `shell`，不导入任何携带应用状态的东西。正是这个属性让每个窗口 —— 包括两个轻量 MPA 入口 —— 都能依赖它而不把应用图一起拉进来，也正是那个绑定状态的组件被推回去的原因。样式是 token 优先的：组件携带解析为 `--lucky-*` 变量的类名，主题通过层叠而非 props 到达，社区 dsh 主题覆写别名 token 后无需改动即可影响这些组件。
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | barrel —— 除两个重编辑器外的全部 |
+| [`src/index.ts`](src/index.ts) | barrel —— 除 CodeMirror 编辑器外的全部 |
 | [`src/controls.tsx`](src/controls.tsx) | `TextInput`、`TextArea`、`Toggle`、`Slider`、`Button`、`Link` |
 | [`src/icon.tsx`](src/icon.tsx) | `Icon` 与 `IconName` 联合类型，基于内联的 `paths` 映射 |
 | [`src/titlebar.tsx`](src/titlebar.tsx) / [`src/window-controls.tsx`](src/window-controls.tsx) | 共用窗口外框与其无边框控件 |

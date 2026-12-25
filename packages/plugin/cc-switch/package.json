@@ -1,7 +1,7 @@
 {
   "name": "@lucky/cc-switch",
   "version": "1.0.0",
-  "description": "Lucky's builtin cc-switch plugin — sources preset templates, model catalog rows and icons from the locally installed cc-switch app",
+  "description": "Lucky's builtin cc-switch plugin — sources preset templates, model catalog rows, icons and usage-query tables from the locally installed cc-switch app",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

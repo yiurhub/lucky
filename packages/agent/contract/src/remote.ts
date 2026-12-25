@@ -43,6 +43,7 @@ const BASE_NAMESPACES: readonly RemoteNamespace[] = [
     service: 'providers',
     methods: [
       'listProviders', 'providerCatalog', 'catalogDetail', 'providerSources', 'searchProviders', 'providerPresets', 'providerIcons',
+      'providerUsageConfig',
       'discoverProviderModels', 'addProvider', 'updateProvider', 'removeProvider', 'providerUsage', 'testProviderUsage', 'saveProviderUsage', 'setDefaultProvider',
     ],
   },

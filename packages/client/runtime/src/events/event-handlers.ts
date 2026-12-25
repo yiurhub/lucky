@@ -9,7 +9,7 @@ import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
 
 const log = createLog('events')
 
-// Frontend side of the `/api/events` WebSocket stream. The backend forwards
+// Frontend side of the `/ws` WebSocket stream. The backend forwards
 // every event the bus fires, so this dispatcher routes by event name. Override
 // per-event routing via `registerHandler` without touching this file.
 

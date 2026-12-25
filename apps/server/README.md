@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 | Invocation | What boots |
 |---|---|
-| no arguments, or `serve` | `initCoreServices()` (`@lucky/bootstrap`) then `serve()` (`@lucky/api-server`) — the provider-layer HTTP API on `http://127.0.0.1:14521` (method RPC at `POST /api/:namespace/:method` plus the remaining static/media/webhook/health routes and the `/api/events` WebSocket; no OpenAPI) plus the embedded dsh web host on dsh's own default port |
+| no arguments, or `serve` | `initCoreServices()` (`@lucky/bootstrap`) then `serve()` (`@lucky/api-server`) — the provider-layer HTTP API on `http://127.0.0.1:14521` (method RPC at `POST /api/:namespace/:method` plus the remaining static/media/webhook/health routes and the `/ws` WebSocket; no OpenAPI) plus the embedded dsh web host on dsh's own default port |
 | `web` | the same backend, bound to the web application's port (`5173`) as well as the configured one, with the app's document mounted at `/` |
 | anything else (`plugin`, `--profile`, `--patch`, `--dump-config`) | the dsh command head (`@lucky/boot-cli/head.js`) — `lucky` replaces the `dsh` binary, no lucky service boots, and the composed profile tree owns the process |
 

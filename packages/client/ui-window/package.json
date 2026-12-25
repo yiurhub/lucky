@@ -13,10 +13,6 @@
       "types": "./src/window-shell.tsx",
       "default": "./src/window-shell.tsx"
     },
-    "./approval-diff.js": {
-      "types": "./src/approval-diff.tsx",
-      "default": "./src/approval-diff.tsx"
-    },
     "./providers.js": {
       "types": "./src/providers.tsx",
       "default": "./src/providers.tsx"

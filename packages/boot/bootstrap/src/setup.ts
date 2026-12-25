@@ -121,7 +121,7 @@ async function bootAgentRuntime(): Promise<void> {
   // walk costs seconds, and the Skills panel would otherwise pay for it on
   // the first open. The catalog is the agent integration's (skillStore); a
   // tree without one skips the warm-up.
-  void getAgentContext().then(ctx => ctx.skillStore?.list()).catch(() => undefined)
+  void bridgeCtx.skillStore?.list().catch(() => undefined)
   // First boot seeds the default skill source through the agent layer's skill
   // store (the contract seam); initDefaultSkills is a no-op once any skill exists.
   const skillStore = bridgeCtx.skillStore

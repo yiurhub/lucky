@@ -6,8 +6,10 @@
 // response shapes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { UsageDetector } from '@lucky/providers/usage-types.js'
 import {
   detectBalanceProvider,
+  getBalance,
   parseDeepSeekBalance,
   parseNovitaBalance,
   parseNumber,
@@ -16,16 +18,42 @@ import {
   parseStepFunBalance,
 } from './balance.js'
 
+/** Detector fixtures shaped like cc-switch's extracted table. */
+const BALANCE_DETECTORS: UsageDetector[] = [
+  { id: 'deepseek', label: 'DeepSeek', pattern: { source: 'api\\.deepseek\\.com', flags: 'i' } },
+  { id: 'stepfun', label: 'StepFun', pattern: { source: 'api\\.stepfun\\.(?:ai|com)', flags: 'i' } },
+  { id: 'siliconflow', label: 'SiliconFlow', pattern: { source: 'api\\.siliconflow\\.(?:cn|com)', flags: 'i' } },
+  { id: 'openrouter', label: 'OpenRouter', pattern: { source: 'openrouter\\.ai', flags: 'i' } },
+  { id: 'novita', label: 'Novita AI', pattern: { source: 'api\\.novita\\.ai', flags: 'i' } },
+  { id: 'mimo', label: 'Xiaomi MiMo', pattern: { source: 'api\\.xiaomimimo\\.com', flags: 'i' } },
+  {
+    id: '88api',
+    label: '88API',
+    pattern: { source: '^https://(?:[\\w-]+\\.)*88api\\.(?:ai|net)', flags: 'i' },
+    enabledByDefault: true,
+  },
+]
+
 void test('detection follows the base URL, in cc-switch order', () => {
-  assert.equal(detectBalanceProvider('https://api.deepseek.com'), 'deepseek')
-  assert.equal(detectBalanceProvider('https://API.DeepSeek.com/v1'), 'deepseek')
-  assert.equal(detectBalanceProvider('https://api.stepfun.com/v1'), 'stepfun')
-  assert.equal(detectBalanceProvider('https://api.stepfun.ai'), 'stepfun')
-  assert.equal(detectBalanceProvider('https://api.siliconflow.cn/v1'), 'siliconflow_cn')
-  assert.equal(detectBalanceProvider('https://api.siliconflow.com/v1'), 'siliconflow_en')
-  assert.equal(detectBalanceProvider('https://openrouter.ai/api/v1'), 'openrouter')
-  assert.equal(detectBalanceProvider('https://api.novita.ai/v3'), 'novita')
-  assert.equal(detectBalanceProvider('https://api.example.com'), null)
+  assert.equal(detectBalanceProvider('https://api.deepseek.com', BALANCE_DETECTORS), 'deepseek')
+  assert.equal(detectBalanceProvider('https://API.DeepSeek.com/v1', BALANCE_DETECTORS), 'deepseek')
+  assert.equal(detectBalanceProvider('https://api.stepfun.com/v1', BALANCE_DETECTORS), 'stepfun')
+  assert.equal(detectBalanceProvider('https://api.stepfun.ai', BALANCE_DETECTORS), 'stepfun')
+  assert.equal(detectBalanceProvider('https://api.siliconflow.cn/v1', BALANCE_DETECTORS), 'siliconflow')
+  assert.equal(detectBalanceProvider('https://api.siliconflow.com/v1', BALANCE_DETECTORS), 'siliconflow')
+  assert.equal(detectBalanceProvider('https://openrouter.ai/api/v1', BALANCE_DETECTORS), 'openrouter')
+  assert.equal(detectBalanceProvider('https://api.novita.ai/v3', BALANCE_DETECTORS), 'novita')
+  assert.equal(detectBalanceProvider('https://api.xiaomimimo.com/v1', BALANCE_DETECTORS), 'mimo')
+  assert.equal(detectBalanceProvider('https://api.example.com', BALANCE_DETECTORS), null)
+})
+
+void test('detected vendors without a ported query fail deterministically', async () => {
+  const result = await getBalance('https://api.xiaomimimo.com/v1', 'sk-x', BALANCE_DETECTORS)
+  assert.equal(result.success, false)
+  assert.equal(result.error, 'Unsupported balance provider: mimo')
+  const missing = await getBalance('https://api.deepseek.com', '   ', BALANCE_DETECTORS)
+  assert.equal(missing.success, false)
+  assert.equal(missing.error, 'API key is empty')
 })
 
 void test('parseNumber reads numbers and numeric strings, not blanks', () => {

@@ -1,39 +1,23 @@
-import { errorMessage } from '@lucky/util-core/errors.js'
-/** Account-balance query — 1:1 port of cc-switch's
- *  `src-tauri/src/services/balance.rs`. Six vendors, each with a fixed
- *  endpoint; the provider's base URL only picks which one runs, exactly as
- *  cc-switch's `detect_provider` decides it. Credentials are the provider's
- *  own (cc-switch's `resolve_native_credentials`), never the script's.
+/** Account-balance query — the query side of cc-switch's `services/balance.rs`,
+ *  driven by the provider detection table extracted from the installed
+ *  cc-switch app. Each vendor has a fixed endpoint; the provider's base URL
+ *  picks which one runs. Credentials are the provider's own, never the script's.
  *
  *  Transient failures (network, timeout, interrupted body read) throw
  *  `UsageTransientError` so the route answers 502 and the client retries and
  *  keeps its last good value; deterministic failures (empty key, unknown host,
  *  auth rejection, non-2xx, unparseable body) come back as `success: false`
  *  carrying their own message. */
-import type { UsageData, UsageResult } from './usage-query.js'
-import { UsageTransientError } from './usage-script.js'
-
-export type BalanceProvider =
-  | 'deepseek'
-  | 'stepfun'
-  | 'siliconflow_cn'
-  | 'siliconflow_en'
-  | 'openrouter'
-  | 'novita'
+import type { UsageData, UsageDetector, UsageResult } from '@lucky/providers/usage-types.js'
+import { UsageTransientError } from '@lucky/providers/usage-script.js'
+import { detectUsageProvider } from './cc-switch.js'
 
 const TIMEOUT_MS = 15_000
 
-/** Map the provider's base URL to the vendor whose balance endpoint answers
- *  it. Mirrors cc-switch's ordered lowercase substring scan. */
-export function detectBalanceProvider(baseUrl: string): BalanceProvider | null {
-  const url = baseUrl.toLowerCase()
-  if (url.includes('api.deepseek.com')) return 'deepseek'
-  if (url.includes('api.stepfun.ai') || url.includes('api.stepfun.com')) return 'stepfun'
-  if (url.includes('api.siliconflow.cn')) return 'siliconflow_cn'
-  if (url.includes('api.siliconflow.com')) return 'siliconflow_en'
-  if (url.includes('openrouter.ai')) return 'openrouter'
-  if (url.includes('api.novita.ai')) return 'novita'
-  return null
+/** Map the provider's base URL to a balance vendor through the extracted
+ *  detector table, in its own order. */
+export function detectBalanceProvider(baseUrl: string, balances: readonly UsageDetector[]): string | null {
+  return detectUsageProvider(balances, baseUrl)?.id ?? null
 }
 
 // ── shared helpers ─────────────────────────────────────────
@@ -207,12 +191,12 @@ async function getJson(url: string, apiKey: string, signal?: AbortSignal): Promi
     })
     text = await res.text()
   } catch (e) {
-    throw new UsageTransientError(`Network error: ${e instanceof Error ? errorMessage(e) : String(e)}`, { cause: e })
+    throw new UsageTransientError(`Network error: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
   }
   try {
     return { status: res.status, body: JSON.parse(text), text }
   } catch (e) {
-    return { status: res.status, body: undefined, text, parseError: e instanceof Error ? errorMessage(e) : String(e) }
+    return { status: res.status, body: undefined, text, parseError: e instanceof Error ? e.message : String(e) }
   }
 }
 
@@ -232,25 +216,42 @@ async function withKey(
 
 // ── entry ──────────────────────────────────────────────────
 
+/** One ported balance handler per cc-switch vendor id; ids outside this map
+ *  are reported as unsupported rather than guessed at. */
+type BalanceQuery = (baseUrl: string, apiKey: string, signal?: AbortSignal) => Promise<UsageResult>
+
+const QUERIES: Record<string, BalanceQuery> = {
+  deepseek: (_baseUrl, apiKey, signal) => withKey('https://api.deepseek.com/user/balance', apiKey, signal, parseDeepSeekBalance),
+  stepfun: (_baseUrl, apiKey, signal) => withKey('https://api.stepfun.com/v1/accounts', apiKey, signal, parseStepFunBalance),
+  siliconflow: (baseUrl, apiKey, signal) => {
+    const isCn = baseUrl.toLowerCase().includes('siliconflow.cn')
+    return withKey(
+      `https://api.siliconflow.${isCn ? 'cn' : 'com'}/v1/user/info`,
+      apiKey,
+      signal,
+      b => parseSiliconFlowBalance(b, isCn),
+    )
+  },
+  openrouter: (_baseUrl, apiKey, signal) => withKey('https://openrouter.ai/api/v1/credits', apiKey, signal, parseOpenRouterCredits),
+  novita: (_baseUrl, apiKey, signal) => withKey('https://api.novita.ai/v3/user/balance', apiKey, signal, parseNovitaBalance),
+}
+
+export function isSupportedBalanceProvider(id: string): boolean {
+  return Object.hasOwn(QUERIES, id)
+}
+
 /** Query the account balance a provider's base URL resolves to. */
-export async function getBalance(baseUrl: string, apiKey: string, signal?: AbortSignal): Promise<UsageResult> {
+export async function getBalance(
+  baseUrl: string,
+  apiKey: string,
+  balances: readonly UsageDetector[],
+  signal?: AbortSignal,
+): Promise<UsageResult> {
   if (apiKey.trim() === '') return failure('API key is empty')
 
-  const provider = detectBalanceProvider(baseUrl)
+  const provider = detectBalanceProvider(baseUrl, balances)
   if (!provider) return failure('Unknown balance provider')
-
-  switch (provider) {
-    case 'deepseek':
-      return withKey('https://api.deepseek.com/user/balance', apiKey, signal, parseDeepSeekBalance)
-    case 'stepfun':
-      return withKey('https://api.stepfun.com/v1/accounts', apiKey, signal, parseStepFunBalance)
-    case 'siliconflow_cn':
-      return withKey('https://api.siliconflow.cn/v1/user/info', apiKey, signal, b => parseSiliconFlowBalance(b, true))
-    case 'siliconflow_en':
-      return withKey('https://api.siliconflow.com/v1/user/info', apiKey, signal, b => parseSiliconFlowBalance(b, false))
-    case 'openrouter':
-      return withKey('https://openrouter.ai/api/v1/credits', apiKey, signal, parseOpenRouterCredits)
-    case 'novita':
-      return withKey('https://api.novita.ai/v3/user/balance', apiKey, signal, parseNovitaBalance)
-  }
+  const query = Object.hasOwn(QUERIES, provider) ? QUERIES[provider] : undefined
+  if (query === undefined) return failure(`Unsupported balance provider: ${provider}`)
+  return query(baseUrl, apiKey, signal)
 }

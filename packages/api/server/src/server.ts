@@ -88,13 +88,15 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // only runs when nothing has initialised yet — otherwise the whole phase
   // list executes a second time in one process.
   if (!isCoreInitialised()) void initCoreServices()
-  await initTTS()
+  // Brand icon — the shared assets package's file, read once at boot so
+  // favicon requests never touch disk.
+  const [, iconBuf] = await Promise.all([
+    initTTS(),
+    readFile(faviconPath).catch(() => null),
+  ])
 
   const port = getApiPort()
 
-  // Brand icon — the shared assets package's file, read once at boot so
-  // favicon requests never touch disk.
-  const iconBuf = await readFile(faviconPath).catch(() => null)
   const apiRoutes: HttpRoute[] = [
     ...(iconBuf === null
       ? []

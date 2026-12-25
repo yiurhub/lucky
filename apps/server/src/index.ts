@@ -15,11 +15,9 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 }
 
 // Entry point. All backing services — config, data dirs, persona, model,
-// memory, knowledge, skills, external MCP tools, agent, cron/task wiring —
-// live in initCoreServices() and are shared with the HTTP API server
-// (src/api/server.ts). Nothing entry-point-specific runs here for the MCP
-// layer: external MCP tools load inside initCoreServices() so every entry
-// point sees them.
+// memory, knowledge, skills, agent, cron/task wiring — live in
+// initCoreServices() and are shared with the HTTP API server
+// (@lucky/api-server). Nothing entry-point-specific runs here.
 async function initServices() {
   try {
     const { initCoreServices } = await import('@lucky/bootstrap')

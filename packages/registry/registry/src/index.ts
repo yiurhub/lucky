@@ -10,10 +10,21 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
-import type { McpServerSpec } from '@lucky/settings'
+import type { McpServerSpec, UsageScript } from '@lucky/settings'
 import type { SkillAdapter, SkillSourceAdapter } from '@lucky/skill/sources/types.js'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
+import type { ProviderUsageConfig, UsageProvider, UsageResult } from '@lucky/providers/usage-types.js'
 import logger from '@lucky/util-core/logger.js'
+
+export type {
+  ProviderUsageConfig,
+  UsageData,
+  UsageDetector,
+  UsageProvider,
+  UsageResult,
+  UsageScript,
+  UsageTemplate,
+} from '@lucky/providers/usage-types.js'
 
 const log = logger('registry')
 const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json')
@@ -202,6 +213,18 @@ export interface RegistryAdapterRegistration {
   catalog?: (src: RegistrySource, query: string) => Promise<readonly ProviderCatalogRow[]>
   /** One provider's deep preview row for one source. */
   detail?: (src: RegistrySource, providerId: string, modelId?: string) => Promise<ProviderDetailRow | null>
+  /** Answer one provider's usage query for the templates this source
+   *  implements; undefined defers to the next adapter or the generic script
+   *  executor. */
+  usageQuery?: (
+    provider: UsageProvider,
+    script: UsageScript,
+    signal?: AbortSignal,
+  ) => Promise<UsageResult | undefined> | UsageResult | undefined
+  /** Usage-script config to seed on a freshly added provider for its base URL. */
+  usageScriptDefaults?: (baseUrl: string) => UsageScript | undefined
+  /** Client-facing usage-query configuration and display vocabulary. */
+  usageConfig?: () => ProviderUsageConfig | undefined
 }
 
 const registeredAdapters = new Map<string, RegistryAdapterRegistration>()

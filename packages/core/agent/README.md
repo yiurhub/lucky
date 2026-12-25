@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `@lucky/agent` when a module has to talk to agents without owning one. It gives you the turn entry every chat and gateway call goes through, the live registry of conversations that every agent-facing read uses, and the wire frames the `chat.send` RPC publishes over the `/api/events` WebSocket. It owns no loop and no engine: turns run on dsh's native agent driver, so most of what it exports is either a re-export of that driver or the loop-free core around it. It does not boot the dsh host itself, does not store session data, and does not gate permissions — those are `@lucky/dsh-core`, `@lucky/session` and dsh itself.
+Use `@lucky/agent` when a module has to talk to agents without owning one. It gives you the turn entry every chat and gateway call goes through, the live registry of conversations that every agent-facing read uses, and the wire frames the `chat.send` RPC publishes over the `/ws` WebSocket. It owns no loop and no engine: turns run on dsh's native agent driver, so most of what it exports is either a re-export of that driver or the loop-free core around it. It does not boot the dsh host itself, does not store session data, and does not gate permissions — those are `@lucky/dsh-core`, `@lucky/session` and dsh itself.
 
 ## Table of Contents
 

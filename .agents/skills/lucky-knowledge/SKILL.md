@@ -63,9 +63,11 @@ demand, not in the document every turn pays for.
 
 ## Read
 
-Read the files directly — `GET /api/v1/memory/graph?session=<id>` is the panel's
-read of the same base, not a tool. Only `facts.json` is already in context, with
-the cataloged documents' names beside it; their bodies are not, so read the one
-you are answering from instead of quoting the facts back. Notes about the
-current conversation belong to the `memory` tool, not here: this base is
-character material that outlives any one session.
+Read the files directly — the panel's read of the same base is the provider RPC
+method `memory.graph` (`POST http://127.0.0.1:14521/api/memory/graph` with body
+`{"rpcId":"","payload":{"args":{"input":{"session":"<id>"}}}}`), not a tool.
+Only `facts.json` is already in context, with the cataloged documents' names
+beside it; their bodies are not, so read the one you are answering from instead
+of quoting the facts back. Notes about the current conversation belong to the
+`memory` tool, not here: this base is character material that outlives any one
+session.

@@ -41,7 +41,6 @@ import {
   setProviderMeta,
   updateProvider,
 } from '@lucky/providers'
-import { codingPlanUsageFor } from '@lucky/providers/coding-plan.js'
 import { queryProviderUsage } from '@lucky/providers/usage-query.js'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
 import {
@@ -49,6 +48,7 @@ import {
   getRegistryAdapter,
   registeredRegistryAdapters,
   type ProviderDetailRow,
+  type ProviderIconItem,
   type RegistryAdapterRegistration,
 } from '@lucky/registry'
 import type { UsageScript } from '@lucky/settings'
@@ -308,7 +308,8 @@ const mcp: Record<string, Handler> = {
 const tools: Record<string, Handler> = {
   async listTools() {
     const ctx = await agent()
-    const catalog = await toolCatalog()
+    const catalog = ctx.toolCatalog
+    if (!catalog) throw new Error('agent runtime has no tool catalog')
     const declared = await catalog.list()
     const declaredByName = new Map(declared.map(t => [t.name, t]))
     const mcpService = ctx.mcp
@@ -341,35 +342,95 @@ const tools: Record<string, Handler> = {
 function iconUrl(adapterId: string, slug: string): string {
   return `/media/providers/${encodeURIComponent(adapterId)}/${encodeURIComponent(slug)}`
 }
-async function localPresets(): Promise<Map<string, ProviderPresetItem>> {
-  const out = new Map<string, ProviderPresetItem>()
-  await Promise.all([...registeredRegistryAdapters()].map(async ([, reg]) => {
-    if (reg.meta.kind !== 'provider' || reg.presets === undefined) return
-    try {
-      for (const preset of await reg.presets()) if (!out.has(preset.id)) out.set(preset.id, preset)
-    } catch { /* one source failing does not blank the others */ }
-  }))
-  return out
+function sameKey(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
 }
-function resolvedIcon(icon: string | undefined): string | undefined {
+interface PresetSnapshot {
+  map: Map<string, ProviderPresetItem>
+  key: unknown[]
+}
+let presetSnapshot: PresetSnapshot | undefined
+let iconSnapshot: { key: readonly unknown[]; resolved: Map<string, string | undefined> } | undefined
+
+async function adapterPresets(reg: RegistryAdapterRegistration): Promise<readonly ProviderPresetItem[] | undefined> {
+  if (reg.presets === undefined) return undefined
+  try {
+    const raw = await reg.presets()
+    return Array.isArray(raw) ? raw : [...raw]
+  } catch { /* one source failing does not blank the others */
+    return undefined
+  }
+}
+
+/** Local provider presets keyed by the sources' returned array identities —
+ *  a source rebuilds its arrays when its data changes (mtime-keyed
+ *  extraction), so the same references prove the merged view is unchanged. */
+async function localPresets(): Promise<PresetSnapshot> {
+  const adapters = [...registeredRegistryAdapters()].filter(([, reg]) => reg.meta.kind === 'provider')
+  const loaded = await Promise.all(adapters.map(async ([id, reg]) => {
+    const presets = await adapterPresets(reg)
+    let icons: readonly ProviderIconItem[] | undefined
+    if (reg.icons !== undefined) {
+      try { icons = await reg.icons() } catch { icons = undefined }
+    }
+    return { id, reg, presets, icons }
+  }))
+  const key: unknown[] = []
+  for (const item of loaded) key.push(item.id, item.reg, item.presets, item.icons)
+  if (presetSnapshot !== undefined && sameKey(presetSnapshot.key, key)) return presetSnapshot
+  const map = new Map<string, ProviderPresetItem>()
+  for (const item of loaded) {
+    if (item.presets === undefined) continue
+    for (const preset of item.presets) if (!map.has(preset.id)) map.set(preset.id, preset)
+  }
+  presetSnapshot = { map, key }
+  return presetSnapshot
+}
+function resolvedIcon(icon: string | undefined, snapshot: PresetSnapshot): string | undefined {
   if (!icon) return undefined
   if (/^(?:https?:\/\/|data:|blob:|\/media\/)/i.test(icon)) return icon
+  if (iconSnapshot?.key !== snapshot.key) iconSnapshot = { key: snapshot.key, resolved: new Map() }
+  const resolved = iconSnapshot.resolved
+  if (resolved.has(icon)) return resolved.get(icon)
+  let url: string | undefined
   for (const [adapterId, reg] of registeredRegistryAdapters()) {
     if (reg.meta.kind !== 'provider' || reg.icon === undefined) continue
-    try { if (reg.icon(icon) !== null) return iconUrl(adapterId, icon) } catch { /* missing */ }
+    try {
+      if (reg.icon(icon) !== null) {
+        url = iconUrl(adapterId, icon)
+        break
+      }
+    } catch { /* missing */ }
   }
-  return undefined
+  resolved.set(icon, url)
+  return url
 }
 function decoratedPreset(adapterId: string, adapter: RegistryAdapterRegistration, preset: ProviderPresetItem): ProviderPresetItem {
   if (preset.iconUrl !== undefined || preset.icon === undefined || adapter.icon === undefined) return preset
   return { ...preset, iconUrl: iconUrl(adapterId, preset.icon) }
 }
+const presetCache = new Map<string, { reg: RegistryAdapterRegistration; source: readonly ProviderPresetItem[]; out: ProviderPresetItem[] }>()
+const iconListCache = new Map<string, { reg: RegistryAdapterRegistration; source: readonly ProviderIconItem[]; out: Array<Record<string, unknown>> }>()
 async function writeUsageConfig(name: string, config: UsageScript | undefined): Promise<void> {
   const provider = getEffectiveProvider(name)
   const meta = { ...(provider?.meta ?? {}) }
   if (config) meta.usage_script = config
   else Reflect.deleteProperty(meta, 'usage_script')
   await setProviderMeta(name, Object.keys(meta).length > 0 ? meta : undefined)
+}
+/** Usage-script config a provider source seeds for a newly added provider's
+ *  base URL; the first source that claims the host wins. */
+function defaultUsageScript(baseUrl: string): UsageScript | undefined {
+  for (const [, reg] of registeredRegistryAdapters()) {
+    if (reg.meta.kind !== 'provider' || reg.usageScriptDefaults === undefined) continue
+    try {
+      const script = reg.usageScriptDefaults(baseUrl)
+      if (script !== undefined) return script
+    } catch { /* skip source */ }
+  }
+  return undefined
 }
 function providerBody(input: Record<string, unknown>): { raw: Record<string, unknown>; provider: Record<string, unknown>; meta?: { usage_script?: UsageScript } } {
   const raw = (input.provider ?? {}) as Record<string, unknown>
@@ -381,11 +442,12 @@ function providerBody(input: Record<string, unknown>): { raw: Record<string, unk
 
 const providers: Record<string, Handler> = {
   async listProviders() {
-    const presets = await localPresets()
+    const snapshot = await localPresets()
+    const presets = snapshot.map
     const list = Object.entries(getEffectiveProviders()).map(([name, p]) => {
       const preset = presets.get(name) ?? presets.get(name.split('-')[0] ?? '')
       const icon = p.icon ?? preset?.icon
-      const iconSrc = resolvedIcon(icon)
+      const iconSrc = resolvedIcon(icon, snapshot)
       return {
         id: name, displayName: p.displayName ?? name, baseUrl: p.baseUrl, api: p.api, apiKey: p.apiKey,
         icon, iconColor: p.iconColor ?? preset?.iconColor, ...(iconSrc ? { iconUrl: iconSrc } : {}),
@@ -446,20 +508,48 @@ const providers: Record<string, Handler> = {
     return { results, error: errors.length ? errors.join('; ') : undefined }
   },
   async providerPresets() {
-    const presets: ProviderPresetItem[] = []
-    for (const [id, reg] of registeredRegistryAdapters()) {
-      if (reg.meta.kind !== 'provider' || reg.presets === undefined) continue
-      try { for (const preset of await reg.presets()) presets.push(decoratedPreset(id, reg, preset)) } catch { /* skip source */ }
-    }
-    return { presets }
+    const lists = await Promise.all([...registeredRegistryAdapters()].map(async ([id, reg]): Promise<ProviderPresetItem[]> => {
+      if (reg.meta.kind !== 'provider' || reg.presets === undefined) return []
+      try {
+        const raw = await reg.presets()
+        const source = Array.isArray(raw) ? raw : [...raw]
+        const hit = presetCache.get(id)
+        if (hit !== undefined && hit.reg === reg && hit.source === source) return hit.out
+        const out = source.map(preset => decoratedPreset(id, reg, preset))
+        presetCache.set(id, { reg, source, out })
+        return out
+      } catch { /* skip source */
+        return []
+      }
+    }))
+    return { presets: lists.flat() }
   },
   async providerIcons() {
-    const icons: Array<Record<string, unknown>> = []
-    for (const [adapterId, reg] of registeredRegistryAdapters()) {
-      if (reg.meta.kind !== 'provider' || reg.icons === undefined) continue
-      try { for (const icon of await reg.icons()) icons.push({ ...icon, iconUrl: iconUrl(adapterId, icon.id) }) } catch { /* skip source */ }
+    const lists = await Promise.all([...registeredRegistryAdapters()].map(async ([adapterId, reg]): Promise<Array<Record<string, unknown>>> => {
+      if (reg.meta.kind !== 'provider' || reg.icons === undefined) return []
+      try {
+        const raw = await reg.icons()
+        const source = Array.isArray(raw) ? raw : [...raw]
+        const hit = iconListCache.get(adapterId)
+        if (hit !== undefined && hit.reg === reg && hit.source === source) return hit.out
+        const out = source.map(icon => ({ ...icon, iconUrl: iconUrl(adapterId, icon.id) }))
+        iconListCache.set(adapterId, { reg, source, out })
+        return out
+      } catch { /* skip source */
+        return []
+      }
+    }))
+    return { icons: lists.flat() }
+  },
+  providerUsageConfig() {
+    for (const [, reg] of registeredRegistryAdapters()) {
+      if (reg.meta.kind !== 'provider' || reg.usageConfig === undefined) continue
+      try {
+        const config = reg.usageConfig()
+        if (config !== undefined) return config
+      } catch { /* skip source */ }
     }
-    return { icons }
+    return null
   },
   async discoverProviderModels(input) {
     const request: Record<string, string> = {}
@@ -473,7 +563,7 @@ const providers: Record<string, Handler> = {
     const name = str(input.name)
     if (name.length === 0) throw new Error('Missing ?name= query param')
     const { provider, meta } = providerBody(input)
-    const usage = meta?.usage_script ?? codingPlanUsageFor(provider.baseUrl as string)?.usage_script
+    const usage = meta?.usage_script ?? defaultUsageScript(provider.baseUrl as string)
     const p = await addProvider(name, provider as never)
     if (usage) await writeUsageConfig(name, usage)
     dispatch(EVENTS.CONFIG_CHANGED)

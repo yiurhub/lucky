@@ -93,7 +93,7 @@ void test('a script builds the request and the extractor runs on the response', 
         return { used: response.used, total: response.total, remaining: response.total - response.used, unit: "%" };
       }
     })`
-    const result = await executeUsageScript(code, { baseUrl: server.url, apiKey: 'k' }, 10, 'general')
+    const result = await executeUsageScript(code, { baseUrl: server.url, apiKey: 'k' }, 10, false)
     assert.deepEqual(result, { used: 3, total: 9, remaining: 6, unit: '%' })
   } finally {
     await server.close()
@@ -105,7 +105,7 @@ void test('a non-2xx response fails with a body preview', async () => {
   try {
     const code = '({ request: { url: "{{baseUrl}}/usage", method: "GET" }, extractor: () => ({ used: 0 }) })'
     await assert.rejects(
-      () => executeUsageScript(code, { baseUrl: server.url }, 10, 'general'),
+      () => executeUsageScript(code, { baseUrl: server.url }, 10, false),
       /HTTP 403/,
     )
   } finally {
@@ -118,7 +118,7 @@ void test('a runaway script is killed instead of hanging the caller', async () =
   const server = await startServer('{}')
   try {
     await assert.rejects(
-      () => executeUsageScript(code, { baseUrl: server.url }, 10, 'general'),
+      () => executeUsageScript(code, { baseUrl: server.url }, 10, false),
       /超时|退出/,
     )
   } finally {
@@ -127,5 +127,5 @@ void test('a runaway script is killed instead of hanging the caller', async () =
 })
 
 void test('a script with no request config is rejected before any send', async () => {
-  await assert.rejects(() => executeUsageScript('({})', { baseUrl: 'http://127.0.0.1:1' }, 10, 'general'), /request/)
+  await assert.rejects(() => executeUsageScript('({})', { baseUrl: 'http://127.0.0.1:1' }, 10, false), /request/)
 })

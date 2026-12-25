@@ -5,13 +5,19 @@
  *  arrays, icon maps and metadata. Nothing is copied into lucky; local app
  *  updates flow through on the next read. */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
 import { parse } from 'acorn'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
-import type { ProviderIconItem } from '@lucky/registry'
+import type {
+  ProviderIconItem,
+  ProviderUsageConfig,
+  UsageDetector,
+  UsageScript,
+  UsageTemplate,
+} from '@lucky/registry'
 
 export interface CcSwitchIcon {
   bytes: Buffer
@@ -61,16 +67,39 @@ function visitAst(value: unknown, visit: (node: AstNode) => void): void {
   }
 }
 
-function parsePrograms(texts: readonly string[]): AstNode[] {
-  const programs: AstNode[] = []
-  for (const text of texts) {
+interface JsAsset {
+  key: string
+  text: string
+}
+
+interface ParsedChunk {
+  key: string
+  program: AstNode
+}
+
+/** The base translation bundle (`/assets/zh-<hash>.js`, not `zh-TW`). */
+function isZhAsset(key: string): boolean {
+  return /(?:^|\/)zh-(?!TW-)[^/]+\.js$/.test(key)
+}
+
+function parsePrograms(sources: readonly JsAsset[]): ParsedChunk[] {
+  const programs: ParsedChunk[] = []
+  for (const { key, text } of sources) {
     const presetChunk = text.includes('settingsConfig') && /\[\s*\{\s*name\s*:/.test(text)
     const iconChunk = text.includes('ai-provider')
       || (text.match(/<svg/g)?.length ?? 0) > 10
       || (text.includes('import.meta.url') && (text.match(/new URL\(/g)?.length ?? 0) > 5)
-    if (!presetChunk && !iconChunk) continue
+    const usageChunk = text.includes('codingPlanProvider')
+      || text.includes('usageScript.template')
+      || (text.includes('CUSTOM') && text.includes('TOKEN_PLAN') && text.includes('OFFICIAL_SUBSCRIPTION'))
+      || text.includes('get_coding_plan_quota')
+      || (isZhAsset(key) && text.includes('usageScript'))
+    if (!presetChunk && !iconChunk && !usageChunk) continue
     try {
-      programs.push(parse(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true }) as unknown as AstNode)
+      programs.push({
+        key,
+        program: parse(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true }) as unknown as AstNode,
+      })
     } catch {
       /* a non-JS or malformed asset chunk is skipped */
     }
@@ -89,7 +118,6 @@ function propertyKey(node: AstNode): string | undefined {
 function functionAst(name: string, node: AstNode): boolean {
   return (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration')
     && Array.isArray(node.params)
-    && node.params.length === 0
     && name.length > 0
 }
 
@@ -180,16 +208,52 @@ function evalFunction(name: string, env: EvalEnv): unknown {
   }
 }
 
+function evalFunctionCall(fn: AstNode, args: readonly unknown[], env: EvalEnv): unknown {
+  const params = Array.isArray(fn.params) ? fn.params as AstNode[] : []
+  const values = new Map(env.values)
+  for (let i = 0; i < params.length; i++) {
+    const param = params[i]
+    if (param.type === 'Identifier' && typeof param.name === 'string') {
+      values.set(param.name, args[i])
+    } else if (param.type === 'AssignmentPattern') {
+      const left = param.left as AstNode | undefined
+      if (left?.type !== 'Identifier' || typeof left.name !== 'string') throw new Error('unsupported parameter')
+      values.set(left.name, args[i] === undefined ? evalLiteral(param.right as AstNode, env) : args[i])
+    } else {
+      throw new Error('unsupported parameter')
+    }
+  }
+  const child: EvalEnv = {
+    bindings: env.bindings,
+    functions: env.functions,
+    values,
+    calls: new Map(),
+    evaluating: new Set(env.evaluating),
+  }
+  const body = fn.body as AstNode
+  if (body.type === 'BlockStatement') {
+    const statements = Array.isArray(body.body) ? body.body as AstNode[] : []
+    const returns = statements.filter(s => s.type === 'ReturnStatement')
+    if (statements.length !== 1 || returns.length !== 1) throw new Error('unsupported function body')
+    const argument = returns[0].argument as AstNode | null | undefined
+    return argument === null || argument === undefined ? undefined : evalLiteral(argument, child)
+  }
+  return evalLiteral(body, child)
+}
+
 function evalCall(node: AstNode, env: EvalEnv): unknown {
   const callee = node.callee as AstNode | undefined
   const args = Array.isArray(node.arguments) ? node.arguments as AstNode[] : []
-  if (callee?.type === 'Identifier' && typeof callee.name === 'string' && args.length === 0 && env.functions.has(callee.name)) {
-    return evalFunction(callee.name, env)
-  }
   const values = args.map((arg) => {
     if (arg.type === 'SpreadElement') throw new Error('spread call unsupported')
     return evalLiteral(arg, env)
   })
+  if (callee?.type === 'Identifier' && typeof callee.name === 'string' && env.functions.has(callee.name)) {
+    const fn = env.functions.get(callee.name) as AstNode
+    const params = Array.isArray(fn.params) ? fn.params as AstNode[] : []
+    if (values.length === 0 && params.length === 0) return evalFunction(callee.name, env)
+    return evalFunctionCall(fn, values, env)
+  }
   // cc-switch's model constructor `y(catalogKey, { id, name, … })`.
   if (values.length === 2 && typeof values[0] === 'string' && isRecord(values[1]) && typeof values[1].id === 'string') {
     return values[1]
@@ -220,6 +284,44 @@ function evalLiteral(node: AstNode, env: EvalEnv): unknown {
         return (left as number) + (right as number)
       }
       throw new Error(`unsupported binary ${String(node.operator)}`)
+    }
+    case 'LogicalExpression': {
+      const left = evalLiteral(node.left as AstNode, env)
+      if (node.operator === '||') return left || evalLiteral(node.right as AstNode, env)
+      if (node.operator === '&&') return left && evalLiteral(node.right as AstNode, env)
+      if (node.operator === '??') return left ?? evalLiteral(node.right as AstNode, env)
+      throw new Error(`unsupported logical ${String(node.operator)}`)
+    }
+    case 'NewExpression': {
+      const callee = node.callee as AstNode | undefined
+      if (callee?.type === 'Identifier' && callee.name === 'RegExp') {
+        const args = (Array.isArray(node.arguments) ? node.arguments as AstNode[] : []).map(a => evalLiteral(a, env))
+        const source = typeof args[0] === 'string' ? args[0] : ''
+        const flags = typeof args[1] === 'string' ? args[1] : undefined
+        return new RegExp(source, flags)
+      }
+      throw new Error('unsupported new expression')
+    }
+    case 'TaggedTemplateExpression': {
+      const tag = node.tag as AstNode
+      const isStringRaw = tag.type === 'MemberExpression' && tag.computed !== true
+        && (tag.object as AstNode | undefined)?.type === 'Identifier'
+        && (tag.object as AstNode).name === 'String'
+        && (tag.property as AstNode | undefined)?.type === 'Identifier'
+        && (tag.property as AstNode).name === 'raw'
+      if (!isStringRaw) throw new Error('unsupported tagged template')
+      const quasi = node.quasi as AstNode
+      const quasis = Array.isArray(quasi.quasis) ? quasi.quasis as AstNode[] : []
+      const expressions = Array.isArray(quasi.expressions) ? quasi.expressions as AstNode[] : []
+      let out = ''
+      for (let i = 0; i < quasis.length; i++) {
+        const quasi = quasis[i]
+        const value = isRecord(quasi.value) ? quasi.value.raw : ''
+        out += typeof value === 'string' ? value : ''
+        const expression = expressions.at(i)
+        if (expression !== undefined) out += String(evalLiteral(expression, env))
+      }
+      return out
     }
     case 'ArrayExpression': {
       const items = Array.isArray(node.elements) ? node.elements as Array<AstNode | null> : []
@@ -292,7 +394,7 @@ function isPresetArray(node: AstNode): boolean {
 
 /** Extract preset objects from one JS chunk with Acorn's standard parser. */
 export function extractPresetsFromJs(source: string): Record<string, unknown>[] {
-  return extractAstData(parsePrograms([source])).presets
+  return extractAstData(parsePrograms([{ key: '', text: source }])).presets
 }
 
 // ── Preset mapping ───────────────────────────────────────────────────────────
@@ -485,12 +587,12 @@ function isMetadataMap(node: AstNode): boolean {
 
 /** One AST walk per parsed chunk for presets, inline SVG icons, embedded
  *  asset icons and icon metadata (using Acorn's standard AST). */
-function extractAstData(programs: readonly AstNode[]): ExtractedAst {
+function extractAstData(programs: readonly ParsedChunk[]): ExtractedAst {
   const presets: Record<string, unknown>[] = []
   const inlineSvgIcons = new Map<string, string>()
   const assetIcons = new Map<string, AssetSource>()
   const iconMetadata = new Map<string, ProviderIconItem>()
-  for (const program of programs) {
+  for (const { program } of programs) {
     const env = createEnv(program)
     const sources = collectAssetSources(program, env)
     visitAst(program, (node) => {
@@ -578,7 +680,458 @@ function extractAstData(programs: readonly AstNode[]): ExtractedAst {
 
 /** Extract the local app's icon metadata map from JS chunks without eval. */
 export function extractIconMetadataFromJs(texts: readonly string[]): Map<string, ProviderIconItem> {
-  return extractAstData(parsePrograms(texts)).iconMetadata
+  return extractAstData(parsePrograms(texts.map(text => ({ key: '', text })))).iconMetadata
+}
+
+// ── Usage-query metadata extraction ─────────────────────────────────────────
+
+/** Flat keys read off the source's `usage` translation bundle (the rest of that
+ *  bundle belongs to the usage-stats page, not provider usage rows). */
+const USAGE_STRING_KEYS = [
+  'planUsage',
+  'queryFailed',
+  'refreshUsage',
+  'invalid',
+  'total',
+  'used',
+  'remaining',
+  'justNow',
+  'minutesAgo',
+  'hoursAgo',
+  'daysAgo',
+  'multiplePlans',
+  'expand',
+  'collapse',
+] as const
+
+function flattenStrings(value: Record<string, unknown>, prefix: string, out: Record<string, string>): void {
+  for (const [key, item] of Object.entries(value)) {
+    const path = prefix === '' ? key : `${prefix}.${key}`
+    if (typeof item === 'string') out[path] = item
+    else if (isRecord(item)) flattenStrings(item, path, out)
+  }
+}
+
+function isDetectionTable(node: AstNode): boolean {
+  if (node.type !== 'ArrayExpression' || !Array.isArray(node.elements) || node.elements.length === 0) return false
+  return (node.elements as Array<AstNode | null>).every(element =>
+    isAstNode(element) && element.type === 'ObjectExpression'
+    && hasProperty(element, 'id') && hasProperty(element, 'label') && hasProperty(element, 'pattern'))
+}
+
+function asUsageDetectors(value: unknown): UsageDetector[] | null {
+  if (!Array.isArray(value)) return null
+  const out: UsageDetector[] = []
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== 'string') return null
+    let pattern: UsageDetector['pattern'] = null
+    if (item.pattern instanceof RegExp) {
+      pattern = { source: item.pattern.source, flags: item.pattern.flags }
+    } else if (isRecord(item.pattern) && typeof item.pattern.source === 'string') {
+      pattern = { source: item.pattern.source, flags: typeof item.pattern.flags === 'string' ? item.pattern.flags : '' }
+    }
+    out.push({
+      id: item.id,
+      label: typeof item.label === 'string' ? item.label : item.id,
+      pattern,
+      ...(item.enabledByDefault === true ? { enabledByDefault: true } : {}),
+    })
+  }
+  return out
+}
+
+interface DetectionTable {
+  name: string
+  detectors: UsageDetector[]
+}
+
+function evaluateDetectionTables(env: EvalEnv): DetectionTable[] {
+  const tables: DetectionTable[] = []
+  for (const [name, init] of env.bindings) {
+    if (!isDetectionTable(init)) continue
+    try {
+      const detectors = asUsageDetectors(evalLiteral(init, env))
+      if (detectors !== null) tables.push({ name, detectors })
+    } catch {
+      /* an unsupported table — skip it */
+    }
+  }
+  return tables
+}
+
+type DetectionRole = 'codingPlan' | 'balance'
+
+interface FunctionGraphNode {
+  refs: Set<string>
+  role: DetectionRole | null
+  templateKey: string | null
+}
+
+/** Function bodies as reference sets plus the seeding role and template enum
+ *  key their object literals mark (`codingPlanProvider` vs an enabled-by-default
+ *  balance seed). */
+function functionGraph(env: EvalEnv): Map<string, FunctionGraphNode> {
+  const graph = new Map<string, FunctionGraphNode>()
+  for (const [name, fn] of env.functions) {
+    const refs = new Set<string>()
+    let role: DetectionRole | null = null
+    let templateKey: string | null = null
+    visitAst(fn, (node) => {
+      if (node.type === 'Identifier' && typeof node.name === 'string') {
+        refs.add(node.name)
+        if (node.name === 'enabledByDefault' && role === null) role = 'balance'
+      }
+      if (node.type !== 'ObjectExpression') return
+      for (const prop of Array.isArray(node.properties) ? node.properties as AstNode[] : []) {
+        if (prop.type !== 'Property' || prop.computed === true) continue
+        const key = propertyKey(prop)
+        if (key === 'codingPlanProvider') role = 'codingPlan'
+        if (key !== 'templateType') continue
+        const value = prop.value as AstNode | undefined
+        if (value?.type === 'MemberExpression' && value.computed !== true) {
+          const propName = value.property as AstNode | undefined
+          if (propName?.type === 'Identifier' && typeof propName.name === 'string') templateKey = propName.name
+        }
+      }
+    })
+    graph.set(name, { refs, role, templateKey })
+  }
+  return graph
+}
+
+/** Template enum key a role's seeding function marks, when extractable. */
+function seederTemplateKey(
+  role: DetectionRole,
+  graphs: ReadonlyArray<ReadonlyMap<string, FunctionGraphNode>>,
+): string | null {
+  for (const graph of graphs) {
+    for (const node of graph.values()) {
+      if (node.role === role && node.templateKey !== null) return node.templateKey
+    }
+  }
+  return null
+}
+
+function detectorTableFor(
+  role: DetectionRole,
+  tables: readonly DetectionTable[],
+  graph: ReadonlyMap<string, FunctionGraphNode>,
+): UsageDetector[] | null {
+  const byName = new Map(tables.map(table => [table.name, table.detectors]))
+  const queue = [...graph.entries()].filter(([, node]) => node.role === role).map(([name]) => name)
+  const seen = new Set<string>()
+  while (queue.length > 0) {
+    const name = queue.pop() as string
+    if (seen.has(name)) continue
+    seen.add(name)
+    const node = graph.get(name)
+    if (node === undefined) continue
+    for (const ref of node.refs) {
+      const detectors = byName.get(ref)
+      if (detectors !== undefined) return detectors
+      if (graph.has(ref)) queue.push(ref)
+    }
+  }
+  return null
+}
+
+/** Template-literal text with cc-switch's translation calls (`e("key")`)
+ *  resolved against the extracted string table. */
+function templateText(node: AstNode, env: EvalEnv, strings: Readonly<Record<string, string>>): string {
+  const quasis = Array.isArray(node.quasis) ? node.quasis as AstNode[] : []
+  const expressions = Array.isArray(node.expressions) ? node.expressions as AstNode[] : []
+  let out = ''
+  for (let i = 0; i < quasis.length; i++) {
+    const quasi = quasis[i]
+    const value = isRecord(quasi.value) ? quasi.value.cooked ?? quasi.value.raw : ''
+    out += typeof value === 'string' ? value : ''
+    const expression = expressions.at(i)
+    if (expression === undefined) continue
+    const args = expression.type === 'CallExpression' && Array.isArray(expression.arguments)
+      ? expression.arguments as AstNode[]
+      : []
+    const first = args.at(0)
+    if (args.length === 1 && first?.type === 'Literal' && typeof first.value === 'string' && first.value.includes('.')) {
+      out += strings[first.value] ?? ''
+    } else {
+      out += String(evalLiteral(expression, env))
+    }
+  }
+  return out
+}
+
+function propertyKeys(node: AstNode): string[] {
+  return (Array.isArray(node.properties) ? node.properties as AstNode[] : [])
+    .filter(prop => prop.type === 'Property' && prop.computed !== true)
+    .map(prop => propertyKey(prop))
+    .filter((key): key is string => key !== undefined)
+}
+
+/** One walk over the already-parsed cc-switch chunks for the usage-query
+ *  configuration: base-URL detector tables, template scripts and labels,
+ *  defaults, and the translation strings the console renders them with. */
+function extractUsageConfigFromChunks(programs: readonly ParsedChunk[]): ProviderUsageConfig {
+  const strings: Record<string, string> = {}
+  const enumMap: Record<string, string> = {}
+  const labelKeys: Record<string, string> = {}
+  const codes: Record<string, string> = {}
+  const allTables: DetectionTable[] = []
+  const graphs: Array<Map<string, FunctionGraphNode>> = []
+  const usageScriptNodes: Array<{ node: AstNode; env: EvalEnv }> = []
+  const subscriptionNodes: Array<{ node: AstNode; env: EvalEnv }> = []
+  const quotaNodes: Array<{ node: AstNode; env: EvalEnv }> = []
+  const enumNodes: Array<{ node: AstNode; env: EvalEnv }> = []
+  const defaultNodes: Array<{ node: AstNode; env: EvalEnv }> = []
+  const tierMapNodes: Array<{ node: AstNode; env: EvalEnv }> = []
+  const computedKeyObjects: Array<{ node: AstNode; env: EvalEnv }> = []
+  const usageLiterals: string[] = []
+  const setNodes: AstNode[] = []
+
+  const chunks = programs.map((chunk) => {
+    const env = createEnv(chunk.program)
+    const graph = functionGraph(env)
+    graphs.push(graph)
+    return {
+      zh: isZhAsset(chunk.key),
+      program: chunk.program,
+      env,
+      graph,
+      tables: evaluateDetectionTables(env),
+    }
+  })
+
+  for (const { zh, program, env, tables } of chunks) {
+    visitAst(program, (node) => {
+      if (node.type === 'ObjectExpression') {
+        const keys = propertyKeys(node)
+        if (zh) {
+          if (keys.includes('templateCustom') && keys.includes('tokenPlanHint')) usageScriptNodes.push({ node, env })
+          if (keys.includes('fiveHour') && keys.includes('resetsIn')) subscriptionNodes.push({ node, env })
+          if (keys.includes('tierLeft') && keys.includes('failed')) quotaNodes.push({ node, env })
+        }
+        if (
+          keys.includes('CUSTOM') && keys.includes('GENERAL') && keys.includes('NEW_API')
+          && keys.includes('TOKEN_PLAN') && keys.includes('BALANCE') && keys.includes('OFFICIAL_SUBSCRIPTION')
+        ) {
+          enumNodes.push({ node, env })
+        }
+        if (
+          keys.length === 5
+          && keys.includes('enabled') && keys.includes('language') && keys.includes('code')
+          && keys.includes('timeout') && keys.includes('autoQueryInterval')
+        ) {
+          defaultNodes.push({ node, env })
+        }
+        const fiveHour = (Array.isArray(node.properties) ? node.properties as AstNode[] : [])
+          .find(prop => prop.type === 'Property' && prop.computed !== true && propertyKey(prop) === 'five_hour')
+        const fiveHourValue = fiveHour?.value as AstNode | undefined
+        if (
+          fiveHourValue?.type === 'Literal'
+          && typeof fiveHourValue.value === 'string' && fiveHourValue.value.startsWith('subscription.')
+        ) {
+          tierMapNodes.push({ node, env })
+        }
+        const computedProps = (Array.isArray(node.properties) ? node.properties as AstNode[] : []).filter((prop) => {
+          if (prop.type !== 'Property' || prop.computed !== true) return false
+          const key = prop.key as AstNode | undefined
+          return key?.type === 'MemberExpression' && key.computed !== true
+            && (key.property as AstNode | undefined)?.type === 'Identifier'
+        })
+        if (computedProps.length >= 4) computedKeyObjects.push({ node, env })
+      }
+      if (
+        zh && node.type === 'Literal' && typeof node.value === 'string'
+        && node.value.includes('"planUsage"') && node.value.includes('"queryFailed"')
+      ) {
+        usageLiterals.push(node.value)
+      }
+      if (node.type === 'NewExpression') setNodes.push(node)
+    })
+    if (tables.length > 0) allTables.push(...tables)
+  }
+
+  // Phase 1: strings, template enum, defaults, detector tables, tier label map.
+  for (const { node, env } of usageScriptNodes) {
+    try { const value = evalLiteral(node, env); if (isRecord(value)) flattenStrings(value, 'usageScript', strings) } catch { /* not plain */ }
+  }
+  for (const { node, env } of subscriptionNodes) {
+    try { const value = evalLiteral(node, env); if (isRecord(value)) flattenStrings(value, 'subscription', strings) } catch { /* not plain */ }
+  }
+  for (const { node, env } of quotaNodes) {
+    try { const value = evalLiteral(node, env); if (isRecord(value)) flattenStrings(value, 'quota', strings) } catch { /* not plain */ }
+  }
+  for (const text of usageLiterals) {
+    try {
+      const value = JSON.parse(text) as unknown
+      if (isRecord(value)) {
+        for (const key of USAGE_STRING_KEYS) {
+          const item = value[key]
+          if (typeof item === 'string') strings[`usage.${key}`] = item
+        }
+      }
+    } catch { /* not the usage bundle */ }
+  }
+  for (const { node, env } of enumNodes) {
+    if (Object.keys(enumMap).length > 0) break
+    try {
+      const value = evalLiteral(node, env)
+      if (isRecord(value) && Object.values(value).every(item => typeof item === 'string')) {
+        for (const [key, item] of Object.entries(value)) if (typeof item === 'string') enumMap[key] = item
+      }
+    } catch { /* not the template enum */ }
+  }
+  let defaults: Partial<UsageScript> = {}
+  for (const { node, env } of defaultNodes) {
+    try {
+      const value = evalLiteral(node, env)
+      if (!isRecord(value)) continue
+      const parsed: Partial<UsageScript> = {}
+      if (typeof value.enabled === 'boolean') parsed.enabled = value.enabled
+      if (typeof value.language === 'string') parsed.language = value.language
+      if (typeof value.code === 'string') parsed.code = value.code
+      if (typeof value.timeout === 'number') parsed.timeout = value.timeout
+      if (typeof value.autoQueryInterval === 'number') parsed.autoQueryInterval = value.autoQueryInterval
+      if (Object.keys(parsed).length > 0) { defaults = parsed; break }
+    } catch { /* not the defaults object */ }
+  }
+  let tierMap: Record<string, unknown> | null = null
+  for (const { node, env } of tierMapNodes) {
+    if (tierMap !== null) break
+    try { const value = evalLiteral(node, env); if (isRecord(value)) tierMap = value } catch { /* not the tier map */ }
+  }
+
+  let codingPlans: UsageDetector[] | null = null
+  let balances: UsageDetector[] | null = null
+  for (const { graph, tables } of chunks) {
+    if (tables.length === 0) continue
+    if (codingPlans === null) codingPlans = detectorTableFor('codingPlan', tables, graph)
+    if (balances === null) balances = detectorTableFor('balance', tables, graph)
+  }
+  if (codingPlans === null) {
+    const table = allTables.find(entry => entry.detectors.some(detector => detector.pattern === null))
+    if (table !== undefined) codingPlans = table.detectors
+  }
+  if (balances === null) {
+    const table = allTables.find(entry => entry.detectors !== codingPlans)
+    if (table !== undefined) balances = table.detectors
+  }
+
+  const keyByType: Record<string, string> = {}
+  for (const [key, value] of Object.entries(enumMap)) keyByType[value] = key
+  const enumTemplate = (key: string | null): string | undefined => (
+    key !== null && Object.hasOwn(enumMap, key) ? enumMap[key] : undefined
+  )
+  const codingPlanTemplate = enumTemplate(seederTemplateKey('codingPlan', graphs))
+  const balanceTemplate = enumTemplate(seederTemplateKey('balance', graphs))
+  const freeformTemplate = enumTemplate('CUSTOM')
+
+  // Phase 2: template scripts/label keys and the native-template set, once the
+  // template enum and translation strings are known.
+  for (const { node, env } of computedKeyObjects) {
+    const props = (Array.isArray(node.properties) ? node.properties as AstNode[] : []).filter((prop) => {
+      if (prop.type !== 'Property' || prop.computed !== true) return false
+      const key = prop.key as AstNode | undefined
+      return key?.type === 'MemberExpression' && key.computed !== true
+        && (key.property as AstNode | undefined)?.type === 'Identifier'
+    })
+    const resolved: Array<{ type: string; prop: AstNode }> = []
+    let valid = true
+    for (const prop of props) {
+      const propName = ((prop.key as AstNode).property as AstNode).name as string
+      if (!Object.hasOwn(enumMap, propName)) { valid = false; break }
+      resolved.push({ type: enumMap[propName], prop })
+    }
+    if (!valid) continue
+    const hasTemplateLiteral = resolved.some(({ prop }) => (prop.value as AstNode | undefined)?.type === 'TemplateLiteral')
+    const hasEmptyCode = resolved.some(({ prop }) => {
+      const value = prop.value as AstNode | undefined
+      return value?.type === 'Literal' && value.value === ''
+    })
+    const allLabelKeys = resolved.every(({ prop }) => {
+      const value = prop.value as AstNode | undefined
+      return value?.type === 'Literal' && typeof value.value === 'string' && value.value.startsWith('usageScript.template')
+    })
+    if (hasTemplateLiteral || hasEmptyCode) {
+      for (const { type, prop } of resolved) {
+        const value = prop.value as AstNode
+        if (value.type === 'Literal' && typeof value.value === 'string') codes[type] = value.value
+        else if (value.type === 'TemplateLiteral') codes[type] = templateText(value, env, strings)
+      }
+    } else if (allLabelKeys) {
+      for (const { type, prop } of resolved) {
+        const value = prop.value as AstNode
+        if (value.type === 'Literal' && typeof value.value === 'string') labelKeys[type] = value.value
+      }
+    }
+  }
+  let nativeTypes: string[] | null = null
+  for (const node of setNodes) {
+    const callee = node.callee as AstNode | undefined
+    const args = Array.isArray(node.arguments) ? node.arguments as AstNode[] : []
+    const firstArg = args.at(0)
+    if (callee?.type !== 'Identifier' || callee.name !== 'Set' || args.length !== 1 || firstArg?.type !== 'ArrayExpression') continue
+    const elements = Array.isArray(firstArg.elements) ? firstArg.elements as Array<AstNode | null> : []
+    const types = elements.map((element) => {
+      if (element === null || element.type !== 'MemberExpression' || element.computed === true) return undefined
+      const prop = element.property as AstNode | undefined
+      return prop?.type === 'Identifier' && typeof prop.name === 'string' && Object.hasOwn(enumMap, prop.name)
+        ? enumMap[prop.name]
+        : undefined
+    })
+    if (
+      types.length > 0 && types.every((type): type is string => typeof type === 'string')
+      && codingPlanTemplate !== undefined && balanceTemplate !== undefined
+      && types.includes(codingPlanTemplate) && types.includes(balanceTemplate)
+    ) {
+      nativeTypes = types
+    }
+  }
+
+  const tierLabels: Record<string, string> = {}
+  if (tierMap !== null) {
+    for (const [name, key] of Object.entries(tierMap)) {
+      if (typeof key === 'string') tierLabels[name] = strings[key] ?? key
+    }
+  }
+  const nativeSet = new Set(
+    nativeTypes ?? Object.entries(codes).filter(([, code]) => code === '').map(([type]) => type),
+  )
+  const templates: UsageTemplate[] = Object.entries(codes).map(([type, code]) => {
+    const labelKey = Object.hasOwn(labelKeys, type) ? labelKeys[type] : ''
+    return {
+      type,
+      key: Object.hasOwn(keyByType, type) ? keyByType[type] : type,
+      label: labelKey === '' ? type : strings[labelKey] ?? type,
+      code,
+      native: nativeSet.has(type),
+      freeform: freeformTemplate !== undefined && type === freeformTemplate,
+    }
+  })
+  return {
+    templates,
+    defaults,
+    codingPlans: codingPlans ?? [],
+    balances: balances ?? [],
+    ...(codingPlanTemplate === undefined ? {} : { codingPlanTemplate }),
+    ...(balanceTemplate === undefined ? {} : { balanceTemplate }),
+    strings,
+    tierLabels,
+  }
+}
+
+/** Extract the usage-query configuration from JS chunk sources (the temp-cache
+ *  / selfcheck entry; the exe pass feeds the same chunks). */
+export function extractUsageConfigFromJs(sources: ReadonlyArray<{ key: string; text: string }>): ProviderUsageConfig {
+  return extractUsageConfigFromChunks(parsePrograms(sources))
+}
+
+/** Run a provider source's extracted base-URL detectors in their own order. */
+export function detectUsageProvider(detectors: readonly UsageDetector[], value: string): UsageDetector | undefined {
+  for (const detector of detectors) {
+    if (detector.pattern === null) continue
+    if (new RegExp(detector.pattern.source, detector.pattern.flags).test(value)) return detector
+  }
+  return undefined
 }
 
 function resolveAssetIcon(source: AssetSource, keyEnds: ReadonlyMap<string, number>, binary: Buffer): CcSwitchIcon | null {
@@ -610,7 +1163,11 @@ interface Extracted {
   presets: ProviderPresetItem[]
   icons: Map<string, CcSwitchIcon>
   iconList: ProviderIconItem[]
+  usage: ProviderUsageConfig
 }
+
+/** Bumped whenever the cached extract JSON gains a field. */
+const CACHE_VERSION = 3
 
 let cached: Extracted | null = null
 let lastFailure: { key: string; at: number } | null = null
@@ -630,16 +1187,18 @@ function extractFromExe(exePath: string, key: string): Extracted {
   while ((m = ASSET_RE.exec(latin))) {
     if (!keyEnds.has(m[0])) keyEnds.set(m[0], m.index + m[0].length)
   }
-  const jsTexts: string[] = []
+  const jsAssets: JsAsset[] = []
   for (const [assetKey, end] of keyEnds) {
     if (!assetKey.endsWith('.js')) continue
     try {
-      jsTexts.push(brotliDecompressSync(binary.subarray(end)).toString('utf8'))
+      jsAssets.push({ key: assetKey, text: brotliDecompressSync(binary.subarray(end)).toString('utf8') })
     } catch {
       /* tolerate a non-brotli or corrupt asset entry */
     }
   }
-  const data = extractAstData(parsePrograms(jsTexts))
+  const programs = parsePrograms(jsAssets)
+  const data = extractAstData(programs)
+  const usage = extractUsageConfigFromChunks(programs)
   const icons = new Map<string, CcSwitchIcon>()
   for (const [name, svg] of data.inlineSvgIcons) {
     icons.set(name, { bytes: Buffer.from(svg, 'utf8'), contentType: 'image/svg+xml' })
@@ -661,7 +1220,7 @@ function extractFromExe(exePath: string, key: string): Extracted {
     if (!catalog.has(name)) catalog.set(name, { id: name, name })
   }
   const iconList = [...catalog.values()].sort((a, b) => a.name.localeCompare(b.name))
-  return { key, presets, icons, iconList }
+  return { key, presets, icons, iconList, usage }
 }
 
 /** Disk cache under the OS temp dir, keyed by the exe's mtime: decompressing
@@ -675,14 +1234,17 @@ function cachePath(exePath: string, key: string): string {
 function loadCachedExtract(exePath: string, key: string): Extracted | null {
   try {
     const raw = JSON.parse(readFileSync(cachePath(exePath, key), 'utf-8')) as {
+      version?: number
       presets?: ProviderPresetItem[]
       iconList?: ProviderIconItem[]
       icons?: Array<{ name: string; contentType: string; base64: string }>
+      usage?: ProviderUsageConfig
     }
-    if (!Array.isArray(raw.presets) || !Array.isArray(raw.icons)) return null
+    if (raw.version !== CACHE_VERSION) return null
+    if (!Array.isArray(raw.presets) || !Array.isArray(raw.icons) || !isRecord(raw.usage)) return null
     const icons = new Map<string, CcSwitchIcon>()
     for (const icon of raw.icons) icons.set(icon.name, { bytes: Buffer.from(icon.base64, 'base64'), contentType: icon.contentType })
-    return { key, presets: raw.presets, icons, iconList: raw.iconList ?? [] }
+    return { key, presets: raw.presets, icons, iconList: raw.iconList ?? [], usage: raw.usage }
   } catch {
     return null
   }
@@ -691,6 +1253,7 @@ function loadCachedExtract(exePath: string, key: string): Extracted | null {
 function saveCachedExtract(exePath: string, extracted: Extracted): void {
   try {
     writeFileSync(cachePath(exePath, extracted.key), JSON.stringify({
+      version: CACHE_VERSION,
       presets: extracted.presets,
       iconList: extracted.iconList,
       icons: [...extracted.icons].map(([name, icon]) => ({
@@ -698,6 +1261,7 @@ function saveCachedExtract(exePath: string, extracted: Extracted): void {
         contentType: icon.contentType,
         base64: icon.bytes.toString('base64'),
       })),
+      usage: extracted.usage,
     }))
   } catch {
     /* a cache write failure leaves the in-memory extract authoritative */
@@ -708,7 +1272,6 @@ function getExtracted(): Extracted | null {
   const exePath = ccSwitchExePath()
   let key: string
   try {
-    if (!existsSync(exePath)) return null
     key = String(statSync(exePath).mtimeMs)
   } catch {
     return null
@@ -750,4 +1313,10 @@ export function ccSwitchIcon(slug: string): CcSwitchIcon | null {
  *  app's own display names/keywords when its metadata map was extractable. */
 export function ccSwitchIcons(): ProviderIconItem[] | null {
   return getExtracted()?.iconList ?? null
+}
+
+/** Usage-query configuration and display vocabulary extracted from the
+ *  installed cc-switch app, or null when it is absent or unreadable. */
+export function ccSwitchUsageConfig(): ProviderUsageConfig | null {
+  return getExtracted()?.usage ?? null
 }

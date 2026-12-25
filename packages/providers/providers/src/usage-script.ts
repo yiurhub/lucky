@@ -50,7 +50,7 @@ export function isLoopbackHost(url: URL): boolean {
 }
 
 /** The provider's own base URL must be HTTPS (loopback exempt). Skipped for
- *  custom templates, which are allowed to hardcode their own URL. */
+ *  freeform templates, which are allowed to hardcode their own URL. */
 export function validateBaseUrl(baseUrl: string): void {
   if (!baseUrl) throw new Error('base_url 不能为空')
   let parsed: URL
@@ -65,24 +65,24 @@ export function validateBaseUrl(baseUrl: string): void {
   if (!parsed.hostname) throw new Error('base_url 必须包含有效的主机名')
 }
 
-export function shouldValidateBaseUrl(baseUrl: string, isCustomTemplate: boolean): boolean {
-  return baseUrl !== '' && !isCustomTemplate
+export function shouldValidateBaseUrl(baseUrl: string, allowArbitraryUrl: boolean): boolean {
+  return baseUrl !== '' && !allowArbitraryUrl
 }
 
 /** The URL the script asked for must be HTTPS (loopback exempt) and share the
- *  base URL's host and port — the SSRF guard. Custom templates opt out of both,
- *  since the point of picking that template is an arbitrary endpoint. */
-export function validateRequestUrl(requestUrl: string, baseUrl: string, isCustomTemplate: boolean): void {
+ *  base URL's host and port — the SSRF guard. Freeform templates opt out of
+ *  both, since the point of picking that template is an arbitrary endpoint. */
+export function validateRequestUrl(requestUrl: string, baseUrl: string, allowArbitraryUrl: boolean): void {
   let request: URL
   try {
     request = new URL(requestUrl)
   } catch {
     throw new Error(`无效的请求 URL: ${requestUrl}`)
   }
-  if (!isCustomTemplate && request.protocol !== 'https:' && !isLoopbackHost(request)) {
+  if (!allowArbitraryUrl && request.protocol !== 'https:' && !isLoopbackHost(request)) {
     throw new Error('请求 URL 必须使用 HTTPS 协议（localhost 除外）')
   }
-  if (baseUrl === '' || isCustomTemplate) return
+  if (baseUrl === '' || allowArbitraryUrl) return
 
   const base = new URL(baseUrl)
   if (request.hostname !== base.hostname) {
@@ -225,13 +225,12 @@ export async function executeUsageScript(
   code: string,
   vars: UsageVars,
   timeoutSecs: number,
-  templateType: string | undefined,
+  allowArbitraryUrl: boolean,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const isCustomTemplate = templateType === 'custom'
   const withVars = buildScriptWithVars(code, vars)
 
-  if (shouldValidateBaseUrl(vars.baseUrl ?? '', isCustomTemplate)) validateBaseUrl(vars.baseUrl ?? '')
+  if (shouldValidateBaseUrl(vars.baseUrl ?? '', allowArbitraryUrl)) validateBaseUrl(vars.baseUrl ?? '')
 
   const request = (await runInWorker({
     code: withVars,
@@ -240,7 +239,7 @@ export async function executeUsageScript(
   })) as UsageRequest | null
   if (!request || typeof request.url !== 'string') throw new Error('缺少 request 配置')
 
-  validateRequestUrl(request.url, vars.baseUrl ?? '', isCustomTemplate)
+  validateRequestUrl(request.url, vars.baseUrl ?? '', allowArbitraryUrl)
   const response = await sendRequest(request, timeoutSecs, signal)
 
   let parsed: unknown

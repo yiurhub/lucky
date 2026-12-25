@@ -17,10 +17,6 @@
       "types": "./src/tools/hub-search.tsx",
       "default": "./src/tools/hub-search.tsx"
     },
-    "./tools/shared.js": {
-      "types": "./src/tools/shared.ts",
-      "default": "./src/tools/shared.ts"
-    },
     "./*.css": "./src/*.css"
   },
   "lucky": {

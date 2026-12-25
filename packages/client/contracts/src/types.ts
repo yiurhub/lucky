@@ -4,6 +4,8 @@ import type { AdapterMeta, ProviderIconItem, RegistryHit, RegistrySource } from 
 import type { ClickAction, Live2DConfig, McpServerSpec as McpInstallSpec } from '@lucky/settings'
 import type { MessagePage, SessionMessage } from '@lucky/session'
 
+export type { ProviderUsageConfig } from '@lucky/registry'
+
 // Click interaction is driven by `Live2DConfig.clickActions`, a map of
 // Cubism Part id → ClickAction. ClickAction plays an expression (or a cycle
 // list) and/or briefly "blips" Cubism params (set → hold → restore). The

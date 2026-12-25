@@ -42,6 +42,7 @@ export const Config = z.object({})
 export interface ResolvedConfig extends Record<string, unknown> {}
 
 const log = logger('skill')
+const USER_SKILLS_ROOT = resolve(USER_SKILLS_DIR)
 
 // ── Engine-native registry ──────────────────────────────────────
 // Structural face of the ctx.skills registry (its real interface is
@@ -92,9 +93,12 @@ function isSafeSkillName(name: string): boolean {
 
 /** Whether `target` lies inside `root` (the root itself included). */
 function inside(root: string, target: string): boolean {
-  const r = resolve(root)
+  return insideResolved(resolve(root), target)
+}
+
+function insideResolved(root: string, target: string): boolean {
   const t = resolve(target)
-  return t === r || t.startsWith(r + sep)
+  return t === root || t.startsWith(root + sep)
 }
 
 async function pathExists(p: string): Promise<boolean> {
@@ -185,8 +189,35 @@ async function writeSkillBundle(
 }
 
 class DshSkillStore extends Service implements AgentSkillStoreService {
+  /** Per-directory provenance + install time; cleared whenever the catalog
+   *  invalidates (`skills/change`) or this store writes a skill directory.
+   *  Scope changes do not move a directory's filesystem metadata. */
+  private readonly dirMeta = new Map<string, { source?: string; installedAt: number }>()
+  private metaGeneration = 0
+
   constructor(ctx: Context) {
     super(ctx, 'skillStore')
+    const events = ctx as unknown as { on(event: string, callback: () => void): () => void }
+    const off = events.on('skills/change', () => { this.resetMeta() })
+    ctx.effect(() => off, 'lucky-skill.meta-cache')
+  }
+
+  private resetMeta(): void {
+    this.metaGeneration += 1
+    this.dirMeta.clear()
+  }
+
+  private async dirMetaOf(dir: string, managed: boolean): Promise<{ source?: string; installedAt: number }> {
+    const hit = this.dirMeta.get(dir)
+    if (hit !== undefined) return hit
+    const generation = this.metaGeneration
+    const meta = managed ? await readSourceMeta(dir) : {}
+    const value: { source?: string; installedAt: number } = {
+      installedAt: meta.installedAt ?? await directoryMtime(dir),
+    }
+    if (meta.source !== undefined) value.source = meta.source
+    if (generation === this.metaGeneration) this.dirMeta.set(dir, value)
+    return value
   }
 
   /** The registry view a dsh agent actually sees: the host registry plus the
@@ -218,8 +249,8 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
 
   private async rowFromSummary(s: SkillSummaryFace): Promise<AgentSkillRow> {
     const dir = dirOf(s)
-    const managed = dir !== '' && inside(USER_SKILLS_DIR, dir)
-    const meta = managed ? await readSourceMeta(dir) : {}
+    const managed = dir !== '' && insideResolved(USER_SKILLS_ROOT, dir)
+    const meta = dir === '' ? { installedAt: 0 } : await this.dirMetaOf(dir, managed)
     const enabled = s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false
     return {
       name: s.name,
@@ -230,7 +261,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
       ...(dir ? { path: dir } : {}),
       enabled,
       managed,
-      installedAt: meta.installedAt ?? await directoryMtime(dir),
+      installedAt: meta.installedAt,
       ...(s.invocation ? { invocation: s.invocation } : {}),
       body: '',
     }
@@ -273,6 +304,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     source?: string,
   ): Promise<void> {
     await writeSkillBundle(name, files, source ?? 'local')
+    this.resetMeta()
   }
 
   async remove(name: string): Promise<void> {
@@ -280,6 +312,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     const dir = join(USER_SKILLS_DIR, name)
     if (!(await pathExists(dir))) throw new Error(`Skill "${name}" not installed.`)
     await rm(dir, { recursive: true, force: true })
+    this.resetMeta()
   }
 
   /** Switch one installed skill off or on by rewriting its own frontmatter —
@@ -299,6 +332,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     if (enabled) delete next['disable-model-invocation']
     else next['disable-model-invocation'] = true
     await writeAtomicText(file, `---\n${stringifyYaml(next)}---\n\n${body}\n`)
+    this.resetMeta()
     // dsh's skill provider invalidates its catalog on the fs/observed seam;
     // without this the registry serves the pre-write catalog until its own
     // watcher settles and the next list reads the old switch back.

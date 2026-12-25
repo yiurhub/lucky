@@ -6,6 +6,7 @@ import type {
   BackendEnvelope,
   ProviderIconOption,
   ProviderPreview,
+  ProviderUsageConfig,
   RegistryHit,
   RegistrySource,
 } from '@lucky/contracts/types.js'
@@ -283,4 +284,10 @@ export function saveProviderUsage(name: string, body: UsageScript) {
 
 export function testProviderUsage(name: string, body: UsageScript) {
   return invokeEnvelope<UsageResult | { error: string }>('providers.testProviderUsage', { name, script: body })
+}
+
+/** Usage-query templates, detector tables and display strings extracted from
+ *  the provider source; null when no source supplies them. */
+export async function providerUsageConfig(): Promise<ProviderUsageConfig | null> {
+  return await invokeOrNull<ProviderUsageConfig>('providers.providerUsageConfig')
 }

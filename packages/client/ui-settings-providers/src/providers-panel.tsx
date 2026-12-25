@@ -20,6 +20,7 @@ import { PROVIDER_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/to
 import { ProviderAddModal } from './providers/provider-add-modal'
 import { UsageFooter } from './providers/usage-footer'
 import { UsageScriptModal } from './providers/usage-script-modal'
+import { useUsageConfig } from './providers/usage-query'
 import css from './providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import {
@@ -94,6 +95,9 @@ function hostOf(url: string): string {
 }
 
 export function ProvidersPanel(): React.JSX.Element {
+  // Warm the shared provider-usage configuration cache for the modal/footers.
+  const usageConfig = useUsageConfig()
+  const usageTitle = usageConfig?.strings['usageScript.title'] ?? ''
   const [rows, setRows] = useState<ProviderRow[] | null>(null)
   // The live "provider/modelId" default — drives the DEFAULT badge on the
   // card that currently holds it. Seeded from the list response and updated
@@ -284,6 +288,7 @@ export function ProvidersPanel(): React.JSX.Element {
                 removing={removing.has(r.id)}
                 onEdit={() => { setEditing(r) }}
                 onConfigureUsage={() => { setUsageFor(r) }}
+                usageTitle={usageTitle}
                 onRemove={() => { remove(r.id) }}
                 onSetDefault={modelId => void setDefault(r.id, modelId)}
               />
@@ -360,6 +365,7 @@ function ProviderCard({
   removing,
   onEdit,
   onConfigureUsage,
+  usageTitle,
   onRemove,
   onSetDefault,
 }: {
@@ -372,6 +378,7 @@ function ProviderCard({
   removing: boolean
   onEdit: () => void
   onConfigureUsage: () => void
+  usageTitle: string
   onRemove: () => void
   onSetDefault: (modelId: string) => void
 }): React.JSX.Element {
@@ -667,8 +674,8 @@ function ProviderCard({
               e.stopPropagation()
               onConfigureUsage()
             }}
-            title="配置用量查询"
-            aria-label={`配置 ${provider.displayName} 的用量查询`}
+            title={usageTitle}
+            aria-label={`${usageTitle} · ${provider.displayName}`}
           >
             <Icon name="settings" size={12} />
           </button>

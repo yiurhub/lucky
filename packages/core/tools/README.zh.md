@@ -48,7 +48,7 @@ kind: "package-reference"
 
 ### 可观察的成功与失败
 
-用 `defineTool` 声明的工具原样携带自己的 schema；负责注册的插件用 `zod-to-json-schema` 转换它，转换抛错时回退到开放的 `{ type: 'object', properties: {} }`，因此即使 schema 无法投影，声明也总能注册成功。`ToolMeta` 作用于工具时返回同一个对象，所以装饰器既能配合 `export const`，也能直接在交给注册的对象上调用。读取一个没人声明过的名字的 `toolMeta[name]` 得到 `undefined`，插件据此渲染成不带类型的裸工具名，而不是当作失败。
+用 `defineTool` 声明的工具原样携带 dsh 的参数 schema，负责注册的插件把它原样交给 dsh 自己的 `defineTool`，由后者编译并校验——中间没有转换步骤。`ToolMeta` 作用于工具时返回同一个对象，所以装饰器既能配合 `export const`，也能直接在交给注册的对象上调用。读取一个没人声明过的名字的 `toolMeta[name]` 得到 `undefined`，插件据此渲染成不带类型的裸工具名，而不是当作失败。
 
 -----
 

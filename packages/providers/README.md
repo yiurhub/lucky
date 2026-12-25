@@ -24,9 +24,9 @@ The provider family is where lucky decides what models exist, where they are rea
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`providers/`](providers/README.md) | The provider store and its dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the provider catalog, the built-in presets, and the coding-plan and scripted usage queries | — (plain module: `getEffectiveProviders()`, `getEffectiveModelConfig()`, `addProvider()` / `updateProvider()` / `deleteProvider()`, `queryProviderUsage()`) |
+| [`providers/`](providers/README.md) | The provider store and its dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the provider catalog, the provider-source hooks and the usage-query dispatch | — (plain module: `getEffectiveProviders()`, `getEffectiveModelConfig()`, `addProvider()` / `updateProvider()` / `deleteProvider()`, `queryProviderUsage()`) |
 
-No package in this family registers a Cordis service: they are workspace modules imported by name from a subpath (`@lucky/providers`, `/presets.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The dsh-side surface is the settings section and credential store the store bridges into, not a `ctx` key of lucky's.
+No package in this family registers a Cordis service: they are workspace modules imported by name from a subpath (`@lucky/providers`, `/presets.js`, `/usage-query.js`, `/usage-script.js`, `/usage-types.js`). The dsh-side surface is the settings section and credential store the store bridges into, not a `ctx` key of lucky's.
 
 -----
 

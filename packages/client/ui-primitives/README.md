@@ -39,7 +39,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
 Reach for the kit before writing any element that another window already renders. A new visual treatment belongs in the primitive, not in the caller: a panel that hand-rolls a button is a panel that will drift from the theme the next time the tokens change. What does *not* belong here is anything bound to application state — `HeartbeatDot` reads the health store, so it lives one package up, in `@lucky/ui-components/heartbeat-dot.js`, rather than drag the stores into the kit.
 
-`CodeEditor` and `ConfigViewer` are deliberately absent from the barrel: they pull CodeMirror and `@uiw/react-json-view`, and a barrel re-export would make every window that imports any primitive — including ask and approval, through the window shell — download both. Import them by subpath, which is what the two specifiers above do.
+`CodeEditor` is deliberately absent from the barrel: it pulls CodeMirror, and a barrel re-export would make every window that imports any primitive — including ask and approval, through the window shell — download it. Import it by subpath (`@lucky/ui-primitives/code-editor.js`).
 
 ### What `@lucky/ui-primitives` gives you
 
@@ -67,13 +67,13 @@ The observable behavior is fully covered in [Use this package](#use-this-package
 
 ### Design concept
 
-The kit is a leaf: it imports `react`, the icon packages and `@lucky/client-runtime/host.js`'s null-safe `shell`, and nothing that carries application state. That is the property that lets every window — including the two lightweight MPA entries — depend on it without pulling the app graph along, and it is why the one state-bound component was pushed back out. Styling is token-first: components carry class names that resolve to `--lucky-*` variables, so the theme arrives through the cascade rather than through props, and a community dsh theme that overrides an alias token reaches these components without an edit.
+The kit is a leaf: it imports `react` and `@lucky/client-runtime/host.js`'s null-safe `shell`, and nothing that carries application state. That is the property that lets every window — including the two lightweight MPA entries — depend on it without pulling the app graph along, and it is why the one state-bound component was pushed back out. Styling is token-first: components carry class names that resolve to `--lucky-*` variables, so the theme arrives through the cascade rather than through props, and a community dsh theme that overrides an alias token reaches these components without an edit.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The barrel — everything except the two heavy editors |
+| [`src/index.ts`](src/index.ts) | The barrel — everything except the CodeMirror editor |
 | [`src/controls.tsx`](src/controls.tsx) | `TextInput`, `TextArea`, `Toggle`, `Slider`, `Button`, `Link` |
 | [`src/icon.tsx`](src/icon.tsx) | `Icon` and the `IconName` union, over the inline `paths` map |
 | [`src/titlebar.tsx`](src/titlebar.tsx) / [`src/window-controls.tsx`](src/window-controls.tsx) | The shared window chrome and its frameless controls |

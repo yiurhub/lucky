@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to get one merged view of the LLM providers and models the app may talk to, the provider-source seam the onboarding wizard and catalog browser read, and the usage queries (coding-plan quota, per-provider scripts) that back the provider cards. The durable facts belong to the connected agent engine, reached only through its `ctx.providers` seam: `@lucky/dsh-providers` implements it over dsh's `llm-pi-ai` settings section, the credential store and the llm registry. This package keeps the lucky-shaped snapshot in memory — seeded from the seam at boot, written through it on every mutation, refreshed when it reports a change — so every consumer reads synchronously. It makes no model call and owns no key of its own, and its `config.json` seed is read-only — a turn is run through the engine's own llm service, not here.
+Use this package to get one merged view of the LLM providers and models the app may talk to, the provider-source seam the onboarding wizard and catalog browser read, and the usage-query dispatcher (provider-source native templates plus the generic per-provider script executor) that backs the provider cards. The durable facts belong to the connected agent engine, reached only through its `ctx.providers` seam: `@lucky/dsh-providers` implements it over dsh's `llm-pi-ai` settings section, the credential store and the llm registry. This package keeps the lucky-shaped snapshot in memory — seeded from the seam at boot, written through it on every mutation, refreshed when it reports a change — so every consumer reads synchronously. It makes no model call and owns no key of its own, and its `config.json` seed is read-only — a turn is run through the engine's own llm service, not here.
 
 ## Table of Contents
 
@@ -29,11 +29,11 @@ Every consumer reads providers and models through the merged view rather than fr
 
 ### When to choose it
 
-Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a provider catalog browse, or a usage/coding-plan query. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). Preset rows, model lists and icons come from registered provider sources; this package bundles no preset or model tables.
+Choose it when a consumer needs the effective provider/model list, a provider's `/models` probe, a provider catalog browse, or the generic usage-query dispatch. Do not choose it to call a model (that is the engine's llm adapter), to persist a provider profile (the engine seam owns it), or to hold a key (the engine credential store does). Preset rows, model lists, icons and native usage-query implementations come from registered provider sources; this package bundles no preset, model or provider-usage tables.
 
 ### Mount and configure
 
-This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/key-ref.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when the engine seam is unavailable, because the connected engine is the only runtime form.
+This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/key-ref.js`, `/usage-query.js`, `/usage-script.js`, `/usage-types.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when the engine seam is unavailable, because the connected engine is the only runtime form.
 
 The package takes no configuration of its own. What it reads and writes:
 
@@ -52,9 +52,8 @@ The package takes no configuration of its own. What it reads and writes:
 - **Change notification.** `providersVersion()` is a monotonic mutation counter the API caches fold into their keys ; `onStoreChange(cb)` subscribes to programmatic writes and engine-seam refreshes alike.
 - **The catalog.** `fetchCatalog(baseUrl, adapter, signal)` normalizes OpenAI and Anthropic `/v1/models` custom sources into one shape; `fetchCatalogCached` adds a 1-hour in-memory TTL and single-flight (failures are never cached); `searchCatalog(catalog, query)` filters locally; `catalogToProvider(providerId, provider, modelId)` builds the add-form prefill (modalities, cost, context window, tool-call flag); `catalogDetail(source, providerId, modelId?)` assembles one provider preview (registered provider presets, then the cached custom dump), capped at 50 sibling models.
 - **Preset shapes.** `presets.ts` carries only the `ProviderPreset` / `ProviderPresetItem` types. Presets, model lists and icon catalogs are served by registered provider sources through the registry adapter hooks.
-- **Coding-plan quota.** `detectCodingPlanProvider(baseUrl)` maps a configured endpoint to one of eight providers by ordered substring; `getCodingPlanQuota(creds, signal)` queries it and returns `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`. `codingPlanUsageFor(baseUrl)` returns the `usage_script` row (`templateType: 'token_plan'`, empty `code`) to seed on a freshly added provider so it queries with no setup.
-- **Account balance.** `detectBalanceProvider(baseUrl)` maps a configured endpoint to one of six vendors by ordered substring; `getBalance(baseUrl, apiKey, signal)` queries that vendor's fixed balance endpoint with the provider's own key and returns usage rows directly.
-- **Scripted usage.** `queryProviderUsage(provider, script, signal)` dispatches: the `token_plan` template is answered by the native coding-plan query, `balance` by the native balance query, and every other template runs the provider's own JS. `executeUsageScript` is the executor, with the URL validators (`validateBaseUrl`, `validateRequestUrl`, `isLoopbackHost`) and `UsageTransientError` separating retryable transport failures from on-screen deterministic ones.
+- **Usage-query dispatch.** `queryProviderUsage(provider, script, signal)` asks registered provider-source adapters' `usageQuery` hook first; the source that implements a native template (cc-switch's `token_plan` and `balance` queries, for example) answers it, and a native template no adapter claims fails with a clear error instead of a silent fallback. Every other template runs the provider's own JS through `executeUsageScript`, with the URL validators (`validateBaseUrl`, `validateRequestUrl`, `isLoopbackHost`) and `UsageTransientError` separating retryable transport failures from on-screen deterministic ones.
+- **Usage contract types.** `usage-types.ts` carries the shared `UsageData` / `UsageResult` / `UsageProvider` shapes plus the source-facing `UsageDetector`, `UsageTemplate` and `ProviderUsageConfig` table shapes; the core keeps no coding-plan, balance or template tables of its own.
 
 ### Observable success and failures
 
@@ -62,7 +61,7 @@ A provider row written through `addProvider` appears in the merged view after th
 
 A write the engine's provider store rejects throws to the caller with the engine's message, and the in-memory snapshot stays on the last accepted state rather than keeping a ghost row. A refresh failure leaves the previous snapshot in place rather than emptying the rows.
 
-Quota queries separate the two failure classes deliberately: a transport failure, timeout or interrupted body read throws, so the caller can retry and keep the last good value; a missing credential, unknown host, auth rejection, non-2xx or vendor business error comes back as `success: false` with its own message. `notFound` results carry no `queriedAt`. A Volcengine query needs the account's AccessKey ID/Secret, not the inference key, and reports "signature OK but nothing subscribed" separately from an auth failure.
+Quota queries separate the two failure classes deliberately: a transport failure, timeout or interrupted body read throws (or reaches the dispatcher as `UsageTransientError`), so the caller can retry and keep the last good value; a missing credential, unknown host, auth rejection, non-2xx or vendor business error comes back as `success: false` with its own message. The adapter owns the vendor details; a native template no registered adapter claims fails with a clear adapter error.
 
 Usage scripts never do I/O themselves: the script evaluates to `{request, extractor}`, the host sends the request and calls the extractor with the parsed response. Each evaluation runs in a worker thread with a 5-second CPU budget (a `node:vm` timeout for synchronous loops, worker termination as the backstop), the request timeout is clamped to 2–30 seconds, and the result is validated field-by-field before it leaves. The request URL must be HTTPS (loopback exempt) and share the base URL's host and port unless the template is `custom` — the SSRF guard. A malformed array element fails with its index in the message.
 
@@ -91,12 +90,9 @@ The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profil
 | [`src/index.ts`](src/index.ts) | The snapshot, the engine bridge (`initProvidersBridge`), the merged view, CRUD, the `/models` probe, the custom `/v1/models` catalog and its cache |
 | [`src/key-ref.ts`](src/key-ref.ts) | The credential-ref convention (`deriveKeyRef`) both this package and the adapter use |
 | [`src/presets.ts`](src/presets.ts) | The provider preset shape shared by the source seam and the add dialog |
-| [`src/coding-plan.ts`](src/coding-plan.ts) | The eight coding-plan providers: detection, per-vendor response parsing, the Volcengine SigV4 signing, `getCodingPlanQuota` |
-| [`src/balance.ts`](src/balance.ts) | The six balance vendors: detection, per-vendor response parsing, `getBalance` |
-| [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — native coding-plan and balance queries vs. the provider's own script — and the usage-row shape |
+| [`src/usage-types.ts`](src/usage-types.ts) | Usage-row / result shapes and the source-facing detector, template and config shapes |
+| [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — provider-source adapter hooks vs. the provider's own script |
 | [`src/usage-script.ts`](src/usage-script.ts) | The script executor: variable substitution, URL validation, the worker + `node:vm` sandbox, result validation |
-| [`src/balance.selfcheck.mts`](src/balance.selfcheck.mts) | `node:test` checks over the balance detection and parsers |
-| [`src/coding-plan.selfcheck.mts`](src/coding-plan.selfcheck.mts) | `node:test` checks over the parsers and the Volcengine signature |
 | [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | `node:test` checks over substitution, the URL guards and result validation |
 
 ### The snapshot and its durable home
@@ -117,9 +113,7 @@ The adapter-shipped rows ride the seam too, as `readOnly: true` rows: registered
 
 ### Usage queries and the script sandbox
 
-The dispatcher is two native branches plus the script: `token_plan` goes to the coding-plan query (which reads the script's credential overrides when they are set), `balance` to the balance query (which reads the provider's own key — the modal hides the override fields for that template, matching the provider's own template), and everything else runs the provider's script. Script values override the provider's own when non-empty, and the base URL is trimmed of its trailing slash so `{{baseUrl}}/path` never doubles it. The executor substitutes `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}` host-side — the placeholders never appear in a script that could exfiltrate them — then runs one worker per phase (`request`, then `response`). The worker source is a string, so the executor ships as one file with no build artefact beside it. A Chinese-language error string reaches the user verbatim for a rejected URL or a bad script result; those messages are the UI's contract.
-
-The Volcengine path is a control-plane OpenAPI call signed with the account's AccessKey pair, and the signature deviates from standard SigV4 in three ways that must not be normalized away: an unsorted canonical-header list, an `HMAC-SHA256` algorithm string without the `AWS4` prefix, and a credential scope ending in `request`. The canonical query string is used verbatim for both the signature and the URL so the two cannot drift. Agent Plan is probed first and Coding Plan second, and a non-positive quota means "not subscribed" — which is how the fall-through is detected. `AFPDaily` is deliberately skipped, matching the vendor console.
+The dispatcher asks every registered provider-source adapter's `usageQuery` hook in registration order; the first adapter that returns a result answers the script (cc-switch owns the native coding-plan and balance queries, and its `usageConfig` hook carries the console's templates, detector tables, defaults and display strings). A native template that no adapter claims fails with a clear "no usage-query adapter" error; any other template runs the provider's own JS. Script values override the provider's own when non-empty, and the base URL is trimmed of its trailing slash so `{{baseUrl}}/path` never doubles it. The executor substitutes `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}` host-side — the placeholders never appear in a script that could exfiltrate them — then runs one worker per phase (`request`, then `response`). The worker source is a string, so the executor ships as one file with no build artefact beside it. A Chinese-language error string reaches the user verbatim for a rejected URL or a bad script result; those messages are the UI's contract.
 
 </details>
 
@@ -131,10 +125,10 @@ The Volcengine path is a control-plane OpenAPI call signed with the account's Ac
 - [Providers domain](../README.md) — how this package sits beside the TTS, usage and Live2D domains.
 - [`@lucky/dsh-providers`](../../../plugins/lucky-providers/README.md) — the dsh implementation of the `AgentProvidersService` seam this package consumes.
 - [`agent/contract`](../../agent/contract/src/index.ts) — the `AgentProvidersService` contract and the row types.
-- [`api/rpc/handlers.ts`](../../api/server/src/rpc/handlers.ts) — the `providers.*` RPC surface: `listProviders`, `providerCatalog`, `catalogDetail`, `providerSources`, `searchProviders`, `providerPresets`, `providerIcons`, `discoverProviderModels`, `addProvider`, `updateProvider`, `removeProvider`, `providerUsage`, `testProviderUsage`, `saveProviderUsage`, `setDefaultProvider`.
+- [`api/rpc/handlers.ts`](../../api/server/src/rpc/handlers.ts) — the `providers.*` RPC surface: `listProviders`, `providerCatalog`, `catalogDetail`, `providerSources`, `searchProviders`, `providerPresets`, `providerIcons`, `providerUsageConfig`, `discoverProviderModels`, `addProvider`, `updateProvider`, `removeProvider`, `providerUsage`, `testProviderUsage`, `saveProviderUsage`, `setDefaultProvider`.
 - [`api/rpc/core.ts`](../../api/server/src/rpc/core.ts) — the `model.list` RPC method, served off the merged view and versioned by `providersVersion()`.
-- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — `Provider` / `Model` / `UsageScript` schemas, `TEMPLATE_TYPES`, `CODING_PLAN_PROVIDERS`, `PROVIDER_CATEGORIES`, `PROVIDER_API_KEY_FIELDS`.
-- [`registry/index.ts`](../../registry/registry/src/index.ts) — the registry sources (`presets`, `openai`, `anthropic`) the catalog methods resolve against.
+- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — `Provider` / `Model` / `UsageScript` schemas, `PROVIDER_CATEGORIES`, `PROVIDER_API_KEY_FIELDS`.
+- [`registry/index.ts`](../../registry/registry/src/index.ts) — the registry sources (`presets`, `openai`, `anthropic`) the catalog methods resolve against, and the adapter hooks including `usageQuery`, `usageScriptDefaults` and `usageConfig`.
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) — the consumer that resolves a model per session and writes the usage row.
 - [`usage/usage/README.md`](../../usage/usage/README.md) — the ledger that stores what a resolved model costs.
 

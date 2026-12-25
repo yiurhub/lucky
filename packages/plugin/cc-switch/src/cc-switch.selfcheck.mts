@@ -5,7 +5,7 @@
 // literal handling, the three settingsConfig shapes, dedupe and secret stripping.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractIconMetadataFromJs, extractPresetsFromJs, mapCcSwitchPresets } from './cc-switch.js'
+import { extractIconMetadataFromJs, extractPresetsFromJs, extractUsageConfigFromJs, mapCcSwitchPresets } from './cc-switch.js'
 
 const SECRET = 'sk-secret-do-not-leak'
 
@@ -95,4 +95,102 @@ void test('extracts local icon metadata into picker rows without bundled assets'
     name: 'Beta',
     defaultColor: 'currentColor',
   })
+})
+
+void test('extracts usage templates, detector tables, defaults and display strings', () => {
+  const chunks = [
+    {
+      key: '/assets/main-test.js',
+      text: `
+        function Wt(e,t=""){return new RegExp("^"+e+(t||""),"i")}
+        const codingPlans=[
+          {id:"kimi",label:"Kimi For Coding",pattern:Wt(String.raw\`api[.]kimi[.]com\`,"/coding")},
+          {id:"zhipu_team",label:"Zhipu GLM Team",pattern:null},
+        ];
+        const balances=[
+          {id:"deepseek",label:"DeepSeek",pattern:Wt(String.raw\`deepseek[.]com\`)},
+          {id:"88api",label:"88API",pattern:/88api[.]ai/i,enabledByDefault:!0},
+        ];
+        function detectPlan(u){for(const p of codingPlans)if(p.pattern?.test(u))return p.id;return null}
+        function detectBalance(u){return balances.find(p=>p.pattern.test(u))}
+        function seedPlan(u){const hit=detectPlan(u);return {usage_script:{templateType:ie.TOKEN_PLAN,codingPlanProvider:hit}}}
+        function seedBalance(u){const hit=detectBalance(u);return {templateType:ie.BALANCE,enabledByDefault:hit?.enabledByDefault}}
+        const gR={enabled:!1,language:"javascript",code:"",timeout:10,autoQueryInterval:5};
+        const au={five_hour:"subscription.fiveHour",weekly_limit:"subscription.sevenDay",monthly:"subscription.monthly"};
+      `,
+    },
+    {
+      key: '/assets/useMoneyFormat-test.js',
+      text: 'const ie={CUSTOM:"custom",GENERAL:"general",NEW_API:"newapi",SUB2API:"sub2api",GITHUB_COPILOT:"github_copilot",TOKEN_PLAN:"token_plan",BALANCE:"balance",OFFICIAL_SUBSCRIPTION:"official_subscription"};',
+    },
+    {
+      key: '/assets/UsageScriptModal-test.js',
+      text: `
+        const codes={
+          [ie.CUSTOM]:\`({planName:"\${e("usageScript.defaultPlan")}"})\`,
+          [ie.GENERAL]:\`({url:"{{baseUrl}}"})\`,
+          [ie.NEW_API]:"",
+          [ie.SUB2API]:"",
+          [ie.GITHUB_COPILOT]:"",
+          [ie.TOKEN_PLAN]:"",
+          [ie.BALANCE]:"",
+          [ie.OFFICIAL_SUBSCRIPTION]:"",
+        };
+        const labels={
+          [ie.CUSTOM]:"usageScript.templateCustom",
+          [ie.GENERAL]:"usageScript.templateGeneral",
+          [ie.NEW_API]:"usageScript.templateNewAPI",
+          [ie.SUB2API]:"usageScript.templateSub2API",
+          [ie.GITHUB_COPILOT]:"usageScript.templateCopilot",
+          [ie.TOKEN_PLAN]:"usageScript.templateTokenPlan",
+          [ie.BALANCE]:"usageScript.templateBalance",
+          [ie.OFFICIAL_SUBSCRIPTION]:"usageScript.templateOfficialSubscription",
+        };
+        const native=new Set([ie.GITHUB_COPILOT,ie.TOKEN_PLAN,ie.BALANCE,ie.OFFICIAL_SUBSCRIPTION]);
+      `,
+    },
+    {
+      key: '/assets/zh-test.js',
+      text: `
+        const usageScript={templateCustom:"自定义",templateGeneral:"通用",templateNewAPI:"NewAPI",templateSub2API:"Sub2API",templateCopilot:"GitHub Copilot",templateTokenPlan:"Token Plan",templateBalance:"官方",templateOfficialSubscription:"官方订阅",defaultPlan:"默认套餐",queryFailedMessage:"查询失败",tokenPlanHint:"自动查询"};
+        const zhSub={fiveHour:"5 小时",sevenDay:"每周",monthly:"每月",resetsIn:"{{time}}后重置",short:{fiveHour:"5 小时",sevenDay:"每周",monthly:"每月"}};
+        const zhQuota={tierLeft:"{{labelSp}}剩余 {{value}}%",failed:"额度查询失败",updatedAt:"{{time}}更新"};
+        const zhUsage=JSON.parse('{"planUsage":"套餐用量","queryFailed":"查询失败","justNow":"刚刚"}');
+      `,
+    },
+  ]
+  const config = extractUsageConfigFromJs(chunks)
+  assert.deepEqual(config.templates.map(t => [t.type, t.key, t.label, t.native, t.freeform]), [
+    ['custom', 'CUSTOM', '自定义', false, true],
+    ['general', 'GENERAL', '通用', false, false],
+    ['newapi', 'NEW_API', 'NewAPI', false, false],
+    ['sub2api', 'SUB2API', 'Sub2API', false, false],
+    ['github_copilot', 'GITHUB_COPILOT', 'GitHub Copilot', true, false],
+    ['token_plan', 'TOKEN_PLAN', 'Token Plan', true, false],
+    ['balance', 'BALANCE', '官方', true, false],
+    ['official_subscription', 'OFFICIAL_SUBSCRIPTION', '官方订阅', true, false],
+  ])
+  assert.equal(config.templates[0]?.code, '({planName:"默认套餐"})')
+  assert.equal(config.templates[1]?.code, '({url:"{{baseUrl}}"})')
+  assert.deepEqual(config.defaults, {
+    enabled: false,
+    language: 'javascript',
+    code: '',
+    timeout: 10,
+    autoQueryInterval: 5,
+  })
+  assert.deepEqual(config.codingPlans.map(d => d.id), ['kimi', 'zhipu_team'])
+  assert.deepEqual(config.codingPlans[0]?.pattern, { source: '^api[.]kimi[.]com\\/coding', flags: 'i' })
+  assert.equal(config.codingPlans[1]?.pattern, null)
+  assert.deepEqual(config.balances.map(d => [d.id, d.enabledByDefault]), [['deepseek', undefined], ['88api', true]])
+  assert.deepEqual(config.balances[0]?.pattern, { source: '^deepseek[.]com', flags: 'i' })
+  assert.deepEqual(config.balances[1]?.pattern, { source: '88api[.]ai', flags: 'i' })
+  assert.equal(config.strings['usageScript.templateCustom'], '自定义')
+  assert.equal(config.strings['subscription.fiveHour'], '5 小时')
+  assert.equal(config.strings['subscription.short.monthly'], '每月')
+  assert.equal(config.strings['quota.tierLeft'], '{{labelSp}}剩余 {{value}}%')
+  assert.equal(config.strings['usage.planUsage'], '套餐用量')
+  assert.equal(config.codingPlanTemplate, 'token_plan')
+  assert.equal(config.balanceTemplate, 'balance')
+  assert.deepEqual(config.tierLabels, { five_hour: '5 小时', weekly_limit: '每周', monthly: '每月' })
 })

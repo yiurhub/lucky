@@ -51,7 +51,7 @@ import {
 
 ## Remote 传输分层
 
-Lucky 是 provider 层，agent 引擎（默认 dsh）是本契约背后的实现层。客户端从不与引擎对话：客户端 Remote 栈向 provider 服务端的 `POST /api/<namespace>/<method>` 说 Typert 方法 RPC，服务端的 `rpc/` 处理器解析契约服务（或 lucky 自己的包）并返回方法结果。中间没有 OpenAPI/REST 资源层；剩下的 `/api/events` WebSocket 与 HTTP 路由只承载推送事件、静态/媒体字节、webhook 与 health。
+Lucky 是 provider 层，agent 引擎（默认 dsh）是本契约背后的实现层。客户端从不与引擎对话：客户端 Remote 栈向 provider 服务端的 `POST /api/<namespace>/<method>` 说 Typert 方法 RPC，服务端的 `rpc/` 处理器解析契约服务（或 lucky 自己的包）并返回方法结果。中间没有 OpenAPI/REST 资源层；剩下的 `/ws` WebSocket 与 HTTP 路由只承载推送事件、静态/媒体字节、webhook 与 health。
 
 ## 理解实现
 
@@ -63,5 +63,5 @@ Remote 声明按领域拆分——`remote-core.ts`、`remote-media.ts`、`remote
 
 - 契约只描述 lucky 今天消费的能力；lucky 新功能如果碰到新的引擎能力，要在这里加方法，并在每个适配器实现。
 - 流帧在契约边界上是 `unknown` —— wire 词汇是 lucky 自己的（`@lucky/agent/wire.js`），由调用方解码。
-- Remote 方法都是一元调用：输入是无类型 record，结果 `unknown`；流式/订阅式调用尚未声明（客户端 Remote 栈的 `openStream` 会抛 `remote streams are not enabled`；聊天流改走 `chat.*` RPC 加 `/api/events` 推送帧）。
+- Remote 方法都是一元调用：输入是无类型 record，结果 `unknown`；流式/订阅式调用尚未声明（客户端 Remote 栈的 `openStream` 会抛 `remote streams are not enabled`；聊天流改走 `chat.*` RPC 加 `/ws` 推送帧）。
 - Remote 命名空间只是 provider 层表面；agent 引擎的原生服务不会作为 Remote 命名空间暴露。

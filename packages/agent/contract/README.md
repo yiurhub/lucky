@@ -51,7 +51,7 @@ import {
 
 ## Remote transport layering
 
-Lucky is the provider layer and the agent engine (dsh by default) is the implementation layer behind this contract. The client never talks to the engine: the client Remote stack speaks the Typert method RPC to the provider server's `POST /api/<namespace>/<method>`, and the server's `rpc/` handlers resolve the contract services (or lucky's own packages) and return the method result. There is no OpenAPI/REST resource layer in between; the remaining `/api/events` WebSocket and HTTP routes carry only pushed events, static/media bytes, webhooks and health.
+Lucky is the provider layer and the agent engine (dsh by default) is the implementation layer behind this contract. The client never talks to the engine: the client Remote stack speaks the Typert method RPC to the provider server's `POST /api/<namespace>/<method>`, and the server's `rpc/` handlers resolve the contract services (or lucky's own packages) and return the method result. There is no OpenAPI/REST resource layer in between; the remaining `/ws` WebSocket and HTTP routes carry only pushed events, static/media bytes, webhooks and health.
 
 ## Understand the implementation
 
@@ -63,5 +63,5 @@ The Remote declaration module is split by area — `remote-core.ts`, `remote-med
 
 - The contract describes only the capabilities lucky consumes today; a new lucky feature that reaches a new engine capability adds a method here and to every adapter.
 - Stream frames are `unknown` at the contract boundary — the wire vocabulary is lucky's own (`@lucky/agent/wire.js`), decoded by the caller.
-- Remote methods are unary: input is an untyped record and the result is `unknown`; streamed/watched invocations are not declared yet (the client Remote stack's `openStream` throws `remote streams are not enabled`; chat streaming rides `chat.*` RPC plus `/api/events` push frames instead).
+- Remote methods are unary: input is an untyped record and the result is `unknown`; streamed/watched invocations are not declared yet (the client Remote stack's `openStream` throws `remote streams are not enabled`; chat streaming rides `chat.*` RPC plus `/ws` push frames instead).
 - The Remote namespaces are the provider-layer surface only; the agent engine's native services are not exposed as Remote namespaces.

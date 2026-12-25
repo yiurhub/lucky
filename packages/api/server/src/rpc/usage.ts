@@ -2,10 +2,9 @@
  *  these through dsh's Typert gateway instead of a REST route. */
 import { readUsagePage, readUsageRows, type UsageRec } from '@lucky/usage/read.js'
 
-const localDate = (ts: number): string => {
-  const d = new Date(ts)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
+const formatDate = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const localDate = (ts: number): string => formatDate(new Date(ts))
 
 interface Bucket {
   date: string
@@ -35,12 +34,19 @@ function emptyBucket(date: string): Bucket {
   }
 }
 
-function buildDailyBuckets(days: number): Bucket[] {
+interface DayTemplate {
+  dates: string[]
+  index: Map<string, number>
+}
+
+/** The window's day labels, computed once per fold so every session shares the
+ *  same date keys instead of rebuilding them. */
+function dayTemplate(days: number): DayTemplate {
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const out: Bucket[] = []
-  for (let i = days - 1; i >= 0; i--) out.push(emptyBucket(localDate(todayStart - i * 86_400_000)))
-  return out
+  const dates: string[] = []
+  for (let i = days - 1; i >= 0; i--) dates.push(localDate(todayStart - i * 86_400_000))
+  return { dates, index: new Map(dates.map((date, i) => [date, i])) }
 }
 
 const num = (v: number | null | undefined): number => (typeof v === 'number' ? v : 0)
@@ -49,60 +55,113 @@ const cost = (r: UsageRec): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-function foldBlock(id: string, rows: UsageRec[], days: number): Record<string, unknown> {
-  const daily = buildDailyBuckets(days)
-  const byDate = new Map(daily.map(b => [b.date, b]))
-  const heat = new Map<string, { day: number; hour: number; count: number }>()
-  const totals = {
-    messages: 0,
-    tokens: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    reasoningTokens: 0,
-    cost: 0,
+interface Totals {
+  messages: number
+  tokens: number
+  inputTokens: number
+  outputTokens: number
+  cacheRead: number
+  cacheWrite: number
+  reasoningTokens: number
+  cost: number
+}
+
+interface FoldAcc {
+  daily: Bucket[]
+  heat: Map<string, { day: number; hour: number; count: number }>
+  totals: Totals
+}
+
+function newAcc(tpl: DayTemplate): FoldAcc {
+  return {
+    daily: tpl.dates.map(date => emptyBucket(date)),
+    heat: new Map(),
+    totals: {
+      messages: 0,
+      tokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoningTokens: 0,
+      cost: 0,
+    },
   }
-  for (const r of rows) {
-    const b = byDate.get(localDate(r.created_at))
-    const cr = num(r.cache_read)
-    const cw = num(r.cache_write)
-    const inTotal = num(r.input_tokens)
-    const fresh = Math.max(0, inTotal - cr - cw)
-    const tok = num(r.total_tokens) || inTotal + num(r.output_tokens)
-    const c = cost(r)
-    if (b) {
-      b.messages += 1
-      b.tokens += tok
-      b.inputTokens += fresh
-      b.outputTokens += num(r.output_tokens)
-      b.cacheRead += cr
-      b.cacheWrite += cw
-      b.reasoningTokens += num(r.reasoning_tokens)
-      b.cost += c
-    }
-    totals.messages += 1
-    totals.tokens += tok
-    totals.inputTokens += fresh
-    totals.outputTokens += num(r.output_tokens)
-    totals.cacheRead += cr
-    totals.cacheWrite += cw
-    totals.reasoningTokens += num(r.reasoning_tokens)
-    totals.cost += c
-    const t = new Date(r.created_at)
-    const key = `${(t.getDay() + 6) % 7}:${t.getHours()}`
-    const cell = heat.get(key) ?? { day: (t.getDay() + 6) % 7, hour: t.getHours(), count: 0 }
-    cell.count += 1
-    heat.set(key, cell)
+}
+
+interface RowFold {
+  dayIdx: number | undefined
+  dayNum: number
+  hour: number
+  cr: number
+  cw: number
+  out: number
+  reasoning: number
+  fresh: number
+  tok: number
+  c: number
+}
+
+/** Derive one row's folded values once; a row contributes to both `all` and
+ *  its session block without re-parsing the timestamp in each fold. */
+function foldRow(r: UsageRec, tpl: DayTemplate): RowFold {
+  const t = new Date(r.created_at)
+  const cr = num(r.cache_read)
+  const cw = num(r.cache_write)
+  const inTotal = num(r.input_tokens)
+  const out = num(r.output_tokens)
+  return {
+    dayIdx: tpl.index.get(formatDate(t)),
+    dayNum: (t.getDay() + 6) % 7,
+    hour: t.getHours(),
+    cr,
+    cw,
+    out,
+    reasoning: num(r.reasoning_tokens),
+    fresh: Math.max(0, inTotal - cr - cw),
+    tok: num(r.total_tokens) || inTotal + out,
+    c: cost(r),
   }
+}
+
+function applyRow(acc: FoldAcc, f: RowFold): void {
+  if (f.dayIdx !== undefined) {
+    const b = acc.daily[f.dayIdx]
+    b.messages += 1
+    b.tokens += f.tok
+    b.inputTokens += f.fresh
+    b.outputTokens += f.out
+    b.cacheRead += f.cr
+    b.cacheWrite += f.cw
+    b.reasoningTokens += f.reasoning
+    b.cost += f.c
+  }
+  const t = acc.totals
+  t.messages += 1
+  t.tokens += f.tok
+  t.inputTokens += f.fresh
+  t.outputTokens += f.out
+  t.cacheRead += f.cr
+  t.cacheWrite += f.cw
+  t.reasoningTokens += f.reasoning
+  t.cost += f.c
+  const key = `${f.dayNum}:${f.hour}`
+  const cell = acc.heat.get(key) ?? { day: f.dayNum, hour: f.hour, count: 0 }
+  cell.count += 1
+  acc.heat.set(key, cell)
+}
+
+function finishBlock(id: string, acc: FoldAcc): Record<string, unknown> {
+  const daily = acc.daily
   for (const b of daily) {
     const denom = b.inputTokens + b.cacheRead + b.cacheWrite
     b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0
   }
+  const totals = acc.totals
   return {
     id,
     daily,
-    heatmap: [...heat.values()],
+    heatmap: [...acc.heat.values()],
     totalMessages: totals.messages,
     totalTokens: totals.tokens,
     totalInputTokens: totals.inputTokens,
@@ -114,11 +173,46 @@ function foldBlock(id: string, rows: UsageRec[], days: number): Record<string, u
   }
 }
 
+function foldBlock(id: string, rows: UsageRec[], days: number): Record<string, unknown> {
+  const tpl = dayTemplate(days)
+  const acc = newAcc(tpl)
+  for (const r of rows) applyRow(acc, foldRow(r, tpl))
+  return finishBlock(id, acc)
+}
+
+function foldAggregate(rows: UsageRec[], days: number): {
+  all: Record<string, unknown>
+  bySession: Record<string, unknown>[]
+} {
+  const tpl = dayTemplate(days)
+  const all = newAcc(tpl)
+  const threads = new Map<string, FoldAcc>()
+  for (const r of rows) {
+    const f = foldRow(r, tpl)
+    applyRow(all, f)
+    let acc = threads.get(r.thread_id)
+    if (acc === undefined) {
+      acc = newAcc(tpl)
+      threads.set(r.thread_id, acc)
+    }
+    applyRow(acc, f)
+  }
+  return {
+    all: finishBlock('__all__', all),
+    bySession: [...threads.entries()].map(([id, acc]) => finishBlock(id, acc)),
+  }
+}
+
 function windowStart(days: number): number {
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   return todayStart - (days - 1) * 86_400_000
 }
+
+/** Folded aggregate cache keyed by the row set returned from the read layer:
+ *  the read cache hands back the same array until its generation/TTL window
+ *  expires, so a new array is the invalidation signal. */
+const aggregateCache = new WeakMap<UsageRec[], Map<string, Record<string, unknown>>>()
 
 function aggregate(input: Record<string, unknown>): Record<string, unknown> {
   const rawDays = Number(input.days)
@@ -132,20 +226,25 @@ function aggregate(input: Record<string, unknown>): Record<string, unknown> {
     to: Date.now(),
     ...(sessionFilter ? { thread: sessionFilter } : {}),
   })
-  const byThread = new Map<string, UsageRec[]>()
-  for (const r of rows) {
-    const list = byThread.get(r.thread_id) ?? []
-    list.push(r)
-    byThread.set(r.thread_id, list)
+  const key = `${d}|${sessionFilter ?? ''}`
+  let cache = aggregateCache.get(rows)
+  if (cache === undefined) {
+    cache = new Map()
+    aggregateCache.set(rows, cache)
   }
-  return {
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  const folded = foldAggregate(rows, d)
+  const result = {
     available: true,
     days: d,
     rangeStart: localDate(windowStart(d)),
     rangeEnd: localDate(Date.now()),
-    all: foldBlock('__all__', rows, d),
-    bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
+    all: folded.all,
+    bySession: folded.bySession,
   }
+  cache.set(key, result)
+  return result
 }
 
 function session(input: Record<string, unknown>): Record<string, unknown> {

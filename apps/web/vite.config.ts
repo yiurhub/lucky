@@ -190,8 +190,6 @@ export default defineConfig(({ mode }) => ({
             // Live2D — pet only; isolated so non-pet windows never load it.
             { name: 'vendor-pixi', test: chunkTest('/pixi.js/', '/pixi-live2d-display/', '/@pixi/'), priority: 60, includeDependenciesRecursively: false },
             { name: 'vendor-katex', test: chunkTest('/katex/'), priority: 50, includeDependenciesRecursively: false },
-            { name: 'vendor-icons', test: chunkTest('/@icon-park/'), priority: 50, includeDependenciesRecursively: false },
-            { name: 'vendor-json', test: chunkTest('/@uiw/react-json-view/'), priority: 50, includeDependenciesRecursively: false },
             { name: 'vendor-diff', test: chunkTest('/diff2html/'), priority: 40, includeDependenciesRecursively: false },
           ],
         },

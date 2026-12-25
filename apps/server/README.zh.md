@@ -10,7 +10,7 @@
 
 | 调用 | 启动什么 |
 |---|---|
-| 无参数，或 `serve` | 先 `initCoreServices()`（`@lucky/bootstrap`），再 `serve()`（`@lucky/api-server`）—— `http://127.0.0.1:14521` 上的 provider 层 HTTP API（`POST /api/:namespace/:method` 方法 RPC 加剩余的静态/媒体/webhook/health 路由与 `/api/events` WebSocket；没有 OpenAPI）加内嵌的 dsh web host（用它自己的默认端口） |
+| 无参数，或 `serve` | 先 `initCoreServices()`（`@lucky/bootstrap`），再 `serve()`（`@lucky/api-server`）—— `http://127.0.0.1:14521` 上的 provider 层 HTTP API（`POST /api/:namespace/:method` 方法 RPC 加剩余的静态/媒体/webhook/health 路由与 `/ws` WebSocket；没有 OpenAPI）加内嵌的 dsh web host（用它自己的默认端口） |
 | `web` | 同一个后端，除配置端口外**另绑** web 应用的端口（`5173`），应用文档挂在 `/` |
 | 其它任何参数（`plugin`、`--profile`、`--patch`、`--dump-config`） | dsh 命令头（`@lucky/boot-cli/head.js`）—— `lucky` 取代 `dsh` 二进制，不启动任何 lucky 服务，进程归组合出来的 profile 树所有 |
 

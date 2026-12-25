@@ -12,11 +12,13 @@ import type { PluginModule } from '@lucky/agent-sdk'
 import type {
   ProviderCatalogRow,
   ProviderDetailRow,
+  ProviderIconItem,
   RegistryHit,
   RegistrySource,
 } from '@lucky/registry'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
-import { ccSwitchIcon, ccSwitchIcons, ccSwitchPresets } from './cc-switch.js'
+import { ccSwitchIcon, ccSwitchIcons, ccSwitchPresets, ccSwitchUsageConfig } from './cc-switch.js'
+import { nativeUsageQuery, usageScriptDefaults } from './usage-query.js'
 
 /** Plugin name — must match the package name for plugin loading. */
 export const name = '@lucky/cc-switch'
@@ -28,8 +30,11 @@ const SOURCE_ID = 'cc-switch'
 const ADAPTER_ID = 'cc-switch'
 const SIBLING_MODEL_CAP = 50
 
+const EMPTY_PRESETS: readonly ProviderPresetItem[] = []
+const EMPTY_ICONS: readonly ProviderIconItem[] = []
+
 function presets(): readonly ProviderPresetItem[] {
-  return ccSwitchPresets() ?? []
+  return ccSwitchPresets() ?? EMPTY_PRESETS
 }
 
 function search(src: RegistrySource, q: string): RegistryHit[] {
@@ -109,8 +114,17 @@ export const apply: PluginModule['apply'] = (ctx) => {
     search: (src, q) => Promise.resolve(search(src, q)),
     presets: () => presets(),
     icon: slug => ccSwitchIcon(slug),
-    icons: () => ccSwitchIcons() ?? [],
+    icons: () => ccSwitchIcons() ?? EMPTY_ICONS,
     catalog: (src, q) => Promise.resolve(catalog(src, q)),
     detail: (src, providerId, modelId) => Promise.resolve(detail(src, providerId, modelId)),
+    usageQuery: async (provider, script, signal) => {
+      const config = ccSwitchUsageConfig()
+      return config === null ? undefined : await nativeUsageQuery(provider, script, signal, config)
+    },
+    usageScriptDefaults: (baseUrl) => {
+      const config = ccSwitchUsageConfig()
+      return config === null ? undefined : usageScriptDefaults(baseUrl, config)
+    },
+    usageConfig: () => ccSwitchUsageConfig() ?? undefined,
   }))
 }

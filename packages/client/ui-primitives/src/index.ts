@@ -19,11 +19,11 @@ export { Skeleton } from './skeleton'
 export type { SkeletonProps } from './skeleton'
 export { Badge } from './badge'
 export { Modal, ModalShell, useModalPresence } from './modal'
-// CodeEditor + ConfigViewer are intentionally NOT re-exported here — they
-// drag in CodeMirror + @uiw/react-json-view, and a barrel re-export forces
-// every window importing any primitive (ask/approval via WindowShell) to
-// load them. Import directly from the file instead (mirrors upstream, where
-// the editor lives beside its feature, not in a shared barrel).
+// CodeEditor is intentionally NOT re-exported here — it drags in CodeMirror,
+// and a barrel re-export forces every window importing any primitive
+// (ask/approval via WindowShell) to load it. Import directly from the file
+// instead (mirrors upstream, where the editor lives beside its feature, not
+// in a shared barrel).
 export { ChipInput } from './chip-input'
 export { Dropdown } from './dropdown'
 export type { DropdownProps, DropdownItem } from './dropdown'

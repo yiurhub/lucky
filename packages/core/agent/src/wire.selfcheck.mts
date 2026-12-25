@@ -4,7 +4,7 @@
 // dsh settles an assistant message as a block list, and a provider/agent path
 // may hand that list through as frame data. Only a text block is prose: when
 // the drain joined every block's text, reasoning was painted into the reply
-// bubble. Every caller of frameText (pet SSE, gateway turn, OpenAI route)
+// bubble. Every caller of frameText (pet chat stream, gateway turn)
 // inherits this rule.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

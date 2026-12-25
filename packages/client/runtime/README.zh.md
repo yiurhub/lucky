@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 provider 层 RPC 面 —— Remote 客户端（`remote/index.js`）在窗口内核第一次宿主调用时懒挂载 dsh 的 Client Remote 栈（`@deepseek-ai/dsh-client-connection`、`@deepseek-ai/dsh-typert-registry`、`@deepseek-ai/dsh-api-gateway`），直接向 provider 服务端说 Typert 方法 RPC（`POST /api/<namespace>/<method>`），`apis/events.ts` 保留 `/api/events` WebSocket 接收推送帧 —— 因此同一个调用在浏览器标签页与桌面窗口里都成立；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。`plugins/host.ts` 是每份文档都启动的浏览器内核：内置窗口插件与已安装的 `lucky-agent` bundle 在同一个 cordis Context 上激活，`plugins:changed` 会撤销并重新应用已安装插件的 fiber。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores/index.js`，常用路由用 `@lucky/client-runtime/apis/index.js` —— 绝不伸手去够别的窗口的文件。
+`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 provider 层 RPC 面 —— Remote 客户端（`remote/index.js`）在窗口内核第一次宿主调用时懒挂载 dsh 的 Client Remote 栈（`@deepseek-ai/dsh-client-connection`、`@deepseek-ai/dsh-typert-registry`、`@deepseek-ai/dsh-api-gateway`），直接向 provider 服务端说 Typert 方法 RPC（`POST /api/<namespace>/<method>`），`apis/events.ts` 保留 `/ws` WebSocket 接收推送帧 —— 因此同一个调用在浏览器标签页与桌面窗口里都成立；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。`plugins/host.ts` 是每份文档都启动的浏览器内核：内置窗口插件与已安装的 `lucky-agent` bundle 在同一个 cordis Context 上激活，`plugins:changed` 会撤销并重新应用已安装插件的 fiber。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores/index.js`，常用路由用 `@lucky/client-runtime/apis/index.js` —— 绝不伸手去够别的窗口的文件。
 
 ## Table of Contents
 
@@ -41,7 +41,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** —— 每个后端资源一个模块（`base`、`chat`、`config`、`dsh`、`events`、`gateway`、`input-trigger`、`live2d`、`local-live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），provider 层方法 RPC 建立在 Remote 客户端（`remote/index.js`）上，`events.ts` 打开 `/api/events` WebSocket，`base.ts` 把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
+- **`apis/`** —— 每个后端资源一个模块（`base`、`chat`、`config`、`dsh`、`events`、`gateway`、`input-trigger`、`live2d`、`local-live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），provider 层方法 RPC 建立在 Remote 客户端（`remote/index.js`）上，`events.ts` 打开 `/ws` WebSocket，`base.ts` 把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
 - **`remote/`** —— 懒挂载的 dsh Client Remote：`setRemoteContext` 交入窗口内核的 cordis Context，`invoke` / `invokeOrNull` / `invokeEnvelope` 经 dsh 的 Typert gateway 客户端寻址 `namespace.method` 端点。
 - **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
 - **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡门面）。
@@ -117,7 +117,7 @@ factory 的 `require` 只解析 `react`、`react/jsx-runtime`、`react-dom/clien
 
 ### The host bridge
 
-这里没有任何东西需要靠外壳才能访问后端：`apis/*` 经 Remote 客户端对页面自身 origin 的 fetch 说 provider 层方法 RPC（推送帧走 `/api/events` WebSocket），这正是同一个窗口在没有桥的浏览器标签页里也成立的原因。`host.ts` 是唯一知道可能有外壳包着本文档的模块 —— 它一次性解析出 `shell`（`globalThis.lucky ?? null`），UI 读它来决定提供哪些能力。类型来自 `@lucky/contracts/env`；驱动窗口的组件（`WindowControls`、`useDragWindow`）经它跨越上下文隔离边界调用。
+这里没有任何东西需要靠外壳才能访问后端：`apis/*` 经 Remote 客户端对页面自身 origin 的 fetch 说 provider 层方法 RPC（推送帧走 `/ws` WebSocket），这正是同一个窗口在没有桥的浏览器标签页里也成立的原因。`host.ts` 是唯一知道可能有外壳包着本文档的模块 —— 它一次性解析出 `shell`（`globalThis.lucky ?? null`），UI 读它来决定提供哪些能力。类型来自 `@lucky/contracts/env`；驱动窗口的组件（`WindowControls`、`useDragWindow`）经它跨越上下文隔离边界调用。
 
 </details>
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The API family is the boundary between the backend and every client of it — the web application's windows, the desktop shell's main process, and a messaging platform's webhook. Use `server/` for the listener itself: a plain `node:http` server whose provider-layer method RPC (`POST /api/:namespace/:method`, dsh's Typert wire envelope) carries business JSON, plus the remaining static/media/webhook/health transport routes and the `/api/events` WebSocket bridge. Use `types/` for the usage wire shapes that both the answers and the console's parse targets are declared from. Handlers belong in `server/`'s `rpc/` and `routes/` modules, and the logic they call belongs in the capability packages — a family leaf here should stay a contract or a transport, never a service. There is no OpenAPI document.
+The API family is the boundary between the backend and every client of it — the web application's windows, the desktop shell's main process, and a messaging platform's webhook. Use `server/` for the listener itself: a plain `node:http` server whose provider-layer method RPC (`POST /api/:namespace/:method`, dsh's Typert wire envelope) carries business JSON, plus the remaining static/media/webhook/health transport routes and the `/ws` WebSocket bridge. Use `types/` for the usage wire shapes that both the answers and the console's parse targets are declared from. Handlers belong in `server/`'s `rpc/` and `routes/` modules, and the logic they call belongs in the capability packages — a family leaf here should stay a contract or a transport, never a service. There is no OpenAPI document.
 
 ## Table of Contents
 
@@ -24,7 +24,7 @@ The API family is the boundary between the backend and every client of it — th
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`server/`](server/README.md) | The plain `node:http` provider server: request pipeline, the provider-layer RPC surface (`src/rpc/` for every namespace), the remaining transport routes (static/media bytes, webhooks, health), and the `/api/events` bridge | — (handlers delegate to `@lucky/agent-contract` services and lucky packages) |
+| [`server/`](server/README.md) | The plain `node:http` provider server: request pipeline, the provider-layer RPC surface (`src/rpc/` for every namespace), the remaining transport routes (static/media bytes, webhooks, health), and the `/ws` bridge | — (handlers delegate to `@lucky/agent-contract` services and lucky packages) |
 | [`types/`](types/README.md) | The usage wire shapes, declared once for the server's answers and the console's reads; types only, no runtime | — |
 
 -----

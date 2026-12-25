@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 摘要
 
-本包提供应用可能访问的 LLM provider 与模型的统一合并视图、引导向导与目录浏览器读取的 provider 来源接缝，以及 provider 卡片背后的用量查询（coding-plan 配额、按 provider 的脚本）。持久事实属于所接入的 agent 引擎，且只通过它的 `ctx.providers` 接缝访问：`@lucky/dsh-providers` 以 dsh 的 `llm-pi-ai` settings section、credential store 与 llm registry 实现该接缝。本包在内存中保留 lucky 形状的快照——启动时从接缝播种、每次变更经接缝写回、接缝报告变化时刷新——因此所有消费者都同步读取。它不发起模型调用、不持有任何密钥；`config.json` 里的种子是只读的——一轮对话由引擎自己的 llm 服务执行，不在这里。
+本包提供应用可能访问的 LLM provider 与模型的统一合并视图、引导向导与目录浏览器读取的 provider 来源接缝，以及 provider 卡片背后的用量查询分派（provider 来源的原生模板 + 通用按 provider 脚本执行器）。持久事实属于所接入的 agent 引擎，且只通过它的 `ctx.providers` 接缝访问：`@lucky/dsh-providers` 以 dsh 的 `llm-pi-ai` settings section、credential store 与 llm registry 实现该接缝。本包在内存中保留 lucky 形状的快照——启动时从接缝播种、每次变更经接缝写回、接缝报告变化时刷新——因此所有消费者都同步读取。它不发起模型调用、不持有任何密钥；`config.json` 里的种子是只读的——一轮对话由引擎自己的 llm 服务执行，不在这里。
 
 ## 目录
 
@@ -29,11 +29,11 @@ kind: "package-reference"
 
 ### 何时选择它
 
-需要有效 provider/model 列表、provider 的 `/models` 探针、provider 目录浏览、或用量/coding-plan 查询时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置行、模型列表与图标均由已注册的 provider 来源提供；本包不内置预置表或模型表。
+需要有效 provider/model 列表、provider 的 `/models` 探针、provider 目录浏览、或通用用量查询分派时选它。不要用它调用模型（那是引擎的 llm adapter）、不要用它持久化 provider 档案（引擎接缝负责）、也不要用它保存密钥（引擎的 credential store 负责）。预置行、模型列表、图标与原生用量查询实现均由已注册的 provider 来源提供；本包不内置预置表、模型表或 provider 用量表。
 
 ### 挂载与配置
 
-这是普通 workspace 模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/key-ref.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它从 dsh 启动钩子（`bootDshRuntime`）运行，因此重启后的宿主与首次启动的接线完全一致；引擎接缝不可用时它会抛错，因为接入的引擎是唯一运行时形态。
+这是普通 workspace 模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/key-ref.js`、`/usage-query.js`、`/usage-script.js`、`/usage-types.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它从 dsh 启动钩子（`bootDshRuntime`）运行，因此重启后的宿主与首次启动的接线完全一致；引擎接缝不可用时它会抛错，因为接入的引擎是唯一运行时形态。
 
 本包没有自己的配置。它读写的位置：
 
@@ -52,9 +52,8 @@ kind: "package-reference"
 - **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
 - **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读已注册 provider 预置；openai/anthropic 读缓存转储），兄弟模型上限 50。
 - **预置形状。** `presets.ts` 只保留 `ProviderPreset` / `ProviderPresetItem` 类型。预置、模型列表与图标目录由已注册的 provider 来源通过 registry 适配器钩子提供。
-- **Coding-plan 配额。** `detectCodingPlanProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到八个 provider 之一；`getCodingPlanQuota(creds, signal)` 查询并返回 `{success, tiers[], credentialStatus, credentialMessage, error, queriedAt}`。`codingPlanUsageFor(baseUrl)` 返回新添加 provider 时应播种的 `usage_script` 行（`templateType: 'token_plan'`、空 `code`），无需配置即可查询。
-- **账户余额。** `detectBalanceProvider(baseUrl)` 按有序子串把配置的 endpoint 映射到六个厂商之一；`getBalance(baseUrl, apiKey, signal)` 用 provider 自己的密钥查询该厂商固定余额端点，直接返回用量行。
-- **脚本化用量。** `queryProviderUsage(provider, script, signal)` 分派：`token_plan` 模板由原生 coding-plan 查询回答，`balance` 由原生余额查询回答，其余模板运行 provider 自己的 JS。`executeUsageScript` 是执行器，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
+- **用量查询分派。** `queryProviderUsage(provider, script, signal)` 先询问已注册 provider 来源适配器的 `usageQuery` 钩子；实现了原生模板的来源（例如 cc-switch 的 `token_plan` 与 `balance` 查询）负责回答，没有任何适配器认领的原生模板会给出明确错误而不是静默回退。其余模板通过 `executeUsageScript` 运行 provider 自己的 JS，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
+- **用量契约形状。** `usage-types.ts` 携带共享的 `UsageData` / `UsageResult` / `UsageProvider` 形状，以及来源侧的 `UsageDetector`、`UsageTemplate`、`ProviderUsageConfig` 表形状；核心不保留自己的 coding-plan、余额或模板表。
 
 ### 可观察的成功与失败
 
@@ -62,7 +61,7 @@ kind: "package-reference"
 
 引擎 provider 存储拒绝的写入会把引擎的消息抛给调用方，内存快照停留在上一次被接受的状态，而不是保留幽灵行。刷新失败保留上一份快照，而不是清空行。
 
-配额查询刻意区分两类失败：传输失败、超时或响应体读取中断会抛错，调用方可以重试并保留上一个好值；缺凭据、未知主机、认证拒绝、非 2xx 或厂商业务错误以 `success: false` 加各自消息返回。`notFound` 结果不带 `queriedAt`。Volcengine 查询需要账户的 AccessKey ID/Secret（不是推理密钥），并把“签名 OK 但没有订阅”与认证失败分开报告。
+配额查询刻意区分两类失败：传输失败、超时或响应体读取中断会抛错（或以 `UsageTransientError` 到达分派器），调用方可以重试并保留上一个好值；缺凭据、未知主机、认证拒绝、非 2xx 或厂商业务错误以 `success: false` 加各自消息返回。厂商细节由适配器负责；没有已注册适配器认领的原生模板会以明确的适配器错误失败。
 
 用量脚本自身从不做 I/O：脚本求值为 `{request, extractor}`，宿主发送请求并用解析后的响应调用 extractor。每次求值跑在 worker 线程里，CPU 预算 5 秒（同步循环用 `node:vm` 超时，worker 终止兜底），请求超时夹在 2–30 秒，结果离开前逐字段校验。请求 URL 必须是 HTTPS（loopback 例外），且除非模板是 `custom`，必须与 base URL 同 host 同 port——SSRF 防护。数组元素格式错误时消息里带下标。
 
@@ -91,12 +90,9 @@ kind: "package-reference"
 | [`src/index.ts`](src/index.ts) | 快照、引擎桥（`initProvidersBridge`）、合并视图、CRUD、`/models` 探针、自定义 `/v1/models` 目录及其缓存 |
 | [`src/key-ref.ts`](src/key-ref.ts) | credential-ref 约定（`deriveKeyRef`），本包与适配器共用 |
 | [`src/presets.ts`](src/presets.ts) | 来源接缝与添加弹窗共用的 provider 预置形状 |
-| [`src/coding-plan.ts`](src/coding-plan.ts) | 八个 coding-plan provider：识别、按厂商解析响应、Volcengine SigV4 签名、`getCodingPlanQuota` |
-| [`src/balance.ts`](src/balance.ts) | 六个余额厂商：识别、按厂商解析响应、`getBalance` |
-| [`src/usage-query.ts`](src/usage-query.ts) | 分派器——原生 coding-plan/余额查询 vs provider 自己的脚本——以及用量行形状 |
+| [`src/usage-types.ts`](src/usage-types.ts) | 用量行 / 结果形状，以及来源侧的检测表、模板与配置形状 |
+| [`src/usage-query.ts`](src/usage-query.ts) | 分派器——provider 来源适配器钩子 vs provider 自己的脚本 |
 | [`src/usage-script.ts`](src/usage-script.ts) | 脚本执行器：变量替换、URL 校验、worker + `node:vm` 沙箱、结果校验 |
-| [`src/balance.selfcheck.mts`](src/balance.selfcheck.mts) | 余额识别与解析器的 `node:test` 检查 |
-| [`src/coding-plan.selfcheck.mts`](src/coding-plan.selfcheck.mts) | 解析器与 Volcengine 签名的 `node:test` 检查 |
 | [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | 替换、URL 防护与结果校验的 `node:test` 检查 |
 
 ### 快照与它的持久归宿
@@ -117,9 +113,7 @@ kind: "package-reference"
 
 ### 用量查询与脚本沙箱
 
-分派器是两个原生分支加脚本：`token_plan` 走 coding-plan 查询（脚本设置了凭据覆盖时读它），`balance` 走余额查询（读 provider 自己的密钥——该模板下模态框隐藏覆盖字段），其余运行 provider 的脚本。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
-
-Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，签名有三处偏离标准 SigV4，且不能被归一掉：未排序的 canonical-header 列表、不带 `AWS4` 前缀的 `HMAC-SHA256` 算法串、以 `request` 结尾的 credential scope。canonical query string 在签名与 URL 中逐字使用，二者不会漂移。先探测 Agent Plan 再探测 Coding Plan，配额非正数表示“未订阅”——穿透就是这样被识别的。`AFPDaily` 有意跳过，与厂商控制台一致。
+分派器按注册顺序询问每个 provider 来源适配器的 `usageQuery` 钩子；第一个返回结果的适配器回答该脚本（cc-switch 拥有原生 coding-plan 与余额查询，其 `usageConfig` 钩子携带控制台的模板、检测表、默认值与展示文案）。没有适配器认领的原生模板以明确的“没有用量查询适配器”错误失败；其余模板运行 provider 自己的 JS。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
 
 </details>
 
@@ -131,10 +125,10 @@ Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，�
 - [Providers 领域](../README.md) —— 本包如何与 TTS、usage、Live2D 领域并排。
 - [`@lucky/dsh-providers`](../../../plugins/lucky-providers/README.zh.md) —— 本包消费的 `AgentProvidersService` 接缝的 dsh 实现。
 - [`agent/contract`](../../agent/contract/src/index.ts) —— `AgentProvidersService` 契约与行类型。
-- [`api/rpc/handlers.ts`](../../api/server/src/rpc/handlers.ts)—— `providers.*` RPC 面：`listProviders`、`providerCatalog`、`catalogDetail`、`providerSources`、`searchProviders`、`providerPresets`、`providerIcons`、`discoverProviderModels`、`addProvider`、`updateProvider`、`removeProvider`、`providerUsage`、`testProviderUsage`、`saveProviderUsage`、`setDefaultProvider`。
+- [`api/rpc/handlers.ts`](../../api/server/src/rpc/handlers.ts)—— `providers.*` RPC 面：`listProviders`、`providerCatalog`、`catalogDetail`、`providerSources`、`searchProviders`、`providerPresets`、`providerIcons`、`providerUsageConfig`、`discoverProviderModels`、`addProvider`、`updateProvider`、`removeProvider`、`providerUsage`、`testProviderUsage`、`saveProviderUsage`、`setDefaultProvider`。
 - [`api/rpc/core.ts`](../../api/server/src/rpc/core.ts) —— `model.list` RPC 方法，基于合并视图，按 `providersVersion()` 版本化。
-- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) —— `Provider` / `Model` / `UsageScript` schema、`TEMPLATE_TYPES`、`CODING_PLAN_PROVIDERS`、`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
-- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 方法解析的 registry 来源（`presets`、`openai`、`anthropic`）。
+- [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) —— `Provider` / `Model` / `UsageScript` schema、`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
+- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 方法解析的 registry 来源（`presets`、`openai`、`anthropic`），以及包含 `usageQuery`、`usageScriptDefaults`、`usageConfig` 的适配器钩子。
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) —— 按会话解析模型并写入 usage 行的消费者。
 - [`usage/usage/README.zh.md`](../../usage/usage/README.zh.md) —— 记录已解析模型成本的账本。
 

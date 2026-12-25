@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-当某个模块需要与 agent 打交道却又不该自己拥有一个 agent 时，用 `@lucky/agent`。它提供所有聊天与网关调用都会走的回合入口，每个面向 agent 的读取都会用的在跑对话注册表，以及 `chat.send` RPC 经 `/api/events` WebSocket 发布的 wire 帧。它自己不拥有循环、不拥有引擎：回合跑在 dsh 原生 agent 驱动上，因此它导出的东西大多要么是那个驱动的再导出，要么是围绕它无循环的核心。它自己不启动 dsh 宿主、不存储会话数据、也不做权限门禁 —— 那些分别属于 `@lucky/dsh-core`、`@lucky/session` 和 dsh 本身。
+当某个模块需要与 agent 打交道却又不该自己拥有一个 agent 时，用 `@lucky/agent`。它提供所有聊天与网关调用都会走的回合入口，每个面向 agent 的读取都会用的在跑对话注册表，以及 `chat.send` RPC 经 `/ws` WebSocket 发布的 wire 帧。它自己不拥有循环、不拥有引擎：回合跑在 dsh 原生 agent 驱动上，因此它导出的东西大多要么是那个驱动的再导出，要么是围绕它无循环的核心。它自己不启动 dsh 宿主、不存储会话数据、也不做权限门禁 —— 那些分别属于 `@lucky/dsh-core`、`@lucky/session` 和 dsh 本身。
 
 ## 目录
 

@@ -6,7 +6,41 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import type { UsageResult } from '@lucky/api-types'
-import { queryProviderUsage } from '@lucky/client-runtime/apis/providers.js'
+import type { ProviderUsageConfig, UsageDetector } from '@lucky/providers/usage-types.js'
+import { providerUsageConfig, queryProviderUsage } from '@lucky/client-runtime/apis/providers.js'
+
+const USAGE_CONFIG_KEY = ['providerUsageConfig'] as const
+
+/** Usage-query configuration extracted by the provider source (templates,
+ *  detector tables, display strings); one shared react-query cache entry. */
+export function useUsageConfig(): ProviderUsageConfig | undefined {
+  const query = useQuery({
+    queryKey: USAGE_CONFIG_KEY,
+    queryFn: providerUsageConfig,
+    staleTime: 60_000,
+    retry: 1,
+  })
+  return query.data ?? undefined
+}
+
+/** Run a provider source's extracted base-URL detector table in order. */
+export function detectUsageProvider(detectors: readonly UsageDetector[], value: string): UsageDetector | undefined {
+  for (const detector of detectors) {
+    if (detector.pattern === null) continue
+    if (new RegExp(detector.pattern.source, detector.pattern.flags).test(value)) return detector
+  }
+  return undefined
+}
+
+/** Template type id the source's extracted config exposes under one enum key. */
+export function templateTypeFor(config: ProviderUsageConfig | undefined, key: string): string | undefined {
+  return config?.templates.find(template => template.key === key)?.type
+}
+
+/** Fill `{{name}}` placeholders from cc-switch's message templates. */
+export function fillTemplate(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => vars[name] ?? '')
+}
 
 /** How long a last-good value outlives the failure that followed it. */
 export const KEEP_LAST_GOOD_MS = 10 * 60 * 1000

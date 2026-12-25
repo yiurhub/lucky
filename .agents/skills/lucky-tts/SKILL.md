@@ -16,53 +16,70 @@ engine and voice a particular character uses is **not** here — that is the
 character's own card, so "make this character sound different" is a
 `lucky-character` edit, not a TTS one.
 
+Every call below is a provider-layer method RPC: `POST
+http://127.0.0.1:14521/api/<namespace>/<method>` with the Typert wire envelope
+`{"rpcId":"","payload":{"args":{"input":{...}}}}`. A successful answer is
+`{"type":"server-response","rpcId":"","result":{"ok":true,"value":...}}`; a
+refusal still answers HTTP 200, with `result.ok: false` and the reason in
+`result.error.message`.
+
 ## Look before you change anything
 
 ```
 # Every engine, which one is active, and the providers an engine can be added to.
-curl -sS http://127.0.0.1:14521/api/v1/tts/engines
+curl -sS -X POST http://127.0.0.1:14521/api/tts/listEngines \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{}}}}'
 
 # Every provider's voices at once — the user's own list while they have one,
-# the built-in table otherwise. `?providerId=edge` asks for one provider alone.
-curl -sS http://127.0.0.1:14521/api/v1/tts/voices
+# the built-in table otherwise. Add "providerId":"edge" to ask for one provider alone.
+curl -sS -X POST http://127.0.0.1:14521/api/tts/listVoices \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{}}}}'
 ```
 
-`engines` answers `{active, engines, providers}` — `providers` is where an
-engine may be registered — and each engine row is `id`, `displayName`,
-`providerId`, `modelId`, `url?`, `voice?` (the voice the **engine** names, absent
-when it names none — a character's own `ttsVoice` overrides it per session) and
-`preset?` (the request body template it posts). The built-in engine's id is the
-bare `edge`; every other id is `<providerId>/<modelId>`.
+`listEngines` answers `result.value = {active, engines, providers}` —
+`providers` is where an engine may be registered — and each engine row is `id`,
+`displayName`, `providerId`, `modelId`, `url?`, `voice?` (the voice the
+**engine** names, absent when it names none — a character's own `ttsVoice`
+overrides it per session) and `preset?` (the request body template it posts).
+The built-in engine's id is the bare `edge`; every other id is
+`<providerId>/<modelId>`.
 
-`voices` with no `providerId` answers `{voices: {<providerId>: [...]}}` — every
-provider that still has one, so a provider drops out of this view once its last
-voice is deleted. With one it answers `{providerId, voices: [...]}`.
+`listVoices` with no `providerId` answers `result.value = {voices: {<providerId>:
+[...]}}` — every provider that still has one, so a provider drops out of this
+view once its last voice is deleted. With one it answers `{providerId, voices:
+[...]}`.
 
 ## An engine
 
 ```
 # Add one. `url` is the synthesis endpoint; `voice` and `preset` are optional.
-curl -sS -X POST http://127.0.0.1:14521/api/v1/tts/engines \
+curl -sS -X POST http://127.0.0.1:14521/api/tts/createEngine \
   -H 'Content-Type: application/json' \
-  -d '{"providerId":"<providerId>","modelId":"<modelId>","displayName":"MiniMax Speech",
-       "url":"https://api.example.com/tts","voice":"female-shaonv","setActive":true}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"MiniMax Speech","url":"https://api.example.com/tts","voice":"female-shaonv","setActive":true}}}}'
 
 # Change one — including the voice it speaks with. `displayName` is required on
 # every update; `setActive` promotes it; an omitted `voice` leaves the current
 # one alone, an empty one clears it.
-curl -sS -X PUT http://127.0.0.1:14521/api/v1/tts/engines/<providerId>/<modelId> \
-  -H 'Content-Type: application/json' -d '{"displayName":"Edge TTS","voice":"zh-CN-YunxiNeural","setActive":true}'
+curl -sS -X POST http://127.0.0.1:14521/api/tts/updateEngine \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"Edge TTS","voice":"zh-CN-YunxiNeural","setActive":true}}}}'
 
-curl -sS -X DELETE http://127.0.0.1:14521/api/v1/tts/engines/<providerId>/<modelId>
+curl -sS -X POST http://127.0.0.1:14521/api/tts/deleteEngine \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>"}}}}'
 ```
 
-`201` answers `{ok, engineId, active, engines}`, `PUT` answers
-`{ok, engine, engines, active}` and `DELETE` `{ok, active, engines}`.
+`createEngine` answers `result.value = {ok, engineId, active, engines}`,
+`updateEngine` `{ok, engine, engines, active}` and `deleteEngine` `{ok, active,
+engines}`.
 
 Adding an engine adds a model row to the provider (`input: ["tts"]`, the `url`
-you sent), so the provider has to exist first — register it with the
-`lucky-providers` skill if it does not. Deleting the active engine makes the
-backend fall back to another one rather than leaving nothing active.
+you sent). If the provider does not exist yet, pass its `baseUrl` (with `apiKey`
+/ `api` as needed) on the create; otherwise register it with the
+`lucky-providers` skill first. Deleting the active engine makes the backend fall
+back to another one rather than leaving nothing active.
 
 ### The preset
 
@@ -74,10 +91,9 @@ interpolated, and a name with no value is left as written so a typo surfaces in
 the provider's own error.
 
 ```
-curl -sS -X PUT http://127.0.0.1:14521/api/v1/tts/engines/<providerId>/<modelId> \
+curl -sS -X POST http://127.0.0.1:14521/api/tts/updateEngine \
   -H 'Content-Type: application/json' \
-  -d '{"displayName":"MiniMax Speech","preset":{"text":":text","stream":false,
-       "voice_setting":{"voice_id":":voice","speed":":speed","vol":":volume"}}}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"MiniMax Speech","preset":{"text":":text","stream":false,"voice_setting":{"voice_id":":voice","speed":":speed","vol":":volume"}}}}}}'
 ```
 
 Leave it out and the flat `{ text, voice, speed?, volume?, pitch? }` body goes
@@ -98,9 +114,9 @@ what lets playback start before the sentence finishes. The choice is per engine 
 `stream` on its row, beside the voice and the preset it keeps in the same config:
 
 ```
-curl -sS -X PUT http://127.0.0.1:14521/api/v1/tts/engines/edge/edge \
+curl -sS -X POST http://127.0.0.1:14521/api/tts/updateEngine \
   -H 'Content-Type: application/json' \
-  -d '{"displayName":"Microsoft Edge TTS","stream":"transcode","rate":24000,"channels":1}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"edge","modelId":"edge","displayName":"Microsoft Edge TTS","stream":"transcode","rate":24000,"channels":1}}}}'
 ```
 
 - `pcm` — the provider already answers raw PCM; ask it to in the `preset`, since
@@ -118,85 +134,106 @@ that streams is a latency choice, never a requirement.
 ```
 # What this machine can run, which decoder is selected, and whether an install
 # is in flight
-curl -sS http://127.0.0.1:14521/api/v1/tts/decoders
+curl -sS -X POST http://127.0.0.1:14521/api/tts/getDecoders \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{}}}}'
 
-# Choose one — a decoder this machine cannot run is refused with a 400
-curl -sS -X PUT http://127.0.0.1:14521/api/v1/tts/decoders \
-  -H 'Content-Type: application/json' -d '{"selected":"ffmpeg"}'
+# Choose one — a decoder this machine cannot run is refused
+curl -sS -X POST http://127.0.0.1:14521/api/tts/setDecoder \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"selected":"ffmpeg"}}}}'
 
 # Fetch and install ffmpeg (runs in the background; `installing` is the progress)
-curl -sS -X POST http://127.0.0.1:14521/api/v1/tts/decoders/ffmpeg/install
+curl -sS -X POST http://127.0.0.1:14521/api/tts/installFfmpeg \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{}}}}'
 ```
 
 `wasm` is bundled and always available, and it is the default. `ffmpeg` is a
-binary that has to be installed first — the `400` is the point: a decoder the
-machine cannot run is never selected. If `ffmpeg` is selected and its binary is
-missing anyway, the engine's own bytes answer instead (whole-file playback) and
-the log carries `tts stream transcode unavailable`.
+binary that has to be installed first — refusing an unavailable decoder
+(`decoder "ffmpeg" is not available`) is the point: a decoder the machine cannot
+run is never selected. `installFfmpeg` answers `{started: true}` when the
+download began, or `{ok: true}` when it was already installed. If `ffmpeg` is
+selected and its binary is missing anyway, the engine's own bytes answer instead
+(whole-file playback) and the log carries `tts stream transcode unavailable`.
 
 ## Voices
 
 A provider's voice list is its built-in table until the user writes one of
 their own, after which their list *is* the list. A write stores the resolved
 list, so removing or renaming a built-in shadows the table from then on rather
-than being refused; adding an id the list already carries is the one `409`.
+than being refused; adding an id the list already carries is refused with
+`Voice "<id>" already exists`.
 
 ```
-curl -sS -X POST http://127.0.0.1:14521/api/v1/tts/voices \
+curl -sS -X POST http://127.0.0.1:14521/api/tts/addVoice \
   -H 'Content-Type: application/json' \
-  -d '{"providerId":"edge","id":"zh-CN-XiaoxiaoNeural","name":"晓晓"}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"edge","id":"zh-CN-XiaoxiaoNeural","name":"晓晓"}}}}'
 
 # Rename one, or give it a description. An omitted field is left as it was.
-curl -sS -X PUT http://127.0.0.1:14521/api/v1/tts/voices/<providerId>/<voiceId> \
-  -H 'Content-Type: application/json' -d '{"name":"晓晓","description":"温暖女声"}'
+curl -sS -X POST http://127.0.0.1:14521/api/tts/updateVoice \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"edge","voiceId":"zh-CN-XiaoxiaoNeural","name":"晓晓","description":"温暖女声"}}}}'
 
-curl -sS -X DELETE http://127.0.0.1:14521/api/v1/tts/voices/<providerId>/<voiceId>
+curl -sS -X POST http://127.0.0.1:14521/api/tts/deleteVoice \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"edge","voiceId":"zh-CN-XiaoxiaoNeural"}}}}'
 ```
 
-An add needs `providerId`, `id` and `name`; an edit takes `name` and
-`description`, either one omitted to leave it as it was. Each write answers
-`{ok, providerId, voices}` — the list as it stands afterwards (`201` on the
-add). A removal rewrites the list and nothing else: an engine or a character
-still naming that voice keeps naming it, so the next synthesis sends an id the
-provider no longer has and fails — re-point them yourself, and tell the user
-which voice went.
+An add needs `providerId`, `id` and `name`; an edit takes `providerId`,
+`voiceId`, and `name` / `description`, either one omitted to leave it as it was.
+Each write answers `result.value = {ok, providerId, voices}` — the list as it
+stands afterwards. A removal rewrites the list and nothing else: an engine or a
+character still naming that voice keeps naming it, so the next synthesis sends
+an id the provider no longer has and fails — re-point them yourself, and tell
+the user which voice went.
 
 ## Speak a line
 
 ```
-curl -sS -X POST http://127.0.0.1:14521/api/v1/tts \
+curl -sS -X POST http://127.0.0.1:14521/api/tts/synthesize \
   -H 'Content-Type: application/json' \
-  -d '{"text":"今晚八点开会，记得准时。","voice":"zh-CN-XiaoxiaoNeural"}' -o /tmp/line.mp3
+  -d '{"rpcId":"","payload":{"args":{"input":{"text":"今晚八点开会，记得准时。","voice":"zh-CN-XiaoxiaoNeural"}}}}'
 ```
 
-The response is audio bytes (`audio/mpeg`), not JSON. `text` is required (up to
-5000 characters); `speed` (0.5–2), `volume` (0..1) and `pitch` (-20..20) are
-optional. `voice` overrides the resolution for this one call — omit it and the
-voice is the session character card's, else the engine's, else the provider's
-first built-in. Pass `sessionId` to speak through the engine that session's
-character names; without it the active engine answers. This is what the
-gateway's own voice replies ride, so a voice that fails here fails there too.
+The answer's `result.value` is `{base64, contentType}`, not raw audio bytes —
+decode `base64` to get the audio (e.g. `jq -r '.result.value.base64' | base64 -d
+> /tmp/line.mp3`); `contentType` names the container (`audio/mpeg` for the usual
+engines). `text` is required (up to 5000 characters); `speed` (0.5–2), `volume`
+(0..1) and `pitch` (-20..20) are optional. `voice` overrides the resolution for
+this one call — omit it and the voice is the session character card's, else the
+engine's, else the provider's first built-in. Pass `sessionId` to speak through
+the engine that session's character names; without it the active engine
+answers. This is what the gateway's own voice replies ride, so a voice that
+fails here fails there too.
 
 ## When something is wrong
 
-- `400` — the write body failed validation (the response lists the fields), or
-  the synthesis resolved no engine (`No TTS engine is configured`), no voice
-  (`No voice for engine "<id>" — set one on the engine or on the persona card`),
-  or an engine id nothing is registered under (`Unknown TTS engine: <id>` — a
-  `defaults.tts.primary` whose model row has since lost its `url`).
-- `404` — the add named a provider that does not exist, the update or delete
-  named a model row that provider does not have, or no such voice exists. A
-  `PUT` onto a **provider** that does not exist is the exception: it answers
-  `200` with an `engine` of `undefined` and writes nothing, so read the engine
-  back rather than the status.
-- `409` — the model id is already taken on that provider (by any model row, not
-  only a TTS one), that voice id is already in the provider's list, or the
-  provider store refused the write.
-- `500` — synthesis failed past the engine's own checks: the provider refused it
-  (`TTS <providerId> <modelId> <status>: <body>`), its key is missing or still
-  the placeholder (`TTS <providerId>: provider apiKey 未配置 …`), it answered
-  nothing usable (`TTS <providerId>: empty response body`), or the built-in
-  engine's own transport failed — that message is the package's.
+- Invalid input — `result.ok: false` with the reason in `result.error.message`
+  (`Invalid request`, or the synthesis resolving no engine (`No TTS engine is
+  configured`), no voice (`No voice for engine "<id>" — set one on the engine or
+  on the persona card`), or an engine id nothing is registered under (`Unknown
+  TTS engine: <id>` — a `defaults.tts.primary` whose model row has since lost
+  its `url`)).
+- Unknown target — `result.ok: false` with `Provider "<providerId>" not found — pass
+  baseUrl to create it` on a create whose provider does not exist and carries no
+  `baseUrl`; `Model "<modelId>" not found in provider "<providerId>"` on an
+  update or delete naming a row the provider does not have; `Provider
+  "<providerId>" not found` on a delete of a missing provider; or `Voice
+  "<voiceId>" not found` on a voice edit or delete. An `updateEngine` onto a
+  provider that does not exist is the exception: it answers success with an
+  `engine` of `undefined` and writes nothing, so read the engine back rather
+  than the `ok` flag.
+- Conflict — `result.ok: false` when the model id is already taken on that
+  provider (`Model "<modelId>" already exists in provider "<providerId>"`, by
+  any model row, not only a TTS one), when that voice id is already in the
+  provider's list (`Voice "<id>" already exists`), or when the provider store
+  refused the write.
+- Synthesis failed past the engine's own checks — `result.ok: false` with
+  the provider's refusal (`TTS <providerId> <modelId> <status>: <body>`), a
+  missing or placeholder key (`TTS <providerId>: provider apiKey 未配置 …`), an
+  empty answer (`TTS <providerId>: empty response body`), or the built-in
+  engine's own transport failure — that message is the package's.
 - **A character says nothing at all** — either nothing is active
   (`defaults.tts.primary` empty and the card names no engine), or nothing names
   a voice: the card's `ttsVoice` and the engine's own are both empty and the

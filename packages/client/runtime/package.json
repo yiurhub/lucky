@@ -40,7 +40,6 @@
     "@lucky/permissions": "workspace:*",
     "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",
-    "@microsoft/fetch-event-source": "^2.0.1",
     "@textlint/markdown-to-ast": "^16.1.4",
     "animejs": "^4.5.0",
     "markdown-it": "^14.2.0",

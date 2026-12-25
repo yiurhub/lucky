@@ -8,53 +8,66 @@ description: Send a message to a chat platform (QQ, Feishu, Telegram, Discord, W
 The gateway runs platform bots. Each configured bot is an **instance**: an id
 chosen by the operator, a platform type, its own credentials, and the session it
 talks in. The credentials are the operator's — they live in the dsh credential
-store and have routes of their own below — while you address the instance by id
+store and have methods of their own below — while you address the instance by id
 and send through the backend API.
 
 An instance answers the chat it is bound to, and a message you send comes back
 in as that instance's next turn. Tell the user when you have sent something, and
 send one message per thought rather than a burst.
 
+Every call below is a provider-layer method RPC: `POST
+http://127.0.0.1:14521/api/<namespace>/<method>` with the Typert wire envelope
+`{"rpcId":"","payload":{"args":{"input":{...}}}}`. A successful answer is
+`{"type":"server-response","rpcId":"","result":{"ok":true,"value":...}}`; a
+refusal still answers HTTP 200, with `result.ok: false` and the reason in
+`result.error.message`.
+
 ## Find where to send
 
 ```
-curl -sS http://127.0.0.1:14521/api/v1/gateway/status
+curl -sS -X POST http://127.0.0.1:14521/api/gateway/status \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{}}}}'
 ```
 
-`platforms[]` carries one entry per instance: `id` — the instance id you
-address — `platform` (the adapter type running it), `state` (`connected` /
-`error` / `disabled`) and `error?` (why the last connect failed). The same
-response carries `connected` (the instance ids that are up), `metrics` (per
-instance: `inbound`, `outbound`, `failed`) and the recent `logs` ring.
+`result.value` carries `platforms[]`, one entry per instance: `id` — the
+instance id you address — `platform` (the adapter type running it), `state`
+(`connected` / `error` / `disabled`) and `error?` (why the last connect failed).
+The same value carries `connected` (the instance ids that are up), `metrics`
+(per instance: `inbound`, `outbound`, `failed`) and the recent `logs` ring.
 
-`503` with `available: false` means the dsh host has not finished booting.
-Nothing is wrong with the configuration; ask again shortly.
+`available: false` (with empty lists) means the dsh host has not finished
+booting — it is a normal successful answer, not an error. Nothing is wrong with
+the configuration; ask again shortly.
 
-`GET /api/v1/gateway/logs` is the same ring on its own — `{logs}`, the last 200
-lines rather than the snapshot's 100.
+`POST /api/gateway/logs` (input `{}`) is the same ring on its own —
+`result.value = {logs}`, the last 200 lines rather than the snapshot's 100.
 
-The status snapshot carries no chat. `GET /api/v1/gateway/config` is where an
-instance's `homeChannel`, its `sessionId` and its credential *references* live —
-never a secret value, only `credentialConfigured` per slot. That document is
-also the only way to add or remove an instance.
+The status snapshot carries no chat. `gateway.getConfig` (`POST
+/api/gateway/getConfig`, input `{}`) is where an instance's `homeChannel`, its
+`sessionId` and its credential *references* live — never a secret value, only
+`credentialConfigured` per slot. That document is also the only way to add or
+remove an instance.
 
-**The two directions speak different dialects.** `GET` answers camelCase
-(`sessionId`, `credentialRefs`, `homeChannel`, `autoTts`, `voiceModes`…); `PUT`
-is stored verbatim as the on-disk document, whose keys are snake_case —
-`session_id`, `credential_refs`, `home_channel`, `auto_tts`, `voice_modes` and
-the rest of what the file carries. So a `GET` body written straight back is not
-a no-op: every camelCase key reads as absent, which costs the instance its
-session binding and its credential references, and the reconnect that follows
-fails. Read `~/.lucky/gateway.json` itself, change that document, and `PUT` it
-back — the console converts on the way in, and you have to as well. Every
-instance reconnects on a write, so confirm before making one.
+**The two directions speak different dialects.** `getConfig` answers camelCase
+(`sessionId`, `credentialRefs`, `homeChannel`, `autoTts`, `voiceModes`…);
+`gateway.setConfig` (`POST /api/gateway/setConfig`, whose input is the config
+document itself) is stored verbatim as the on-disk document, whose keys are
+snake_case — `session_id`, `credential_refs`, `home_channel`, `auto_tts`,
+`voice_modes` and the rest of what the file carries. So a `getConfig` body
+written straight back is not a no-op: every camelCase key reads as absent, which
+costs the instance its session binding and its credential references, and the
+reconnect that follows fails. Read `~/.lucky/gateway.json` itself, change that
+document, and pass it as the input — the console converts on the way in, and
+you have to as well. Every instance reconnects on a write, so confirm before
+making one.
 
 ## Send a message
 
 ```
-curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send \
+curl -sS -X POST http://127.0.0.1:14521/api/gateway/send \
   -H 'Content-Type: application/json' \
-  -d '{"text":"你好，这是一条测试消息","chatId":"<optional target>"}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"id":"<instance>","text":"你好，这是一条测试消息"}}}}'
 ```
 
 `text` is required and Markdown is rendered: `**bold**`, `*italic*`, `` `code` ``,
@@ -68,8 +81,10 @@ one when the user names a different chat; `chatId` is the platform's own id, and
 the one to use is the value on the instance's home channel or the origin of a
 message you were shown.
 
-The response is `{ok: true, messageId?}` on success, or `{error}` with `502`.
-A `502` is the platform refusing — the text is fine, the transport is not. Read
+The answer's `result.value` is `{ok: true, messageId?}` on success; a platform
+refusal arrives as `result.ok: false` with the reason in `result.error.message`
+(an empty `text` is refused before anything is sent, with `text required`). A
+refusal is the platform refusing — the text is fine, the transport is not. Read
 the instance's state before retrying, and tell the user rather than looping.
 
 ### Pictures and files
@@ -84,9 +99,9 @@ otherwise it goes out as its own message. That caption form belongs to the
 follows it:
 
 ```
-curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/send \
+curl -sS -X POST http://127.0.0.1:14521/api/gateway/send \
   -H 'Content-Type: application/json' \
-  -d '{"text":"今天的图表\nMEDIA:C:\\Users\\me\\chart.png"}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"id":"<instance>","text":"今天的图表\nMEDIA:C:\\Users\\me\\chart.png"}}}}'
 ```
 
 Sources the backend resolves: an `http(s)://` URL it fetches, or a **local
@@ -202,28 +217,36 @@ like that is a real loss, not a placeholder for something you have.
 
 ```
 # Reconnect one instance (credentials changed, transport dropped)
-curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/reconnect
+curl -sS -X POST http://127.0.0.1:14521/api/gateway/reconnect \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"id":"<instance>"}}}}'
 
 # Rebind which session the instance talks in (`null` clears it, so the next
 # message creates a session of its own)
-curl -sS -X PUT http://127.0.0.1:14521/api/v1/gateway/platforms/<instance>/session \
-  -H 'Content-Type: application/json' -d '{"sessionId":"<id>"}'
+curl -sS -X POST http://127.0.0.1:14521/api/gateway/setSession \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"id":"<instance>","sessionId":"<id>"}}}}'
 
 # Start one instance's conversation over — clears its binding, archives nothing
-curl -sS -X POST http://127.0.0.1:14521/api/v1/gateway/sessions/reset \
-  -H 'Content-Type: application/json' -d '{"platform":"<instance>"}'
+curl -sS -X POST http://127.0.0.1:14521/api/gateway/resetSession \
+  -H 'Content-Type: application/json' \
+  -d '{"rpcId":"","payload":{"args":{"input":{"platform":"<instance>"}}}}'
 ```
 
-Rebinding and resetting change which conversation the bot is in — confirm with
-the user before doing either.
+Each answers `result.value = {ok: true}` on success; a refusal surfaces as
+`result.ok: false` with the reason in `result.error.message`. Rebinding and
+resetting change which conversation the bot is in — confirm with the user
+before doing either.
 
-Credentials are the operator's, and the console's: `GET` and `PUT` on
-`/api/v1/gateway/platforms/<instance>/credentials/<slot>` write and read one
-slot's secret through the host credential store. The write takes
-`{"value":"<the secret>"}`; a slot the instance's platform does not take is
-refused with a `400` rather than written where nothing reads it. Take the value
-from the user, and never print the `GET`'s answer back — it is the secret
-itself.
+Credentials are the operator's, and the console's: `gateway.getCredential`
+(`POST /api/gateway/getCredential` with input `{id, slot}`) answers a slot's
+secret as `result.value = {value}`, and `gateway.setCredential` (`POST
+/api/gateway/setCredential` with input `{id, slot, value}`) writes it through
+the host credential store. A slot the instance's platform does not take — or an
+instance the config lacks — has no reference and is refused rather than written
+where nothing reads it (`instance "<id>" has no "<slot>" credential slot`); an
+empty value is refused with `value required`. Take the value from the user, and
+never print the `getCredential` answer back — it is the secret itself.
 
 ## When something is wrong
 

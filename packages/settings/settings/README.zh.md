@@ -51,7 +51,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 
 ### @lucky/settings 提供什么
 
-- **schema**（`schemas.ts`）—— `LuckyConfigSchema` 及其组成部分：`ModelSchema`、`ProviderSchema`、`ProvidersRecordSchema`、`PersonaSchema`、`McpServerSchema`、`UsageScriptSchema`、`ProviderMetaSchema`，以及推断类型 `LuckyConfig`、`Model`、`Provider`、`Persona`、`PersonaCard`、`McpServerSpec`、`UsageScript`、`ProviderMeta`、`ClickAction`、`Live2DConfig`、`ExpressionRegistry`。共享词表以常量形式一并提供：`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`、`CODING_PLAN_PROVIDERS`、`TEMPLATE_TYPES`、`NATIVE_USAGE_TEMPLATES`、`USAGE_SCRIPT_DEFAULTS`。
+- **schema**（`schemas.ts`）—— `LuckyConfigSchema` 及其组成部分：`ModelSchema`、`ProviderSchema`、`ProvidersRecordSchema`、`PersonaSchema`、`McpServerSchema`、`UsageScriptSchema`、`ProviderMetaSchema`，以及推断类型 `LuckyConfig`、`Model`、`Provider`、`Persona`、`PersonaCard`、`McpServerSpec`、`UsageScript`、`ProviderMeta`、`ClickAction`、`Live2DConfig`、`ExpressionRegistry`。共享词表以常量形式一并提供：`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
 - **默认值**（`defaults.ts`）—— `createDefaultConfig()`，一个返回全新可变文档的工厂。
 - **已加载文档**（`store.ts`）—— 实时的 `config` 单例（由 `loadConfig` 原地重新赋值）、`loadConfig`、`reloadConfig`、`writeConfig`、`onConfigChange`、`ensureLuckyDir`，以及小型派生函数 `getApiPort`、`getDefaultCwd`、`getSessionPersona`。
 - **引擎**（`engine.ts`）—— 加载器所基于的纯变换（`deepMerge`、`expandEnvVars`、`envRefSnapshot`、`explicitConfigPaths`、`stripDefaultValues`、`preserveEnvRefTemplates`、`cfgGet`、`deepEqual`），加上两个 I/O 原语 `atomicWriteJson` 与 `backupCorruptConfig`。

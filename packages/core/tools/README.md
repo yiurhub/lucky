@@ -48,7 +48,7 @@ The consumers agree on how those hints become a card: `bash` is `execute`; other
 
 ### Observable success and failures
 
-A tool declared with `defineTool` carries its schema verbatim; the registering plugin converts it with `zod-to-json-schema` and falls back to an open `{ type: 'object', properties: {} }` when the conversion throws, so a declaration always registers even when its schema cannot be projected. `ToolMeta` applied to a tool returns that same object, so the decorator composes with `export const` and with the object being handed straight to a registration. Reading `toolMeta[name]` for a name nobody declared is `undefined`, which the plugins render as the bare tool name with no kind rather than as a failure.
+A tool declared with `defineTool` carries dsh's parameter schema verbatim, and the registering plugin hands it to dsh's own `defineTool` untouched, which compiles and validates against it — there is no conversion step in between. `ToolMeta` applied to a tool returns that same object, so the decorator composes with `export const` and with the object being handed straight to a registration. Reading `toolMeta[name]` for a name nobody declared is `undefined`, which the plugins render as the bare tool name with no kind rather than as a failure.
 
 -----
 

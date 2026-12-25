@@ -96,54 +96,20 @@ export const PROVIDER_CATEGORIES = [
  *  the two headers). */
 export const PROVIDER_API_KEY_FIELDS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'] as const
 
-/** Coding-plan ids cc-switch routes on (its `codingPlanProvider` union). Only
- *  `zhipu_team` actually changes routing — the team plan's base URL is the same
- *  as the personal one, so it cannot be detected; every other value is a label
- *  over what the base URL already resolves to. */
-export const CODING_PLAN_PROVIDERS = [
-  'kimi',
-  'zhipu',
-  'zhipu_team',
-  'minimax',
-  'zenmux',
-  'volcengine',
-  'opencode_go',
-] as const
-
-/** cc-switch `TEMPLATE_TYPES` verbatim. `custom` and the script templates run
- *  the user's own JS; the native ones (github_copilot / token_plan / balance /
- *  official_subscription) are answered by dedicated host queries instead. */
-export const TEMPLATE_TYPES = {
-  CUSTOM: 'custom',
-  GENERAL: 'general',
-  NEW_API: 'newapi',
-  GITHUB_COPILOT: 'github_copilot',
-  TOKEN_PLAN: 'token_plan',
-  BALANCE: 'balance',
-  OFFICIAL_SUBSCRIPTION: 'official_subscription',
-} as const
-
-/** cc-switch `NATIVE_USAGE_TEMPLATES` — templates whose query the host answers
- *  itself, so the extractor editor and the script help are hidden for them. */
-export const NATIVE_USAGE_TEMPLATES: readonly string[] = [
-  TEMPLATE_TYPES.GITHUB_COPILOT,
-  TEMPLATE_TYPES.TOKEN_PLAN,
-  TEMPLATE_TYPES.BALANCE,
-  TEMPLATE_TYPES.OFFICIAL_SUBSCRIPTION,
-]
-
 /** Per-provider usage query (cc-switch `meta.usage_script`). Field-for-field
  *  its `UsageScript` interface: the script builds a request the host sends and
  *  an `extractor` the host calls with the response — the code itself never does
  *  I/O. `apiKey`/`baseUrl`/`accessToken`/`userId` override the provider's own
- *  for templates that need different credentials. */
+ *  for templates that need different credentials. Template ids, defaults and
+ *  labels are provider-source data (extracted from the local app), so the
+ *  schema keeps the fields open instead of pinning a template or plan enum. */
 export const UsageScriptSchema = z
   .object({
     enabled: z.boolean(),
-    language: z.literal('javascript').optional(),
+    language: z.string().optional(),
     code: z.string().optional(),
     timeout: z.number().int().positive().optional(),
-    templateType: z.enum(Object.values(TEMPLATE_TYPES) as [string, ...string[]]).optional(),
+    templateType: z.string().optional(),
     apiKey: z.string().optional(),
     baseUrl: z.string().optional(),
     accessToken: z.string().optional(),
@@ -152,21 +118,12 @@ export const UsageScriptSchema = z
     secretAccessKey: z.string().optional(),
     teamOrganizationId: z.string().optional(),
     teamProjectId: z.string().optional(),
-    codingPlanProvider: z.enum(CODING_PLAN_PROVIDERS).optional(),
+    codingPlanProvider: z.string().optional(),
     autoQueryInterval: z.number().int().nonnegative().optional(),
   })
   .passthrough()
 
 export type UsageScript = z.infer<typeof UsageScriptSchema>
-
-/** cc-switch `createUsageScript` defaults. */
-export const USAGE_SCRIPT_DEFAULTS = {
-  enabled: false,
-  language: 'javascript',
-  code: '',
-  timeout: 10,
-  autoQueryInterval: 5,
-} as const
 
 /** cc-switch provider meta. Only the usage query is modeled; anything else
  *  under `meta` round-trips untouched. */

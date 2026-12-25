@@ -1,27 +1,19 @@
-// Provider-row usage readout — port of cc-switch's `UsageFooter` plus its
-// `toQuotaTier` / `TierBadge` pair. A token-plan row renders the same tier
-// badges as the subscription footers; every other template renders the script's
-// used / remaining / unit fields.
+// Provider-row usage readout — rendered from the provider source's extracted
+// display vocabulary and cc-switch's tier/row shapes. A token-plan row renders
+// the tier badges; every other template renders the script's rows in
+// cc-switch's `[planName] used / remaining / extra` form.
 
 import { useEffect, useRef, useState } from 'react'
 import type { UsageScript } from '@lucky/settings'
-import { TEMPLATE_TYPES } from '@lucky/settings'
 import type { UsageData } from '@lucky/api-types'
 import { Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
-import { useProviderUsage } from './usage-query'
+import { fillTemplate, useProviderUsage, useUsageConfig } from './usage-query'
 
 const sc = makeScoped(css)
 
 const RELATIVE_TICK_MS = 30_000
-
-/** cc-switch's tier label map. */
-const TIER_LABELS: Record<string, string> = {
-  five_hour: '5小时',
-  weekly_limit: '7天',
-  monthly: '每月',
-}
 
 interface Tier {
   name: string
@@ -54,49 +46,81 @@ function toTier(data: UsageData): Tier {
   return { ...base, resetsAt: extra || null }
 }
 
-/** Compact reset countdown — "3d12h" past a day, "2h30m" past an hour, else
- *  minutes. Null once the window has already reset. */
+/** Reset countdown in cc-switch's compact form: `XdHHh` past a day, `XhMMm`
+ *  past an hour, else minutes. Null once the window has already reset. */
 export function countdownStr(resetsAt: string | null): string | null {
   if (!resetsAt) return null
   const diffMs = new Date(resetsAt).getTime() - Date.now()
-  if (!(diffMs > 0)) return null
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return null
   const hours = Math.floor(diffMs / 3_600_000)
   const minutes = Math.floor((diffMs % 3_600_000) / 60_000)
-  if (hours > 24) return `${Math.floor(hours / 24)}d${hours % 24}h`
-  return hours > 0 ? `${hours}h${minutes}m` : `${minutes}m`
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  if (hours > 24) return `${Math.floor(hours / 24)}d${pad(hours % 24)}h`
+  if (hours > 0) return `${hours}h${pad(minutes)}m`
+  return `${minutes}m`
 }
 
-function timeAgo(at: number | null, now: number): string {
-  if (!at) return '从未更新'
-  const s = Math.max(0, Math.floor((now - at) / 1000))
-  if (s < 60) return '刚刚'
-  if (s < 3_600) return `${Math.floor(s / 60)}分钟前`
-  if (s < 86_400) return `${Math.floor(s / 3_600)}小时前`
-  return `${Math.floor(s / 86_400)}天前`
-}
-
-/** Utilization severity, at cc-switch's thresholds. */
+/** Utilization tone at cc-switch's thresholds (remaining ≤ 0 danger, < 20
+ *  warning). */
 function severity(utilization: number): string {
-  if (utilization >= 90) return 'is-critical'
-  if (utilization >= 70) return 'is-warn'
+  const left = Math.max(0, Math.round(100 - utilization))
+  if (left <= 0) return 'is-critical'
+  if (left < 20) return 'is-warn'
   return 'is-ok'
 }
 
-/** Remaining-value severity for the generic (non-plan) row. */
-function remainingSeverity(remaining: number, total: number, expired: boolean): string {
-  if (expired) return 'is-critical'
-  return remaining < total * 0.1 ? 'is-warn' : 'is-ok'
+function formatNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2)
 }
 
-function TierBadge({ tier }: { tier: Tier }): React.JSX.Element {
-  const label = TIER_LABELS[tier.name] ?? tier.name
+function formatWithUnit(value: number, unit: string | null | undefined): string {
+  if (unit === '%') return `${formatNumber(value)}%`
+  return unit ? `${formatNumber(value)} ${unit}` : formatNumber(value)
+}
+
+/** cc-switch's generic row text: `[planName] used / remaining / extra`, or
+ *  the invalid message when the row marks the plan expired. */
+function genericRowText(row: UsageData, t: (key: string) => string): string {
+  const prefix = row.planName ? `[${row.planName}] ` : ''
+  if (row.isValid === false) return `${prefix}${row.invalidMessage || t('usage.invalid')}`
+  let used: string | null = null
+  if (typeof row.used === 'number' && Number.isFinite(row.used)) {
+    if (typeof row.total === 'number' && row.total > 0) {
+      used = row.unit === '%' && row.total === 100
+        ? `${t('usage.used')} ${formatWithUnit(row.used, '%')}`
+        : `${t('usage.used')} ${formatNumber((row.used / row.total) * 100)}%`
+    } else {
+      used = `${t('usage.used')} ${formatWithUnit(row.used, row.unit)}`
+    }
+  }
+  const remaining = typeof row.remaining === 'number' && Number.isFinite(row.remaining)
+    ? `${t('usage.remaining')} ${formatWithUnit(row.remaining, row.unit)}`
+    : null
+  const parts = [used, remaining, row.extra || null].filter((part): part is string => part !== null)
+  return `${prefix}${parts.join(' / ') || t('usage.invalid')}`
+}
+
+function timeAgo(at: number | null, now: number, t: (key: string) => string): string | null {
+  if (!at) return null
+  const seconds = Math.max(0, Math.floor((now - at) / 1000))
+  if (seconds < 60) return t('usage.justNow')
+  if (seconds < 3_600) return fillTemplate(t('usage.minutesAgo'), { count: String(Math.floor(seconds / 60)) })
+  if (seconds < 86_400) return fillTemplate(t('usage.hoursAgo'), { count: String(Math.floor(seconds / 3_600)) })
+  return fillTemplate(t('usage.daysAgo'), { count: String(Math.floor(seconds / 86_400)) })
+}
+
+function TierBadge({ tier, label, t }: { tier: Tier; label: string; t: (key: string) => string }): React.JSX.Element {
+  const left = Math.max(0, Math.round(100 - tier.utilization))
+  const labelSp = /[A-Za-z0-9]$/.test(label) ? `${label} ` : label
+  const text = left <= 0
+    ? fillTemplate(t('quota.tierUsedUp'), { labelSp })
+    : fillTemplate(t('quota.tierLeft'), { labelSp, value: String(left) })
   const countdown = countdownStr(tier.resetsAt)
   const usedUsd = tier.usedValueUsd
   const maxUsd = tier.maxValueUsd
   return (
-    <span className={sc('cp-usage-tier')}>
-      <span className={sc('cp-usage-label')}>{label}</span>
-      <span className={sc(`cp-usage-value ${severity(tier.utilization)}`)}>{Math.round(tier.utilization)}%</span>
+    <span className={sc('cp-usage-tier')} title={text}>
+      <span className={sc(`cp-usage-value ${severity(tier.utilization)}`)}>{text}</span>
       {usedUsd != null && maxUsd != null ? (
         <span>
           (${usedUsd.toFixed(2)}/${maxUsd.toFixed(2)})
@@ -154,8 +178,10 @@ function UsageFooterBody({
   isDefault: boolean
   enabled: boolean
 }): React.JSX.Element | null {
+  const config = useUsageConfig()
+  const t = (key: string): string => config?.strings[key] ?? key
   const { usage, loading, isError, lastQueriedAt, refetch } = useProviderUsage(providerId, {
-    enabled,
+    enabled: enabled && config !== undefined,
     // The polling repeat belongs to the default provider alone.
     autoQueryInterval: isDefault ? (script.autoQueryInterval ?? 0) : 0,
   })
@@ -167,7 +193,17 @@ function UsageFooterBody({
     return () => { window.clearInterval(timer) }
   }, [lastQueriedAt])
 
-  if (!script.enabled || (!usage && !isError)) return null
+  if (!script.enabled) return null
+  if (config === undefined) {
+    return (
+      <div className={sc('cp-usage')}>
+        <span className={sc('cp-usage-state is-failed')}>
+          <Icon name="alert-triangle" size={11} /> 未读取到 cc-switch 用量配置
+        </span>
+      </div>
+    )
+  }
+  if (!usage && !isError) return null
 
   const refresh = (
     <button
@@ -178,15 +214,15 @@ function UsageFooterBody({
         refetch()
       }}
       disabled={loading}
-      title="刷新用量"
-      aria-label={`刷新 ${providerId} 的用量`}
+      title={t('usage.refreshUsage')}
+      aria-label={`${providerId} · ${t('usage.refreshUsage')}`}
     >
       <Icon name="refresh" size={12} />
     </button>
   )
 
   if (!usage || !usage.success) {
-    const message = usage?.error ?? '用量查询失败'
+    const message = usage?.error ?? t('usage.queryFailed')
     return (
       <div className={sc('cp-usage')}>
         <span className={sc('cp-usage-tail')}>
@@ -201,51 +237,49 @@ function UsageFooterBody({
 
   const rows = usage.data ?? []
   if (rows.length === 0) return null
+  const ago = timeAgo(lastQueriedAt, now, t)
 
-  if (script.templateType === TEMPLATE_TYPES.TOKEN_PLAN) {
+  if (
+    config.codingPlanTemplate !== undefined
+    && script.templateType === config.codingPlanTemplate
+    && rows.every(row => row.unit === '%')
+  ) {
     const tiers = rows.map(toTier)
+    const planLabel = tiers[0]?.planLabel
     return (
       <div className={sc('cp-usage')}>
         <div className={sc('cp-usage-tiers')}>
-          {tiers[0]?.planLabel ? <span className={sc('cp-usage-plan')}>💰 {tiers[0].planLabel}</span> : null}
+          {planLabel ? <span className={sc('cp-usage-plan')}>{planLabel}</span> : null}
           {tiers.map((tier, i) => (
-            <TierBadge key={`${tier.name}-${i}`} tier={tier} />
+            <TierBadge
+              key={`${tier.name}-${i}`}
+              tier={tier}
+              label={config.tierLabels[tier.name] ?? tier.name}
+              t={t}
+            />
           ))}
         </div>
         <span className={sc('cp-usage-tail')}>
-          <span className={sc('cp-usage-time')}>{timeAgo(lastQueriedAt, now)}</span>
+          {ago ? <span className={sc('cp-usage-time')}>{ago}</span> : null}
           {refresh}
         </span>
       </div>
     )
   }
 
-  const first = rows[0]
-  const total = first.total ?? first.remaining ?? 0
   return (
     <div className={sc('cp-usage')}>
-      {first.used != null ? (
-        <span className={sc('cp-usage-tier')}>
-          <span className={sc('cp-usage-label')}>已用</span>
-          <span className={sc('cp-usage-plain')}>{first.used.toFixed(2)}</span>
-        </span>
-      ) : null}
-      {first.remaining != null ? (
-        <span className={sc('cp-usage-tier')}>
-          <span className={sc('cp-usage-label')}>剩余</span>
-          <span className={sc(`cp-usage-value ${remainingSeverity(first.remaining, total, first.isValid === false)}`)}>
-            {first.remaining.toFixed(2)}
+      {rows.map((row, i) => {
+        const text = genericRowText(row, t)
+        const invalid = row.isValid === false
+        return (
+          <span key={`${row.planName ?? ''}-${i}`} className={sc('cp-usage-tier')} title={text}>
+            <span className={sc(invalid ? 'cp-usage-state is-failed' : 'cp-usage-plain')}>{text}</span>
           </span>
-        </span>
-      ) : null}
-      {first.unit ? <span className={sc('cp-usage-reset')}>{first.unit}</span> : null}
-      {first.extra ? (
-        <span className={sc('cp-usage-extra')} title={first.extra}>
-          {first.extra}
-        </span>
-      ) : null}
+        )
+      })}
       <span className={sc('cp-usage-tail')}>
-        <span className={sc('cp-usage-time')}>{timeAgo(lastQueriedAt, now)}</span>
+        {ago ? <span className={sc('cp-usage-time')}>{ago}</span> : null}
         {refresh}
       </span>
     </div>

@@ -75,4 +75,4 @@ ctx.effect(() => ctx.lucky.tray.register({
 
 - host 插件拥有 Node 文件系统/网络/进程能力；没有权限清单或沙箱。
 - 只有通过插件管理器安装到 profile 的包才会进入树；手工 profile 修改只用于排障。
-- 没有跨进程 RPC 框架；需要和 client 通信时走 provider 层方法 RPC（`POST /api/<namespace>/<method>`）、`/api/events` WebSocket 或已有的 lucky API。
+- 没有跨进程 RPC 框架；需要和 client 通信时走 provider 层方法 RPC（`POST /api/<namespace>/<method>`）、`/ws` WebSocket 或已有的 lucky API。

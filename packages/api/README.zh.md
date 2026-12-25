@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概要
 
-api 家族是后端与其所有客户端之间的边界——web 应用的各个窗口、桌面外壳的主进程，以及消息平台 webhook。监听器本身用 `server/`：一台纯 `node:http` 服务，业务 JSON 走 provider 层方法 RPC（`POST /api/:namespace/:method`，dsh 的 Typert wire 信封），另含剩余的静态/媒体/webhook/health 传输路由与 `/api/events` WebSocket 桥。作答与控制台解析目标都据以声明的用量线上形态用 `types/`。处理器属于 `server/` 的 `rpc/` 与 `routes/` 模块，它们调用的逻辑属于各能力包——本家族的叶子应始终是契约或传输层，而绝不是服务。没有 OpenAPI 文档。
+api 家族是后端与其所有客户端之间的边界——web 应用的各个窗口、桌面外壳的主进程，以及消息平台 webhook。监听器本身用 `server/`：一台纯 `node:http` 服务，业务 JSON 走 provider 层方法 RPC（`POST /api/:namespace/:method`，dsh 的 Typert wire 信封），另含剩余的静态/媒体/webhook/health 传输路由与 `/ws` WebSocket 桥。作答与控制台解析目标都据以声明的用量线上形态用 `types/`。处理器属于 `server/` 的 `rpc/` 与 `routes/` 模块，它们调用的逻辑属于各能力包——本家族的叶子应始终是契约或传输层，而绝不是服务。没有 OpenAPI 文档。
 
 ## 目录
 
@@ -24,7 +24,7 @@ api 家族是后端与其所有客户端之间的边界——web 应用的各个
 
 | 包 | 职责 | ctx key |
 |---|---|---|
-| [`server/`](server/README.md) | 纯 `node:http` provider 服务：请求管线、provider 层 RPC 面（`src/rpc/` 承载各命名空间）、剩余传输路由（静态/媒体字节、webhook、health），以及 `/api/events` 桥 | —（处理器委派给 `@lucky/agent-contract` 服务与 lucky 包） |
+| [`server/`](server/README.md) | 纯 `node:http` provider 服务：请求管线、provider 层 RPC 面（`src/rpc/` 承载各命名空间）、剩余传输路由（静态/媒体字节、webhook、health），以及 `/ws` 桥 | —（处理器委派给 `@lucky/agent-contract` 服务与 lucky 包） |
 | [`types/`](types/README.md) | 用量线上形态，为服务端作答与控制台读取只声明一次；只有类型，无运行时 | — |
 
 -----

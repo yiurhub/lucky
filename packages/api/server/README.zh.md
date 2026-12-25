@@ -1,5 +1,5 @@
 ---
-description: "lucky 后端的 HTTP 服务：14521 端口上的纯 node:http 监听器，承载 provider 层方法 RPC（POST /api/:namespace/:method）、剩余的静态/媒体/webhook/health 路由与 /api/events WebSocket 桥。"
+description: "lucky 后端的 HTTP 服务：14521 端口上的纯 node:http 监听器，承载 provider 层方法 RPC（POST /api/:namespace/:method）、剩余的静态/媒体/webhook/health 路由与 /ws WebSocket 桥。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用本包提供 lucky 的 HTTP API。`serve()` 在 14521 端口（以及 web head 上 web 应用自己的端口）绑定纯 `node:http` 监听器，运行同一条请求管线——CORS 响应头、web head 浏览器认证、`withSlot` 准入信号量与慢请求日志——然后分派两个面：provider 层方法 RPC（`POST /api/:namespace/:method`，dsh 的 Typert wire 信封，处理器在 `src/rpc/`），以及仍留在 HTTP 上的传输路由（health、媒体字节、客户端插件 bundle、入站 webhook 与构建出的 web 文档）。它把事件 WebSocket（`/api/events`）挂到同一个服务上、打印就绪哨兵行、在被 spawn 时回应桌面外壳的生命周期通道（dsh 的 desktop-host 协议：就绪、关停、更新任务锁），并持有唯一的关停路径。这里没有 OpenAPI 文档、没有 REST 资源路由，也没有 OpenAI 兼容面：业务 JSON 全部走 provider 层分派，处理器委派给 `@lucky/agent-contract` 服务或 lucky 自己的包——接入的 agent 引擎（默认 dsh）是契约背后的实现层，客户端永不直接寻址它。
+用本包提供 lucky 的 HTTP API。`serve()` 在 14521 端口（以及 web head 上 web 应用自己的端口）绑定纯 `node:http` 监听器，运行同一条请求管线——CORS 响应头、web head 浏览器认证、`withSlot` 准入信号量与慢请求日志——然后分派两个面：provider 层方法 RPC（`POST /api/:namespace/:method`，dsh 的 Typert wire 信封，处理器在 `src/rpc/`），以及仍留在 HTTP 上的传输路由（health、媒体字节、客户端插件 bundle、入站 webhook 与构建出的 web 文档）。它把事件 WebSocket（`/ws`）挂到同一个服务上、打印就绪哨兵行、在被 spawn 时回应桌面外壳的生命周期通道（dsh 的 desktop-host 协议：就绪、关停、更新任务锁），并持有唯一的关停路径。这里没有 OpenAPI 文档、没有 REST 资源路由，也没有 OpenAI 兼容面：业务 JSON 全部走 provider 层分派，处理器委派给 `@lucky/agent-contract` 服务或 lucky 自己的包——接入的 agent 引擎（默认 dsh）是契约背后的实现层，客户端永不直接寻址它。
 
 ## 目录
 
@@ -45,7 +45,7 @@ kind: "package-reference"
   | `config` | `cwd`, `setCwd`, `export` |
   | `registry` | `catalog`, `setSources` |
   | `usage` | `aggregate`, `session`, `requestLogs`, `providerStats`, `modelStats`, `trends` |
-  | `plugins` | `list`, `inspect`, `select`, `builds`, `allowBuilds`, `search`, `install`, `remove`, `update`, `versions` |
+  | `plugins` | `list`, `inspect`, `select`, `builds`, `allowBuilds`, `search`, `installPlugin`, `removePlugin`, `update`, `versions` |
   | `theme` | `get`, `set` |
   | `model` | `list` |
   | `dsh` | `info`, `modelCatalog`, `restart` |
@@ -54,14 +54,14 @@ kind: "package-reference"
   | `live2d` | `listModels`, `model`, `getPrompt`, `setPrompt`, `dispatch` |
   | `tts` | `listEngines`, `createEngine`, `updateEngine`, `deleteEngine`, `listVoices`, `addVoice`, `updateVoice`, `deleteVoice`, `getDecoders`, `setDecoder`, `installFfmpeg`, `synthesize` |
   | `references` | `listFileReferences`, `listSessionReferences`, `listCommands` |
-  | `personas` | `list`, `create`, `update`, `remove`, `setAvatar` |
+  | `personas` | `list`, `create`, `update`, `deletePersona`, `setAvatar` |
   | `permissions` | `list`, `add`, `delete`, `match`, `getMode`, `setMode` |
   | `memory` | `search`, `distill`, `graph` |
   | `gateway` | `status`, `logs`, `getConfig`, `setConfig`, `reconnect`, `setSession`, `getCredential`, `setCredential`, `send`, `resetSession` |
   | `sessions` | `list`, `active`, `get`, `history`, `messages`, `stats`, `usage`, `create`, `bind`, `getPersona`, `setPersona`, `delete`, `setModel`, `setEffort`, `reset`, `deleteMessage`, `truncate`, `replaceMessage` |
   | `agents` | `list`, `get`, `create`, `update`, `setCwd`, `delete` |
   | `chat` | `send`, `attach`, `cancel` |
-- **聊天回合方法**（`chat.*`）。`chat.send` 接受 `ChatRequestSchema` 加一个 `requestId`：`stream: false` 时跑一次性回合并返回 `{ response, sessionId }`；否则（默认）启动后台回合，立即返回 `{ requestId, sessionId }`，并把 wire 帧作为总线事件发布：`chat:frame`（`{ requestId, sessionId, frame }`）、`chat:error`（`{ requestId, sessionId, error }`）与 `chat:done`——客户端监听 `/api/events` 并按 `requestId` 匹配。`chat.attach` `{ requestId, sessionId }` 跟随会话实时帧而不启动回合；`chat.cancel` `{ requestId }` 中止活动回合或 tap（`{ ok }`）。`tts.synthesize` 接受 `TTSRequestSchema`，返回 `{ base64, contentType }`（解析引擎/音色后的音频）。
+- **聊天回合方法**（`chat.*`）。`chat.send` 接受 `ChatRequestSchema` 加一个 `requestId`：`stream: false` 时跑一次性回合并返回 `{ response, sessionId }`；否则（默认）启动后台回合，立即返回 `{ requestId, sessionId }`，并把 wire 帧作为总线事件发布：`chat:frame`（`{ requestId, sessionId, frame }`）、`chat:error`（`{ requestId, sessionId, error }`）与 `chat:done`——客户端监听 `/ws` 并按 `requestId` 匹配。`chat.attach` `{ requestId, sessionId }` 跟随会话实时帧而不启动回合；`chat.cancel` `{ requestId }` 中止活动回合或 tap（`{ ok }`）。`tts.synthesize` 接受 `TTSRequestSchema`，返回 `{ base64, contentType }`（解析引擎/音色后的音频）。
 - **剩余的 HTTP 传输路由**，每个模块导出一份 `HttpRoute[]` 表：
   | 模块 | 路由 |
   |---|---|
@@ -72,7 +72,7 @@ kind: "package-reference"
   | `routes/core/web.ts` | web head 上构建出的 `@lucky/web` 文档 |
   | `server.ts` | `GET /favicon.ico`（启动时读一次，缺失则省略该路由） |
 - **请求 schema。** `ChatRequestSchema`（message / content / stream / system / continue / resume，含 `resume` 裁定词汇表与“message、content、resume、continue 四者必有其一”的 refine）、`TTSRequestSchema`（text、可选 voice、speed、volume、pitch、sessionId）、`CreateEngineSchema` 与 `UpdateEngineSchema`，全部在 `schemas.ts` 中——RPC 处理器校验的是同一批 Zod 对象。
-- **事件桥。** `attachEventsWebSocket(httpServer)` 服务于 `/api/events`：接受连接即发 `gateway.ready` 与就绪事实（当某启动阶段状态变化使事实改变时重发），随后把每个总线事件包进 `{ method: "event", payload: { type, … } }` 信封，事件类型点号化，并按连接客户端的 `sessionId` 过滤（`session:active-changed` 对所有人广播）。
+- **事件桥。** `attachEventsWebSocket(httpServer)` 服务于 `/ws`：接受连接即发 `gateway.ready` 与就绪事实（当某启动阶段状态变化使事实改变时重发），随后把每个总线事件包进 `{ method: "event", payload: { type, … } }` 信封，事件类型点号化，并按连接客户端的 `sessionId` 过滤（`session:active-changed` 对所有人广播）。
 - **node:http 管道**（`http.ts`）。`sendJson`、`sendText`、`sendBytes`、`sendEmpty`、`sendWebResponse` / `pipeWebStream`、面向引擎处理器的 `toWebRequest`，以及 `{ method, path, handler }` 表上的 `dispatch(ctx, routes)`。
 - **session-console 接缝**（`session-console.ts`）。`sessionConsole()` 从连接 agent 读取 `ctx.sessionConsole`——dsh 的实现是 `@lucky/dsh-sessions`（`plugins/lucky-sessions`）；session RPC 处理器经它读取，不触碰引擎内部。
 - **供其他树导入的纯类型契约。** 客户端树从 `./rpc/org.js` 导入 `DshPresetSpec` / `PermissionModeState` 与 `MemoryGraphBody` / `MemoryTarget`（`@lucky/client-runtime/apis/permissions.js`、`@lucky/ui-settings-memory`），于是这些线上形态只声明一次。
@@ -105,7 +105,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/http.ts`](src/http.ts) | node:http 辅助：JSON/文本/字节响应、流管道、Web `Request` 桥、路由表与 `dispatch()` |
 | [`src/concurrency.ts`](src/concurrency.ts) | 进程级在途计数器、`withSlot()`，以及桌面更新交接的准入锁 |
 | [`src/desktop-channel.ts`](src/desktop-channel.ts) | 外壳的 IPC 生命周期通道（dsh 的 desktop-host 协议）：由 boot 状态发就绪、关停路由、更新任务锁与退出检查 |
-| [`src/ws-events.ts`](src/ws-events.ts) | `/api/events` 桥：gateway 信封、带就绪事实的 `gateway.ready` 问候、点号化事件类型与按客户端的会话过滤 |
+| [`src/ws-events.ts`](src/ws-events.ts) | `/ws` 桥：gateway 信封、带就绪事实的 `gateway.ready` 问候、点号化事件类型与按客户端的会话过滤 |
 | [`src/middleware/web-auth.ts`](src/middleware/web-auth.ts) | web head 的浏览器会话认证：经 `ctx.remoteUrl` 完成 `?token=` 交换 → 签名 cookie，文档/API 设门，静态媒体匿名 |
 | [`src/rpc/index.ts`](src/rpc/index.ts) | RPC 端点：端点校验、Typert 信封解码、处理器分派与 `server-response` 成帧 |
 | [`src/rpc/handlers.ts`](src/rpc/handlers.ts) | `skillStore`、`mcp`、`toolCatalog`、`providers`、`config`、`registry` 处理器 |
@@ -126,7 +126,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 
 ### 聊天回合与事件推送
 
-`chat.send` 运行 `@lucky/dsh-core` 的 `invoke()`，并把它的 wire 帧作为带 `requestId` 的 `chat:frame` / `chat:error` / `chat:done` 事件发布到共享总线；`ws-events.ts` 把每个总线事件包进 gateway 的 `{ method: "event", payload: { type, … } }` 信封（事件名中的 `:` 换成 `.`，如 `chat:frame` → `chat.frame`），并按 `sessionId` 查询参数逐客户端过滤——携带其他会话 `sessionId`（或 `parentSessionId`）的事件被丢弃，两者都没有的负载送达所有客户端（`session:active-changed` 总是转发）。客户端打开 socket、调用 `chat.send`，一直折叠帧到 `chat.done`；`chat.cancel` 通过同一个 `AbortController` 中止在途回合。
+`chat.send` 运行 `@lucky/agent` 的 `invoke()`，并把它的 wire 帧作为带 `requestId` 的 `chat:frame` / `chat:error` / `chat:done` 事件发布到共享总线；`ws-events.ts` 把每个总线事件包进 gateway 的 `{ method: "event", payload: { type, … } }` 信封（事件名中的 `:` 换成 `.`，如 `chat:frame` → `chat.frame`），并按 `sessionId` 查询参数逐客户端过滤——携带其他会话 `sessionId`（或 `parentSessionId`）的事件被丢弃，两者都没有的负载送达所有客户端（`session:active-changed` 总是转发）。客户端打开 socket、调用 `chat.send`，一直折叠帧到 `chat.done`；`chat.cancel` 通过同一个 `AbortController` 中止在途回合。
 
 ### web head 认证
 

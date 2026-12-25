@@ -1,5 +1,5 @@
 ---
-description: "The lucky backend's HTTP server: a plain node:http listener on port 14521 with the provider-layer method RPC surface (POST /api/:namespace/:method), the remaining static/media/webhook/health routes and the /api/events WebSocket bridge."
+description: "The lucky backend's HTTP server: a plain node:http listener on port 14521 with the provider-layer method RPC surface (POST /api/:namespace/:method), the remaining static/media/webhook/health routes and the /ws WebSocket bridge."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to serve lucky's HTTP API. `serve()` binds plain `node:http` listeners on port 14521 (and the web application's own port on the web head), runs one request pipeline — CORS headers, web-head browser auth, the `withSlot` admission semaphore and slow-request logging — and dispatches two surfaces: the provider-layer method RPC (`POST /api/:namespace/:method`, dsh's Typert wire envelope, handlers under `src/rpc/`) and the remaining transport routes that stay HTTP (health, media bytes, client-plugin bundles, inbound webhooks, and the built web document). It attaches the event WebSocket at `/api/events` to the same server, prints the ready sentinels, answers the desktop shell's lifecycle channel when spawned with one (dsh's desktop-host protocol: readiness, shutdown, the update-task lock) and owns the one shutdown path. There is no OpenAPI document, no REST resource router and no OpenAI-compatible face: business JSON dispatch goes to the provider layer, whose handlers delegate to `@lucky/agent-contract` services or lucky's own packages — the connected agent engine (dsh by default) is the implementation layer behind the contract and is never addressed by clients.
+Use this package to serve lucky's HTTP API. `serve()` binds plain `node:http` listeners on port 14521 (and the web application's own port on the web head), runs one request pipeline — CORS headers, web-head browser auth, the `withSlot` admission semaphore and slow-request logging — and dispatches two surfaces: the provider-layer method RPC (`POST /api/:namespace/:method`, dsh's Typert wire envelope, handlers under `src/rpc/`) and the remaining transport routes that stay HTTP (health, media bytes, client-plugin bundles, inbound webhooks, and the built web document). It attaches the event WebSocket at `/ws` to the same server, prints the ready sentinels, answers the desktop shell's lifecycle channel when spawned with one (dsh's desktop-host protocol: readiness, shutdown, the update-task lock) and owns the one shutdown path. There is no OpenAPI document, no REST resource router and no OpenAI-compatible face: business JSON dispatch goes to the provider layer, whose handlers delegate to `@lucky/agent-contract` services or lucky's own packages — the connected agent engine (dsh by default) is the implementation layer behind the contract and is never addressed by clients.
 
 ## Table of Contents
 
@@ -45,7 +45,7 @@ Use it when you are the backend entry point, or when you need one of the wire co
   | `config` | `cwd`, `setCwd`, `export` |
   | `registry` | `catalog`, `setSources` |
   | `usage` | `aggregate`, `session`, `requestLogs`, `providerStats`, `modelStats`, `trends` |
-  | `plugins` | `list`, `inspect`, `select`, `builds`, `allowBuilds`, `search`, `install`, `remove`, `update`, `versions` |
+  | `plugins` | `list`, `inspect`, `select`, `builds`, `allowBuilds`, `search`, `installPlugin`, `removePlugin`, `update`, `versions` |
   | `theme` | `get`, `set` |
   | `model` | `list` |
   | `dsh` | `info`, `modelCatalog`, `restart` |
@@ -54,14 +54,14 @@ Use it when you are the backend entry point, or when you need one of the wire co
   | `live2d` | `listModels`, `model`, `getPrompt`, `setPrompt`, `dispatch` |
   | `tts` | `listEngines`, `createEngine`, `updateEngine`, `deleteEngine`, `listVoices`, `addVoice`, `updateVoice`, `deleteVoice`, `getDecoders`, `setDecoder`, `installFfmpeg`, `synthesize` |
   | `references` | `listFileReferences`, `listSessionReferences`, `listCommands` |
-  | `personas` | `list`, `create`, `update`, `remove`, `setAvatar` |
+  | `personas` | `list`, `create`, `update`, `deletePersona`, `setAvatar` |
   | `permissions` | `list`, `add`, `delete`, `match`, `getMode`, `setMode` |
   | `memory` | `search`, `distill`, `graph` |
   | `gateway` | `status`, `logs`, `getConfig`, `setConfig`, `reconnect`, `setSession`, `getCredential`, `setCredential`, `send`, `resetSession` |
   | `sessions` | `list`, `active`, `get`, `history`, `messages`, `stats`, `usage`, `create`, `bind`, `getPersona`, `setPersona`, `delete`, `setModel`, `setEffort`, `reset`, `deleteMessage`, `truncate`, `replaceMessage` |
   | `agents` | `list`, `get`, `create`, `update`, `setCwd`, `delete` |
   | `chat` | `send`, `attach`, `cancel` |
-- **The chat turn methods** (`chat.*`). `chat.send` accepts `ChatRequestSchema` plus a `requestId`: with `stream: false` it runs a one-shot turn and resolves `{ response, sessionId }`; otherwise (the default) it starts a background turn, resolves `{ requestId, sessionId }`, and publishes wire frames as bus events `chat:frame` (`{ requestId, sessionId, frame }`), `chat:error` (`{ requestId, sessionId, error }`) and `chat:done` — the client listens on `/api/events` and matches by `requestId`. `chat.attach` `{ requestId, sessionId }` follows a session's live frames without starting a turn; `chat.cancel` `{ requestId }` aborts an active turn or tap (`{ ok }`). `tts.synthesize` accepts `TTSRequestSchema` and resolves `{ base64, contentType }` with the resolved engine/voice audio.
+- **The chat turn methods** (`chat.*`). `chat.send` accepts `ChatRequestSchema` plus a `requestId`: with `stream: false` it runs a one-shot turn and resolves `{ response, sessionId }`; otherwise (the default) it starts a background turn, resolves `{ requestId, sessionId }`, and publishes wire frames as bus events `chat:frame` (`{ requestId, sessionId, frame }`), `chat:error` (`{ requestId, sessionId, error }`) and `chat:done` — the client listens on `/ws` and matches by `requestId`. `chat.attach` `{ requestId, sessionId }` follows a session's live frames without starting a turn; `chat.cancel` `{ requestId }` aborts an active turn or tap (`{ ok }`). `tts.synthesize` accepts `TTSRequestSchema` and resolves `{ base64, contentType }` with the resolved engine/voice audio.
 - **The remaining HTTP transport routes**, each module exporting an `HttpRoute[]` table:
   | Module | Routes |
   |---|---|
@@ -72,7 +72,7 @@ Use it when you are the backend entry point, or when you need one of the wire co
   | `routes/core/web.ts` | the built `@lucky/web` document on the web head |
   | `server.ts` | `GET /favicon.ico` (read once at boot, omitted if missing) |
 - **The request schemas.** `ChatRequestSchema` (message / content / stream / system / continue / resume, with the `resume` verdict vocabulary and the "one of message, content, resume, continue" refinement), `TTSRequestSchema` (text, optional voice, speed, volume, pitch, sessionId), `CreateEngineSchema` and `UpdateEngineSchema` in `schemas.ts` — the same Zod objects the RPC handlers validate against.
-- **The event bridge.** `attachEventsWebSocket(httpServer)` serves `/api/events`: `gateway.ready` plus the readiness facts on accept (re-sent when a boot-phase state change moves them), then every bus event wrapped in `{ method: "event", payload: { type, … } }` with dotted event types, filtered by the connecting client's `sessionId` (`session:active-changed` is forwarded to all).
+- **The event bridge.** `attachEventsWebSocket(httpServer)` serves `/ws`: `gateway.ready` plus the readiness facts on accept (re-sent when a boot-phase state change moves them), then every bus event wrapped in `{ method: "event", payload: { type, … } }` with dotted event types, filtered by the connecting client's `sessionId` (`session:active-changed` is forwarded to all).
 - **The node:http plumbing** (`http.ts`). `sendJson`, `sendText`, `sendBytes`, `sendEmpty`, `sendWebResponse` / `pipeWebStream`, `toWebRequest` for engine-facing handlers, and `dispatch(ctx, routes)` over the `{ method, path, handler }` table.
 - **The session-console seam** (`session-console.ts`). `sessionConsole()` reads `ctx.sessionConsole` from the connected agent — dsh's implementation is `@lucky/dsh-sessions` (`plugins/lucky-sessions`); the session RPC handlers use it without touching engine internals.
 - **Type-only contracts other trees import.** `DshPresetSpec` / `PermissionModeState` and `MemoryGraphBody` / `MemoryTarget` from `./rpc/org.js` (`@lucky/client-runtime/apis/permissions.js`, `@lucky/ui-settings-memory`), so the wire shapes are declared once.
@@ -105,7 +105,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/http.ts`](src/http.ts) | node:http helpers: JSON/text/bytes responses, stream piping, Web `Request` bridge, route table and `dispatch()` |
 | [`src/concurrency.ts`](src/concurrency.ts) | The process-wide in-flight counter, `withSlot()` and the desktop update handoff's admission lock |
 | [`src/desktop-channel.ts`](src/desktop-channel.ts) | The shell's IPC lifecycle channel (dsh's desktop-host protocol): readiness from the boot state, shutdown routing, the update-task lock and quit inspection |
-| [`src/ws-events.ts`](src/ws-events.ts) | The `/api/events` bridge: the gateway envelope, the `gateway.ready` greeting with readiness facts, dotted event types and the per-client session filter |
+| [`src/ws-events.ts`](src/ws-events.ts) | The `/ws` bridge: the gateway envelope, the `gateway.ready` greeting with readiness facts, dotted event types and the per-client session filter |
 | [`src/middleware/web-auth.ts`](src/middleware/web-auth.ts) | Browser-session auth for the web head: `?token=` exchange → signed cookie through `ctx.remoteUrl`, documents/API gated, static media anonymous |
 | [`src/rpc/index.ts`](src/rpc/index.ts) | The RPC endpoint: endpoint check, Typert envelope decode, handler dispatch and `server-response` framing |
 | [`src/rpc/handlers.ts`](src/rpc/handlers.ts) | `skillStore`, `mcp`, `toolCatalog`, `providers`, `config`, `registry` handlers |
@@ -126,7 +126,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 
 ### Chat turns and the event push
 
-`chat.send` runs `invoke()` from `@lucky/dsh-core` and publishes its wire frames on the shared bus as `chat:frame` / `chat:error` / `chat:done` events keyed by `requestId`; `ws-events.ts` wraps every bus event in the gateway's `{ method: "event", payload: { type, … } }` envelope with the event name dotted (`chat:frame` → `chat.frame`), and filters per client on the `sessionId` query parameter — an event carrying another session's `sessionId` (or `parentSessionId`) is dropped, and a payload with neither reaches every client (`session:active-changed` is always forwarded). The client opens the socket, calls `chat.send`, and folds the frames until `chat.done`; `chat.cancel` aborts the in-flight turn through the same `AbortController`.
+`chat.send` runs `invoke()` from `@lucky/agent` and publishes its wire frames on the shared bus as `chat:frame` / `chat:error` / `chat:done` events keyed by `requestId`; `ws-events.ts` wraps every bus event in the gateway's `{ method: "event", payload: { type, … } }` envelope with the event name dotted (`chat:frame` → `chat.frame`), and filters per client on the `sessionId` query parameter — an event carrying another session's `sessionId` (or `parentSessionId`) is dropped, and a payload with neither reaches every client (`session:active-changed` is always forwarded). The client opens the socket, calls `chat.send`, and folds the frames until `chat.done`; `chat.cancel` aborts the in-flight turn through the same `AbortController`.
 
 ### Web-head auth
 

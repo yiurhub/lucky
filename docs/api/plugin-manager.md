@@ -39,7 +39,7 @@
 
 ## 安装
 
-`plugins.install` `{ "spec": "package-or-source", "requestId": "..." }`
+`plugins.installPlugin` `{ "spec": "package-or-source", "requestId": "..." }`
 
 支持的 spec：
 
@@ -63,7 +63,7 @@
 
 ## 卸载 / 更新
 
-`plugins.remove` `{ "id": "..." }`
+`plugins.removePlugin` `{ "id": "..." }`
 
 `plugins.update` `{ "id": "..." }`
 
