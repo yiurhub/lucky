@@ -83,7 +83,7 @@ ctx.effect(() => ctx.lucky.tray.register({
 
 - 菜单每次右键打开时读取；`checked`/`enabled` 实时生效。
 - `type: 'separator'` 插入分隔线；`order` 越小越靠前，内置项占 0..99 和 1000。
-- 点击从桌面经 `POST /api/v1/tray/click` 回到该 handler。
+- 点击从桌面经 `tray.click` RPC（`POST /api/tray/click`）回到该 handler。
 - 只有 **host** 插件能贡献托盘；client 插件不能。
 
 ## 构建与安装

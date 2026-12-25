@@ -32,7 +32,7 @@ import classNames from 'classnames'
 import { useOptionalTheme } from '@lucky/ui-theme/theme.js'
 import 'diff2html/bundles/css/diff2html.min.css'
 import './diff-card.css'
-import css from '../sessions-panel.module.css'
+import css from '@lucky/ui-settings-sessions/sessions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
 const m = makeScoped(css)

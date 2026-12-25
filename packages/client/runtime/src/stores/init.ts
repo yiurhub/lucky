@@ -9,7 +9,7 @@ import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
 import { getSettings, setActiveSession, subscribeClientSettings } from '@lucky/client-runtime/stores/index.js'
-import { onShellEvent, shell } from '../host.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('init')

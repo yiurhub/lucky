@@ -2,7 +2,7 @@
 // table without taking on a real <table> layout. Each row keys
 // before the colon (mono), value in regular weight.
 
-import type { GuKvProps } from '../types'
+import type { GuKvProps } from '@lucky/chat/generative-ui/types.js'
 
 export function KvCard({ props }: { props: GuKvProps }): React.JSX.Element {
   return (

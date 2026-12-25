@@ -3,7 +3,7 @@
 // so it sits visually inside the conversation stream.
 
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import type { GuInfoProps } from '../types'
+import type { GuInfoProps } from '@lucky/chat/generative-ui/types.js'
 
 export function InfoCard({ props }: { props: GuInfoProps }): React.JSX.Element {
   return (

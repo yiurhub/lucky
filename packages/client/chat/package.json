@@ -37,7 +37,11 @@
     },
     "./dsh-theme.css": "./src/dsh-theme.css",
     "./package.json": "./package.json",
-    "./generative-ui/gu.css": "./src/generative-ui/gu.css"
+    "./generative-ui/gu.css": "./src/generative-ui/gu.css",
+    "./generative-ui/types.js": {
+      "types": "./src/generative-ui/types.ts",
+      "default": "./src/generative-ui/types.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

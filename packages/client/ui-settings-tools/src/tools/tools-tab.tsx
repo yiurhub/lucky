@@ -4,7 +4,7 @@ import { EmptyState, AdaptiveGridSkeleton, TextInput } from '@lucky/ui-primitive
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listTools, toggleTool } from '@lucky/client-runtime/apis/tools.js'
-import css from '../tools-panel.module.css'
+import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 
@@ -67,21 +67,39 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   useEffect(() => {
     void reload()
   }, [])
-  // Remote toggle / MCP status change → refetch the tools list. A plain tool
-  // flip, an MCP server enable/disable, and a server's connection settling
-  // (its tools land or leave the registry) all arrive over the events WS.
-  useEffect(
-    () =>
-      connectEvents(
-        (event) => {
-          if (event === 'tool.enabled-changed' || event === 'mcp.enabled-changed' || event === 'mcp.status-changed') {
-            void reload()
-          }
-        },
-        () => {},
-      ),
-    [],
-  )
+  // Remote toggle / MCP status change → patch or refetch the tools list. A
+  // plain tool flip arrives with its new switch value, so it patches in place;
+  // an MCP server change can add or drop tools, so it reloads (coalesced).
+  useEffect(() => {
+    let timer: number | undefined
+    const reloadSoon = (): void => {
+      if (timer !== undefined) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        void reload()
+      }, 120)
+    }
+    return connectEvents(
+      (event, payload) => {
+        if (event === 'tool.enabled-changed') {
+          const { name, enabled } = (payload ?? {}) as { name?: unknown; enabled?: unknown }
+          if (typeof name !== 'string' || typeof enabled !== 'boolean') return
+          setData(prev =>
+            prev
+              ? {
+                ...prev,
+                enabled: { ...prev.enabled, [name]: enabled },
+                tools: prev.tools.map(t => (t.name === name ? { ...t, enabled } : t)),
+              }
+              : prev,
+          )
+          return
+        }
+        if (event === 'mcp.enabled-changed' || event === 'mcp.status-changed') reloadSoon()
+      },
+      () => {},
+    )
+  }, [])
   async function reload(): Promise<void> {
     try {
       const env = await listTools()
@@ -92,7 +110,6 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     }
   }
   async function toggle(name: string, enabled: boolean): Promise<void> {
-    if (toggling.has(name)) return
     setToggling(prev => new Set(prev).add(name))
     // Optimistic — flip the enabled map immediately so the card
     // animates without waiting for the POST round-trip. The bus

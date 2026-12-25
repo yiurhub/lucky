@@ -6,7 +6,7 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
 import type { SessionStats } from '@lucky/contracts/types.js'
 import { Badge, Button, Dropdown, Icon } from '@lucky/ui-primitives'
-import css from '../sessions-panel.module.css'
+import css from '@lucky/ui-settings-sessions/sessions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { Session } from './shared'
 import { fmtTimeShort } from './shared'

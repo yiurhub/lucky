@@ -1,10 +1,10 @@
 # 插件管理器 API
 
-后端 HTTP API，控制台插件页也走这些路由。
+后端 provider 层 RPC，控制台插件页也走这些方法。所有方法共用 `POST /api/<namespace>/<method>`（dsh 的 Typert wire 信封：请求体 `{ rpcId, payload: { args: { input } } }`，应答 `{ type: "server-response", rpcId, result: { ok, value | error } }`）。下面写作 `plugins.list` 等形式，即该方法的 `input`。
 
 ## 列表
 
-`GET /api/v1/plugins`
+`plugins.list`（`input: {}`）
 
 ```json
 {
@@ -17,7 +17,7 @@
 
 ## 检查
 
-`GET /api/v1/plugins/inspect?spec=...`
+`plugins.inspect` `{ "spec": "..." }`
 
 安装前读取一个 spec 的事实（dsh 的 `inspect` 形态）：本地路径读自身 `package.json`；registry 名在 profile 里执行 `pnpm view`；git/tarball 只回答形式。
 
@@ -39,7 +39,7 @@
 
 ## 安装
 
-`POST /api/v1/plugins/install` `{ "spec": "package-or-source", "requestId": "..." }`
+`plugins.install` `{ "spec": "package-or-source", "requestId": "..." }`
 
 支持的 spec：
 
@@ -53,23 +53,23 @@
 - `plugin-manager.install-state`：`installing` → `applying`
 - `plugin-manager.install-log`：`{ requestId, line }`，逐行 pnpm 输出
 
-返回 `{ output, plugin, pendingBuilds }`。`pendingBuilds` 非空时，前端显示“允许构建”。
+返回 `{ output, bundle, pendingBuilds }`。`pendingBuilds` 非空时，前端显示“允许构建”。
 
 ## 选择 bundle
 
-`POST /api/v1/plugins/select` `{ "id": "...", "enabled": true }`
+`plugins.select` `{ "id": "...", "enabled": true }`
 
 只改 profile `package.json` 的 `dsh.profile.bundles`，不动包；随后重载 host 插件树。返回 `{ enabled }`。无 bundle patch 的包没有可选状态。
 
 ## 卸载 / 更新
 
-`POST /api/v1/plugins/remove` `{ "id": "..." }`
+`plugins.remove` `{ "id": "..." }`
 
-`POST /api/v1/plugins/update` `{ "id": "..." }`（`id` 省略时更新全部）
+`plugins.update` `{ "id": "..." }`
 
 ## 版本
 
-`GET /api/v1/plugins/versions?id=...`
+`plugins.versions` `{ "id": "..." }`
 
 ```json
 { "installed": "0.1.0", "versions": ["0.1.0"], "latest": "0.1.0" }
@@ -77,21 +77,21 @@
 
 ## 搜索
 
-`GET /api/v1/plugins/search?q=...`
+`plugins.search` `{ "q": "..." }`
 
 只返回 npm 上带 `lucky-agent` 关键字的包；不会安装。
 
 ## 构建许可
 
-`GET /api/v1/plugins/builds` → `{ builds: string[] }`
+`plugins.builds` `{}` → `{ builds: string[] }`
 
-`POST /api/v1/plugins/allow-builds` `{ "names": ["pkg"] }`
+`plugins.allowBuilds` `{ "names": ["pkg"] }`
 
 把 `pnpm-workspace.yaml` 的 `allowBuilds` 置为 true，然后重新执行 profile install。只允许你信任的包。
 
 ## 客户端清单
 
-`GET /api/v1/client-plugins`
+这是仍留在 HTTP 上的静态清单：`GET /client-plugins/manifest.json`
 
 ```json
 { "plugins": [{ "id": "...", "url": "/client-plugins/.../client.js", "windows": [] }] }
@@ -99,11 +99,10 @@
 
 ### 托盘
 
-`GET /api/v1/tray/menu`、`POST /api/v1/tray/click` `{ "id": "..." }`，见 [托盘](/api/tray)。
+`tray.menu`（`input: {}`）、`tray.click` `{ "id": "..." }`，见 [托盘](/api/tray)。
 
 ## 失败语义
 
-- 400：非法 spec、构建许可过期、非插件包（没有 `lucky.client`、host 入口或 `dsh.bundle.patch`）、host 入口缺少 bundle patch。
-- 404：版本/托盘 id 不存在。
-- 500：pnpm 失败、校验失败、宿主 reload 失败。
-- 安装校验失败会回滚依赖和 bundle 列表。
+- RPC 方法失败统一折成 `server-response` 错误帧：`result: { ok: false, error: { code: "gateway/internal", message, details: {} } }`（message 即原先 400/404/500 的文案）。
+- 未知命名空间或方法在分派前返回 HTTP 404 `{ "error": "not found" }`。
+- 非法 spec、构建许可过期、非插件包（没有 `lucky.client`、host 入口或 `dsh.bundle.patch`）、host 入口缺少 bundle patch 都在 `message` 里报出；安装校验失败会回滚依赖和 bundle 列表。

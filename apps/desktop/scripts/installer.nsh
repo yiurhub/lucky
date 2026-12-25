@@ -46,7 +46,6 @@ ManifestDPIAware true
   StrCpy $hasPerMachineInstallation 0
   StrCpy $hasPerUserInstallation 1
   StrCpy $InstallerPath $INSTDIR
-  StrCpy $InstallerRemote 0
   StrCpy $InstallerTheme "auto"
   ${GetParameters} $0
   ${GetOptions} $0 "/THEME=" $1
@@ -257,29 +256,6 @@ ManifestDPIAware true
   ${AndIf} $RestartStatusJob != 0
     System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'
     StrCpy $RestartStatusJob 0
-  ${EndIf}
-  ; Remote mode: the shell loads the configured Lucky web origin, so its local
-  ; backend and runtime are removed from the freshly staged payload. An update
-  ; keeps the mode the previous install wrote.
-  ${If} ${isUpdated}
-  ${AndIf} ${FileExists} "$PROFILE\.lucky\remote.mode"
-    StrCpy $InstallerRemote 1
-  ${EndIf}
-  ${If} $InstallerRemote == 1
-    CreateDirectory "$PROFILE\.lucky"
-    ${IfNot} ${isUpdated}
-      FileOpen $1 "$PROFILE\.lucky\remote.json" w
-      FileWrite $1 '{"remoteBaseUrl":"$InstallerRemoteUrl"}$\r$\n'
-      FileClose $1
-    ${EndIf}
-    FileOpen $1 "$PROFILE\.lucky\remote.mode" w
-    FileWrite $1 "remote$\r$\n"
-    FileClose $1
-    RMDir /r "$INSTDIR\resources\backend"
-    RMDir /r "$INSTDIR\resources\runtime"
-  ${Else}
-    Delete "$PROFILE\.lucky\remote.mode"
-    Delete "$PROFILE\.lucky\remote.json"
   ${EndIf}
   ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"

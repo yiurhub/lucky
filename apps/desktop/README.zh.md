@@ -8,7 +8,7 @@
 
 一条构建链产出外壳。`src/` 是一个扁平 TypeScript 程序，由 `tsc -b` 编译、`tsdown` 打包成 `lib/main.js`（ESM）与 `lib/preload.cjs`（CJS，因为沙箱化的 preload 即使身处 ESM 包中也是 CommonJS）。主进程把**所有第三方依赖**外部化 —— `pino`、`pino-pretty`、`sherpa-onnx-node` 是按名点出（它们的 worker 与原生绑定必须存在于产物旁边），其余则因为 staged app closure 本来就会随包发出 —— 只内联工作区包，它们是以 TypeScript 源码的形式被消费的。一旦有第三方模块进了 bundle，构建会直接失败，而不是悄悄多发一份副本。
 
-preload 暴露的 `window.lucky` 只承载外壳才有的能力。所有数据面都走 `@lucky/client-runtime/apis/*` 的 HTTP，因此同一个文档在浏览器里照样跑 —— 那里根本没有这个 bridge，由 `@lucky/client-runtime/host.js` 解析一次。
+preload 暴露的 `window.lucky` 只承载外壳才有的能力。所有数据面都走 `@lucky/client-runtime/apis/*` —— provider 层方法 RPC 走 Remote 客户端、推送帧走 `/api/events` WebSocket、静态/媒体字节走媒体路由 —— 因此同一个文档在浏览器里照样跑 —— 那里根本没有这个 bridge，由 `@lucky/client-runtime/host.js` 解析一次。
 
 ## Develop
 
@@ -21,13 +21,13 @@ pnpm --filter lucky-live2d start      # 跳过外壳构建，直接重启 electr
 
 主进程的改动要重启 launcher：`tsc -b` + `tsdown` 写的是 `lib/`，而 Electron 拿着旧 bundle。改动 `packages/client/*` 会进入下一次 web 应用构建；只要主进程或 preload 引用了它，还得重建外壳 —— `tsdown` 会把工作区包内联进去。
 
-聊天走 SSE（`POST /api/v1/chat`）；请求不携带工具，因为 Live2D stage 工具与其他 Lucky 工具一样注册在 `ctx.tools` 里，而**宠物窗口**执行它在流上收到的调用（`client-tool:<name>` / `client-tool-end:<name>`）。
+聊天经 `chat.send` RPC 发起、其帧经 `/api/events` WebSocket 流式送达；请求不携带工具，因为 Live2D stage 工具与其他 Lucky 工具一样注册在 `ctx.tools` 里，而**宠物窗口**执行它在流上收到的调用（`client-tool:<name>` / `client-tool-end:<name>`）。
 
 ### Runtime hot load
 
-外壳里没有任何东西监听文件系统。persona 或 config 的改动 —— 手工、路由、或 agent 的工具调用 —— 由后端观察、在其事件总线上宣告、经 `/api/v1/chat/events` WebSocket 转发给每个打开的窗口。这就是外壳没有 `chokidar` 依赖、以及此前的逐窗口 IPC 广播频道全部消失的原因：一个观察者、一次宣告、所有客户端。
+外壳里没有任何东西监听文件系统。persona 或 config 的改动 —— 手工、RPC 方法、或 agent 的工具调用 —— 由后端观察、在其事件总线上宣告、经 `/api/events` WebSocket 转发给每个打开的窗口。这就是外壳没有 `chokidar` 依赖、以及此前的逐窗口 IPC 广播频道全部消失的原因：一个观察者、一次宣告、所有客户端。
 
-窗口跟随哪个会话同样不是外壳状态：那是后端的 active-session 标记，因此 `POST /api/v1/sessions/:id/bind` 在同一条 bus 上宣告这次移动，每个窗口各自重读它要展示的东西。
+窗口跟随哪个会话同样不是外壳状态：那是后端的 active-session 标记，因此 `sessions.bind` RPC 在同一条 bus 上宣告这次移动，每个窗口各自重读它要展示的东西。
 
 ## Package
 

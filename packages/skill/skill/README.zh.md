@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-控制台通过 HTTP 层（`/api/v1/skills`）与设置面板管理技能：列举、本地与枢纽搜索、预览、安装、卸载、启停 —— 所有目录读取与仓库写入都经引擎的 `ctx.skillStore` 缝。后端为枢纽面与首次启动预装直接 import 本包：agent 启动钩子用契约缝的 `skillStore.install` 调用 `initDefaultSkills(write)`，`@lucky/dsh-skill` 把同一目录与引擎原生行并排注册到 `ctx.skills` 上。
+控制台通过 provider RPC 层（`skillStore.*`）与设置面板管理技能：列举、本地与枢纽搜索、预览、安装、卸载、启停 —— 所有目录读取与仓库写入都经引擎的 `ctx.skillStore` 缝。后端为枢纽面与首次启动预装直接 import 本包：agent 启动钩子用契约缝的 `skillStore.install` 调用 `initDefaultSkills(write)`，`@lucky/dsh-skill` 把同一目录与引擎原生行并排注册到 `ctx.skills` 上。
 
 ### 何时选用
 
@@ -40,7 +40,7 @@ dsh 插件行来自 bundle patch：
   name: '@lucky/dsh-skill'
 ```
 
-枢纽主机不在这里配置：技能源是 `/api/v1/registry` 的 source，由 `@lucky/registry` 按调用解析。
+枢纽主机不在这里配置：技能源是 `registry.*` 的 source，由 `@lucky/registry` 按调用解析。
 
 ### skill 提供的能力
 

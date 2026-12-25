@@ -22,12 +22,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Advanced Hermes features (AES callback crypto, the per-chat send queue,
  *  stream keep-alive, SSRF redirect guards) are follow-ups. */
 import WebSocket from 'ws'
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '../types.js'
-import { chunkMarkdown } from '../markdown.js'
-import { MAX_MEDIA_BYTES } from '../media.js'
-import { dispatchInbound } from '../index.js'
-import logger from '../logger.js'
+import type { BasePlatformAdapter, SendMetadata } from '@lucky/gateway/base-adapter.js'
+import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '@lucky/gateway/types.js'
+import { chunkMarkdown } from '@lucky/gateway/markdown.js'
+import { MAX_MEDIA_BYTES } from '@lucky/gateway/media.js'
+import { dispatchInbound } from '@lucky/gateway/index.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:wecom')
 const DEFAULT_WS_URL = 'wss://openws.work.weixin.qq.com'

@@ -14,7 +14,8 @@
   },
   "exports": {
     "./package.json": "./package.json",
-    "./dist/*": "./dist/*"
+    "./dist/*": "./dist/*",
+    "./*.css": "./src/*.css"
   },
   "dependencies": {},
   "devDependencies": {

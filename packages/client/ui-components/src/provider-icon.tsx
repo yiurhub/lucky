@@ -24,7 +24,7 @@ const join = (cls: Array<string | undefined>): string => cls.filter(Boolean).joi
 
 /** A custom image source (picked file / pasted URL) rather than a slug. */
 export function isCustomIconSource(icon: string): boolean {
-  return /^(?:data:image\/|blob:|https?:\/\/|\/api\/)/i.test(icon)
+  return /^(?:data:image\/|blob:|https?:\/\/|\/media\/)/i.test(icon)
 }
 
 /** Two-character monogram for a brand we hold no art for. */

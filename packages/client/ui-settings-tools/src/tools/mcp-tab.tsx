@@ -3,7 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, Button, AdaptiveGridSkeleton, Modal, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
-import css from '../tools-panel.module.css'
+import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { McpAddModal, type McpAddPayload } from './mcp-add'
 import { HubSearch } from './hub-search'
@@ -152,20 +152,30 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   }, [])
   // The backend relays the agent manager's own status stream as
   // `mcp.status-changed` (every status flip, authorization phase and entry
-  // change) plus `mcp.enabled-changed` on a toggle. One push, one refetch —
-  // the panel never polls for a connection or an authorization outcome.
-  useEffect(
-    () =>
-      connectEvents(
-        (event) => {
-          if (event === 'mcp.enabled-changed' || event === 'mcp.status-changed') void fetchFast()
-        },
-        () => {},
-      ),
-    [],
-  )
+  // change) plus `mcp.enabled-changed` on a toggle. A toggle patch rides the
+  // frame itself; status changes refetch (coalesced) so bursts settle once.
+  useEffect(() => {
+    let timer: number | undefined
+    return connectEvents(
+      (event, payload) => {
+        if (event === 'mcp.enabled-changed') {
+          const { id, enabled } = (payload ?? {}) as { id?: unknown; enabled?: unknown }
+          if (typeof id === 'string' && typeof enabled === 'boolean') {
+            setServers(prev => (prev === null ? prev : prev.map(s => (s.id === id ? { ...s, enabled } : s))))
+          }
+          return
+        }
+        if (event !== 'mcp.status-changed') return
+        if (timer !== undefined) return
+        timer = window.setTimeout(() => {
+          timer = undefined
+          void fetchFast()
+        }, 120)
+      },
+      () => {},
+    )
+  }, [])
   async function toggle(id: string, enabled: boolean): Promise<void> {
-    if (toggling.has(id)) return
     setToggling(prev => new Set(prev).add(id))
     try {
       // No pre-flight probe: enabling an entry only flips the agent layer's

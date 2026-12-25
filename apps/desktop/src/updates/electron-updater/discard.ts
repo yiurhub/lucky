@@ -3,7 +3,7 @@ import type { Server } from 'node:http'
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { recordUpdateCleanupFailure } from '../../update-cleanup-log.js'
+import { recordUpdateCleanupFailure } from 'lucky-live2d/update-cleanup-log.js'
 import type { AppUpdater } from 'electron-updater'
 
 /**

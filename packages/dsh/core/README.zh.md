@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-用本包把 dsh 托管在 lucky 后端进程内。`startDshHost()` 通过官方启动器启动用户自己的 dsh web profile，并以 `plugins/lucky-bundle/cordis.patch.yml` 作为 `--patch` 覆盖层——磁盘上从不存在 lucky 的 profile 层——然后交回一个活的 cordis `Context`；`invoke()` 在该树的原生 agent 层上驱动一个回合；`read.ts` 把 dsh 会话日志折回客户端所需的消息形态；`fs.ts` 与 `credentials.ts` 是工具层与设置层写入所用的接缝。同一个模块还负责监督这棵树，因为树内没有任何东西能观察树本身。本包不含 HTTP 路由、不含工具声明、不含提示词段落：路由调用它，工具是 dsh 插件。
+用本包把 dsh 托管在 lucky 后端进程内。`startDshHost()` 通过官方启动器启动用户自己的 dsh web profile，并以 `plugins/lucky-bundle/cordis.patch.yml` 作为 `--patch` 覆盖层——磁盘上从不存在 lucky 的 profile 层——然后交回一个活的 cordis `Context`；`invoke()` 在该树的原生 agent 层上驱动一个回合；`read.ts` 把 dsh 会话日志折回客户端所需的消息形态；`fs.ts` 与 `credentials.ts` 是工具层与设置层写入所用的接缝。同一个模块还负责监督这棵树，因为树内没有任何东西能观察树本身。本包不含 HTTP 路由、不含工具声明、不含提示词段落：RPC 处理器调用它，工具是 dsh 插件。
 
 ## 目录
 
@@ -46,7 +46,7 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 
 启动是响亮的。profile 加载失败、`webServer` 始终没有分配端口，或启动钩子抛错，都会让 `startDshHost()` reject，进而清空 `cachedHost` 并使 `isDshHostReady()` 为 false；`@lucky/bootstrap` 把它转成进程退出。启动之前，若 `$DSH_HOME/profiles/node_modules.lock` 中记录的 pid 已不存在，该锁会被移除——dsh 把孤儿恢复视为运维动作，被杀的持有者会让之后每次启动都超时。
 
-启动之后，存活检测是每 5 s 对 host 自己的端口做一次 TCP 连接。连续三次未命中即请求重启；重启会 dispose 该树、丢弃 lucky 的 dsh 侧缓存（`resetDshRuntimeState()`）并再次启动，然后重跑启动钩子。成功的启动会清零未命中与尝试计数并递增 `generation`。三次重启都失败后，watchdog 收手：置 `armed` 为 false 并记日志，让 host 停在关闭状态而 lucky 继续服务——`/api/v1/dsh/info` 会报告这一点，显式重启则重置预算。
+启动之后，存活检测是每 5 s 对 host 自己的端口做一次 TCP 连接。连续三次未命中即请求重启；重启会 dispose 该树、丢弃 lucky 的 dsh 侧缓存（`resetDshRuntimeState()`）并再次启动，然后重跑启动钩子。成功的启动会清零未命中与尝试计数并递增 `generation`。三次重启都失败后，watchdog 收手：置 `armed` 为 false 并记日志，让 host 停在关闭状态而 lucky 继续服务——`dsh.info`（RPC）会报告这一点，显式重启则重置预算。
 
 对调用方而言，host 关闭是一个正常且有上报的状态：`getDshContext()` 抛 `dsh host not started — call startDshHost() first`，`ensureDshAgent()` 返回 `null`，`invoke()` 抛 `dsh host not started`。
 
@@ -59,7 +59,7 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 
 三个决定塑造了本包。第一，host 通过 dsh 自己的启动器（`runProfile`，`dsh` 二进制本身启动的那个模块）抵达，而不是 lucky 侧的启动，lucky 的组合行以官方 `--patch` 覆盖层形式到来——于是 dsh 的 profile 模型、模块 heal 与补丁语义全部保持上游所有。第二，启动出的 context 与监督计数器挂在 `Symbol.for` 全局上：后端两次加载本模块（tsx 下的源码，以及插件侧构建出的 lib），两个实例必须对“哪棵树在跑”达成一致。第三，模块监督自己的树，因为 cordis effect 会在根发出那记本应报告自身销毁的状态变更之前被注销——树内的监听器永远观察不到树的死亡。
 
-回合是原生驱动的：lucky 没有自己的循环。`invoke()` 通过 `ctx.agents` 解析会话、经附件存储接纳图片与文件、把以 `/` 开头的行交给 dsh 命令注册表（一次不开启回合的模型外执行），然后 steer 或 followup。路由所流式输出的 wire 帧是推导出来的，不是发出来的——`installFirehose` 从 `session/event` 取已定帧、从 `agent/assistant-stream` 取实时增量。
+回合是原生驱动的：lucky 没有自己的循环。`invoke()` 通过 `ctx.agents` 解析会话、经附件存储接纳图片与文件、把以 `/` 开头的行交给 dsh 命令注册表（一次不开启回合的模型外执行），然后 steer 或 followup。chat RPC 所发布的 wire 帧是推导出来的，不是发出来的——`installFirehose` 从 `session/event` 取已定帧、从 `agent/assistant-stream` 取实时增量。
 
 ### 源码导览
 
@@ -98,8 +98,8 @@ lucky 的允许/拒绝规则位于该守卫之下、park 之上：拒绝规则�
 
 - [dsh/ 域 README](../README.md)——本包即是该家族的全部。
 - [@lucky/bootstrap](../../boot/bootstrap/README.md)——调用 `setDshBootHook` 与 `startDshHost` 的 `agent` 阶段。
-- [@lucky/api-server](../../api/server/README.md)——消费该 host、回合与会话读取的路由。
-- [@lucky/agent](../../core/agent/src/index.ts)——为面向 agent 的路由再导出 `invoke` 与注册表的兼容 barrel。
+- [@lucky/api-server](../../api/server/README.md)——消费该 host、回合与会话读取的 provider 服务。
+- [@lucky/agent](../../core/agent/src/index.ts)——为面向 agent 的 RPC 处理器再导出 `invoke` 与注册表的兼容 barrel。
 - [lucky-bundle 补丁清单](../../../plugins/lucky-bundle/cordis.patch.yml)——本 host 启动时所用的组合行。
 - dsh 源码（`node_modules` 下的 `@deepseek-ai/dsh-*`）——本包消费的每条接缝的真源。
 
@@ -120,7 +120,7 @@ lucky 的允许/拒绝规则位于该守卫之下、park 之上：拒绝规则�
 
 - **重启是全有或全无**——一次重启会 dispose 整棵树并重跑启动钩子；无法只重载某一行，且所有 dsh 侧的 lucky 缓存随之丢弃。
 - **存活检测就是一次端口探测**——watchdog 只信任对 web 服务端口的 TCP 连接，因此 fiber 卡死但 socket 仍能接受的树会被判为存活；不读 dsh 内部状态就观察不到更细的信息。
-- **收手后直到被再次请求为止都是终局**——第三次重启失败后 watchdog 收手，没有任何东西会重试；只有 `restartDshHost()`（路由、服务或控制台）能把预算放回去。
+- **收手后直到被再次请求为止都是终局**——第三次重启失败后 watchdog 收手，没有任何东西会重试；只有 `restartDshHost()`（`dsh.restart` RPC、服务或控制台）能把预算放回去。
 - **`generation` 是进程内的**——它统计的是同一个后端进程内的启动次数，因此跨后端重启缓存帧的客户端无法区分新进程的第一棵树与旧进程的树。
 - **补丁覆盖层必须能被找到**——向上查找以 app 包之上四层为界；更深的布局会在启动时抛错，而不是惰性组装组合行。
 - **两个启动入口，一个 host**——`startDshHost()` 在每个进程内幂等，但第二个 lucky 进程面对同一个 `$DSH_HOME` 会启动自己的树；profile 锁与 heal 是共享的，host 不是。

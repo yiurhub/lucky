@@ -2,7 +2,7 @@
 // strays from dsh's own window.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isVisibleSession } from './visibility.js'
+import { isVisibleSession } from '@lucky/api-server/rpc/visibility.js'
 
 const row = (id: string, blank: boolean, active = false) => ({ id, blank, active })
 

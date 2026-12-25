@@ -7,7 +7,7 @@
 // orchestrator (../general-panel.tsx).
 import { Icon } from '@lucky/ui-primitives'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
-import css from '../general-panel.module.css'
+import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
 const m = makeScoped(css)

@@ -30,8 +30,8 @@ ctx.effect(() => ctx.lucky.tray.register({
 
 ## 行为
 
-- 菜单每次右键打开时请求 `GET /api/v1/tray/menu`，所以 `checked`/`enabled` 不需要推送。
-- 点击调用 `POST /api/v1/tray/click`，由 host 树执行注册的 handler；handler 可以 async。
+- 菜单每次右键打开时请求 `tray.menu` RPC（`POST /api/tray/menu`），所以 `checked`/`enabled` 不需要推送。
+- 点击调用 `tray.click` RPC（`POST /api/tray/click`，`input: { "id": "..." }`），由 host 树执行注册的 handler；handler 可以 async。
 - 注册返回 disposer；必须放进 `ctx.effect`，否则插件 reload 后会残留。
 - 内置项：显示宠物、控制台、智能体、退出；插件项插在中间，带分隔线。
 

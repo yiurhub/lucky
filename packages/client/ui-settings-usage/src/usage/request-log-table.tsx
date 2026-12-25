@@ -7,7 +7,7 @@
 // totalCostUsd; cache read/write shown as a sub-line under the fresh-input cell.
 import { useMemo, useState } from 'react'
 import { Dropdown, Skeleton } from '@lucky/ui-primitives'
-import css from '../usage-panel.module.css'
+import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useRequestLogs } from './query'
 import { fmtUsd, parseFiniteNumber, type TrendRange } from './shared'

@@ -23,10 +23,10 @@ import {
   Tag,
   TerminalBlock,
   type TerminalBlockLabels,
-} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import dshCss from '@deepseek-ai/dsh-client-ui-plugin-manager/src/client/PluginManagerPage.module.css'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
-import { restGet, restWrite } from '@lucky/client-runtime/apis/rest.js'
+import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 import { getBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
 import css from './plugins-panel.module.css'
 
@@ -262,10 +262,9 @@ export function PluginsPanel(): React.JSX.Element {
 
   const refresh = useCallback(async () => {
     const [body, buildBody] = await Promise.all([
-      restGet<{ plugins?: InstalledPlugin[]; root?: string; builtins?: BuiltinPlugin[]; error?: string }>('/api/v1/plugins'),
-      restGet<{ builds?: string[] }>('/api/v1/plugins/builds'),
+      invokeOrNull<{ plugins?: InstalledPlugin[]; root?: string; builtins?: BuiltinPlugin[] }>('plugins.list'),
+      invokeOrNull<{ builds?: string[] }>('plugins.builds'),
     ])
-    if (body?.error !== undefined) throw new Error(body.error)
     setPlugins(Array.isArray(body?.plugins) ? body.plugins : [])
     setBuiltins(Array.isArray(body?.builtins) ? body.builtins : [])
     setRoot(typeof body?.root === 'string' ? body.root : '')
@@ -353,11 +352,8 @@ export function PluginsPanel(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      const body = await restGet<{ inspection?: Inspection; error?: string }>(
-        `/api/v1/plugins/inspect?spec=${encodeURIComponent(value)}`,
-      )
+      const body = await invokeOrNull<{ inspection?: Inspection }>('plugins.inspect', { spec: value })
       if (body === null) throw new Error('检查失败')
-      if (body.error !== undefined) throw new Error(body.error)
       setInspectedSpec(value)
       setInspection(body.inspection ?? null)
     } catch (e) {
@@ -371,11 +367,8 @@ export function PluginsPanel(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      const body = await restGet<{ plugins?: SearchRow[]; error?: string }>(
-        `/api/v1/plugins/search?q=${encodeURIComponent(query)}`,
-      )
+      const body = await invokeOrNull<{ plugins?: SearchRow[] }>('plugins.search', { q: query })
       if (body === null) throw new Error('搜索失败')
-      if (body.error !== undefined) throw new Error(body.error)
       setHits(Array.isArray(body.plugins) ? body.plugins : [])
       setInspection(null)
     } catch (e) {
@@ -403,7 +396,7 @@ export function PluginsPanel(): React.JSX.Element {
     setInstallState('installing')
     setPhase('running')
     try {
-      const res = await restWrite<InstallResult>('POST', '/api/v1/plugins/install', { spec: value, requestId })
+      const res = await invokeEnvelope<InstallResult>('plugins.installPlugin', { spec: value, requestId })
       if (!res.ok) {
         setError(res.error ?? '安装失败')
         setPhase('failed')
@@ -427,7 +420,7 @@ export function PluginsPanel(): React.JSX.Element {
     setBusy(true)
     setError('')
     try {
-      const res = await restWrite<BuildsResult>('POST', '/api/v1/plugins/allow-builds', { names: builds })
+      const res = await invokeEnvelope<BuildsResult>('plugins.allowBuilds', { names: builds })
       if (!res.ok) {
         setError(res.error ?? '安装失败')
         setPhase('failed')
@@ -447,26 +440,25 @@ export function PluginsPanel(): React.JSX.Element {
   }
 
   const select = (id: string, enabled: boolean): Promise<void> => run(async () => {
-    const res = await restWrite<{ enabled?: boolean; error?: string }>('POST', '/api/v1/plugins/select', { id, enabled })
+    const res = await invokeEnvelope<{ enabled?: boolean }>('plugins.select', { id, enabled })
     if (!res.ok) throw new Error(res.error)
   })
 
   const remove = (id: string): Promise<void> => run(async () => {
-    const res = await restWrite<{ output?: string; error?: string }>('POST', '/api/v1/plugins/remove', { id })
+    const res = await invokeEnvelope<{ output?: string }>('plugins.removePlugin', { id })
     if (!res.ok) throw new Error(res.error)
     setOutput(res.data.output ?? '')
   })
 
   const update = (id: string): Promise<void> => run(async () => {
-    const res = await restWrite<{ output?: string; error?: string }>('POST', '/api/v1/plugins/update', { id })
+    const res = await invokeEnvelope<{ output?: string }>('plugins.update', { id })
     if (!res.ok) throw new Error(res.error)
     setOutput(res.data.output ?? '')
   })
 
   const showVersions = (id: string): Promise<void> => run(async () => {
-    const versions = await restGet<Versions & { error?: string }>(`/api/v1/plugins/versions?id=${encodeURIComponent(id)}`)
+    const versions = await invokeOrNull<Versions>('plugins.versions', { id })
     if (versions === null) throw new Error('读取版本失败')
-    if (versions.error !== undefined) throw new Error(versions.error)
     setOutput([
       `${id}：已安装 ${versions.installed ?? '—'}，最新 ${versions.latest ?? '—'}`,
       versions.versions.slice(-20).join('\n'),

@@ -299,6 +299,11 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     if (enabled) delete next['disable-model-invocation']
     else next['disable-model-invocation'] = true
     await writeAtomicText(file, `---\n${stringifyYaml(next)}---\n\n${body}\n`)
+    // dsh's skill provider invalidates its catalog on the fs/observed seam;
+    // without this the registry serves the pre-write catalog until its own
+    // watcher settles and the next list reads the old switch back.
+    const events = this.ctx as unknown as { emit(event: string, ...args: unknown[]): void }
+    events.emit('fs/observed', { targetKey: file, displayPath: file }, { kind: 'present', version: '' }, { name: 'write' })
   }
 
   /** The registry's own invalidation event. */

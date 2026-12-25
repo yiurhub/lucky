@@ -1,7 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import { animate } from 'animejs'
-import { DisclosureRow, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+import { DisclosureRow, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import { playBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import thinkCss from './think-row.module.css'
@@ -253,7 +253,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // already sounds. Speech text renders eagerly; only the non-TTS stream
   // keeps the deferral (its worst case stays one frame).
   const renderSource = speech !== undefined ? markedText : deferredText
-  // Text source is the user's own LLM session via /api/v1/chat (not
+  // Text source is the user's own LLM session via the chat stream (not
   // third-party input), so the XSS surface is the user's own browser
   // only. The shared markdown-it instance has `html: false`, so raw HTML
   // in the source is escaped rather than trusted. The sentinels survive that

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-当某个形态要跨越后端用量应答与客户端读取之间的边界时，使用本包。它持有用量仪表盘所需的聚合、趋势、请求日志与 provider 统计记录，以及设置面板渲染的 provider 配额结果。这里的一切都是类型：本包不产出任何运行时值，也不声明任何依赖，因此导入它在构建期零成本、在打包产物中零增量。它并不是 lucky 其他线上契约的归属地——路由校验的请求体与其路由同在 `@lucky/api-server`，会话与权限形态由拥有它们的包声明。
+当某个形态要跨越后端用量应答与客户端读取之间的边界时，使用本包。它持有用量仪表盘所需的聚合、趋势、请求日志与 provider 统计记录，以及设置面板渲染的 provider 配额结果。这里的一切都是类型：本包不产出任何运行时值，也不声明任何依赖，因此导入它在构建期零成本、在打包产物中零增量。它并不是 lucky 其他线上契约的归属地——RPC 处理器校验的请求体与处理器同在 `@lucky/api-server`，会话与权限形态由拥有它们的包声明。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选择
 
-当某个值跨越用量 API 边界时使用——后端产出它、客户端的 API 层取回它、控制台面板渲染它。不要因为两个文件共用就把形态搬到这里：本包是用量契约，既不涉及用量路由也不涉及用量面板的类型，应归到拥有该数据的包中。
+当某个值跨越用量 API 边界时使用——后端产出它、客户端的 API 层取回它、控制台面板渲染它。不要因为两个文件共用就把形态搬到这里：本包是用量契约，既不涉及用量 RPC 方法也不涉及用量面板的类型，应归到拥有该数据的包中。
 
 ### api-types 提供什么
 
@@ -67,7 +67,7 @@ kind: "package-reference"
 ## 延伸阅读
 
 - [api/ 域 README](../README.md)——该家族，以及这些形态所描述的服务。
-- [@lucky/api-server](../server/README.md)——以这些形态作答的用量路由。
+- [@lucky/api-server](../server/README.md)——以这些形态作答的用量 RPC 处理器（`usage.*`）。
 - [`packages/usage`](../../usage/usage/src/store.ts)——聚合所依据的存储。
 
 -----
@@ -82,7 +82,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **只有类型，且只覆盖用量**——本包无法承载运行时辅助函数，而非用量形态的契约应归到别处。
-- **用量路由另行声明了契约的一部分**——`@lucky/api-server/routes/core/usage.ts` 从这里导入 `Block`、`Bucket` 与 `TrendPoint`，但自行声明了 `AggregateBody`、`RequestLogRow`、`RequestLogsBody`、`ProviderStatRow` 与 `ModelStatRow`；两者结构兼容，但不是同一份声明。
+- **用量 RPC 处理器另行声明了契约的一部分**——`@lucky/api-server/rpc/usage.ts` 自行声明响应形态（`Bucket`、`AggregateBody`、`RequestLogRow`、`RequestLogsBody`、`ProviderStatRow`、`ModelStatRow`、趋势行），而不是从这里导入；两者结构兼容，但不是同一份声明。
 
 <a id="dev-note"></a>
 ### 开发者备注

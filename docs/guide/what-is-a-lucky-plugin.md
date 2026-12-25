@@ -39,7 +39,7 @@ export function apply(ctx: Context): void {
 - **client 面孔**：浏览器 bundle，提供 console 页面、OS 窗口、宠物 surface/action/tool、slot 组件。
 - **host 面孔**：Node/Cordis 模块，跑在 backend 进程，访问 `ctx.lucky`、托盘、agent、sessions、personas。
 
-client-only 插件不需要 bundle patch；**host 面孔必须声明 `dsh.bundle.patch`**，因为宿主树通过 bundle patch 组合。两者都有时，`dsh.profile.bundles` 会把包名加进宿主树，client 文件由 `/api/v1/client-plugins` 发布。
+client-only 插件不需要 bundle patch；**host 面孔必须声明 `dsh.bundle.patch`**，因为宿主树通过 bundle patch 组合。两者都有时，`dsh.profile.bundles` 会把包名加进宿主树，client 文件由 `/client-plugins/manifest.json` 发布。
 
 ## 能扩展什么
 

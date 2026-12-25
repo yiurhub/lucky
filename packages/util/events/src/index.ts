@@ -94,6 +94,15 @@ export const EVENTS = {
    *  the live stream as they arrive, so this hands the settled reply to the
    *  window that follows the session, which speaks it with the model's mouth. */
   TTS_SPEAK: 'tts:speak',
+  /** One wire frame of a chat turn or session frame tap. Payload:
+   *  { requestId, sessionId, frame }. The WS bridge relays it addressed by
+   *  requestId so the requesting stream reassembles its own frames. */
+  CHAT_FRAME: 'chat:frame',
+  /** A chat turn or session frame tap finished. Payload: { requestId, sessionId }. */
+  CHAT_DONE: 'chat:done',
+  /** A chat turn or session frame tap failed. Payload:
+   *  { requestId, sessionId, error }. */
+  CHAT_ERROR: 'chat:error',
   /** A tool's enabled state toggled from the settings UI. */
   TOOL_ENABLED_CHANGED: 'tool:enabled-changed',
   SKILL_ENABLED_CHANGED: 'skill:enabled-changed',

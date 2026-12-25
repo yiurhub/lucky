@@ -3,7 +3,7 @@
 // the shared primitives barrel (pulled in by the lightweight ask /
 // approval entries) stays dsh-free.
 
-import { Button as DshButtonBase } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+import { Button as DshButtonBase } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { installIconSprite } from './icon-sprite.js'
 

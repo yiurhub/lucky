@@ -83,7 +83,7 @@ The package holds the widgets that sit *between* the kit and a window: they comp
 
 ### Icons come from local provider sources
 
-No icon registry is bundled. `IconPicker` receives the catalog returned by `/api/v1/providers/icons` (published by the registered provider source plugin), and `ProviderIcon` renders that `iconUrl` or a custom image source, falling back to a monogram when no art resolves.
+No icon registry is bundled. `IconPicker` receives the catalog returned by the `providers.providerIcons` RPC (published by the registered provider source plugin), and `ProviderIcon` renders that `iconUrl` or a custom image source, falling back to a monogram when no art resolves.
 
 </details>
 

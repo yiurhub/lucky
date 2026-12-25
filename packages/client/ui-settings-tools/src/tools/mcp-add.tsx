@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Modal, Tabs, TextInput, ChipInput } from '@lucky/ui-primitives'
 import { useSaveAction, phaseToSealState } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { InspectorSeal } from '@lucky/ui-components/inspector-seal.js'
-import css from '../tools-panel.module.css'
+import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
 const sc = makeScoped(css)

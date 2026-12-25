@@ -46,7 +46,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 ### 用户可见的效果
 
-- `edit_persona`、`live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param` 与 `play_motion` 出现在控制台的工具列表（`GET /api/v1/tools`）中，并按来源（`builtin` 与 `live2d`）归属。
+- `edit_persona`、`live2d_expression`、`live2d_expression_stack_control`、`live2d_set_param` 与 `play_motion` 出现在控制台的工具列表（`toolCatalog.listTools` RPC）中，并按来源（`builtin` 与 `live2d`）归属。
 - 每个子插件都遵循本行自己的 profile 设置（`disabledTools`）：列在其中的工具根本不会被注册，因此把它重新打开的唯一入口是控制台 —— `toolCatalog` 服务在每次开关时经 dsh settings 更新该 profile 设置并重新同步每个已挂载的工具集。
 - 待执行调用所画的卡片来自工具自己的 `toolMeta`：`edit_persona` 渲染为一次 edit，标题是新名字。
 
@@ -85,7 +85,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 每个子插件只调用 `./dsh.js` 的 `mountToolSet(ctx, { service, tools, label, source })`，别的什么都不做。那次调用会 `ctx.effect` 出一个 `ToolSet`，由它把每个 `ToolDecl` 适配成 dsh 的 `ToolDefinition`：`name` 与 `description` 原样通过，声明自带的参数 schema 原样交给 dsh 的 `defineTool` 作为 `parameters`，`output.schema` 保持开放并配一个把返回值渲染成单个文本块的 renderer，`execute` 带 `exec.signal` 调用 lucky 实现、并把调用方会话（`exec.agent.session.header.id`）作为 `configurable.sessionId` 转发，`presentCall` 读取该工具的 `toolMeta` 条目（先 `customLabel`，否则把 `displayKeys` 取到的值拼起来）给一张通用卡片起标题，卡片 kind 为：`bash` 是 `execute`、meta 声明 `mutates` 是 `edit`、只读是 `read`、其余是 `other`。会话转发在所有实体自己解析会话的地方都有意义 —— 它编辑的人设、它说话的音色；没有会话的调用则读到 lucky 的默认会话。
 
-工具集的服务名仍是子插件自己的，但控制台不再读它：`mountToolSet` 还会把该模块的声明注册到本插件的 `toolCatalog` 服务（`source`、`toggleable`，以及那个可让开关重新同步的实时工具集）。`GET /api/v1/tools` 列的就是它，`POST /api/v1/tools/toggle` 驱动的也是它 —— profile 设置的写入先落地，随后每个被跟踪的工具集重新同步。memory 插件经同一个 `track` 面注册它的两行，不可开关，因为没有任何东西门控它们。
+工具集的服务名仍是子插件自己的，但控制台不再读它：`mountToolSet` 还会把该模块的声明注册到本插件的 `toolCatalog` 服务（`source`、`toggleable`，以及那个可让开关重新同步的实时工具集）。`toolCatalog.listTools` 列的就是它，`toolCatalog.toggleTool` 驱动的也是它 —— profile 设置的写入先落地，随后每个被跟踪的工具集重新同步。memory 插件经同一个 `track` 面注册它的两行，不可开关，因为没有任何东西门控它们。
 
 ### 两个子插件
 
@@ -101,7 +101,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 - [`src/dsh.ts`](src/dsh.ts) —— `mountToolSet`、`ToolSet` 与 `toDefinition`：每个子插件所挂载的那份投影。
 - [`../../packages/core/tools/src/index.ts`](../../packages/core/tools/src/index.ts) —— 每个子插件都会读取的 `defineTool` 与 `ToolMeta` 侧表。
-- [`../../packages/api/server/src/routes/capability/tools.ts`](../../packages/api/server/src/routes/capability/tools.ts) —— `toolCatalog` 之上的控制台路由，以及它合并的 MCP 行。
+- [`../../packages/api/server/src/rpc/handlers.ts`](../../packages/api/server/src/rpc/handlers.ts) —— `toolCatalog.*` RPC 处理器，以及它们合并的 MCP 行。
 - [`../../packages/persona/persona/src/edit-persona.tool.ts`](../../packages/persona/persona/src/edit-persona.tool.ts) —— `edit_persona` 声明、schema 与卡片提示。
 - [`../../packages/live2d/live2d/src/tools.ts`](../../packages/live2d/live2d/src/tools.ts) —— `LIVE2D_TOOLS` 声明与舞台挂接契约。
 - [`../lucky-bundle/cordis.patch.yml`](../lucky-bundle/cordis.patch.yml) —— 组合行及其邻居。

@@ -43,13 +43,13 @@ import {
   type DiscordGatewayAdapterLibraryMethods,
   type VoiceConnection,
 } from '@discordjs/voice'
-import { decodeToPcm, PCM_RATE } from '../voice-audio.js'
-import type { BasePlatformAdapter, SendMetadata, VoiceChannelInfo, VoiceChannelRef } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource, VoiceMode } from '../types.js'
-import { chunkMarkdown } from '../markdown.js'
-import { MAX_MEDIA_BYTES, resolveBytes } from '../media.js'
-import { deliverReply, dispatchInbound, streamSink } from '../index.js'
-import logger from '../logger.js'
+import { decodeToPcm, PCM_RATE } from '@lucky/gateway/voice-audio.js'
+import type { BasePlatformAdapter, SendMetadata, VoiceChannelInfo, VoiceChannelRef } from '@lucky/gateway/base-adapter.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource, VoiceMode } from '@lucky/gateway/types.js'
+import { chunkMarkdown } from '@lucky/gateway/markdown.js'
+import { MAX_MEDIA_BYTES, resolveBytes } from '@lucky/gateway/media.js'
+import { deliverReply, dispatchInbound, streamSink } from '@lucky/gateway/index.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:discord')
 const GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json'

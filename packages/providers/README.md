@@ -35,9 +35,9 @@ No package in this family registers a Cordis service: they are workspace modules
 
 - [Provider package reference](providers/README.md) — the store, the bridge, the catalog and the usage queries in full.
 - [`settings/`](../settings/settings/src/schemas.ts) — the `Provider` / `Model` / `UsageScript` schemas and the `config.json` defaults a seed row comes from.
-- [`registry/`](../registry/registry/src/index.ts) — the registry sources (`presets`, `openai`, `anthropic`) the catalog routes resolve against.
+- [`registry/`](../registry/registry/src/index.ts) — the registry sources (`presets`, `openai`, `anthropic`) the catalog methods resolve against.
 - [`usage/`](../usage/usage/README.md) — the ledger that prices a resolved model row per call.
-- [`api/routes/core/provider.ts`](../api/server/src/routes/core/provider.ts) — the HTTP surface over this package, including `/usage` and `/usage/test`.
+- [`api/rpc/handlers.ts`](../api/server/src/rpc/handlers.ts) — the `providers.*` RPC surface over this package, including `providerUsage` and `testProviderUsage`.
 
 -----
 

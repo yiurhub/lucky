@@ -34,7 +34,7 @@ export function resetLocalLive2dBase(): void {
   cached = undefined
 }
 
-/** Map a backend `/api/v1/live2d/files/<modelId>/<file>` path onto the local
+/** Map a backend `/media/live2d/files/<modelId>/<file>` path onto the local
  *  tree, keeping the file name the backend resolved — its answer is the
  *  authority on which manifest inside the directory to load. Any other shape
  *  keeps the backend URL. */

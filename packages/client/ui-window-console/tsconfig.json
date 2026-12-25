@@ -1,8 +1,7 @@
 {
   "compilerOptions": {
     "paths": {
-      "@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts": ["../../../types/dsh-client-ui-primitives.d.ts"]
-    },
+      },
     "target": "ES2022",
     "strict": true,
     "esModuleInterop": true,

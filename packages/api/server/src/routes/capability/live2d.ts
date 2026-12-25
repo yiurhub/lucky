@@ -1,17 +1,9 @@
-/** Live2D model HTTP routes. One resolver for both hosts: the backend owns the
- *  on-disk model tree under ~/.lucky/live2d/, so the persona modal lists it,
- *  the stage loads its manifest and every asset beside it, and the action panel
- *  reads its motion/expression vocabulary — wherever the client runs. */
+/** Live2D model file serving. The metadata reads (models, model info, prompt,
+ *  dispatch) ride the RPC surface; only the model tree's bytes stay HTTP. */
 
 import { extname } from 'node:path'
-import { Hono } from 'hono'
-import { z } from 'zod'
-import { getAgentContext } from '@lucky/agent-runtime'
-import { dispatch } from '@lucky/events'
-import { errorMessage } from '@lucky/util-core/errors.js'
-import { listModels, modelResources, readModelFile, resolveModel } from '@lucky/live2d/models.js'
-
-const app = new Hono()
+import { readModelFile, resolveModel } from '@lucky/live2d/models.js'
+import { sendBytes, sendEmpty, type HttpContext, type HttpRoute } from '@lucky/api-server/http.js'
 
 /** Extension to content type for the model tree: a Cubism model is manifests
  *  and textures, everything else is binary. */
@@ -25,27 +17,6 @@ const MIME: Readonly<Record<string, string>> = {
   '.mp3': 'audio/mpeg',
 }
 
-app.get('/models', async (c) => {
-  return c.json({ models: await listModels() })
-})
-
-/** A model named by `?id=`, resolved to a URL the stage can load plus the
- *  vocabulary its action panel and flyout read. The id is a directory name or
- *  a path under the model root — what persona.live2d_model stores, and what the
- *  persona editor passes for an unsaved preview. In the query, not the path:
- *  an id may itself contain slashes. */
-app.get('/model', async (c) => {
-  const id = c.req.query('id') ?? ''
-  const manifest = await resolveModel(id)
-  if (manifest === null) return c.json({ error: 'model not found' }, 404)
-  const file = `/api/v1/live2d/files/${id}/${manifest}`
-  // The stage only needs the URL; the persona/action panels ask for the
-  // vocabulary. Skipping the manifest/DisplayInfo parse on the stage path
-  // removes one read + resolve from the first paint.
-  if (c.req.query('resources') === '0') return c.json({ url: file })
-  return c.json({ url: file, resources: await modelResources(id) })
-})
-
 /** One file out of a model directory — the manifest, its textures, motions and
  *  expressions. Path-shaped, not query-shaped: a Cubism manifest names its
  *  textures and motions relative to itself, so the loader resolves them against
@@ -53,12 +24,13 @@ app.get('/model', async (c) => {
  *
  *  The model id may itself contain slashes, so the longest prefix that resolves
  *  as a model names it and the remainder is the file inside. */
-app.get('/files/*', async (c) => {
+async function serveLive2dFile(ctx: HttpContext): Promise<void> {
   let rest: string
   try {
-    rest = decodeURIComponent(c.req.path.slice(c.req.path.indexOf('/files/') + '/files/'.length))
+    rest = decodeURIComponent(ctx.params['*'] ?? '')
   } catch {
-    return c.notFound()
+    sendEmpty(ctx.res, 404)
+    return
   }
   const parts = rest.split('/')
   for (let i = parts.length - 1; i > 0; i--) {
@@ -66,62 +38,22 @@ app.get('/files/*', async (c) => {
     if ((await resolveModel(id)) === null) continue
     const path = parts.slice(i).join('/')
     const body = await readModelFile(id, path)
-    if (body === null) return c.notFound()
-    return c.body(new Uint8Array(body), 200, {
+    if (body === null) {
+      sendEmpty(ctx.res, 404)
+      return
+    }
+    sendBytes(ctx.res, 200, new Uint8Array(body), {
       'Content-Type': MIME[extname(path).toLowerCase()] ?? 'application/octet-stream',
       // Model files are content-addressed by their directory path and do not
       // change while a stage is loading; let the renderer cache them across
       // reopens instead of refetching textures and motions every mount.
       'Cache-Control': 'public, max-age=31536000, immutable',
     })
+    return
   }
-  return c.notFound()
-})
+  sendEmpty(ctx.res, 404)
+}
 
-/** The engine's own user-global instructions document (dsh: the agent
- *  instructions file under its home). The console panel is an editor over it;
- *  the agent integration owns the loading, the budget and the injection. */
-app.get('/prompt', async (c) => {
-  const instructions = await getAgentContext().then(ctx => ctx.instructions).catch(() => undefined)
-  if (!instructions) return c.json({ prompt: '' })
-  try {
-    return c.json({ prompt: await instructions.read() })
-  } catch (e) {
-    return c.json({ error: `提示词不可读：${errorMessage(e)}` }, 500)
-  }
-})
-
-/** Body: `{prompt}` — the same document the engine loads; written atomically
- *  by the integration so a reader sees either the old or the new text. */
-app.put('/prompt', async (c) => {
-  const parsed = z.object({ prompt: z.string() }).safeParse(await c.req.json().catch(() => null))
-  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  const instructions = await getAgentContext().then(ctx => ctx.instructions).catch(() => undefined)
-  if (!instructions) return c.json({ error: '当前 agent 未提供提示词文件' }, 503)
-  try {
-    await instructions.write(parsed.data.prompt)
-  } catch (e) {
-    return c.json({ error: `提示词未保存：${errorMessage(e)}` }, 500)
-  }
-  return c.json({ ok: true, prompt: parsed.data.prompt })
-})
-
-/** Renderer → backend → every connected window. The pet executes the motion
- *  or expression; the flyout only publishes intent, so this is a bus event
- *  rather than a shell-to-shell relay. */
-const DispatchSchema = z.object({
-  kind: z.enum(['motion', 'expression']),
-  name: z.string().max(128),
-  index: z.number().int().nonnegative().optional(),
-  file: z.string().max(256).optional(),
-  mode: z.enum(['replace', 'stack']).optional(),
-})
-
-app.post('/dispatch', async (c) => {
-  const parsed = DispatchSchema.safeParse(await c.req.json().catch(() => null))
-  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  dispatch('live2d:dispatch', parsed.data)
-  return c.json({ ok: true })
-})
-
-export default app
+export const live2dRoutes: HttpRoute[] = [
+  { method: 'GET', path: '/media/live2d/files/*', handler: serveLive2dFile },
+]

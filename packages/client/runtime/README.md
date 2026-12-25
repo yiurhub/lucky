@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/client-runtime` is everything a Lucky window needs that is not a component. The API clients wrap the backend's HTTP surface — plain `fetch` against the page's own origin, so the same call runs in a browser tab and in a desktop window; the stores hold the chat transcript, personas, UI preferences and health; the event bus carries the backend's pushed frames to whichever window cares; and the TTS queue, voice engine, hotkey parsing and error-text helpers sit alongside them. `plugins/host.ts` is the browser kernel every document boots: built-in window plugins and installed `lucky-agent` bundles activate on one cordis Context, and `plugins:changed` retracts and re-applies the installed fibers. A window imports the subpath it needs — `@lucky/client-runtime/stores/index.js` for state, `@lucky/client-runtime/apis/index.js` for the common routes — and never reaches into another window's files.
+`@lucky/client-runtime` is everything a Lucky window needs that is not a component. The API clients wrap the backend's provider-layer RPC surface — the Remote client (`remote/index.js`) lazily mounts dsh's Client Remote stack (`@deepseek-ai/dsh-client-connection`, `@deepseek-ai/dsh-typert-registry`, `@deepseek-ai/dsh-api-gateway`) on the window kernel's first host call and speaks the Typert method RPC (`POST /api/<namespace>/<method>`) directly to the provider server, while `apis/events.ts` keeps the `/api/events` WebSocket for pushed frames — so the same call runs in a browser tab and in a desktop window; the stores hold the chat transcript, personas, UI preferences and health; the event bus carries the backend's pushed frames to whichever window cares; and the TTS queue, voice engine, hotkey parsing and error-text helpers sit alongside them. `plugins/host.ts` is the browser kernel every document boots: built-in window plugins and installed `lucky-agent` bundles activate on one cordis Context, and `plugins:changed` retracts and re-applies the installed fibers. A window imports the subpath it needs — `@lucky/client-runtime/stores/index.js` for state, `@lucky/client-runtime/apis/index.js` for the common routes — and never reaches into another window's files.
 
 ## Table of Contents
 
@@ -41,7 +41,8 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** — one module per backend resource (`agents`, `chat`, `config`, `dsh`, `events`, `gateway`, `health`, `input-trigger`, `live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over `rest.ts`, the shared transport, and `base.ts`, which re-exports the base URL and the session id from `stores/client-settings.ts`.
+- **`apis/`** — one module per backend resource (`base`, `chat`, `config`, `dsh`, `events`, `gateway`, `input-trigger`, `live2d`, `local-live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over the Remote client (`remote/index.js`) for the provider-layer method RPC, with `events.ts` opening the `/api/events` WebSocket and `base.ts` re-exporting the base URL and the session id from `stores/client-settings.ts`.
+- **`remote/`** — the lazy dsh Client Remote mount: `setRemoteContext` hands the window kernel's cordis Context over, and `invoke` / `invokeOrNull` / `invokeEnvelope` address `namespace.method` endpoints through dsh's Typert gateway client.
 - **`stores/`** — the React context (`StoresProvider`, `useStores`) plus the chat, personas, UI and health stores, their reducers and action hooks, and `init.ts` for the boot fetch.
 - **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble facade the stream feeds).
 - **`core/`** — `config` (the client's constants), `hotkey`, `types`, the health probe hook, the inspector-seal state vocabulary, and `api-client`, a deprecated re-export barrel kept for older call sites — new code imports `apis/*`.
@@ -99,13 +100,14 @@ The observable behavior is fully covered in [Use this package](#use-this-package
 
 ### Design concept
 
-The layer is split by *lifetime*, not by feature. The API modules are stateless wrappers. The stores are module-level singletons behind one React context, so two windows' components read the same chat state within a window's document. The event bus is a plain in-process emitter, deliberately not the backend's WebSocket — the socket lands in `apis/events.ts` and its frames are fanned out through `dispatchServerEvent`. Keeping those three apart is what lets a panel subscribe to a store, a route and a pushed frame without any of them knowing about the others.
+The layer is split by *lifetime*, not by feature. The API modules are stateless wrappers over the lazy Remote client (which installs dsh's Connection, Typert registry and API gateway once per window context and mounts `@lucky/agent-contract/remote.js`'s `createRemoteInfo()`). The stores are module-level singletons behind one React context, so two windows' components read the same chat state within a window's document. The event bus is a plain in-process emitter, deliberately not the backend's WebSocket — the socket lands in `apis/events.ts` and its frames are fanned out through `dispatchServerEvent`. Keeping those three apart is what lets a panel subscribe to a store, a route and a pushed frame without any of them knowing about the others.
 
 ### Source map
 
 | Directory | Role |
 |---|---|
-| [`src/apis/`](src/apis) | The backend resource clients over `base.ts`, plus `index.ts` for the common set |
+| [`src/apis/`](src/apis) | The backend resource clients over the Remote client (`remote/index.js`) and `base.ts`, plus `index.ts` for the common set |
+| [`src/remote/`](src/remote) | The lazy dsh Client Remote mount, context binding and `invoke` helpers |
 | [`src/stores/`](src/stores) | The React context, the four stores with their reducers/actions, and `init.ts` |
 | [`src/events/`](src/events) | `bus`, `dispatchServerEvent`, `bubble-api` |
 | [`src/core/`](src/core) | `config`, `hotkey`, `types`, the health probe, the seal vocabulary, and the deprecated `api-client` barrel |
@@ -117,7 +119,7 @@ The layer is split by *lifetime*, not by feature. The API modules are stateless 
 
 ### The host bridge
 
-Nothing here needs the shell to reach the backend: `apis/*` is plain `fetch` through `rest.ts` against the page's own origin, which is why the same window runs in a browser tab where no bridge exists. `host.ts` is the one module that knows a shell may be wrapping the document — it resolves `shell` (`globalThis.lucky ?? null`) once, and the UI reads it to decide what to offer. The type comes from `@lucky/contracts/env`, and a window-driving component (`WindowControls`, `useDragWindow`) calls across the context-isolation boundary through it.
+Nothing here needs the shell to reach the backend: `apis/*` speaks the provider-layer method RPC through the Remote client's fetch against the page's own origin (with the `/api/events` WebSocket for pushed frames), which is why the same window runs in a browser tab where no bridge exists. `host.ts` is the one module that knows a shell may be wrapping the document — it resolves `shell` (`globalThis.lucky ?? null`) once, and the UI reads it to decide what to offer. The type comes from `@lucky/contracts/env`, and a window-driving component (`WindowControls`, `useDragWindow`) calls across the context-isolation boundary through it.
 
 </details>
 
@@ -135,7 +137,7 @@ Nothing here needs the shell to reach the backend: `apis/*` is plain `fetch` thr
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly. `apis/chat.ts` is what sends a prompt and reads the reply stream, and `stores/chat-store.ts` holds the transcript the pet window renders — but neither composes prompt text or registers a tool. The model sees this package only as the transport its frames arrive through.
+Indirectly. `apis/chat.ts` starts a turn via the `chat.send` RPC and folds its event-socket frames, and `stores/chat-store.ts` holds the transcript the pet window renders — but neither composes prompt text or registers a tool. The model sees this package only as the transport its frames arrive through.
 
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work

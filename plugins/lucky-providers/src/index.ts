@@ -439,19 +439,17 @@ class DshProviders extends Service implements AgentProvidersService {
   async list(): Promise<AgentProviderRow[]> {
     const configured = this.profiles()
     const extras = this.extras()
-    const rows: AgentProviderRow[] = []
-    const taken = new Set<string>()
-    for (const [key, profile] of Object.entries(configured)) {
-      taken.add(key)
-      rows.push(await this.profileRow(key, profile, extras[key]))
-    }
-    for (const [key, extra] of Object.entries(extras)) {
-      if (taken.has(key) || extra === undefined || isMetaOnlyExtra(extra)) continue
-      taken.add(key)
-      rows.push(await this.extraRow(key, extra))
-    }
-    rows.push(...(await this.shippedRows(taken, extras)))
-    return rows
+    const taken = new Set<string>(Object.keys(configured))
+    const extraKeys = Object.entries(extras)
+      .filter(([key, extra]) => !taken.has(key) && extra !== undefined && !isMetaOnlyExtra(extra))
+      .map(([key]) => key)
+    for (const key of extraKeys) taken.add(key)
+    const [configuredRows, extraRows, shipped] = await Promise.all([
+      Promise.all(Object.entries(configured).map(([key, profile]) => this.profileRow(key, profile, extras[key]))),
+      Promise.all(extraKeys.map(key => this.extraRow(key, extras[key] as Provider))),
+      this.shippedRows(taken, extras),
+    ])
+    return [...configuredRows, ...extraRows, ...shipped]
   }
 
   /** Write one provider row through dsh's own seams, in dsh's own profile

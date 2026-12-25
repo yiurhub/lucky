@@ -1,5 +1,5 @@
 ---
-description: "宠物窗口的对话面：流式消息气泡、输入框及其触发、命令菜单，以及驱动它们的 SSE 回合客户端。"
+description: "宠物窗口的对话面：流式消息气泡、输入框及其触发、命令菜单，以及驱动它们的回合客户端。"
 kind: "package-reference"
 ---
 
@@ -46,7 +46,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 - **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：markdown 正文、思考行、工具状态 chip、文件引用 chip，以及窗口用来调整自身尺寸的高度回调。
 - **`input.js`** —— 输入框：文本输入、`/` 命令与 `@` 提及触发、语音听写接线，以及发送/中断控件。
-- **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：SSE 回合客户端、其帧规整与中断重连记账。
+- **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：基于 `chat.send` / `chat.cancel` RPC 与 `/api/events` WebSocket 的回合客户端、其帧规整与中断重连记账。
 - **`generative-ui/`** —— 卡片注册表：info、action、key-value 三种卡片，兜底的 `UnknownCard`，以及旁边的 part 合并辅助。它们所依赖的样式表 `gu.css` 是本目录对外导出的唯一一项，由各窗口导入。
 
 ### Observable success and failures
@@ -79,7 +79,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 ### The stream contract
 
-客户端 POST 到 `/api/v1/chat` 并读取 SSE body。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。工具状态不是文本：`@lucky/client-runtime` 的 `tool-anime` 产出 `anime` HTML，气泡把它注入并在挂载时播放，调用结束帧到达时 chat store 会再推一次。
+客户端经 `chat.send` RPC 发起回合，并折叠 `/api/events` WebSocket 送达的帧（`chat.frame` / `chat.done` / `chat.error`，按 `requestId` 匹配）。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。工具状态不是文本：`@lucky/client-runtime` 的 `tool-anime` 产出 `anime` HTML，气泡把它注入并在挂载时播放，调用结束帧到达时 chat store 会再推一次。
 
 </details>
 
@@ -106,7 +106,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 - **它假定宠物窗口** —— 固定宽度、透明背景、锚定底部的气泡栈。其他对话面无法不经改动地复用它。
 - **状态来自 store 而非 props** —— 调用方无法渲染 store 里没有的对话，预览或 diff 视图因此做不了。
-- **流客户端是唯一传输** —— 非 SSE 后端需要第二个客户端，因为帧词汇写在 `sse-client.ts` 里。
+- **聊天帧传输是唯一路径** —— 没有 `chat.*` RPC 与 `/api/events` 推送通道的后端需要第二个客户端，因为帧词汇写在 `sse-client.ts` 里。
 - **没有测试** —— 回合客户端靠实跑应用覆盖；它的中断记账没有单元测试。
 
 <a id="dev-note"></a>

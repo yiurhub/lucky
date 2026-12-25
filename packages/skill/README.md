@@ -29,7 +29,7 @@ The skill family makes reusable task instructions discoverable and loadable on d
 
 The family holds one package. The skills lucky's own tree ships live in `.agents/skills/` (`lucky-character`, `lucky-knowledge`, `lucky-providers`, `lucky-tts`, `lucky-gateway`), which the same plugin mounts as a second root; the knowledge one's prompt context is `plugins/lucky-knowledge`.
 
-The store has two non-dsh consumers: [`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) serves every management operation over `/api/v1/skills`, and [`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) calls `initDefaultSkills()` as its `skills` boot phase.
+The store has two non-dsh consumers: [`@lucky/api-server`](../api/server/src/rpc/handlers.ts) serves every management operation through the `skillStore.*` RPC namespace, and [`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) calls `initDefaultSkills()` as its `skills` boot phase.
 
 -----
 

@@ -13,7 +13,7 @@ ctx.effect(() => ctx.petSurfaces.register('my-card', {
 
 - `root` 渲染在 stage 之上、输入/动作面板之下；`overlay` 渲染在根节点末尾，位于所有内容之上。
 - 只应在 `''` 窗口注册；其他窗口提前 return。
-- 组件可以使用固定 require 表模块；需要宿主数据走 HTTP/SSE。
+- 组件可以使用固定 require 表模块；需要宿主数据走 provider 层 RPC 或 `/api/events` WebSocket。
 
 ## Actions
 

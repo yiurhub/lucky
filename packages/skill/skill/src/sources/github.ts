@@ -11,7 +11,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Identifier format: `owner/repo/<path>/dir`. */
 import type { SkillSourceAdapter } from './types.js'
 import { referencedSupportPaths } from './support-files.js'
-import { parseSkillFrontmatter, stringField } from '../frontmatter.js'
+import { parseSkillFrontmatter, stringField } from '@lucky/skill/frontmatter.js'
 import type { RegistrySource, RegistryHit } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
 

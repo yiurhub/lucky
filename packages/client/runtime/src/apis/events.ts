@@ -1,4 +1,4 @@
-import { getBackendUrl, getSessionId } from './base'
+import { getBackendUrl, getSessionId } from '@lucky/client-runtime/apis/base.js'
 
 /** The server-event socket's URL, resolved off the backend's own address.
  *
@@ -10,8 +10,8 @@ export async function eventsSocketUrl(opts?: { sessionFilter?: boolean; sessionI
   const wsBase = (await getBackendUrl()).replace(/^http/, 'ws')
   const sid = opts?.sessionId ?? (opts?.sessionFilter === false ? '' : await getSessionId().catch(() => ''))
   return sid
-    ? `${wsBase}/api/v1/chat/events?sessionId=${encodeURIComponent(sid)}`
-    : `${wsBase}/api/v1/chat/events`
+    ? `${wsBase}/ws?sessionId=${encodeURIComponent(sid)}`
+    : `${wsBase}/ws`
 }
 
 /** The connection generation's own state — dsh's connection vocabulary. The

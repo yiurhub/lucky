@@ -5,7 +5,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@lucky/client-runtime/plugins/host.js'
 import { adoptRemoteMode, setThemeRemote, type ThemeMode } from '@lucky/ui-theme/theme.js'
-import { restGet, restWrite } from '@lucky/client-runtime/apis/rest.js'
+import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 
 /** Plugin identity for boot diagnostics. */
@@ -19,11 +19,11 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     setThemeRemote({
       async read() {
-        const body = await restGet<{ mode?: unknown }>('/api/v1/theme')
+        const body = await invokeOrNull<{ mode?: unknown }>('theme.get')
         return modeOf(body?.mode)
       },
       write(mode) {
-        void restWrite('PUT', '/api/v1/theme', { mode })
+        void invokeEnvelope('theme.set', { mode })
       },
     })
     const off = connectEvents(

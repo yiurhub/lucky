@@ -107,7 +107,7 @@ async function watchdogTick(): Promise<void> {
   if (step.action === 'restart') {
     await reboot('watchdog').catch(() => {})
   } else if (step.action === 'giveup') {
-    // Stand down rather than kill lucky: the host stays down, /api/v1/dsh/info
+    // Stand down rather than kill lucky: the host stays down, `dsh.info`
     // reports it, and an explicit restart resets the budget.
     hostGlobal.armed = false
     log.error({ attempts: hostGlobal.attempts }, 'dsh host did not come back — watchdog standing down')
@@ -379,7 +379,7 @@ export async function stopDshHost(): Promise<void> {
   bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
 }
 
-/** Get the current host state without booting (for /api/v1/dsh/info). */
+/** Get the current host state without booting (for `dsh.info`). */
 export function getDshHostState(): DshHostState {
   return hostGlobal.state
 }

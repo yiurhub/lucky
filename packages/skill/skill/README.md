@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The console manages skills through the HTTP layer (`/api/v1/skills`) and the settings panel: list, search (local and hub), preview, install, uninstall, toggle — every catalog read and store write goes through the engine's `ctx.skillStore` seam. The backend imports this package directly for the hub surface and the first-boot seed: the agent boot hook calls `initDefaultSkills(write)` with the contract seam's `skillStore.install`, and `@lucky/dsh-skill` registers the same directory on `ctx.skills` beside the engine's native rows.
+The console manages skills through the provider RPC layer (`skillStore.*`) and the settings panel: list, search (local and hub), preview, install, uninstall, toggle — every catalog read and store write goes through the engine's `ctx.skillStore` seam. The backend imports this package directly for the hub surface and the first-boot seed: the agent boot hook calls `initDefaultSkills(write)` with the contract seam's `skillStore.install`, and `@lucky/dsh-skill` registers the same directory on `ctx.skills` beside the engine's native rows.
 
 ### When to choose it
 
@@ -40,7 +40,7 @@ The dsh plugin row comes from the bundle patch:
   name: '@lucky/dsh-skill'
 ```
 
-Hub hosts are not configured here: a skill source is a `/api/v1/registry` source, resolved per call through `@lucky/registry`.
+Hub hosts are not configured here: a skill source is a `registry.*` source, resolved per call through `@lucky/registry`.
 
 ### What skill gives you
 

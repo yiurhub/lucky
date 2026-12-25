@@ -3,10 +3,10 @@
 // `from '@lucky/client-runtime/core/api-client.js'` imports keep working unchanged
 // during the open-webui directory-convention migration. New code should
 // import directly from '@lucky/client-runtime/apis/index.js'.
-export { getBackendUrl, getSessionId, invalidateSettingsCache } from '../apis/base'
-export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from '../apis/config'
-export { streamAttachedFrames, streamChat, type ChatRequest } from '../apis/chat'
-export { tts, readTTSStream, type TtsOptions, type TTSStream } from '../apis/tts'
+export { getBackendUrl, getSessionId, invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
+export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from '@lucky/client-runtime/apis/config.js'
+export { streamAttachedFrames, streamChat, type ChatRequest } from '@lucky/client-runtime/apis/chat.js'
+export { tts, readTTSStream, type TtsOptions, type TTSStream } from '@lucky/client-runtime/apis/tts.js'
 export {
   getFileReferences,
   getSessionReferences,
@@ -14,7 +14,7 @@ export {
   type FileReferenceCandidate,
   type SessionReferenceCandidate,
   type CommandDescriptor,
-} from '../apis/input-trigger'
+} from '@lucky/client-runtime/apis/input-trigger.js'
 export {
   listPermissionRules,
   addPermissionRule,
@@ -28,7 +28,7 @@ export {
   type PermissionRule,
   type PermissionRulesByLayer,
   type PermissionModeState,
-} from '../apis/permissions'
+} from '@lucky/client-runtime/apis/permissions.js'
 export {
   getSessionHistory,
   getSessionStats,
@@ -42,7 +42,7 @@ export {
   type SessionHistoryMessage,
   type SessionStats,
   type SessionListItem,
-} from '../apis/sessions'
-export { getModelCatalog } from '../apis/dsh'
-export { listLive2dModels, getLive2dPrompt, setLive2dPrompt } from '../apis/live2d'
-export { connectEvents } from '../apis/events'
+} from '@lucky/client-runtime/apis/sessions.js'
+export { getModelCatalog } from '@lucky/client-runtime/apis/dsh.js'
+export { listLive2dModels, getLive2dPrompt, setLive2dPrompt } from '@lucky/client-runtime/apis/live2d.js'
+export { connectEvents } from '@lucky/client-runtime/apis/events.js'

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-两个 dsh 插件与两个后端调用点消费它。`@lucky/dsh-memory` 把笔记渲染成 `<notes>` 提示词上下文并注册 `memory` 工具；`@lucky/dsh-knowledge` 把知识事实渲染成 `<knowledge>` 上下文；记忆路由（`GET /api/v1/memory/graph`）为控制台面板把笔记、知识与角色卡拼在一起；`bootstrap/setup.ts` 则把 `initKnowledge()` 作为 `knowledge` 启动阶段调用。解析、预算与路径都在这里，插件与后端因此以同样的方式读写同样的文件。
+两个 dsh 插件与两个后端调用点消费它。`@lucky/dsh-memory` 把笔记渲染成 `<notes>` 提示词上下文并注册 `memory` 工具；`@lucky/dsh-knowledge` 把知识事实渲染成 `<knowledge>` 上下文；记忆方法（provider RPC 面上的 `memory.graph`）为控制台面板把笔记、知识与角色卡拼在一起；`bootstrap/setup.ts` 则把 `initKnowledge()` 作为 `knowledge` 启动阶段调用。解析、预算与路径都在这里，插件与后端因此以同样的方式读写同样的文件。
 
 ### 何时选用
 
@@ -100,7 +100,7 @@ dsh 插件行来自 bundle patch：
 
 - [`plugins/lucky-memory`](../../../plugins/lucky-memory/src/index.ts) —— `<notes>` 提示词上下文、`memory` 工具、注入隔离审查与镜像刷新。
 - [`plugins/lucky-knowledge`](../../../plugins/lucky-knowledge/src/index.ts) —— `<knowledge>` 提示词上下文及其刷新定时器。
-- [`@lucky/api-server`](../../api/server/src/routes/org/memory.ts) —— `GET /api/v1/memory/graph`，控制台面板的读取。
+- [`@lucky/api-server`](../../api/server/src/rpc/org.ts) —— `memory.graph` RPC 方法，控制台面板的读取。
 - [memory 领域 README](../README.md) —— 家族地图。
 - [根 README](../../../README.md) —— 单仓布局与 `~/.lucky/` 磁盘目录树。
 

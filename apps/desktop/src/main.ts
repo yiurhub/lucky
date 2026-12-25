@@ -56,7 +56,7 @@ import {
   pauseVoiceDownload,
 } from './stt.js'
 import { scope } from './log.js'
-import { apiFetch } from './api-fetch.js'
+import { apiFetch, apiRpc } from './api-fetch.js'
 
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
@@ -111,10 +111,10 @@ const PKG = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf
 }
 
 /** Whether an origin points back at this machine. "Bundled backend" is exactly
- *  this test, so a `baseUrl` the installer wrote as a loopback spelling keeps
- *  the local lifecycle; anything else is a remote install. A hostname other
- *  than `localhost` is treated as remote — a deployment that fronts the backend
- *  with a LAN name is not this shell's to spawn. */
+ *  this test, so a loopback `baseUrl` keeps the local lifecycle; anything else
+ *  is a remote origin. A hostname other than `localhost` is treated as remote —
+ *  a deployment that fronts the backend with a LAN name is not this shell's to
+ *  spawn. */
 function isLoopback(origin: string): boolean {
   let host: string
   try {
@@ -131,7 +131,7 @@ let mainWindow: BrowserWindow | null = null
 let stopAutoUpdate: (() => void) | null = null
 let settings: Settings = loadSettings()
 /** The one backend origin this shell talks to. A configured `baseUrl` (the
- *  installer's remote.json, or the user's own edit) wins; otherwise it is the
+ *  user's own edit in the console) wins; otherwise it is the
  *  bundled backend on the port the settings store names 鈥?the same read the
  *  backend itself obeys, so a changed `config.api.port` cannot leave the shell
  *  probing a port nobody binds, starting a second backend and then reaching
@@ -152,7 +152,7 @@ function splitRemoteBase(raw: string): { base: string; tokenUrl: string | null }
 const { base: BASE_URL, tokenUrl: REMOTE_TOKEN_URL } = splitRemoteBase(
   settings.baseUrl ?? `http://127.0.0.1:${getApiPort()}`,
 )
-/** A `baseUrl` that is not this machine means a remote install: the shell loads
+/** A `baseUrl` that is not this machine means a remote origin: the shell loads
  *  that origin's web application and never spawns a local backend. Loopback in
  *  any spelling stays "bundled". */
 const REMOTE_ORIGIN = isLoopback(BASE_URL) ? null : BASE_URL
@@ -584,15 +584,8 @@ async function restoreRememberedSession(): Promise<void> {
   if (!settings.sessionId) return
   const bind = async (id: string): Promise<boolean> => {
     try {
-      const res = await apiFetch(
-        `${BASE_URL}/api/v1/sessions/${encodeURIComponent(id)}/bind`,
-        { method: 'POST' },
-      )
-      if (res.ok) return true
-      // A 404 is the store not answering yet 鈥?the log read is file-based, so
-      // a retry rides out the boot race.
-      log.warn(`restoring session ${id}: HTTP ${res.status}`)
-      return false
+      await apiRpc(BASE_URL, 'sessions.bind', { id })
+      return true
     } catch (e) {
       log.warn(`restoring session ${id}: ${e instanceof Error ? e.message : String(e)}`)
       return false
@@ -607,8 +600,7 @@ async function restoreRememberedSession(): Promise<void> {
   if (restored) return
   const stale = settings.sessionId
   try {
-    const res = await apiFetch(`${BASE_URL}/api/v1/sessions`)
-    const body = res.ok ? (await res.json()) as { data?: Array<{ id?: unknown; updatedAt?: unknown }> } : null
+    const body = await apiRpc<{ data?: Array<{ id?: unknown; updatedAt?: unknown }> }>(BASE_URL, 'sessions.list').catch(() => null)
     const rows = (body?.data ?? []).filter(
       (row): row is { id: string; updatedAt?: number } => typeof row.id === 'string' && row.id !== '',
     )
@@ -1028,11 +1020,7 @@ function registerIpc(): void {
         const ok = globalShortcut.register(key, () => {
           const action = (b as { action?: Record<string, unknown> }).action
           if (!action) return
-          void apiFetch(`${BASE_URL}/api/v1/live2d/dispatch`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(action),
-          }).catch((err: unknown) => { log.warn(`live2d hotkey dispatch failed: ${errorMessage(err)}`) })
+          void apiRpc(BASE_URL, 'live2d.dispatch', action).catch((err: unknown) => { log.warn(`live2d hotkey dispatch failed: ${errorMessage(err)}`) })
         })
         if (ok) registeredHotkeys.set(key, true)
       } catch {
@@ -1052,7 +1040,7 @@ if (process.env.ELECTRON_RENDERER_URL) {
  *  registered dynamically 鈥?the static preset table stays hand-authored. */
 async function registerPluginWindows(): Promise<void> {
   try {
-    const res = await apiFetch(`${BASE_URL}/api/v1/client-plugins`, { signal: AbortSignal.timeout(10_000) })
+    const res = await apiFetch(`${BASE_URL}/client-plugins/manifest.json`, { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const body = (await res.json()) as ClientPluginManifest
     for (const row of Array.isArray(body.plugins) ? body.plugins : []) {
@@ -1216,18 +1204,11 @@ app
       openAgents: () => { openWindow('agents') },
       quit: () => { app.quit() },
       pluginMenu: async () => {
-        const res = await apiFetch(`${BASE_URL}/api/v1/tray/menu`, { signal: AbortSignal.timeout(1500) })
-        if (!res.ok) return []
-        const body = await res.json() as { items?: TrayMenuItem[] }
+        const body = await apiRpc<{ items?: TrayMenuItem[] }>(BASE_URL, 'tray.menu', {}, AbortSignal.timeout(1500))
         return Array.isArray(body.items) ? body.items : []
       },
       clickPluginItem: (id) => {
-        void apiFetch(`${BASE_URL}/api/v1/tray/click`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id }),
-          signal: AbortSignal.timeout(5000),
-        }).catch((error: unknown) => {
+        void apiRpc(BASE_URL, 'tray.click', { id }, AbortSignal.timeout(5000)).catch((error: unknown) => {
           log.warn(`tray plugin click failed: ${error instanceof Error ? error.message : String(error)}`)
         })
       },

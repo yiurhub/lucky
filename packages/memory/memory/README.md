@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Two dsh plugins and two backend call sites consume it. `@lucky/dsh-memory` renders the notes as a `<notes>` prompt context and registers the `memory` tool; `@lucky/dsh-knowledge` renders the knowledge facts as a `<knowledge>` context; the memory route (`GET /api/v1/memory/graph`) joins notes, knowledge and persona cards for the console panel; and `bootstrap/setup.ts` calls `initKnowledge()` as its `knowledge` boot phase. Because parsing, budgeting and paths live here, the plugin and the backend read and write the same files the same way.
+Two dsh plugins and two backend call sites consume it. `@lucky/dsh-memory` renders the notes as a `<notes>` prompt context and registers the `memory` tool; `@lucky/dsh-knowledge` renders the knowledge facts as a `<knowledge>` context; the memory method (`memory.graph` on the provider RPC surface) joins notes, knowledge and persona cards for the console panel; and `bootstrap/setup.ts` calls `initKnowledge()` as its `knowledge` boot phase. Because parsing, budgeting and paths live here, the plugin and the backend read and write the same files the same way.
 
 ### When to choose it
 
@@ -100,7 +100,7 @@ The knowledge base is `~/.lucky/knowledge/<charId>/` with a `catalog.json` index
 
 - [`plugins/lucky-memory`](../../../plugins/lucky-memory/src/index.ts) — the `<notes>` prompt context, the `memory` tool, the injection quarantine and the mirror refresh.
 - [`plugins/lucky-knowledge`](../../../plugins/lucky-knowledge/src/index.ts) — the `<knowledge>` prompt context and its refresh timer.
-- [`@lucky/api-server`](../../api/server/src/routes/org/memory.ts) — `GET /api/v1/memory/graph`, the console panel's read.
+- [`@lucky/api-server`](../../api/server/src/rpc/org.ts) — the `memory.graph` RPC method, the console panel's read.
 - [memory domain README](../README.md) — the family map.
 - [Root README](../../../README.md) — the monorepo layout and the on-disk `~/.lucky/` tree.
 

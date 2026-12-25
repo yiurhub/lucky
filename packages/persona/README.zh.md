@@ -34,7 +34,7 @@ kind: "package-group"
 ## 相关文档
 
 - [`persona/` README](persona/README.zh.md) —— 存储、绑定解析顺序与工具契约。
-- [`@lucky/api-server`](../api/server/src/routes/org/persona.ts) —— 人格生命周期路由：列举、新建、更新、头像、删除。
+- [`@lucky/api-server`](../api/server/src/rpc/org.ts) —— `personas.*` RPC 方法（列举、新建、更新、setAvatar、删除），头像字节由 `routes/org/persona.ts` 提供。
 - [`@lucky/settings`](../settings/settings/src/schemas.ts) —— `Persona` 及其 `Live2DConfig`，存储与渲染器共读的形状。
 - [根 README](../../README.md) —— 单仓布局与 `~/.lucky/` 磁盘目录树。
 - [CLAUDE.md](../../CLAUDE.md) —— 本家族所遵循的架构约定，含"单一绑定存储"这一条。

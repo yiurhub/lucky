@@ -32,7 +32,7 @@ import {
   relativeTime,
   type IconProps,
   type RelativeTimeUnit,
-} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   getFileReferences,
   getSessionReferences,

@@ -11,7 +11,7 @@
 // drag writes the thumb at frame rate off a rect cached at pointer-down.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import css from '../general-panel.module.css'
+import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
 const m = makeScoped(css)

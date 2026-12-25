@@ -4,7 +4,7 @@
 // `actions` array renders as just the body — avoids a stray empty row.
 
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import type { GuActionProps } from '../types'
+import type { GuActionProps } from '@lucky/chat/generative-ui/types.js'
 
 export function ActionCard({ props }: { props: GuActionProps }): React.JSX.Element {
   return (

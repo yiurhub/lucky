@@ -5,13 +5,13 @@
 // .ico (no obtainable vector).
 // Runtime-registered adapters fall back to the neutral plat-generic plug.
 import type { IconName } from '@lucky/ui-primitives'
-import qqbotSvg from '../assets/platforms/qqbot.svg'
-import weixinSvg from '../assets/platforms/weixin.svg'
-import wecomSvg from '../assets/platforms/wecom.svg'
-import feishuIco from '../assets/platforms/feishu.ico'
-import dingtalkSvg from '../assets/platforms/dingtalk.svg'
-import discordSvg from '../assets/platforms/discord.svg'
-import telegramSvg from '../assets/platforms/telegram.svg'
+import qqbotSvg from '@lucky/ui-settings-gateway/assets/platforms/qqbot.svg'
+import weixinSvg from '@lucky/ui-settings-gateway/assets/platforms/weixin.svg'
+import wecomSvg from '@lucky/ui-settings-gateway/assets/platforms/wecom.svg'
+import feishuIco from '@lucky/ui-settings-gateway/assets/platforms/feishu.ico'
+import dingtalkSvg from '@lucky/ui-settings-gateway/assets/platforms/dingtalk.svg'
+import discordSvg from '@lucky/ui-settings-gateway/assets/platforms/discord.svg'
+import telegramSvg from '@lucky/ui-settings-gateway/assets/platforms/telegram.svg'
 
 export interface PlatformMeta {
   label: string

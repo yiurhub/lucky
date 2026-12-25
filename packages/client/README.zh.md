@@ -31,7 +31,7 @@ kind: "package-group"
 | [`ui-theme/`](ui-theme/README.md) | 每个窗口都加载的 dsh token 样式表，以及应用模式与 dsh 页面 token 覆写的运行时 | — |
 | [`ui-primitives/`](ui-primitives/README.md) | 共用 UI 套件 —— 每个窗口都从它组合的控件、布局原语、浮层、窗口外框与图标集 | — |
 | [`ui-components/`](ui-components/README.md) | 套件之上的组合组件 —— 模态外壳、toast 栈、宠物的动作面板、provider 图标与来源驱动的图标选择器 | — |
-| [`chat/`](chat/README.md) | 宠物的对话面 —— 流式气泡、输入框及其触发，以及 SSE 回合客户端 | — |
+| [`chat/`](chat/README.md) | 宠物的对话面 —— 流式气泡、输入框及其触发，以及回合客户端 | — |
 | [`live2d-stage/`](live2d-stage/README.md) | 宠物的 Live2D 运行时 —— stage 控制器与挂载它的 React 绑定 | — |
 | [`ui-settings/`](ui-settings/README.md) | 控制台共享的面板实现与页面注册表 | — |
 | [`ui-settings-*/`](ui-settings-general/README.md) | 一页一个包，各自声明 `lucky.client` 并注册进 `ctx.pages` | — |

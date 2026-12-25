@@ -29,7 +29,7 @@ kind: "package-group"
 
 本家族只放一个包。lucky 自身代码树携带的技能位于 `.agents/skills/`（`lucky-character`、`lucky-knowledge`、`lucky-providers`、`lucky-tts`、`lucky-gateway`），由同一个插件挂为第二个根；其中 knowledge 的提示词上下文是 `plugins/lucky-knowledge`。
 
-仓库还有两个非 dsh 消费者：[`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) 经 `/api/v1/skills` 承担全部管理操作，[`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) 把 `initDefaultSkills()` 作为 `skills` 启动阶段调用。
+仓库还有两个非 dsh 消费者：[`@lucky/api-server`](../api/server/src/rpc/handlers.ts) 经 `skillStore.*` RPC 命名空间承担全部管理操作，[`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) 把 `initDefaultSkills()` 作为 `skills` 启动阶段调用。
 
 -----
 

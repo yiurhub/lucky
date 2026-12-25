@@ -1,6 +1,6 @@
 import { TTS_DEFAULTS } from '@lucky/contracts/app-config.js'
-import { getBackendUrl, windowSessionId } from './base'
-import { restGet, restWrite } from './rest'
+import { invoke, invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
+import { windowSessionId } from '@lucky/client-runtime/apis/base.js'
 
 export interface TTSStream {
   /** MIME from the response (audio/mpeg for the default provider). */
@@ -10,11 +10,8 @@ export interface TTSStream {
    *  count, playable as it arrives. Absent for every encoded format, which
    *  keeps the whole-buffer decode path. */
   pcm?: { rate: number; channels: number }
-  /** Encoded audio chunks as the backend ships them — the body is a
-   *  chunked ReadableStream so the first bytes land before synthesis
-   *  finishes. Consumers that can decode incrementally can wire
-   *  straight to this; consumers that need a single buffer (Web Audio's
-   *  decodeAudioData) read until the stream closes. */
+  /** Synthesized audio bytes as a ReadableStream — consumers that need a
+   *  single buffer (Web Audio's decodeAudioData) read until it closes. */
   body: ReadableStream<Uint8Array>
 }
 
@@ -43,75 +40,63 @@ export interface TtsOptions {
   pitch?: number
 }
 
-/** Open the TTS stream: post the text, resolve as soon as the chunked response
- *  headers are in — `TTSStream.body` is a ReadableStream the caller reads at
- *  its own pace. The window's own session rides along, so the backend speaks
- *  through the engine and voice that character sounds with, the same
- *  resolution the gateway's voice replies get. */
-export async function tts(text: string, opts: TtsOptions, signal?: AbortSignal): Promise<TTSStream> {
-  const base = await getBackendUrl()
-  const sessionId = await windowSessionId()
-  // The timeout bounds the wait for the response HEADERS, not the body: the
-  // body is a live stream the queue reads for the whole playback, so a signal
-  // still armed after `fetch` resolves aborts a perfectly healthy download
-  // mid-read (Chromium surfaces that as "BodyStreamBuffer was aborted").
-  const headerDeadline = AbortSignal.timeout(TTS_DEFAULTS.ttsRequestTimeoutMs)
-  const res = await fetch(`${base}/api/v1/tts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, sessionId, ...opts }),
-    signal: signal ? AbortSignal.any([signal, headerDeadline]) : headerDeadline,
-  })
-  if (!res.ok) throw new Error(`TTS ${res.status}: ${await res.text()}`)
-  if (!res.body) throw new Error('TTS response has no body')
-  const contentType = res.headers.get('content-type') ?? 'audio/mpeg'
-  return { contentType, pcm: pcmParams(contentType), body: guardedBody(res.body) }
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason
+  if (reason instanceof Error) return reason
+  const error = new Error('TTS aborted')
+  error.name = 'AbortError'
+  return error
 }
 
-/** A body that fails instead of hanging: a stream that delivers nothing for
- *  {@link TTS_DEFAULTS.ttsRequestTimeoutMs} is cancelled and errored. A stalled
- *  synthesis would otherwise leave `read()` pending forever, and the queue's
- *  drain loop waits on the segment that read belongs to — so one stall would
- *  keep the queue busy for good and every later reply would go unspoken, with
- *  no request, no toast and nothing in the log to say why. */
-function guardedBody(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  const reader = body.getReader()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const clear = (): void => {
-    if (timer !== undefined) clearTimeout(timer)
+/** Settle `promise` early when `signal` aborts; the losing promise keeps a
+ *  rejection handler so an aborted call leaves nothing unhandled. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void promise.catch(() => undefined)
+    return Promise.reject(abortError(signal))
   }
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      clear()
-      timer = setTimeout(() => {
-        void reader.cancel().catch(() => undefined)
-        try {
-          controller.error(new Error(`TTS stream stalled (no audio for ${String(TTS_DEFAULTS.ttsRequestTimeoutMs / 1000)}s)`))
-        } catch {
-          /* already closed */
-        }
-      }, TTS_DEFAULTS.ttsRequestTimeoutMs)
-      const { value, done } = await reader.read()
-      if (done) {
-        clear()
-        try {
-          controller.close()
-        } catch {
-          /* already closed */
-        }
-        return
-      }
-      try {
-        controller.enqueue(value)
-      } catch {
-        /* errored by the stall guard while this read was in flight */
-      }
-    },
-    cancel(reason) {
-      clear()
-      return reader.cancel(reason)
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => { reject(abortError(signal)) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value) },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      },
+    )
+  })
+}
+
+function decodeBase64(base64: string): Uint8Array {
+  const raw = atob(base64)
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  return bytes
+}
+
+/** Synthesize the text and expose the audio as a single-chunk ReadableStream.
+ *  The window's own session rides along, so the backend speaks through the
+ *  engine and voice that character sounds with, the same resolution the
+ *  gateway's voice replies get. */
+export async function tts(text: string, opts: TtsOptions, signal?: AbortSignal): Promise<TTSStream> {
+  const sessionId = await windowSessionId()
+  const deadline = AbortSignal.timeout(TTS_DEFAULTS.ttsRequestTimeoutMs)
+  const bound = signal === undefined ? deadline : AbortSignal.any([signal, deadline])
+  if (bound.aborted) throw abortError(bound)
+  const result = await untilAborted(
+    invoke<{ base64: string; contentType: string }>('tts.synthesize', { text, sessionId, ...opts }),
+    bound,
+  )
+  const bytes = decodeBase64(result.base64)
+  const contentType = result.contentType || 'audio/mpeg'
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (bytes.length > 0) controller.enqueue(bytes)
+      controller.close()
     },
   })
+  return { contentType, pcm: pcmParams(contentType), body }
 }
 
 /** Drain a TTS stream into a single ArrayBuffer. Used by the current
@@ -173,7 +158,7 @@ export interface EnginesInfo {
 
 /** The engine registry the TTS panel lists, with `defaults.tts.primary`. */
 export async function ttsEngines(): Promise<EnginesInfo> {
-  const r = await restGet<EnginesInfo>('/api/v1/tts/engines')
+  const r = await invokeOrNull<EnginesInfo>('tts.listEngines')
   return r ?? { active: '', engines: [], providers: [] }
 }
 
@@ -194,9 +179,9 @@ export function createTtsEngine(body: {
   preset?: Record<string, unknown>
   setActive?: boolean
 }) {
-  return restWrite<
+  return invokeEnvelope<
     { ok: boolean; engineId: string; active: string; engines: TtsEngine[] } | { error: string }
-  >('POST', '/api/v1/tts/engines', body)
+  >('tts.createEngine', { ...body })
 }
 
 export function updateTtsEngine(
@@ -214,15 +199,15 @@ export function updateTtsEngine(
     setActive?: boolean
   },
 ) {
-  return restWrite<
+  return invokeEnvelope<
     { ok: true; engine: TtsEngine; engines: TtsEngine[]; active: string } | { error: string }
-  >('PUT', `/api/v1/tts/engines/${encodeURIComponent(providerId)}/${encodeURIComponent(modelId)}`, body)
+  >('tts.updateEngine', { providerId, modelId, ...body })
 }
 
 export function deleteTtsEngine(providerId: string, modelId: string) {
-  return restWrite<{ ok: true; active: string; engines: TtsEngine[] }>(
-    'DELETE',
-    `/api/v1/tts/engines/${encodeURIComponent(providerId)}/${encodeURIComponent(modelId)}`,
+  return invokeEnvelope<{ ok: true; active: string; engines: TtsEngine[] }>(
+    'tts.deleteEngine',
+    { providerId, modelId },
   )
 }
 
@@ -246,20 +231,20 @@ export interface TtsDecoders {
 
 /** The decoder registry the panel renders. */
 export async function ttsDecoders(): Promise<TtsDecoders | null> {
-  return restGet<TtsDecoders>('/api/v1/tts/decoders')
+  return invokeOrNull<TtsDecoders>('tts.getDecoders')
 }
 
 /** Choose the decoder. The route refuses one that is not available (an
  *  uninstalled ffmpeg), which is why the panel blocks that pick first. */
 export function setTtsDecoder(selected: 'wasm' | 'ffmpeg') {
-  return restWrite<{ ok: true }>('PUT', '/api/v1/tts/decoders', { selected })
+  return invokeEnvelope<{ ok: true }>('tts.setDecoder', { selected })
 }
 
 /** Start the ffmpeg download; the GET's `installing` flag is the progress.
  *  `{ started: true }` when the download began, `{ ok: true }` when it was
  *  already installed. */
 export function installFfmpeg() {
-  return restWrite<{ started?: boolean; ok?: boolean }>('POST', '/api/v1/tts/decoders/ffmpeg/install')
+  return invokeEnvelope<{ started?: boolean; ok?: boolean }>('tts.installFfmpeg')
 }
 
 /** One voice a provider offers: its id is what the engine receives, its name
@@ -277,34 +262,30 @@ export type TtsVoices = Record<string, TtsVoice[]>
 
 /** The voices each provider offers. */
 export async function ttsVoices(): Promise<TtsVoices> {
-  const r = await restGet<{ voices: TtsVoices }>('/api/v1/tts/voices')
+  const r = await invokeOrNull<{ voices: TtsVoices }>('tts.listVoices')
   return r?.voices ?? {}
 }
 
 export function addTtsVoice(providerId: string, voice: TtsVoice) {
-  return restWrite<{ ok: true; providerId: string; voices: TtsVoice[] }>(
-    'POST',
-    '/api/v1/tts/voices',
-    {
-      providerId,
-      id: voice.id,
-      name: voice.name,
-      ...(voice.description ? { description: voice.description } : {}),
-    },
-  )
+  return invokeEnvelope<{ ok: true; providerId: string; voices: TtsVoice[] }>('tts.addVoice', {
+    providerId,
+    id: voice.id,
+    name: voice.name,
+    ...(voice.description ? { description: voice.description } : {}),
+  })
 }
 
 export function updateTtsVoice(providerId: string, voiceId: string, voice: { name?: string; description?: string }) {
-  return restWrite<{ ok: true; providerId: string; voices: TtsVoice[] }>(
-    'PUT',
-    `/api/v1/tts/voices/${encodeURIComponent(providerId)}/${encodeURIComponent(voiceId)}`,
-    voice,
-  )
+  return invokeEnvelope<{ ok: true; providerId: string; voices: TtsVoice[] }>('tts.updateVoice', {
+    providerId,
+    voiceId,
+    ...voice,
+  })
 }
 
 export function deleteTtsVoice(providerId: string, voiceId: string) {
-  return restWrite<{ ok: true; providerId: string; voices: TtsVoice[] }>(
-    'DELETE',
-    `/api/v1/tts/voices/${encodeURIComponent(providerId)}/${encodeURIComponent(voiceId)}`,
-  )
+  return invokeEnvelope<{ ok: true; providerId: string; voices: TtsVoice[] }>('tts.deleteVoice', {
+    providerId,
+    voiceId,
+  })
 }

@@ -34,7 +34,7 @@ The memory family holds what the agent should carry into a turn without being to
 ## Related documentation
 
 - [`memory/` README](memory/README.md) — the on-disk shapes, budgets, seeding rules and exports.
-- [`@lucky/api-server`](../api/server/src/routes/org/memory.ts) — `GET /api/v1/memory/graph`, which joins notes, knowledge and persona cards for the console panel.
+- [`@lucky/api-server`](../api/server/src/rpc/org.ts) — the `memory.graph` RPC method, which joins notes, knowledge and persona cards for the console panel.
 - [Root README](../../README.md) — the monorepo layout and the `~/.lucky/` tree this family owns most of.
 - [CLAUDE.md](../../CLAUDE.md) — the architecture notes this family is bound by, including the no-mirror rule for prompt-owned state.
 

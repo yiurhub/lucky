@@ -34,7 +34,7 @@ The dsh family is where lucky's agent runtime lives, and it is dsh's runtime, no
 - [@lucky/dsh-core](core/README.md) — the package itself: host lifecycle, turns, reads, seams.
 - [lucky-bundle patch manifest](../../plugins/lucky-bundle/cordis.patch.yml) — the rows lucky contributes to the booted tree, and therefore the map of lucky's dsh surface.
 - [@lucky/bootstrap](../boot/bootstrap/README.md) — the `dsh` phase that boots the host and registers its boot hook.
-- [@lucky/api-server](../api/server/README.md) — the routes that consume the host.
+- [@lucky/api-server](../api/server/README.md) — the provider server that consumes the host.
 - dsh source (`~\WebstormProjects\deepseek-harness`) — the implementation standard for every seam this family consumes.
 
 -----

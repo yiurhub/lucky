@@ -17,7 +17,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import css from '../providers-panel.module.css'
+import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { usageKeys } from './usage-query'
 import { saveProviderUsage } from '@lucky/client-runtime/apis/providers.js'
@@ -138,7 +138,7 @@ const CODING_PLAN_LABELS: Record<string, string> = {
   opencode_go: 'OpenCode Go',
 }
 
-/** One row of GET /api/v1/providers — what this panel needs of it. */
+/** One row of `providers.listProviders` — what this panel needs of it. */
 export interface UsagePanelProvider {
   id: string
   displayName: string

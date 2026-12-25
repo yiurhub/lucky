@@ -34,7 +34,7 @@ kind: "package-group"
 ## 相关文档
 
 - [`memory/` README](memory/README.zh.md) —— 磁盘形态、预算、播种规则与导出面。
-- [`@lucky/api-server`](../api/server/src/routes/org/memory.ts) —— `GET /api/v1/memory/graph`，为控制台面板把笔记、知识与角色卡拼在一起。
+- [`@lucky/api-server`](../api/server/src/rpc/org.ts) —— `memory.graph` RPC 方法，为控制台面板把笔记、知识与角色卡拼在一起。
 - [根 README](../../README.md) —— 单仓布局，以及本家族占据大头的 `~/.lucky/` 目录树。
 - [CLAUDE.md](../../CLAUDE.md) —— 本家族所遵循的架构约定，含"提示词持有的状态不设镜像"这一条。
 

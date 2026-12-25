@@ -1,7 +1,7 @@
 /** Chat wire contract — the `IResponseMessage` envelope + its `data` payload
  *  shapes. This is the wire frame the agent loop yields (replacing the former
- *  `StreamChunk` union) and the shape `POST /api/v1/chat` streams to the
- *  frontend. The frontend's `transformMessage` consumes these frames directly,
+ *  `StreamChunk` union) and the shape `chat.send` relays to the frontend over
+ *  the event socket. The frontend's `transformMessage` consumes these frames directly,
  *  so this must stay field-for-field compatible with the frontend's
  *  `IResponseMessage` and `IMessage*` payload types `data` carries.
  *

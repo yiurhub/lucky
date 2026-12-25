@@ -361,9 +361,8 @@ export const PersonaSchema = z.object({
   live2d_config: Live2DConfigSchema.optional(),
   /**
    * Avatar image file name (relative to the persona's characters/<id>/
-   * dir, e.g. "avatar.png"). The file itself is written by
-   * PUT /api/v1/personas/:id/avatar; the lucky-live2d main process
-   * inlines it as a data URL for the renderer.
+   * dir, e.g. "avatar.png"). The file itself is written by `personas.setAvatar`;
+   * the lucky-live2d main process inlines it as a data URL for the renderer.
    */
   avatar: z.string().optional(),
 })
@@ -415,7 +414,7 @@ export const LuckyConfigSchema = z.object({
     // lucky keeps no copy of it. Every reader goes through
     // `getGlobalDefaultModel()`; every writer through dsh's `saveSelection`.
     /** TTS selection in "provider/model" format, plus the voice registry the
-     *  `/api/v1/tts/voices` routes own. */
+     *  `tts.*` handlers own. */
     tts: z.object({
       primary: z.string(),
       /** provider id → the voices the user added for it. Absent (or empty)

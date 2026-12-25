@@ -1,5 +1,6 @@
-// Tools API — the catalog a turn binds, and the per-tool enable switch.
-import { restGet, restWrite } from './rest'
+// Tools API — the catalog a turn binds, and the per-tool enable switch, over
+// dsh's Remote gateway (the toolCatalog service on the host tree).
+import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** One row of the tool catalog. `enabled` is the persisted toggle, which for
  *  the live2d tools is renderer-side state the backend echoes back. */
@@ -18,10 +19,10 @@ export interface Tool {
  *  of truth for renderer-side (live2d) tool state, which the `tools` array
  *  does not carry. */
 export async function listTools(): Promise<{ tools: Tool[]; enabled: Record<string, boolean> }> {
-  const r = await restGet<{ tools: Tool[]; enabled: Record<string, boolean> }>('/api/v1/tools')
+  const r = await invokeOrNull<{ tools: Tool[]; enabled: Record<string, boolean> }>('toolCatalog.listTools')
   return { tools: r?.tools ?? [], enabled: r?.enabled ?? {} }
 }
 
 export function toggleTool(name: string, enabled: boolean) {
-  return restWrite<{ ok: boolean }>('POST', '/api/v1/tools/toggle', { name, enabled })
+  return invokeEnvelope<{ ok: boolean }>('toolCatalog.toggleTool', { name, enabled })
 }

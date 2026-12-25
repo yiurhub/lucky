@@ -208,7 +208,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
     }
     case 'ai-bubble-end': {
-      // Mid-stream bubble boundary driven by the SSE chunk stream.
+      // Mid-stream bubble boundary driven by the chat frame stream.
       // Boundaries come from the `message_start` chunk (one per AI reply).
       // Segmentation is NOT done here — chunk shape drives boundaries; the
       // sse-client fires `chat:ai-start` to reopen on the next reply.

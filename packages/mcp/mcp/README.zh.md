@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-`/api/v1/mcp` 调用本包；设置控制台的 MCP 页调用该路由。本包不挂载任何 server —— 那是 agent 层自己启动路径上的事。
+`mcp.*` RPC 命名空间调用本包；设置控制台的 MCP 页调用这些方法。本包不挂载任何 server —— 那是 agent 层自己启动路径上的事。
 
 ### 何时选择它
 
@@ -36,7 +36,7 @@ kind: "package-reference"
 | 函数 | 含义 |
 |---|---|
 | `listAgentMcpServers()` | 引擎的实时行：已配置条目 + 插件注册条目，带状态、工具数与授权 park |
-| `agentMcpServerNames()` | 仅名称 —— tools 路由用它归属 `mcp__<server>__<tool>` |
+| `agentMcpServerNames()` | 仅名称 —— `toolCatalog.listTools` RPC 用它归属 `mcp__<server>__<tool>` |
 | `addAgentMcpServer(body)` / `updateAgentMcpServer(id, body)` | 通过引擎持久化一个条目；由 manager 挂载并在自己的状态流上报告结果（OAuth 条目停在授权流程） |
 | `removeAgentMcpServer(id)` / `setAgentMcpServerEnabled(id, enabled)` | 删除 / durable 开关 |
 | `restartAgentMcpServers()` | 用全新的重连预算重建所有已配置 server |

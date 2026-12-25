@@ -91,7 +91,7 @@ kind: "package-reference"
 - [`@lucky/memory`](../../packages/memory/memory/src/knowledge.ts) —— 存储的知识侧：目录、`knowledgeGraph`、`<knowledge>` 渲染与文档提示，以及默认角色库的播种。
 - [`@lucky/persona`](../../packages/persona/persona/src/index.ts) —— 本插件据以定位知识的会话→人格解析。
 - [`plugins/lucky-persona`](../lucky-persona/src/index.ts) —— 渲染同一角色角色卡的姊妹段落。
-- [记忆图谱 API](../../packages/api/server/src/routes/org/memory.ts) —— 控制台面板所渲染的读侧，同样基于这批文件。
+- [记忆图谱 API](../../packages/api/server/src/rpc/org.ts) —— 控制台面板所渲染的 `memory.graph` RPC 方法，同样基于这批文件。
 - [Bundle patch](../lucky-bundle/cordis.patch.yml) —— 组合行，包括本插件那一行。
 - [Monorepo 指南](../../CLAUDE.md) —— `~/.lucky/` 的布局，以及哪些存储属于 dsh。
 

@@ -65,38 +65,9 @@ export const SettingsPatchSchema = z.object({
 
 const SETTINGS_DIR = join(homedir(), '.lucky')
 const SETTINGS_FILE = join(SETTINGS_DIR, 'live2d-config.json')
-/** Installer-owned remote mode. A shell-only install writes this file; the
- *  normal config stays untouched. */
-const REMOTE_FILE = join(SETTINGS_DIR, 'remote.json')
 
 function ensureDir(): void {
   if (!existsSync(SETTINGS_DIR)) mkdirSync(SETTINGS_DIR, { recursive: true })
-}
-
-/** Overlay the installer-owned origin on the raw settings. The remote file is
- *  authoritative when present (Windows NSIS writes it), otherwise a packaged
- *  shell reads the copy bundled beside the app (macOS/Linux shell-only). It
- *  writes the same one field the settings file uses — `baseUrl` — and still
- *  accepts the older `remoteBaseUrl` spelling an existing install may carry. */
-function applyRemoteOverride(raw: Record<string, unknown>): void {
-  const files = [REMOTE_FILE]
-  // A macOS/Linux shell-only artifact carries its origin beside the app;
-  // there is no NSIS page on those platforms to ask for it.
-  if (process.resourcesPath) files.push(join(process.resourcesPath, 'remote.json'))
-  for (const file of files) {
-    if (!existsSync(file)) continue
-    try {
-      const remote = JSON.parse(readFileSync(file, 'utf-8')) as {
-        baseUrl?: unknown
-        remoteBaseUrl?: unknown
-      }
-      const value = typeof remote.baseUrl === 'string' ? remote.baseUrl : remote.remoteBaseUrl
-      if (typeof value === 'string') raw.baseUrl = value
-      return
-    } catch {
-      /* unreadable file — keep looking, then keep the local configuration */
-    }
-  }
 }
 
 export function loadSettings(): Settings {
@@ -112,10 +83,6 @@ export function loadSettings(): Settings {
       invalid = true
     }
   }
-  // Before the parse and on BOTH paths: a fresh remote install has no
-  // live2d-config.json yet, and the first launch is exactly the one that must
-  // not spawn a local backend or point at localhost.
-  applyRemoteOverride(raw)
   const settings = SettingsSchema.parse(raw)
   if (invalid || !existsSync(SETTINGS_FILE)) saveSettings(settings)
   return settings

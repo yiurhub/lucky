@@ -47,7 +47,7 @@ function openAsk(req: AskAnyRequest): void {
   if (shell !== null) void shell.ask.open(askToken)
 }
 
-/** Optional callback fired after the SSE stream terminates with the
+/** Optional callback fired after the chat stream terminates with the
  *  accumulated full text (tool-call reply text, after deduping partial
  *  chunks). */
 export type SendMessageOnEnd = (fullText: string) => void | Promise<void>
@@ -58,8 +58,7 @@ export interface SendMessageRequest {
   system?: string
   /** Target session id. Defaults to the active session in settings; pass an
    *  explicit one to stream into a non-active session. (The agents panel uses
-   *  its own `streamAgentMessage` wrapper over the same `/api/v1/chat` SSE
-   *  route.) */
+   *  its own `streamAgentMessage` wrapper over the same chat stream.) */
   sessionId?: string
   /** Which surface initiated this turn. Drives the chat store's `surface`
    *  field — the pet-overlay push effect in app.tsx only fires when the

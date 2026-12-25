@@ -258,11 +258,22 @@ class DshMcp extends Service implements AgentMcpService {
     const events = this.ctx as unknown as {
       on(event: string, callback: (name: string, status: unknown) => void): () => void
     }
-    return events.on('mcp-manager/status', () => {
-      void this.list().then(listener).catch((e: unknown) => {
-        this.ctx.logger.warn(`lucky-mcp: watch list failed: ${errorMessage(e)}`)
-      })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = events.on('mcp-manager/status', () => {
+      if (timer !== undefined) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void this.list().then(listener).catch((e: unknown) => {
+          this.ctx.logger.warn(`lucky-mcp: watch list failed: ${errorMessage(e)}`)
+        })
+      }, 120)
+      timer.unref?.()
     })
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
+      timer = undefined
+      stop()
+    }
   }
 }
 

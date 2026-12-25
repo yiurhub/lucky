@@ -5,7 +5,7 @@
 import { useMemo } from 'react'
 import type { GatewayLogEntry } from '@lucky/client-runtime/apis/gateway.js'
 import { Skeleton } from '@lucky/ui-primitives'
-import css from '../gateway-panel.module.css'
+import css from '@lucky/ui-settings-gateway/gateway-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { platformOfScope } from './platform'
 import { PlatformMark } from './platform-mark'

@@ -35,7 +35,7 @@ No package in this family registers a Cordis service: it is a workspace module i
 
 - [TTS package reference](tts/README.md) — the engine contract, the registry and the response normalization in full.
 - [`providers/`](../providers/README.md) — where a TTS model row and its key come from.
-- [`api/routes/capability/tts.ts`](../api/server/src/routes/capability/tts.ts) — `/api/v1/tts` and the engine CRUD over this registry.
+- [`api/server/src/rpc/media.ts`](../api/server/src/rpc/media.ts) — the `tts.*` RPC methods over this registry (`synthesize`, engine/voice CRUD and decoders).
 - [`settings/`](../settings/settings/src/schemas.ts) — `defaults.tts.primary`, the active engine id, and the persona card's `ttsEngine`/`voice` pair a character speaks with.
 - [`packages/client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts) — the client that posts text and plays the stream.
 

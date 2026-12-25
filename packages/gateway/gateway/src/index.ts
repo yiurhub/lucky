@@ -35,7 +35,7 @@ import type {
   VoiceMode,
 } from './types.js'
 import logger, { gatewayLogs, setGatewayActivityListener, type GatewayLogEntry } from './logger.js'
-import { buildWebhookRouter } from './platforms/webhook.js'
+import { handleWebhookRequest } from './platforms/webhook.js'
 import { createStreamedReply, type StreamedReply } from './streaming.js'
 import { clearTurn, noteTurn, takeVerdict, turnTargetOf } from './parks.js'
 import {
@@ -1300,8 +1300,7 @@ class GatewayEngineImpl implements GatewayEngine {
   /** Generic webhook POST handler — builds the configured webhook router and
    *  lets it match the incoming path (HMAC + prompt template + dispatch). */
   async handleWebhook(request: Request): Promise<Response> {
-    const router = await buildWebhookRouter()
-    return router.fetch(request)
+    return handleWebhookRequest(request)
   }
 
   /** Feishu callback handler. Unverifiable callbacks are refused before

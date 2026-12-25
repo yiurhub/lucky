@@ -88,7 +88,7 @@ A panel is a leaf: it renders, it reads the runtime's stores, and it calls the b
 
 ### The readiness gate
 
-The console is created hidden at boot and shown on demand, so its panels mount before the backend has finished starting. Panels that read at mount therefore see a backend that is not there yet — the earlier behaviour was a `GET /api/v1/sessions failed` on every launch. The gate is the health store: `live` for the backend answering at all, and `hostReady` — the backend's own `host: 'ready'` verdict — for the panels whose read needs the dsh host, because a session read in that window comes back empty and a bind 404s. Panels read on that edge, and again on the server events that concern them.
+The console is created hidden at boot and shown on demand, so its panels mount before the backend has finished starting. Panels that read at mount therefore see a backend that is not there yet — the earlier behaviour was a `sessions.list failed` on every launch. The gate is the health store: `live` for the backend answering at all, and `hostReady` — the backend's own `host: 'ready'` verdict — for the panels whose read needs the dsh host, because a session read in that window comes back empty and a bind fails. Panels read on that edge, and again on the server events that concern them.
 
 </details>
 

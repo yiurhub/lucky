@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs'
 import Database from 'better-sqlite3'
 import { usageDbFile } from './store.js'
+import { usageGeneration } from './generation.js'
 
 /** One `usage_log` row as stored (see store.ts UsageRow for semantics). */
 export interface UsageRec {
@@ -77,16 +78,48 @@ function filterOf(f: ReadFilter): { where: string; params: unknown[] } {
   return { where: `WHERE ${conds.join(' AND ')}`, params }
 }
 
+/** Memoized row sets keyed by the lower bound + filters; the upper bound is
+ *  the live "now" every dashboard passes, so it never changes what can exist
+ *  yet. Invalidated by the writer's generation and a short TTL for external
+ *  writers. */
+interface RowsCacheEntry { gen: number; at: number; rows: UsageRec[] }
+const rowsCache = new Map<string, RowsCacheEntry>()
+const ROWS_TTL_MS = 2000
+const ROWS_CACHE_MAX = 16
+
 /** Rows in [from, to], newest first, with the optional thread/status filters.
  *  Bounded by the caller's window; the dashboards ask for ≤30 days. */
 export function readUsageRows(f: ReadFilter): UsageRec[] {
+  // A window ending "now" covers everything written so far; keying on the
+  // lower bound lets every dashboard panel share the same row set.
+  const live = Date.now() - f.to <= 5000
+  const key = `${f.thread ?? ''}|${f.statusCode ?? ''}|${f.from}|${live ? '' : f.to}`
+  const gen = usageGeneration()
+  const hit = rowsCache.get(key)
+  if (hit !== undefined && hit.gen === gen && Date.now() - hit.at < ROWS_TTL_MS) return hit.rows
   const db = readDb()
   if (!db) return []
-  const { where, params } = filterOf(f)
+  const conds = ['created_at >= ?']
+  const params: unknown[] = [f.from]
+  if (!live) {
+    conds.push('created_at <= ?')
+    params.push(f.to)
+  }
+  if (f.thread) {
+    conds.push('thread_id = ?')
+    params.push(f.thread)
+  }
+  if (typeof f.statusCode === 'number') {
+    conds.push('status_code = ?')
+    params.push(f.statusCode)
+  }
   try {
-    return db
-      .prepare(`SELECT ${COLS} FROM usage_log ${where} ORDER BY created_at DESC`)
+    const rows = db
+      .prepare(`SELECT ${COLS} FROM usage_log WHERE ${conds.join(' AND ')} ORDER BY created_at DESC`)
       .all(...(params as never[])) as UsageRec[]
+    if (rowsCache.size >= ROWS_CACHE_MAX) rowsCache.clear()
+    rowsCache.set(key, { gen, at: Date.now(), rows })
+    return rows
   } catch {
     dropReader()
     return []

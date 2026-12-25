@@ -45,7 +45,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 
 ### 服务暴露什么
 
-`gateway` ctx 服务就是契约里的 `AgentGatewayService`：`status`、`logs`、`config`、`updateConfig`、`reconnect`、`setSessionBinding`、`credentialRef`、`credentialValue`、`setCredential`、`send`、`resetSession`、`handleWebhook`、`handleFeishu`、`turnTargetOf`、`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin`、`voiceChannelLeave` 与 `voiceChannelInfo`。只有 dsh 宿主启动后才能访问；后端路由（`/api/v1/gateway/*`、`/api/v1/webhook/*`、`/api/v1/feishu/webhook`）委托给它。
+`gateway` ctx 服务就是契约里的 `AgentGatewayService`：`status`、`logs`、`config`、`updateConfig`、`reconnect`、`setSessionBinding`、`credentialRef`、`credentialValue`、`setCredential`、`send`、`resetSession`、`handleWebhook`、`handleFeishu`、`turnTargetOf`、`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin`、`voiceChannelLeave` 与 `voiceChannelInfo`。只有 dsh 宿主启动后才能访问；provider RPC 命名空间 `gateway.*` 与入站 HTTP 路由（`/hooks/webhook/*`、`/hooks/feishu/webhook`）委托给它。
 
 -----
 
@@ -78,7 +78,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 
 - [`packages/gateway/gateway/README.zh.md`](../../packages/gateway/gateway/README.zh.md) —— 引擎、宿主端口、配置与平台适配器。
 - [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) —— `agentBridge`：本适配器端口调用的会话创建与回合驱动。
-- [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) —— 委托给服务的挂载。
+- [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) —— 委托给服务的入站 webhook/飞书挂载；控制台 `gateway.*` RPC 处理器在 [`packages/api/server/src/rpc/org.ts`](../../packages/api/server/src/rpc/org.ts)。
 - [`packages/permissions/permissions/src/match.ts`](../../packages/permissions/permissions/src/match.ts) —— 中继在询问人类之前咨询的 `matchPermissionPattern` / `rememberApproval`。
 
 -----

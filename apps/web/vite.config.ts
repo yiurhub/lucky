@@ -107,6 +107,19 @@ export default defineConfig(({ mode }) => ({
   // defaults. `strictPort` turns that into a loud failure instead.
   server: { port: WEB_PORT, strictPort: true },
   plugins: [dshTokenSheetPlugin(), clientPlugins(), react()],
+  resolve: {
+    alias: {
+      '@web': resolve(import.meta.dirname, 'src'),
+      '@deepseek-ai/dsh-client-ui-primitives/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'),
+      '@deepseek-ai/dsh-client-connection/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-connection/src/client/index.ts'),
+      '@deepseek-ai/dsh-typert-registry/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-typert-registry/src/client/index.ts'),
+      '@deepseek-ai/dsh-api-gateway/client': join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-api-gateway/src/client/index.ts'),
+    },
+    // Single physical copy. react/react-dom so each entry shares one copy;
+    // @codemirror/* so a custom HighlightStyle registers on the facet the
+    // editor actually reads.
+    dedupe: ['react', 'react-dom', '@codemirror/state', '@codemirror/view', '@codemirror/language'],
+  },
   // css-modules export both dashed and camel keys — settings panel
   // class lists map by their original dashed names (see ui/settings/scoped.ts).
   css: {
@@ -120,15 +133,6 @@ export default defineConfig(({ mode }) => ({
     'process.env.DATA_DIR': JSON.stringify(process.env.DATA_DIR ?? ''),
     'process.env.LOGS_DIR': JSON.stringify(process.env.LOGS_DIR ?? ''),
     'process.env.IS_PACKAGED': JSON.stringify(process.env.IS_PACKAGED ?? ''),
-  },
-  resolve: {
-    alias: {
-      '@web': resolve(import.meta.dirname, 'src'),
-    },
-    // Single physical copy. react/react-dom so each entry shares one copy;
-    // @codemirror/* so a custom HighlightStyle registers on the facet the
-    // editor actually reads.
-    dedupe: ['react', 'react-dom', '@codemirror/state', '@codemirror/view', '@codemirror/language'],
   },
   build: {
     // Beside the app's own sources; the backend serves this tree as the web

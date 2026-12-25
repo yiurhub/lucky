@@ -17,7 +17,7 @@ import {
   IconDarkOutlineMedium,
   IconFollowsystemOutlineMedium,
   IconLightOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'

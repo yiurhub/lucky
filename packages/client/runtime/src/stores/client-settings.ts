@@ -8,7 +8,8 @@
 // written to the host bridge while the preference half stays local.
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
 import type { Settings } from '@lucky/contracts/types.js'
-import { shell } from '../host.js'
+import { shell } from '@lucky/client-runtime/host.js'
+import { invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** The half of `Settings` this store owns. */
 export type ClientSettings = Omit<Settings, 'sessionId' | 'baseUrl' | 'alwaysOnTop'>
@@ -144,39 +145,32 @@ export function getBackendUrl(): Promise<string> {
 
 /** The backend's active session. That flag is the only authority both hosts
  *  share: the desktop's file keeps a copy for its own IPC paths, but a browser
- *  has no file at all, and `POST /sessions/:id/bind` is what moves it. Cached —
- *  the list route folds every session's transcript, so a read per caller is not
- *  free, and one window's first paint asks from several modules at once. */
+ *  has no file at all, and the bind RPC is what moves it. Cached — a read per
+ *  caller is not free, and one window's first paint asks from several modules
+ *  at once. */
 let activeSessionId: string | null = null
 let inFlight: Promise<string> | null = null
 /** Bumped by {@link invalidateSessionCache}: a read that started before a bind
  *  must not put the session it saw back in the cache. */
 let generation = 0
 
-async function readActiveSession(base: string): Promise<string> {
+async function readActiveSession(): Promise<string> {
   // No explicit bind: the desktop already records the window's session in its
   // own settings; a browser starts on the default seat. The same record is the
   // fallback while the backend is unreachable — a window opened mid-restart
   // must not pin itself to the default seat.
-  const fallback = async (): Promise<string> => (await hostSettings()).sessionId || 'main'
-  try {
-    const res = await fetch(`${base}/api/v1/sessions/active`)
-    if (!res.ok) return await fallback()
-    const body = (await res.json()) as { id?: unknown }
-    if (typeof body.id === 'string' && body.id !== '') return body.id
-    return await fallback()
-  } catch {
-    return fallback()
-  }
+  const body = await invokeOrNull<{ id?: unknown }>('sessions.active')
+  if (typeof body?.id === 'string' && body.id !== '') return body.id
+  return (await hostSettings()).sessionId || 'main'
 }
 
-async function resolveSessionId(base: string): Promise<string> {
+async function resolveSessionId(): Promise<string> {
   if (activeSessionId !== null) return activeSessionId
   const gen = generation
-  const pending = (inFlight ??= readActiveSession(base).finally(() => { inFlight = null }))
+  const pending = (inFlight ??= readActiveSession().finally(() => { inFlight = null }))
   const id = await pending
   // A bind landed while this read was in flight — its id is the newer truth.
-  if (gen !== generation) return resolveSessionId(base)
+  if (gen !== generation) return resolveSessionId()
   activeSessionId = id
   return id
 }
@@ -188,7 +182,7 @@ export function setActiveSession(id: string): void {
 
 /** The session this client follows. */
 export async function getSessionId(): Promise<string> {
-  return resolveSessionId(await getBackendUrl())
+  return resolveSessionId()
 }
 
 /** Drop the cached active session so the next read re-resolves it — a bind
@@ -212,7 +206,7 @@ export async function getSettings(): Promise<Settings> {
     alwaysOnTop: host.alwaysOnTop ?? false,
     ...clientSettings(),
     // Resolved last: the backend's active session outranks the host's record.
-    sessionId: await resolveSessionId(baseUrl),
+    sessionId: await resolveSessionId(),
     baseUrl,
   }
 }

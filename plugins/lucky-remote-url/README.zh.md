@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 摘要
 
-`@lucky/dsh-remote-url` 是 `AgentRemoteUrlService` 的 dsh 实现。接缝与所有消费方归 lucky —— host 状态、`/api/v1/dsh/info`、桌面 agents 窗口、浏览器打开入口、lucky web 的认证门与远程地址登录都只负责调用和展示结果。dsh 适配器用 dsh 自己的 URL token 设计回答：触发 dsh 的 `webserver/entry-url` 贡献点（由 dsh 的 authentication-token 插件返回 `connection.authenticatedUrl(baseUrl)`），把 `?token=` → 签名 cookie 的交换经本地 webServer 交给 dsh 已注册的 `webserver/request` 处理器，并通过 dsh 的 `connection.authentication` 校验会话 cookie。其他 agent 适配器可用自己的 token 方案实现同一接口。
+`@lucky/dsh-remote-url` 是 `AgentRemoteUrlService` 的 dsh 实现。接缝与所有消费方归 lucky —— host 状态、`dsh.info` RPC、桌面 agents 窗口、浏览器打开入口、lucky web 的认证门与远程地址登录都只负责调用和展示结果。dsh 适配器用 dsh 自己的 URL token 设计回答：触发 dsh 的 `webserver/entry-url` 贡献点（由 dsh 的 authentication-token 插件返回 `connection.authenticatedUrl(baseUrl)`），把 `?token=` → 签名 cookie 的交换经本地 webServer 交给 dsh 已注册的 `webserver/request` 处理器，并通过 dsh 的 `connection.authentication` 校验会话 cookie。其他 agent 适配器可用自己的 token 方案实现同一接口。
 
 ## 目录
 

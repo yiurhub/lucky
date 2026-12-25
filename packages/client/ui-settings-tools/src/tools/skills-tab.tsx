@@ -5,7 +5,7 @@ import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listSkills, toggleSkill, uninstallSkill } from '@lucky/client-runtime/apis/skills.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
-import css from '../tools-panel.module.css'
+import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { HubSearch } from './hub-search'
 import { SkillDetailModal } from './skill-detail-modal'
@@ -64,16 +64,18 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     }
   }, [])
 
-  // Subscribe to remote toggle events (another window toggled a skill).
-  // The backend relays toggles over the events WS as
-  // `skill.enabled-changed`. Refetch the list — the bus carries just the
-  // name + boolean; the full row is cheap to re-read and avoids
-  // client-side merging drift across panels.
+  // Subscribe to toggle events (another window or this one toggled a skill).
+  // The backend relays the written switch over the events WS as
+  // `skill.enabled-changed`; patch the row in place instead of re-reading the
+  // list, so the optimistic flip is never overwritten by a stale snapshot.
   useEffect(
     () =>
       connectEvents(
-        (event) => {
-          if (event === 'skill.enabled-changed') void reload()
+        (event, payload) => {
+          if (event !== 'skill.enabled-changed') return
+          const { name, enabled } = (payload ?? {}) as { name?: unknown; enabled?: unknown }
+          if (typeof name !== 'string' || typeof enabled !== 'boolean') return
+          setSkills(prev => (prev === null ? prev : prev.map(s => (s.name === name ? { ...s, enabled } : s))))
         },
         () => {},
       ),
@@ -116,7 +118,6 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   }
 
   async function toggle(name: string, enabled: boolean): Promise<void> {
-    if (toggling.has(name)) return
     setToggling(prev => new Set(prev).add(name))
     // Optimistic local update — the card flips immediately; the bus
     // event from the backend reconciles any drift if the POST fails

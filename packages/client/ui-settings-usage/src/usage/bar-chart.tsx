@@ -15,7 +15,7 @@ import {
   YAxis,
 } from 'recharts'
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
-import css from '../usage-panel.module.css'
+import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { TooltipContentProps } from 'recharts'
 import { fmtTokens, hexToRgba, type UsageFetchHandle } from './shared'

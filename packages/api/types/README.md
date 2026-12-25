@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package when a shape crosses between the backend's usage answers and the client's reads of them. It holds the aggregate, trend, request-log and provider-stat records for the usage dashboards, plus the provider quota result the settings panel renders. Everything is a type: the package ships no runtime value and declares no dependency, so importing it costs nothing at build time and adds nothing to a bundle. It is not the home of lucky's other wire contracts — the request bodies the routes validate live beside their routes in `@lucky/api-server`, and the session/permission shapes are declared by the packages that own them.
+Use this package when a shape crosses between the backend's usage answers and the client's reads of them. It holds the aggregate, trend, request-log and provider-stat records for the usage dashboards, plus the provider quota result the settings panel renders. Everything is a type: the package ships no runtime value and declares no dependency, so importing it costs nothing at build time and adds nothing to a bundle. It is not the home of lucky's other wire contracts — the request bodies the RPC handlers validate live beside those handlers in `@lucky/api-server`, and the session/permission shapes are declared by the packages that own them.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Import the type you need, type-only: `import type { AggregateBody } from '@lucky
 
 ### When to choose it
 
-Use it when a value crosses the usage API boundary — the backend producing it, the client's API layer fetching it, the console panels rendering it. Do not move a shape here because two files share it: this package is the usage contract, and a type that neither the usage routes nor the usage panels touch belongs in the package that owns the data.
+Use it when a value crosses the usage API boundary — the backend producing it, the client's API layer fetching it, the console panels rendering it. Do not move a shape here because two files share it: this package is the usage contract, and a type that neither the usage RPC methods nor the usage panels touch belongs in the package that owns the data.
 
 ### What api-types gives you
 
@@ -67,7 +67,7 @@ One file per concern, one barrel, no runtime. `index.ts` re-exports `usage.ts` a
 ## Further Exploration
 
 - [api/ domain README](../README.md) — the family and the server these shapes describe.
-- [@lucky/api-server](../server/README.md) — the usage routes that answer with these shapes.
+- [@lucky/api-server](../server/README.md) — the usage RPC handlers (`usage.*`) that answer with these shapes.
 - [`packages/usage`](../../usage/usage/src/store.ts) — the store the aggregate is computed from.
 
 -----
@@ -82,7 +82,7 @@ None — no prompt surface.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Types only, and only usage** — the package cannot carry a runtime helper, and a contract that is not a usage shape belongs somewhere else.
-- **The usage route re-declares part of the contract** — `@lucky/api-server/routes/core/usage.ts` imports `Block`, `Bucket` and `TrendPoint` from here but declares its own `AggregateBody`, `RequestLogRow`, `RequestLogsBody`, `ProviderStatRow` and `ModelStatRow`; the two are structurally compatible but are not one declaration.
+- **The usage RPC handlers re-declare part of the contract** — `@lucky/api-server/rpc/usage.ts` declares its own response shapes (`Bucket`, `AggregateBody`, `RequestLogRow`, `RequestLogsBody`, `ProviderStatRow`, `ModelStatRow`, trend rows) rather than importing them from here; the two are structurally compatible but are not one declaration.
 
 <a id="dev-note"></a>
 ### Dev Note

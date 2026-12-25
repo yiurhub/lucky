@@ -35,7 +35,7 @@ TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 pr
 
 - [TTS 包参考](tts/README.md)——引擎契约、注册表与响应归一化的完整说明。
 - [`providers/`](../providers/README.md)——TTS 模型行及其密钥的来源。
-- [`api/routes/capability/tts.ts`](../api/server/src/routes/capability/tts.ts)——`/api/v1/tts` 与本注册表之上的引擎 CRUD。
+- [`api/server/src/rpc/media.ts`](../api/server/src/rpc/media.ts)——本注册表之上的 `tts.*` RPC 方法（`synthesize`、引擎/音色 CRUD 与解码器）。
 - [`settings/`](../settings/settings/src/schemas.ts)——`defaults.tts.primary`（当前引擎 id），以及角色卡上决定用哪个引擎、哪个音色说话的 `ttsEngine`/`voice`。
 - [`packages/client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts)——发送文本并播放返回流的客户端。
 

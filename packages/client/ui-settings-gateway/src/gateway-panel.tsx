@@ -1,5 +1,5 @@
 // Gateway panel — visualization + management for the @lucky/dsh-gateway
-// plugin (multi-platform messaging gateway), served by /api/v1/gateway/*.
+// plugin (multi-platform messaging gateway), served by the gateway RPC.
 // Overview: service state hero, per-instance connection list, traffic chart.
 // Tabs: 实例配置 (config draft editor, one PUT) and 运行日志. Everything is
 // keyed by gateway instance id, so one platform can run several instances.
@@ -7,7 +7,7 @@
 // boots renders the offline state, never an error page.
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import {
   gatewayConfig,

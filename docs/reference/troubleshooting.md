@@ -36,7 +36,7 @@ esbuild 使用了 automatic JSX，但 IIFE 顶层没有 React。改成 `--jsx=tr
 - 只有 host 插件能注册托盘；client 插件无效。
 - handler/注册是否放在 `ctx.effect`？
 - 桌面是否正常运行（托盘是 Electron 主进程能力，web 没有）。
-- `/api/v1/tray/menu` 是否返回该项？
+- `tray.menu` RPC（`POST /api/tray/menu`）是否返回该项？
 
 ## 主题色不对
 

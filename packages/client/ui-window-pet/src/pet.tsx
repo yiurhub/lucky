@@ -657,7 +657,7 @@ export default function App(): React.JSX.Element {
     }
   }, [characterAnchor])
 
-  // Subscribe to the backend's /api/v1/chat/events SSE stream for the lifetime
+  // Subscribe to the backend's /api/events WebSocket stream for the lifetime
   // of this window. The stream emits cron:result / task:result (whatever the
   // backend bus fires); the default handler in the events module pushes
   // them into the chat as AI bubbles via the same bus events the agent's

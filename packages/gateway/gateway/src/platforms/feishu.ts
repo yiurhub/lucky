@@ -22,12 +22,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Advanced Hermes features (encryption, WebSocket mode, cards, reactions,
  *  comments, group @mention policy, text batching) are documented follow-ups. */
 import { createHash } from 'node:crypto'
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import { secretEquals } from '../crypto.js'
-import { chunkMarkdown } from '../markdown.js'
-import { resolveBytes, transcodeBytesToOggOpus } from '../media.js'
-import type { PlatformConfig, SendResult } from '../types.js'
-import logger from '../logger.js'
+import type { BasePlatformAdapter, SendMetadata } from '@lucky/gateway/base-adapter.js'
+import { secretEquals } from '@lucky/gateway/crypto.js'
+import { chunkMarkdown } from '@lucky/gateway/markdown.js'
+import { resolveBytes, transcodeBytesToOggOpus } from '@lucky/gateway/media.js'
+import type { PlatformConfig, SendResult } from '@lucky/gateway/types.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:feishu')
 const DEFAULT_DOMAIN = 'https://open.feishu.cn'

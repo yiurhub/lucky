@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Live2D family covers the half of the pet that both the host and the web app need. One package declares the stage tools — their names, descriptions and argument schemas, with bodies that drive the stage when the web app attached one and return a stub line when it did not — so the host can publish them into the tool catalog and the web app can execute the calls it receives on the chat stream, without either side reaching into the other's tree. The same package carries the seed that unpacks the bundled Cubism model into `~/.lucky/live2d/lucky` on first boot, and the resolver over the on-disk model tree an API route serves. The stage, its controller implementation, the motions, the click reactions and per-model appearance stay in the client tree (`@lucky/live2d-stage`). There is no runtime and no service here.
+The Live2D family covers the half of the pet that both the host and the web app need. One package declares the stage tools — their names, descriptions and argument schemas, with bodies that drive the stage when the web app attached one and return a stub line when it did not — so the host can publish them into the tool catalog and the web app can execute the calls it receives on the chat stream, without either side reaching into the other's tree. The same package carries the seed that unpacks the bundled Cubism model into `~/.lucky/live2d/lucky` on first boot, and the resolver over the on-disk model tree the backend serves. The stage, its controller implementation, the motions, the click reactions and per-model appearance stay in the client tree (`@lucky/live2d-stage`). There is no runtime and no service here.
 
 ## Table of Contents
 
@@ -36,7 +36,7 @@ No package in this family registers a Cordis service: it is a workspace module i
 - [Live2D package reference](live2d/README.md) — the tool contract, the stage type surface and the seed in full.
 - [`plugins/lucky-tools/src/live2d.ts`](../../plugins/lucky-tools/src/live2d.ts) — the plugin that registers `LIVE2D_TOOLS` into `ctx.tools`.
 - [`packages/client/live2d-stage/src/stage.ts`](../client/live2d-stage/src/stage.ts) — the client-side stage implementation and the `attachStage` call site.
-- [`api/routes/capability/live2d.ts`](../api/server/src/routes/capability/live2d.ts) — `GET /api/v1/live2d/models` and the persona prompt endpoints the console modal binds to.
+- [`api/server/src/rpc/media.ts`](../api/server/src/rpc/media.ts) — the `live2d.*` RPC methods (`listModels`, `model`, `getPrompt`, `setPrompt`, `dispatch`) the console modal binds to, and [`api/routes/capability/live2d.ts`](../api/server/src/routes/capability/live2d.ts) — `/media/live2d/files/*` model bytes.
 - [`boot/bootstrap/setup.ts`](../boot/bootstrap/src/setup.ts) — where the seed phase is registered and how a failed phase is contained.
 - [`settings/`](../settings/settings/src/schemas.ts) — the `live2d-config` schema the desktop drives.
 - [`packages/client/live2d-stage/`](../client/live2d-stage/README.md) — the client package that owns the stage, the runtime and the playback.

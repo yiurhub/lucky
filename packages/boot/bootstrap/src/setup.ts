@@ -41,7 +41,7 @@ const log = logger('scheduler')
  *  its picker writes) outranks the composed default when a session is pinned —
  *  so a launch flag that only set the env would still run every session at
  *  whatever preset was last chosen. This is dsh's own switch on each session —
- *  the call `PUT /api/v1/permissions/mode` and dsh's `/permission` command
+ *  the call `permissions.setMode` and dsh's `/permission` command
  *  make — applied to the sessions that exist now and to each one created
  *  after. */
 function applyLaunchPermissionMode(ctx: AgentContext): void {

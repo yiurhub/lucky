@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-消费者包括人格生命周期路由（`/api/v1/personas`）、记忆图谱路由的角色卡锚点、解析会话角色卡的聊天路由、回合入口（`@lucky/dsh-core/loop.ts`，在回合上预热人格），以及拥有提示词面与工具注册的两个 dsh 插件。
+消费者包括人格生命周期 RPC 方法（`personas.*`，头像字节仍由 `/media/personas/:id/avatar` 提供）、记忆图谱方法的角色卡锚点、解析会话角色卡的 `chat.send` RPC、回合入口（`@lucky/dsh-core/loop.ts`，在回合上预热人格），以及拥有提示词面与工具注册的两个 dsh 插件。
 
 ### 何时选用
 
@@ -49,7 +49,7 @@ dsh 插件行来自 bundle patch：
 ### persona 提供的能力
 
 - **角色存储。** `DEFAULT_PERSONA`、`ensureDefaultPersona()`、`writePersona(persona)`、`listPersonas()`、`getPersona(id)`。
-- **角色用什么声音说话。** 卡上带着两半：`ttsVoice`（朗读它时使用的引擎音色 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。卡上的 `voice` 字段不属于这一对——它是 `## Voice` 块，描述角色怎么说话，由提示词带给模型阅读。`@lucky/tts` 的 `synthesizeVoice` 从卡上读这一对，TTS 路由为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
+- **角色用什么声音说话。** 卡上带着两半：`ttsVoice`（朗读它时使用的引擎音色 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。卡上的 `voice` 字段不属于这一对——它是 `## Voice` 块，描述角色怎么说话，由提示词带给模型阅读。`@lucky/tts` 的 `synthesizeVoice` 从卡上读这一对，`tts.synthesize` 为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
 - **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`listPersonaBindings()`。
 - **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tools` 插件的 `src/persona.ts` 注册到 `ctx.tools`。
 
@@ -101,7 +101,7 @@ dsh 插件行来自 bundle patch：
 
 - [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) —— `lucky:persona` 与 `lucky:persona-prompt` 段落、人格变量，以及保持角色卡最新的监听器。
 - [`plugins/lucky-tools/src/persona.ts`](../../../plugins/lucky-tools/src/persona.ts) —— `edit_persona` 在 `ctx.tools` 上的注册；它画出的待处理调用卡提示来自 `@lucky/tools`。
-- [`@lucky/api-server`](../../api/server/src/routes/org/persona.ts) —— 人格生命周期路由，含头像的读写。
+- [`@lucky/api-server`](../../api/server/src/rpc/org.ts) —— `personas.*` 生命周期处理器（含头像写入）；头像字节路由在 `routes/org/persona.ts`。
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) —— `Persona`、`PersonaCard`、`Live2DConfig` 与 `ClickAction`。
 - [persona 领域 README](../README.md) —— 家族地图。
 
@@ -160,8 +160,8 @@ dsh 插件行来自 bundle patch：
 这些限制描述本包今天做不到什么、以及何时需要运维上的留意。它们是当前约束，不是任务清单。
 
 - **一个入口，其余走子路径** —— 本包入口是 `src/index.ts`，以 `@lucky/persona` import；其余模块仍按子路径 import（`@lucky/persona/edit-persona.tool.js`）。
-- **工具无法新建人格** —— `edit_persona` 只编辑已绑定到会话的人格；新建是 HTTP 路由的职责。
-- **两个字段从工具不可达** —— `backstory` 与 `avatar` 是人格文件与路由的一部分，但不在编辑工具的 schema 里。
+- **工具无法新建人格** —— `edit_persona` 只编辑已绑定到会话的人格；新建是 `personas.create` RPC 方法的职责。
+- **两个字段从工具不可达** —— `backstory` 与 `avatar` 是人格文件与 `personas.*` RPC 方法的一部分，但不在编辑工具的 schema 里。
 - **`live2d_config` 只被携带、不被编辑** —— 工具原样保留它，因此表情、待机动作组与点击反应只能手改或经渲染器修改。
 - **删除角色目录会留下悬空绑定** —— `setSessionPersona` 在写入时校验，但此后被删掉的人格会在 `config.json` 里留下它的绑定，而会话会静默退回默认角色卡。
 - **列表缓存按 mtime 索引** —— `writePersona` 会显式清除它，且 `~/.lucky/characters` 上的 chokidar 监听器会在任何 `persona.json` 的 add/change/unlink 时清除它，因此唯一会读到陈旧的窗口是「监听器尚未起来时的写入」（它随第一个角色而非随进程启动）。

@@ -1,0 +1,311 @@
+/** Usage console methods hosted on the `ctx.lucky` service: the panels call
+ *  these through dsh's Typert gateway instead of a REST route. */
+import { readUsagePage, readUsageRows, type UsageRec } from '@lucky/usage/read.js'
+
+const localDate = (ts: number): string => {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+interface Bucket {
+  date: string
+  messages: number
+  tokens: number
+  inputTokens: number
+  outputTokens: number
+  cacheRead: number
+  cacheWrite: number
+  reasoningTokens: number
+  cacheHitRate: number
+  cost: number
+}
+
+function emptyBucket(date: string): Bucket {
+  return {
+    date,
+    messages: 0,
+    tokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoningTokens: 0,
+    cacheHitRate: 0,
+    cost: 0,
+  }
+}
+
+function buildDailyBuckets(days: number): Bucket[] {
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const out: Bucket[] = []
+  for (let i = days - 1; i >= 0; i--) out.push(emptyBucket(localDate(todayStart - i * 86_400_000)))
+  return out
+}
+
+const num = (v: number | null | undefined): number => (typeof v === 'number' ? v : 0)
+const cost = (r: UsageRec): number => {
+  const n = Number(r.total_cost_usd)
+  return Number.isFinite(n) ? n : 0
+}
+
+function foldBlock(id: string, rows: UsageRec[], days: number): Record<string, unknown> {
+  const daily = buildDailyBuckets(days)
+  const byDate = new Map(daily.map(b => [b.date, b]))
+  const heat = new Map<string, { day: number; hour: number; count: number }>()
+  const totals = {
+    messages: 0,
+    tokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoningTokens: 0,
+    cost: 0,
+  }
+  for (const r of rows) {
+    const b = byDate.get(localDate(r.created_at))
+    const cr = num(r.cache_read)
+    const cw = num(r.cache_write)
+    const inTotal = num(r.input_tokens)
+    const fresh = Math.max(0, inTotal - cr - cw)
+    const tok = num(r.total_tokens) || inTotal + num(r.output_tokens)
+    const c = cost(r)
+    if (b) {
+      b.messages += 1
+      b.tokens += tok
+      b.inputTokens += fresh
+      b.outputTokens += num(r.output_tokens)
+      b.cacheRead += cr
+      b.cacheWrite += cw
+      b.reasoningTokens += num(r.reasoning_tokens)
+      b.cost += c
+    }
+    totals.messages += 1
+    totals.tokens += tok
+    totals.inputTokens += fresh
+    totals.outputTokens += num(r.output_tokens)
+    totals.cacheRead += cr
+    totals.cacheWrite += cw
+    totals.reasoningTokens += num(r.reasoning_tokens)
+    totals.cost += c
+    const t = new Date(r.created_at)
+    const key = `${(t.getDay() + 6) % 7}:${t.getHours()}`
+    const cell = heat.get(key) ?? { day: (t.getDay() + 6) % 7, hour: t.getHours(), count: 0 }
+    cell.count += 1
+    heat.set(key, cell)
+  }
+  for (const b of daily) {
+    const denom = b.inputTokens + b.cacheRead + b.cacheWrite
+    b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0
+  }
+  return {
+    id,
+    daily,
+    heatmap: [...heat.values()],
+    totalMessages: totals.messages,
+    totalTokens: totals.tokens,
+    totalInputTokens: totals.inputTokens,
+    totalOutputTokens: totals.outputTokens,
+    totalCacheRead: totals.cacheRead,
+    totalCacheWrite: totals.cacheWrite,
+    totalReasoningTokens: totals.reasoningTokens,
+    totalCost: totals.cost,
+  }
+}
+
+function windowStart(days: number): number {
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  return todayStart - (days - 1) * 86_400_000
+}
+
+function aggregate(input: Record<string, unknown>): Record<string, unknown> {
+  const rawDays = Number(input.days)
+  if (!Number.isFinite(rawDays) || rawDays < 1) {
+    throw new Error('Query parameter `days` is required (positive integer).')
+  }
+  const d = Math.floor(rawDays)
+  const sessionFilter = typeof input.session === 'string' && input.session !== '' ? input.session : undefined
+  const rows = readUsageRows({
+    from: windowStart(d),
+    to: Date.now(),
+    ...(sessionFilter ? { thread: sessionFilter } : {}),
+  })
+  const byThread = new Map<string, UsageRec[]>()
+  for (const r of rows) {
+    const list = byThread.get(r.thread_id) ?? []
+    list.push(r)
+    byThread.set(r.thread_id, list)
+  }
+  return {
+    available: true,
+    days: d,
+    rangeStart: localDate(windowStart(d)),
+    rangeEnd: localDate(Date.now()),
+    all: foldBlock('__all__', rows, d),
+    bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
+  }
+}
+
+function session(input: Record<string, unknown>): Record<string, unknown> {
+  const id = typeof input.id === 'string' ? input.id : ''
+  const rawDays = Number(input.days)
+  const d = Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : 30
+  const rows = readUsageRows({ from: windowStart(d), to: Date.now(), thread: id })
+  return { available: true, ...foldBlock(id, rows, d) }
+}
+
+function requestLogs(input: Record<string, unknown>): Record<string, unknown> {
+  const page = Math.max(0, Math.floor(Number(input.page ?? 0) || 0))
+  const pageSize = Math.min(100, Math.max(1, Math.floor(Number(input.pageSize ?? 20) || 20)))
+  const startDate = Number(input.startDate)
+  const endDate = Number(input.endDate)
+  const statusCode = Number(input.statusCode)
+  const sessionFilter = typeof input.session === 'string' && input.session !== '' ? input.session : undefined
+  const { rows, total } = readUsagePage(
+    {
+      from: Number.isFinite(startDate) ? startDate : windowStart(30),
+      to: Number.isFinite(endDate) ? endDate : Date.now(),
+      ...(sessionFilter ? { thread: sessionFilter } : {}),
+      ...(Number.isFinite(statusCode) ? { statusCode: Math.floor(statusCode) } : {}),
+    },
+    page,
+    pageSize,
+  )
+  return {
+    available: true,
+    data: rows.map(r => ({
+      requestId: r.message_id,
+      createdAt: r.created_at,
+      provider: r.provider ?? '',
+      model: r.model ?? '',
+      inputTokens: Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write)),
+      outputTokens: num(r.output_tokens),
+      cacheRead: num(r.cache_read),
+      cacheWrite: num(r.cache_write),
+      totalCostUsd: r.total_cost_usd,
+      latencyMs: r.latency_ms,
+      statusCode: r.status_code ?? 0,
+      sessionId: r.thread_id,
+    })),
+    total,
+    page,
+    pageSize,
+  }
+}
+
+function statsWindow(input: Record<string, unknown>): { from: number; to: number } {
+  const startDate = Number(input.startDate)
+  const endDate = Number(input.endDate)
+  return {
+    from: Number.isFinite(startDate) ? startDate : windowStart(30),
+    to: Number.isFinite(endDate) ? endDate : Date.now(),
+  }
+}
+
+function statsRows(input: Record<string, unknown>): UsageRec[] {
+  const sessionFilter = typeof input.session === 'string' && input.session !== '' ? input.session : undefined
+  return readUsageRows({ ...statsWindow(input), ...(sessionFilter ? { thread: sessionFilter } : {}) })
+}
+
+interface GroupStat {
+  key: string
+  requests: number
+  tokens: number
+  cost: number
+  ok: number
+  latencySum: number
+  latencyN: number
+}
+
+function groupStats(input: Record<string, unknown>, keyOf: (r: UsageRec) => string): GroupStat[] {
+  const groups = new Map<string, GroupStat>()
+  for (const r of statsRows(input)) {
+    const key = keyOf(r)
+    if (!key) continue
+    const g = groups.get(key) ?? { key, requests: 0, tokens: 0, cost: 0, ok: 0, latencySum: 0, latencyN: 0 }
+    g.requests += 1
+    g.tokens += num(r.total_tokens) || num(r.input_tokens) + num(r.output_tokens)
+    g.cost += cost(r)
+    if ((r.status_code ?? 0) >= 200 && (r.status_code ?? 0) < 300) g.ok += 1
+    if (typeof r.latency_ms === 'number') {
+      g.latencySum += r.latency_ms
+      g.latencyN += 1
+    }
+    groups.set(key, g)
+  }
+  return [...groups.values()].sort((a, b) => b.tokens - a.tokens)
+}
+
+function providerStats(input: Record<string, unknown>): Record<string, unknown>[] {
+  return groupStats(input, r => r.provider ?? '').map(s => ({
+    provider: s.key,
+    requests: s.requests,
+    tokens: s.tokens,
+    cost: s.cost.toFixed(6),
+    successRate: s.requests > 0 ? (s.ok / s.requests) * 100 : 0,
+    avgLatencyMs: s.latencyN > 0 ? Math.round(s.latencySum / s.latencyN) : 0,
+  }))
+}
+
+function modelStats(input: Record<string, unknown>): Record<string, unknown>[] {
+  return groupStats(input, r => r.model ?? '').map(s => ({
+    model: s.key,
+    requests: s.requests,
+    tokens: s.tokens,
+    cost: s.cost.toFixed(6),
+    avgCostPerRequest: (s.cost / Math.max(1, s.requests)).toFixed(6),
+  }))
+}
+
+const MAX_FILL_DAYS = 366
+
+function fillDailyRange(
+  series: Array<{ date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>,
+  from: number,
+  to: number,
+): Array<{ date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }> {
+  const byDate = new Map(series.map(p => [p.date, p]))
+  const cursor = new Date(from)
+  cursor.setHours(0, 0, 0, 0)
+  const out: typeof series = []
+  while (cursor.getTime() <= to) {
+    if (out.length > MAX_FILL_DAYS) return series
+    const date = localDate(cursor.getTime())
+    out.push(byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 })
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return out
+}
+
+function trends(input: Record<string, unknown>): unknown[] {
+  const { from, to } = statsWindow(input)
+  const rows = statsRows(input)
+  if (rows.length === 0) return []
+  const byDate = new Map<string, { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>()
+  for (const r of rows) {
+    const date = localDate(r.created_at)
+    const p = byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }
+    p.input += Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write))
+    p.output += num(r.output_tokens)
+    p.cacheRead += num(r.cache_read)
+    p.cacheWrite += num(r.cache_write)
+    p.cost += cost(r)
+    byDate.set(date, p)
+  }
+  return fillDailyRange(
+    [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+    from,
+    to,
+  )
+}
+
+export const usageMethods = {
+  aggregate,
+  session,
+  requestLogs,
+  providerStats,
+  modelStats,
+  trends,
+}

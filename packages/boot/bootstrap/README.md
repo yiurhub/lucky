@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to start the lucky backend process and to share the process-wide state every other backend package reads: the boot state machine, the read cache and the persisted agent store. `initCoreServices()` is the single entry both `apps/server/src/index.ts` and the HTTP server call; it installs the process log sink and runs one synchronous init pass, then registers the hot-load phases (`live2d`, `knowledge`, `skills`, `agent`, `plugins`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — its failure exits the process. It also owns the mtime-keyed read cache the read-heavy routes wrap their loaders in. It includes no agent loop, no routes and no model calls: those live in the capability packages it drives.
+Use this package to start the lucky backend process and to share the process-wide state every other backend package reads: the boot state machine, the read cache and the persisted agent store. `initCoreServices()` is the single entry both `apps/server/src/index.ts` and the HTTP server call; it installs the process log sink and runs one synchronous init pass, then registers the hot-load phases (`live2d`, `knowledge`, `skills`, `agent`, `plugins`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — its failure exits the process. It also owns the mtime-keyed read cache available to backend read paths. It includes no agent loop, no RPC handler and no model calls: those live in the capability packages it drives.
 
 ## Table of Contents
 
@@ -91,7 +91,7 @@ The bus lives in `@lucky/events`, not here: the same module is loaded from more 
 - [boot/ domain README](../README.md) — the command head that boots a dsh profile instead of lucky's own service.
 - [@lucky/boot-cli](../cli/README.md) — the `lucky` launcher: no lucky service boots on that path, so nothing here runs.
 - [@lucky/dsh-core](../../dsh/core/README.md) — the default engine adapter the `agent` phase boots and supervises.
-- [@lucky/api-server](../../api/server/README.md) — the HTTP server that calls `initCoreServices()` and wraps its read handlers in the cache.
+- [@lucky/api-server](../../api/server/README.md) — the provider server that calls `initCoreServices()`.
 - [@lucky/events](../../util/events/src/index.ts) — the same bus module the WebSocket bridge subscribes to.
 
 -----

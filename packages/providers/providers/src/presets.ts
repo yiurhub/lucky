@@ -1,7 +1,7 @@
 /** Provider preset shapes, shared by the provider source seam and the add
  *  dialog. The data itself is not bundled here: registered provider sources
  *  (the built-in `@lucky/cc-switch` plugin) extract presets and model lists
- *  from the locally installed app and serve them through `/api/v1/providers`. */
+ *  from the locally installed app and serve them through the provider RPC. */
 import type { Provider } from '@lucky/settings'
 
 export interface ProviderPreset {
@@ -34,7 +34,7 @@ export interface ProviderPreset {
   apiKeyField?: string
 }
 
-/** One row of GET /api/v1/providers/presets: the picker fields the provider
+/** One row of `providers.providerPresets`: the picker fields the provider
  *  form needs plus the extracted model list. */
 export interface ProviderPresetItem extends Pick<
   ProviderPreset,

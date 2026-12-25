@@ -1,7 +1,7 @@
 import { bubble } from './bubble-api'
 import { AskAnyRequestSchema } from '@lucky/contracts/ask-config.js'
 import { bus } from './event-bus'
-import { shell } from '../host.js'
+import { shell } from '@lucky/client-runtime/host.js'
 import { approvalRequest } from './approval-channel.js'
 import { askRequest } from './ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
@@ -9,7 +9,7 @@ import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
 
 const log = createLog('events')
 
-// Frontend side of the /api/v1/chat/events SSE stream. The backend forwards
+// Frontend side of the `/api/events` WebSocket stream. The backend forwards
 // every event the bus fires, so this dispatcher routes by event name. Override
 // per-event routing via `registerHandler` without touching this file.
 
@@ -164,8 +164,8 @@ function defaultHandler(event: string, payload: unknown): void {
   }
 }
 
-/** Dispatch one server-pushed event. Called by app.tsx's SSE consumer
- *  for every event the backend sends. */
+/** Dispatch one server-pushed event. Called by the windows' event-socket
+ *  consumer for every event the backend sends. */
 export function dispatchServerEvent(event: string, payload: unknown): void {
   const fn = registry.get(event) ?? registry.get('*')
   if (fn) fn(event, payload)

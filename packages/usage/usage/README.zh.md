@@ -93,7 +93,7 @@ kind: "package-reference"
 ## 进一步探索
 
 - [Usage 域](../README.md)——本包与 providers、TTS、Live2D 域之间的关系。
-- [`api/routes/core/usage.ts`](../../api/server/src/routes/core/usage.ts)——`/api/v1/usage/{aggregate,session/:id,request-logs,provider-stats,model-stats,trends}`，本存储之上的缓存线上形状。
+- [`api/rpc/usage.ts`](../../api/server/src/rpc/usage.ts)——`usage.*` RPC 方法（`aggregate`、`session`、`requestLogs`、`providerStats`、`modelStats`、`trends`），本存储之上的缓存线上形状。
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts)——把 dsh 互斥口径的 `TokenUsage` 翻译成这里所写行的 firehose tap。
 - [`providers/index.ts`](../../providers/providers/src/index.ts)——`computeCallCost` 计价所依据的合并视图。
 - [`events/index.ts`](../../util/events/src/index.ts)——行确实写入时派发的事件总线事件。

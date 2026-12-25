@@ -93,7 +93,7 @@ Both readers build the same `WHERE` clause from the filter (a time range, plus t
 ## Further Exploration
 
 - [Usage domain](../README.md) — how this package sits beside the providers, TTS and Live2D domains.
-- [`api/routes/core/usage.ts`](../../api/server/src/routes/core/usage.ts) — `/api/v1/usage/{aggregate,session/:id,request-logs,provider-stats,model-stats,trends}`, the cached wire shapes on top of this store.
+- [`api/rpc/usage.ts`](../../api/server/src/rpc/usage.ts) — the `usage.*` RPC methods (`aggregate`, `session`, `requestLogs`, `providerStats`, `modelStats`, `trends`), the cached wire shapes on top of this store.
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) — the firehose tap that translates dsh's disjoint `TokenUsage` into the row written here.
 - [`providers/index.ts`](../../providers/providers/src/index.ts) — the merged view `computeCallCost` prices against.
 - [`events/index.ts`](../../util/events/src/index.ts) — the bus event dispatched when a row is actually written.

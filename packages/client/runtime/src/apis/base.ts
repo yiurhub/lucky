@@ -1,8 +1,8 @@
 // Shared base for the API client domain modules: the friendly-error helper the
-// chat and agent SSE streams share, plus the two settings-owned reads — where
-// the backend lives and which session this client follows — re-exported here
-// because every `api/*` module reaches for them through this module.
-import { getBackendUrl, getSessionId, invalidateSessionCache } from '../stores/client-settings.js'
+// chat stream shares, plus the two settings-owned reads — where the backend
+// lives and which session this client follows — re-exported here because every
+// `api/*` module reaches for them through this module.
+import { getBackendUrl, getSessionId, invalidateSessionCache } from '@lucky/client-runtime/stores/client-settings.js'
 
 export { getBackendUrl, getSessionId, invalidateSessionCache as invalidateSettingsCache }
 

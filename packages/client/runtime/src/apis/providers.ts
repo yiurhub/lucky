@@ -1,5 +1,5 @@
-// Providers API — the effective provider list, catalog browse, and CRUD over
-// /api/v1/providers. Thin REST wrappers; the panels own all shaping.
+// Providers API — the effective provider list, catalog browse, and CRUD
+// straight over dsh's Remote gateway (the providers service on the host tree).
 import type { ProviderMeta, UsageScript } from '@lucky/settings'
 import type { UsageResult } from '@lucky/api-types'
 import type {
@@ -11,12 +11,12 @@ import type {
 } from '@lucky/contracts/types.js'
 
 export type { ProviderIconOption }
-import { restEnvelope, restGet, restWrite } from './rest'
-import { getBackendUrl } from './base'
+import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
+import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
 
 /** Resolve a backend-relative asset path (the cc-switch icon route) against
  *  the backend origin: a desktop window's document origin is `lucky-app://`,
- *  so a bare `/api/...` path would not reach the backend. */
+ *  so a bare `/media/...` path would not reach the backend. */
 function assetUrl(base: string, path?: string): string | undefined {
   if (!path) return undefined
   if (/^(?:https?:|data:|blob:)/i.test(path)) return path
@@ -70,7 +70,7 @@ export interface ProviderBody {
 
 /** Effective providers + dsh's current global default model. */
 export async function listProviders(): Promise<{ providers: Provider[]; defaultModel: string }> {
-  const r = await restGet<{ providers: Provider[]; defaultModel?: string }>('/api/v1/providers')
+  const r = await invokeOrNull<{ providers: Provider[]; defaultModel?: string }>('providers.listProviders')
   const base = await getBackendUrl()
   return {
     providers: (r?.providers ?? []).map((provider) => {
@@ -84,7 +84,7 @@ export async function listProviders(): Promise<{ providers: Provider[]; defaultM
 /** Icons offered by provider sources (local cc-switch extraction), with their
  *  backend-served icon URLs resolved to this window's origin. */
 export async function providerIcons(): Promise<ProviderIconOption[]> {
-  const r = await restGet<{ icons: ProviderIconOption[] }>('/api/v1/providers/icons')
+  const r = await invokeOrNull<{ icons: ProviderIconOption[] }>('providers.providerIcons')
   const base = await getBackendUrl()
   return (r?.icons ?? []).map((icon) => {
     const iconUrl = assetUrl(base, icon.iconUrl) ?? icon.iconUrl
@@ -111,7 +111,7 @@ export interface DiscoverProviderModelsRequest {
 /** Ask the engine to interrogate a draft provider endpoint (or its installed
  *  catalog) for the models it serves. Nothing about the draft is saved. */
 export function discoverProviderModels(body: DiscoverProviderModelsRequest) {
-  return restWrite<{ models: DiscoveredModel[] }>('POST', '/api/v1/providers/discover-models', body)
+  return invokeEnvelope<{ models: DiscoveredModel[] }>('providers.discoverProviderModels', { ...body })
 }
 
 export async function providerCatalog(
@@ -144,11 +144,7 @@ export async function providerCatalog(
   error?: string
   source?: string
 } | null> {
-  const params = new URLSearchParams({ q })
-  if (sourceId) params.set('source', sourceId)
-  if (typeof opts.limit === 'number') params.set('limit', String(opts.limit))
-  if (typeof opts.offset === 'number') params.set('offset', String(opts.offset))
-  const r = await restGet<{
+  const r = await invokeOrNull<{
     results: {
       providerId: string
       providerName: string
@@ -173,7 +169,7 @@ export async function providerCatalog(
     total?: number
     error?: string
     source?: string
-  }>(`/api/v1/providers/catalog?${params.toString()}`)
+  }>('providers.providerCatalog', { q, source: sourceId, limit: opts.limit, offset: opts.offset })
   if (!r) return r
   const base = await getBackendUrl()
   return { ...r, results: r.results.map(row => ({ ...row, iconUrl: assetUrl(base, row.iconUrl) ?? (row.iconUrl ?? undefined) })) }
@@ -185,10 +181,11 @@ export async function providerCatalogDetail(
   modelId?: string,
   sourceId?: string,
 ): Promise<BackendEnvelope<ProviderPreview>> {
-  const params = new URLSearchParams({ provider: providerId })
-  if (modelId) params.set('model', modelId)
-  if (sourceId) params.set('source', sourceId)
-  const r = await restEnvelope<{ preview: ProviderPreview }>(`/api/v1/providers/catalog/detail?${params.toString()}`)
+  const r = await invokeEnvelope<{ preview: ProviderPreview }>('providers.catalogDetail', {
+    provider: providerId,
+    model: modelId,
+    source: sourceId,
+  })
   if (!r.ok) return r
   const base = await getBackendUrl()
   const preview = r.data.preview
@@ -199,12 +196,12 @@ export async function providerCatalogDetail(
 }
 
 export async function providerSources(): Promise<RegistrySource[]> {
-  const r = await restGet<{ sources: RegistrySource[] }>('/api/v1/providers/sources')
+  const r = await invokeOrNull<{ sources: RegistrySource[] }>('providers.providerSources')
   return r?.sources ?? []
 }
 
 export async function searchProviders(q: string): Promise<RegistryHit[]> {
-  const r = await restGet<{ results: RegistryHit[] }>(`/api/v1/providers/search?q=${encodeURIComponent(q)}`)
+  const r = await invokeOrNull<{ results: RegistryHit[] }>('providers.searchProviders', { q })
   return r?.results ?? []
 }
 
@@ -226,7 +223,7 @@ export async function providerPresets(): Promise<
     models: string[]
   }[]
 > {
-  const r = await restGet<{
+  const r = await invokeOrNull<{
     presets: {
       id: string
       name: string
@@ -239,7 +236,7 @@ export async function providerPresets(): Promise<
       websiteUrl?: string
       models: string[]
     }[]
-  }>('/api/v1/providers/presets')
+  }>('providers.providerPresets')
   const presets = r?.presets ?? []
   const base = await getBackendUrl()
   return presets.map((p) => {
@@ -249,52 +246,41 @@ export async function providerPresets(): Promise<
 }
 
 export function addProvider(name: string, body: ProviderBody) {
-  return restWrite<{ ok: true; provider: unknown } | { error: string }>(
-    'POST',
-    `/api/v1/providers?name=${encodeURIComponent(name)}`,
-    body,
-  )
+  return invokeEnvelope<{ ok: true; provider: unknown } | { error: string }>('providers.addProvider', {
+    name,
+    provider: body,
+  })
 }
 
 export function updateProvider(name: string, body: ProviderBody) {
-  return restWrite<{ ok: true; provider: unknown } | { error: string }>(
-    'PUT',
-    `/api/v1/providers/${encodeURIComponent(name)}`,
-    body,
-  )
+  return invokeEnvelope<{ ok: true; provider: unknown } | { error: string }>('providers.updateProvider', {
+    name,
+    provider: body,
+  })
 }
 
 export function removeProvider(name: string) {
-  return restWrite<{ ok: boolean }>('DELETE', `/api/v1/providers/${encodeURIComponent(name)}`)
+  return invokeEnvelope<{ ok: boolean }>('providers.removeProvider', { name })
 }
 
 export function setDefaultProvider(name: string, modelId: string) {
-  return restWrite<{ ok: boolean; primary: string } | { error: string }>(
-    'POST',
-    `/api/v1/providers/${encodeURIComponent(name)}/default`,
-    { modelId },
-  )
+  return invokeEnvelope<{ ok: boolean; primary: string } | { error: string }>('providers.setDefaultProvider', {
+    name,
+    modelId,
+  })
 }
 
 /** Run a provider's saved usage query. A query the provider answered is a 200
  *  even when `success` is false; only transport failures land in `{ error }`. */
 export async function queryProviderUsage(name: string): Promise<{ result: UsageResult } | { error: string }> {
-  const env = await restEnvelope<UsageResult>(`/api/v1/providers/${encodeURIComponent(name)}/usage`)
-  return env.ok ? { result: env.data } : { error: env.error ?? `HTTP ${env.status}` }
+  const env = await invokeEnvelope<UsageResult>('providers.providerUsage', { name })
+  return env.ok ? { result: env.data } : { error: env.error ?? '远程调用失败' }
 }
 
 export function saveProviderUsage(name: string, body: UsageScript) {
-  return restWrite<{ ok: boolean } | { error: string }>(
-    'PUT',
-    `/api/v1/providers/${encodeURIComponent(name)}/usage`,
-    body,
-  )
+  return invokeEnvelope<{ ok: boolean } | { error: string }>('providers.saveProviderUsage', { name, script: body })
 }
 
 export function testProviderUsage(name: string, body: UsageScript) {
-  return restWrite<UsageResult | { error: string }>(
-    'POST',
-    `/api/v1/providers/${encodeURIComponent(name)}/usage/test`,
-    body,
-  )
+  return invokeEnvelope<UsageResult | { error: string }>('providers.testProviderUsage', { name, script: body })
 }

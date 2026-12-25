@@ -47,7 +47,7 @@ kind: "package-reference"
 
 - **合并视图。** `getEffectiveProviders()` 按 key 合并：`config.json` 种子 → 引擎快照（优先）→ 引擎适配器自带的路由（只读行，仅在无种子/本地行遮蔽时加入）。每行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单条模型行，并报告它来自哪个 provider 与 source。
 - **全局默认模型。** `getGlobalDefaultModel()` 读取引擎自己的 `agentDefaultModel` 选择（返回 `provider/model`），`setGlobalDefaultModel(modelId)` 经引擎的 `saveSelection` 移动它——与 dsh 模型选择器同一个调用。lucky 不保留副本：选择器、健康行与未绑定会话的一轮对话都读同一个访问器，因此不会互相矛盾。
-- **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——路由已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到规范词汇，迁移前的数据继续可用。
+- **容量绝不臆造。** 模型行只报告 provider 档案声明的内容；没声明的就不带，默认值留给引擎（pi-ai section 解析自己的 `defaultContextWindow` / `defaultMaxTokens`）。有数字时消费者才读——RPC 方法已经是 `?? 0` / `?? null`——控制台的容量字段宁可为空，也不显示没人配置过的数字。旧协议拼写（`anthropic-messages`、`openai`、`ollama`）在这里别名到规范词汇，迁移前的数据继续可用。
 - **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），先 await 接缝写入，再提交快照并通知监听者。`deleteProvider(name)` 先 await 接缝的 `remove`，再删除该行，由它 unset 引擎的 section 条目。
 - **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
 - **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读已注册 provider 预置；openai/anthropic 读缓存转储），兄弟模型上限 50。
@@ -131,10 +131,10 @@ Volcengine 路径是用账户 AccessKey 对签名的控制面 OpenAPI 调用，�
 - [Providers 领域](../README.md) —— 本包如何与 TTS、usage、Live2D 领域并排。
 - [`@lucky/dsh-providers`](../../../plugins/lucky-providers/README.zh.md) —— 本包消费的 `AgentProvidersService` 接缝的 dsh 实现。
 - [`agent/contract`](../../agent/contract/src/index.ts) —— `AgentProvidersService` 契约与行类型。
-- [`api/routes/core/provider.ts`](../../api/server/src/routes/core/provider.ts)—— HTTP 表面：list、catalog、catalog detail、sources、search、presets、CRUD、`/usage`、`/usage/test`、`/default`。
-- [`api/routes/core/model.ts`](../../api/server/src/routes/core/model.ts) —— `GET /api/v1/models`，基于合并视图，按 `providersVersion()` 版本化。
+- [`api/rpc/handlers.ts`](../../api/server/src/rpc/handlers.ts)—— `providers.*` RPC 面：`listProviders`、`providerCatalog`、`catalogDetail`、`providerSources`、`searchProviders`、`providerPresets`、`providerIcons`、`discoverProviderModels`、`addProvider`、`updateProvider`、`removeProvider`、`providerUsage`、`testProviderUsage`、`saveProviderUsage`、`setDefaultProvider`。
+- [`api/rpc/core.ts`](../../api/server/src/rpc/core.ts) —— `model.list` RPC 方法，基于合并视图，按 `providersVersion()` 版本化。
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) —— `Provider` / `Model` / `UsageScript` schema、`TEMPLATE_TYPES`、`CODING_PLAN_PROVIDERS`、`PROVIDER_CATEGORIES`、`PROVIDER_API_KEY_FIELDS`。
-- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 路由解析的 registry 来源（`presets`、`openai`、`anthropic`）。
+- [`registry/index.ts`](../../registry/registry/src/index.ts) —— catalog 方法解析的 registry 来源（`presets`、`openai`、`anthropic`）。
 - [`dsh/core/loop.ts`](../../dsh/core/src/loop.ts) —— 按会话解析模型并写入 usage 行的消费者。
 - [`usage/usage/README.zh.md`](../../usage/usage/README.zh.md) —— 记录已解析模型成本的账本。
 

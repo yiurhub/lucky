@@ -1,5 +1,5 @@
 ---
-description: "lucky 后端面向 agent 的表面 —— 回合入口、在跑的对话注册表与聊天 wire 帧 —— 供维护者把路由与 bootstrap 接到 dsh 原生 agent 驱动上。"
+description: "lucky 后端面向 agent 的表面 —— 回合入口、在跑的对话注册表与聊天 wire 帧 —— 供维护者把 RPC 处理器与 bootstrap 接到 dsh 原生 agent 驱动上。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-当某个模块需要与 agent 打交道却又不该自己拥有一个 agent 时，用 `@lucky/agent`。它提供所有聊天与网关调用都会走的回合入口，每个面向 agent 的路由都会读的在跑对话注册表，以及 `POST /api/v1/chat` 流式输出的 wire 帧。它自己不拥有循环、不拥有引擎：回合跑在 dsh 原生 agent 驱动上，因此它导出的东西大多要么是那个驱动的再导出，要么是围绕它无循环的核心。它自己不启动 dsh 宿主、不存储会话数据、也不做权限门禁 —— 那些分别属于 `@lucky/dsh-core`、`@lucky/session` 和 dsh 本身。
+当某个模块需要与 agent 打交道却又不该自己拥有一个 agent 时，用 `@lucky/agent`。它提供所有聊天与网关调用都会走的回合入口，每个面向 agent 的读取都会用的在跑对话注册表，以及 `chat.send` RPC 经 `/api/events` WebSocket 发布的 wire 帧。它自己不拥有循环、不拥有引擎：回合跑在 dsh 原生 agent 驱动上，因此它导出的东西大多要么是那个驱动的再导出，要么是围绕它无循环的核心。它自己不启动 dsh 宿主、不存储会话数据、也不做权限门禁 —— 那些分别属于 `@lucky/dsh-core`、`@lucky/session` 和 dsh 本身。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-从路由、bootstrap 与工具里按包名引入。后端的 chat 与 OpenAI 兼容路由调用 `invoke`，agents 路由读取注册表，health 路由读取就绪状态对，capability 路由触达 `ensureAgent`；bootstrap 注册 `main` agent；客户端 runtime 为 agent 列表引入 `AgentListItem` 与 `AgentStatus`，让两侧保持字段兼容，而不是各自维护镜像类型。
+从处理器、bootstrap 与工具里按包名引入。后端的 `chat.send` RPC 调用 `invoke`，`agents.list` RPC 读取注册表，health 路由读取就绪状态对，capability RPC 处理器触达 `ensureAgent`；bootstrap 注册 `main` agent；客户端 runtime 为 agent 列表引入 `AgentListItem` 与 `AgentStatus`，让两侧保持字段兼容，而不是各自维护镜像类型。
 
 ### 何时选择它
 
@@ -35,7 +35,7 @@ kind: "package-reference"
 
 - **回合入口。** `invoke(prompt, opts)` 以 `string` 返回助手文本；当调用方要求流式时返回 `AsyncGenerator<IResponseMessage>`。`InvokeOptions` 携带 `sessionId`、`streaming` 位、`unattended`（会话的审批策略变为 `never`，因此网关/技能/子 agent 的回合永远不会停在一个没人能回答的审批上）、`chat`（该回合的 park 是否属于 lucky 的交互表面；默认取 `!unattended`）、`signal`、`cwd`、用于无头场景的 `system` 前缀、经 dsh 附件仓准入的 `images`，以及释放已 park 回合的 `resume`/`continue` 组合。`ensureAgent(sid, opts)` 建立（恢复，否则创建）该会话的原生 agent；`resolvePark(sid, verdict)` 解决一个已 park 的回合并返回当时是否有等待者；`isChatDrivenSession(sid)` 区分两种 park 去处。
 - **就绪状态。** `isAgentInitialized()` 与 `agentReady()` 就是 `@lucky/dsh-core` 的 `isDshHostReady()` 那个就绪标志，`startDshHost` 也原样再导出。`initAgent()` 是一个可 await 的空操作：调用方保留首回合前的初始化步骤，但原生驱动只需要 dsh 宿主，而宿主由 `dsh` 启动阶段拉起。
-- **注册表。** 一个以名字为键的模块级在跑 agent 映射：`registerAgent`、`unregisterAgent`、`getAgent` 与 `listAgents`。`listAgents()` 就是 `GET /api/v1/agents` 的 wire 顺序：`main` 固定在 0 行，其余按最近活跃排序。`AgentListItem` 是该路由的行，`AgentRecord` 是它背后的运行时记录。
+- **注册表。** 一个以名字为键的模块级在跑 agent 映射：`registerAgent`、`unregisterAgent`、`getAgent` 与 `listAgents`。`listAgents()` 就是 `agents.list` RPC 的 wire 顺序：`main` 固定在 0 行，其余按最近活跃排序。`AgentListItem` 是该方法的行，`AgentRecord` 是它背后的运行时记录。
 - **wire 契约。** `IResponseMessage` 及其 `data` 承载的载荷类型：`ContentData`、`ThinkingData`、`ThoughtData`、`IAskQuestion`、`IConfirmation`、`ToolGroupItem`/`ToolGroupItemStatus`、`PlanEntry`、`AcpTerminalOutputContent`、`FinishUsage`、`TipsData`、`AgentStatusData` —— 以及 `frameText(data)`，`content` 帧的正文抽取：裸字符串、`{content}`，或 dsh 的 part 列表（其中只有 text 块是正文，reasoning 与工具块各归其表面）。
 
 注册表持有活跃对话记录；`customTitle` 镜像 dsh 的 `session/title` 日志事件，`description`、`status`、`parentName` 与时间戳则仅存于运行时。
@@ -56,7 +56,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-本包是 lucky 自有 agent 循环随 dsh 集成被移除后剩下的兼容层。这里只有两种形状的模块，别无其他：对 dsh 驱动的薄再导出（`invoke`、`ensureAgent`、`resolvePark`、`isChatDrivenSession`、`startDshHost`），以及从来不需要循环的无循环状态（注册表、wire 契约）。注册表是模块级映射而不是服务，因为它的读者 —— 路由与 bootstrap —— 都活在同一个进程里，且都不需要被插件触达。
+本包是 lucky 自有 agent 循环随 dsh 集成被移除后剩下的兼容层。这里只有两种形状的模块，别无其他：对 dsh 驱动的薄再导出（`invoke`、`ensureAgent`、`resolvePark`、`isChatDrivenSession`、`startDshHost`），以及从来不需要循环的无循环状态（注册表、wire 契约）。注册表是模块级映射而不是服务，因为它的读者 —— RPC 处理器与 bootstrap —— 都活在同一个进程里，且都不需要被插件触达。
 
 ### 源码导览
 

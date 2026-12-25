@@ -18,7 +18,7 @@ import {
   IconPlusOutlineRegular,
   IconRefreshOutlineRegular,
   IconTrashOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Badge, Button, Dropdown, Modal, Skeleton, TextArea, TextInput, Toggle } from '@lucky/ui-primitives'
 import {
   gatewayCredential,
@@ -31,7 +31,7 @@ import {
   type PlatformConfig,
 } from '@lucky/client-runtime/apis/gateway.js'
 import type { SessionListItem } from '@lucky/client-runtime/apis/sessions.js'
-import css from '../gateway-panel.module.css'
+import css from '@lucky/ui-settings-gateway/gateway-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { defaultPlatformConfig, gatewaySecretRef } from './defaults'
 import { platformMeta } from './platform'

@@ -34,7 +34,7 @@ No package in this family registers a Cordis service: it is a workspace module i
 ## Related documentation
 
 - [Usage package reference](usage/README.md) — the schema, the write and read paths, and the cost model in full.
-- [`api/routes/core/usage.ts`](../api/server/src/routes/core/usage.ts) — `/api/v1/usage/*`, the cached wire shapes over this store.
+- [`api/rpc/usage.ts`](../api/server/src/rpc/usage.ts) — the `usage.*` RPC methods (`aggregate`, `session`, `requestLogs`, `providerStats`, `modelStats`, `trends`), the cached wire shapes over this store.
 - [`dsh/core/loop.ts`](../dsh/core/src/loop.ts) — the firehose tap that writes the row.
 - [`providers/`](../providers/README.md) — the merged model view `computeCallCost` prices against.
 - [`events/`](../util/events/src/index.ts) — the `usage:recorded` event dispatched on a real insert.

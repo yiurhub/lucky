@@ -8,7 +8,7 @@ import type { UsageScript } from '@lucky/settings'
 import { TEMPLATE_TYPES } from '@lucky/settings'
 import type { UsageData } from '@lucky/api-types'
 import { Icon } from '@lucky/ui-primitives'
-import css from '../providers-panel.module.css'
+import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useProviderUsage } from './usage-query'
 

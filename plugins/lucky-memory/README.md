@@ -90,7 +90,7 @@ The budget check is the same everywhere: the prospective entry list is measured 
 - [`@lucky/memory`](../../packages/memory/memory/src/notes.ts) — the notes store behind every read and write here: the file layout, the parser, the budgets, and the cleanup that drops a deleted session's own notes.
 - [`@lucky/util-core`](../../packages/util/core/src/scan.ts) — `hasInjectionPattern`, the scan a write is refused by and a read renders the placeholder from.
 - [`plugins/lucky-knowledge`](../lucky-knowledge/src/index.ts) — the sibling context, injected from the same section of the prompt.
-- [Memory graph API](../../packages/api/server/src/routes/org/memory.ts) — the read side the console's panel renders, over these same files.
+- [Memory graph API](../../packages/api/server/src/rpc/org.ts) — the `memory.graph` RPC method the console's panel renders, over these same files.
 - [Monorepo guide](../../CLAUDE.md) — the `~/.lucky/` layout, and which stores belong to dsh.
 
 -----

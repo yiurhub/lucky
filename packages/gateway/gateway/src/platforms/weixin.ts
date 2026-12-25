@@ -17,12 +17,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *
  *  Advanced Hermes features (QR onboarding, typing state machine, disk-backed
  *  context_token store) are follow-ups. */
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
-import { chunkMarkdown } from '../markdown.js'
-import { MAX_MEDIA_BYTES, resolveBytes, silkToWav } from '../media.js'
-import { dispatchInbound } from '../index.js'
-import logger from '../logger.js'
+import type { BasePlatformAdapter, SendMetadata } from '@lucky/gateway/base-adapter.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '@lucky/gateway/types.js'
+import { chunkMarkdown } from '@lucky/gateway/markdown.js'
+import { MAX_MEDIA_BYTES, resolveBytes, silkToWav } from '@lucky/gateway/media.js'
+import { dispatchInbound } from '@lucky/gateway/index.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:weixin')
 const ILINK_BASE_URL = 'https://ilinkai.weixin.qq.com'

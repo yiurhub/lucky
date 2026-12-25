@@ -45,7 +45,7 @@ The bridge is resolved per message: this plugin applies before the backend regis
 
 ### What the service exposes
 
-The `gateway` ctx service is the contract's `AgentGatewayService`: `status`, `logs`, `config`, `updateConfig`, `reconnect`, `setSessionBinding`, `credentialRef`, `credentialValue`, `setCredential`, `send`, `resetSession`, `handleWebhook`, `handleFeishu`, `turnTargetOf`, `voiceTargetOf`, `voiceModeOf`, `setVoiceMode`, `voiceChannelJoin`, `voiceChannelLeave` and `voiceChannelInfo`. It is reachable only after the dsh host booted; the backend routes (`/api/v1/gateway/*`, `/api/v1/webhook/*`, `/api/v1/feishu/webhook`) delegate to it.
+The `gateway` ctx service is the contract's `AgentGatewayService`: `status`, `logs`, `config`, `updateConfig`, `reconnect`, `setSessionBinding`, `credentialRef`, `credentialValue`, `setCredential`, `send`, `resetSession`, `handleWebhook`, `handleFeishu`, `turnTargetOf`, `voiceTargetOf`, `voiceModeOf`, `setVoiceMode`, `voiceChannelJoin`, `voiceChannelLeave` and `voiceChannelInfo`. It is reachable only after the dsh host booted; the provider RPC namespace `gateway.*` and the inbound HTTP routes (`/hooks/webhook/*`, `/hooks/feishu/webhook`) delegate to it.
 
 -----
 
@@ -78,7 +78,7 @@ The engine and its full source map are documented in [`@lucky/gateway`](../../pa
 
 - [`packages/gateway/gateway/README.md`](../../packages/gateway/gateway/README.md) — the engine, its host port, the config and the platform adapters.
 - [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) — `agentBridge`: the session creation and turn driver this adapter's ports call.
-- [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) — the mounts that delegate to the service.
+- [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) — the inbound webhook/Feishu mounts that delegate to the service; the console `gateway.*` RPC handlers live in [`packages/api/server/src/rpc/org.ts`](../../packages/api/server/src/rpc/org.ts).
 - [`packages/permissions/permissions/src/match.ts`](../../packages/permissions/permissions/src/match.ts) — `matchPermissionPattern` / `rememberApproval`, which the relay consults before asking a human.
 
 -----

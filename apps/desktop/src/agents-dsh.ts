@@ -32,15 +32,15 @@ import { windowBackgroundColor } from './window-options.js'
 // with the renderer's dsh-theme.css.
 import dshTokenSheet from 'virtual:dsh-tokens.css?raw'
 import { scope } from './log.js'
-import { apiFetch } from './api-fetch.js'
+import { apiFetch, apiRpc } from './api-fetch.js'
 import { onAgentHostState } from './backend.js'
 
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
 const log = scope('agents-dsh')
 
-/** The backend's view of the embedded host (`GET /api/v1/dsh/info`), pushed by
- *  the spawned backend over IPC whenever the runtime state changes. */
+/** The backend's view of the embedded host (`dsh.info` RPC), pushed by the
+ *  spawned backend over IPC whenever the runtime state changes. */
 interface DshInfo {
   ready?: boolean
   port?: number | null
@@ -51,7 +51,7 @@ interface DshInfo {
 /**
  * Re-root the host's tokened URL onto the machine the backend actually runs on.
  *
- * `/api/v1/dsh/info` reports the URL dsh advertises *to its own machine* — a
+ * the backend's `dsh.info` answer reports the URL dsh advertises *to its own machine* — a
  * loopback origin, because the host binds `127.0.0.1` there. A shell pointed at
  * a remote backend copies that URL verbatim and would then load its own
  * loopback, which is either nothing or the wrong dsh: the agents window comes
@@ -160,8 +160,7 @@ function watchDshHost(
   })
   // Adopted/external backend (no IPC channel): one initial read.
   let initialising = true
-  void apiFetch(`${baseUrl}/api/v1/dsh/info`)
-    .then(res => (res.ok ? (res.json() as Promise<DshInfo>) : null))
+  void apiRpc<DshInfo>(baseUrl, 'dsh.info')
     .then((info) => { if (disposed || !initialising) return; apply(info) })
     .catch(() => undefined)
     .finally(() => { initialising = false })
@@ -562,8 +561,7 @@ function hashTokens(tokens: Record<string, string>): string {
 async function openActiveSessionInView(wc: WebContents, baseUrl: string): Promise<void> {
   let sessionId = ''
   try {
-    const res = await apiFetch(`${baseUrl}/api/v1/sessions/active`)
-    const body = res.ok ? (await res.json()) as { id?: unknown } : null
+    const body = await apiRpc<{ id?: unknown }>(baseUrl, 'sessions.active')
     if (typeof body?.id === 'string') sessionId = body.id
   } catch {
     return

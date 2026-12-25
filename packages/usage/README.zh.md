@@ -34,7 +34,7 @@ usage 域保存每次模型调用花费几何的记录。`~/.lucky/usage.db` 这
 ## 相关文档
 
 - [Usage 包参考](usage/README.md)——schema、写入与读取路径、成本模型的完整说明。
-- [`api/routes/core/usage.ts`](../api/server/src/routes/core/usage.ts)——`/api/v1/usage/*`，本存储之上的缓存线上形状。
+- [`api/rpc/usage.ts`](../api/server/src/rpc/usage.ts)——`usage.*` RPC 方法（`aggregate`、`session`、`requestLogs`、`providerStats`、`modelStats`、`trends`），本存储之上的缓存线上形状。
 - [`dsh/core/loop.ts`](../dsh/core/src/loop.ts)——写入该行的 firehose tap。
 - [`providers/`](../providers/README.md)——`computeCallCost` 计价所依据的合并模型视图。
 - [`events/`](../util/events/src/index.ts)——行确实写入时派发的 `usage:recorded` 事件。

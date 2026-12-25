@@ -62,9 +62,8 @@ export const ChatRequestSchema = z
     { message: 'message, content, resume, or continue is required', path: ['message'] },
   )
 
-// Single source of truth for the /api/v1/tts request body. Imported by
-// both the route handler (runtime validation) and the openapi spec
-// (documentation) so the contract can't drift between the two.
+// Single source of truth for the `tts.synthesize` request body, validated by
+// the RPC handler.
 //
 // Provider AND voice selection are BACKEND config — the named session's
 // persona card (`ttsEngine`, `voice`) when the body carries one, else the
@@ -85,7 +84,7 @@ export const TTSRequestSchema = z.object({
 })
 
 // The engine registry's bodies, at the same single source as the TTS request:
-// the route validates against them and the openapi spec documents them.
+// the RPC handlers validate against them.
 //
 // `stream` names how an engine's audio arrives — `pcm` when the provider
 // already answers raw PCM, `transcode` when it answers a compressed container

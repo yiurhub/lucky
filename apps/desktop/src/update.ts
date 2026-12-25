@@ -12,7 +12,7 @@ import type {
   DesktopUpdateState,
 } from '@lucky/contracts/update.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { apiFetch } from './api-fetch.js'
+import { apiRpc } from './api-fetch.js'
 import { backendHost, stopBundledBackend } from './backend.js'
 import { packagedUpdateChannel } from './update-channel.js'
 import { DesktopUpdateCoordinator } from './update-coordinator.js'
@@ -119,19 +119,10 @@ function publish(state: DesktopUpdateState): DesktopUpdateState {
   return snapshot()
 }
 
-async function agentRequest<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
-  if (agentBaseUrl === undefined) throw new Error('desktop update: backend base URL is unavailable')
-  const response = await apiFetch(`${agentBaseUrl}/api/v1/agent-update${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-  const payload = await response.json().catch(() => null) as (T & { error?: unknown }) | null
-  if (!response.ok || payload === null) {
-    throw new Error(typeof payload?.error === 'string' ? payload.error : `agent update HTTP ${String(response.status)}`)
-  }
-  return payload
+async function agentRequest<T>(method: string, input: Record<string, unknown>, timeoutMs: number): Promise<T> {
+  const base = agentBaseUrl
+  if (base === undefined) throw new Error('desktop update: backend base URL is unavailable')
+  return apiRpc<T>(base, `agentUpdate.${method}`, input, AbortSignal.timeout(timeoutMs))
 }
 
 async function checkAgent(manual: boolean): Promise<void> {
@@ -140,7 +131,7 @@ async function checkAgent(manual: boolean): Promise<void> {
   agent = { ...agent, phase: 'checking' }
   broadcast()
   try {
-    const result = await agentRequest<AgentCheckReply>('/check', { channel }, 40_000)
+    const result = await agentRequest<AgentCheckReply>('check', { channel }, 40_000)
     agent = {
       id: result.id,
       version: result.currentVersion,
@@ -159,7 +150,7 @@ async function prepareAgent(version: string): Promise<void> {
   agent = { ...agent, phase: 'downloading', availableVersion: version, message: undefined }
   broadcast()
   try {
-    const result = await agentRequest<AgentPrepareReply>('/prepare', { version }, 600_000)
+    const result = await agentRequest<AgentPrepareReply>('prepare', { version }, 600_000)
     agent = {
       ...agent,
       id: result.id,
@@ -331,7 +322,7 @@ export async function installUpdate(version: string): Promise<DesktopUpdateState
     agent = { ...agent, phase: 'installing' }
     broadcast()
     try {
-      const result = await agentRequest<AgentApplyReply>('/apply', { version: agent.availableVersion }, 60_000)
+      const result = await agentRequest<AgentApplyReply>('apply', { version: agent.availableVersion }, 60_000)
       if (!result.applied) {
         agent = { ...agent, phase: 'error', message: result.message ?? 'agent update could not be applied' }
         broadcast()

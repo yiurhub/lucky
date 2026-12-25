@@ -34,7 +34,7 @@ dsh 家族是 lucky 的 agent 运行时所在之处，而它是 dsh 的运行时
 - [@lucky/dsh-core](core/README.md)——本包本身：host 生命周期、回合、读取、接缝。
 - [lucky-bundle 补丁清单](../../plugins/lucky-bundle/cordis.patch.yml)——lucky 贡献给被启动树的组合行，因此也是 lucky 的 dsh 表面地图。
 - [@lucky/bootstrap](../boot/bootstrap/README.md)——启动 host 并注册其启动钩子的 `dsh` 阶段。
-- [@lucky/api-server](../api/server/README.md)——消费该 host 的各路由。
+- [@lucky/api-server](../api/server/README.md)——消费该 host 的 provider 服务。
 - dsh 源码（`~\WebstormProjects\deepseek-harness`）——本家族所消费的每条接缝的实现标准。
 
 -----

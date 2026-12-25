@@ -1,17 +1,18 @@
-// Personas API — the character catalog and CRUD over /api/v1/personas, plus
-// the avatar the panels render as an image.
+// Personas API — the character catalog and CRUD over the provider RPC surface,
+// plus the avatar the panels render as an image.
 import type { Persona } from '@lucky/contracts/types.js'
-import { getBackendUrl, windowSessionId } from './base'
-import { exportConfig } from './config'
-import { restGet, restWrite } from './rest'
+import { getBackendUrl, windowSessionId } from '@lucky/client-runtime/apis/base.js'
+import { exportConfig } from '@lucky/client-runtime/apis/config.js'
+import { getActiveSessionId, getSession } from '@lucky/client-runtime/apis/sessions.js'
+import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 export async function listPersonas(): Promise<Persona[]> {
-  const r = await restGet<{ personas: (Persona & { hasAvatar?: boolean })[] }>('/api/v1/personas')
+  const r = await invokeOrNull<{ personas: (Persona & { hasAvatar?: boolean })[] }>('personas.list')
   const base = await getBackendUrl()
   // `avatar` is the route URL, not a data URL: the panels use it directly as an
   // <img src>, and a persona without one keeps its own placeholder.
   return (r?.personas ?? []).map(p =>
-    p.hasAvatar ? { ...p, avatar: `${base}/api/v1/personas/${encodeURIComponent(p.id)}/avatar` } : p,
+    p.hasAvatar ? { ...p, avatar: `${base}/media/personas/${encodeURIComponent(p.id)}/avatar` } : p,
   )
 }
 
@@ -33,18 +34,12 @@ export async function currentPersona(prefetched?: Persona[]): Promise<Persona | 
       return list.find(p => p.id === boundId) ?? null
     }
   }
-  let session = await restGet<{ persona?: string; boundPersona?: string }>(
-    `/api/v1/sessions/${encodeURIComponent(sid)}`,
-  ).catch(() => null)
+  let session = await getSession(sid)
   // A window that opened after the active-session event missed the client
   // update; the backend's active flag is the authority every window follows.
   if (session === null) {
-    const active = await restGet<{ id?: string | null }>('/api/v1/sessions/active').catch(() => null)
-    if (active?.id && active.id !== sid) {
-      session = await restGet<{ persona?: string; boundPersona?: string }>(
-        `/api/v1/sessions/${encodeURIComponent(active.id)}`,
-      ).catch(() => null)
-    }
+    const activeId = await getActiveSessionId()
+    if (activeId && activeId !== sid) session = await getSession(activeId)
   }
   const pid = session?.boundPersona ?? session?.persona
   if (!pid) return null
@@ -53,23 +48,19 @@ export async function currentPersona(prefetched?: Persona[]): Promise<Persona | 
 }
 
 export function createPersona(body: Partial<Persona>) {
-  return restWrite<{ ok: true; id: string; persona: Persona }>('POST', '/api/v1/personas', body)
+  return invokeEnvelope<{ ok: true; id: string; persona: Persona }>('personas.create', { ...body })
 }
 
 export function updatePersona(id: string, body: Partial<Persona>) {
-  return restWrite<{ ok: true; id: string; persona: Persona }>('PUT', `/api/v1/personas/${encodeURIComponent(id)}`, body)
+  return invokeEnvelope<{ ok: true; id: string; persona: Persona }>('personas.update', { ...body, id })
 }
 
 /** Persist the persona's avatar image (a PNG data URL from the editor's head
  *  preview). */
 export function setPersonaAvatar(id: string, dataUrl: string) {
-  return restWrite<{ ok: true; id: string; persona: Persona }>(
-    'PUT',
-    `/api/v1/personas/${encodeURIComponent(id)}/avatar`,
-    { dataUrl },
-  )
+  return invokeEnvelope<{ ok: true; id: string; persona: Persona }>('personas.setAvatar', { id, dataUrl })
 }
 
 export function removePersona(id: string) {
-  return restWrite<{ ok: boolean }>('DELETE', `/api/v1/personas/${encodeURIComponent(id)}`)
+  return invokeEnvelope<{ ok: boolean }>('personas.deletePersona', { id })
 }

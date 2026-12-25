@@ -11,13 +11,13 @@ import type { ProviderPresetItem } from '@lucky/providers/presets.js'
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
-import css from '../providers-panel.module.css'
+import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { providerPresets } from '@lucky/client-runtime/apis/providers.js'
 
 const sc = makeScoped(css)
 
-/** One preset row of GET /api/v1/providers/presets — the backend's own type. */
+/** One preset row of `providers.providerPresets` — the backend's own type. */
 export type ProviderPreset = ProviderPresetItem
 
 type SortMode = 'original' | 'name'

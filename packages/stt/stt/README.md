@@ -124,7 +124,7 @@ The one-shot is a stream over the cached recognizer, not a session: nothing touc
 - [`apps/desktop/src/stt.ts`](../../../apps/desktop/src/stt.ts) — the Electron half: the IPC-facing flow main.ts registers, and the one `sinkFor(sender)` adapter.
 - [`client/contracts/src/app-config.ts`](../../client/contracts/src/app-config.ts) — `VOICE_MODELS`, `resolveVoiceModel`, `HF_MIRROR_HOST` and `hfMirrorUrl`: the catalog this package reads and never copies.
 - [`client/ui-settings/src/general/voice-model-row.tsx`](../../client/ui-settings/src/general/voice-model-row.tsx) — the settings panel that lists, downloads, pauses and removes these models over `window.lucky.voice`.
-- [`api/routes/capability/tts.ts`](../../api/server/src/routes/capability/tts.ts) — the sibling capability, and the shape a recognition route would take.
+- [`api/rpc/media.ts`](../../api/server/src/rpc/media.ts) — the sibling capability's RPC handlers (`tts.*`), and the shape a recognition method would take.
 
 -----
 

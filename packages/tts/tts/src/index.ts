@@ -60,7 +60,7 @@ export interface TTSEngine {
   synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>
 }
 
-/** The /api/v1/tts request body. The route hands the parsed data
+/** The `tts.synthesize` request body. The handler hands the parsed data
  *  straight through to the engine, which spreads it into the provider's
  *  request body — `voice` is always resolved before this point. */
 export type TTSRequest = {

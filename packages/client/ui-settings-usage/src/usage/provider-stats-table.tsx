@@ -1,7 +1,7 @@
 // Provider stats table — cc-switch ProviderStatsTable parity: per-provider
 // requests / tokens / cost / success rate / avg latency, cost DESC.
 import { Skeleton } from '@lucky/ui-primitives'
-import css from '../usage-panel.module.css'
+import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useProviderStats } from './query'
 import { fmtInt, fmtUsd, parseFiniteNumber, type TrendRange } from './shared'

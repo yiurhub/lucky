@@ -8,7 +8,7 @@
 import { useMemo } from 'react'
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
-import css from '../usage-panel.module.css'
+import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useUsageTrends } from './query'
 import { fmtCost, fmtInt, type TrendRange } from './shared'

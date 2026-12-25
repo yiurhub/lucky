@@ -7,8 +7,9 @@
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type { ReactNode } from 'react'
 import type { ClientPluginManifest, ClientPluginManifestRow } from '@lucky/contracts/client-plugins.js'
-import { getBackendUrl } from '../stores/client-settings.js'
-import createLog from '../logging.js'
+import { getBackendUrl } from '@lucky/client-runtime/stores/client-settings.js'
+import { setRemoteContext } from '@lucky/client-runtime/remote/context.js'
+import createLog from '@lucky/client-runtime/logging.js'
 import { ExtensionRegistry } from './registry.js'
 import { slots } from './slots.js'
 
@@ -178,7 +179,7 @@ async function importBundle(url: string, cacheBust = false): Promise<void> {
 
 async function fetchManifest(): Promise<ClientPluginManifestRow[]> {
   const base = await getBackendUrl()
-  const res = await fetch(new URL('/api/v1/client-plugins', base), { signal: AbortSignal.timeout(10_000) })
+  const res = await fetch(new URL('/client-plugins/manifest.json', base), { signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const body = (await res.json()) as ClientPluginManifest
   return Array.isArray(body.plugins) ? body.plugins : []
@@ -287,6 +288,7 @@ export async function bootClientPlugins(
   ctx.provide('petTools', petTools)
   ctx.provide('slots', slots)
   ctx.provide('windowName', windowName)
+  setRemoteContext(ctx)
   await activate(ctx, builtins, result, false)
   await activate(ctx, installed, result, true)
   hostContext = ctx

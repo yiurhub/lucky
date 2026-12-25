@@ -22,12 +22,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Advanced Hermes features (onboard flow, crypto, guild management, rich
  *  embeds, voice STT) are follow-ups. */
 import WebSocket from 'ws'
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '../types.js'
-import { chunkMarkdown } from '../markdown.js'
-import { deliverReply, dispatchInbound, streamSink } from '../index.js'
-import { MAX_MEDIA_BYTES, silkToWav } from '../media.js'
-import logger from '../logger.js'
+import type { BasePlatformAdapter, SendMetadata } from '@lucky/gateway/base-adapter.js'
+import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '@lucky/gateway/types.js'
+import { chunkMarkdown } from '@lucky/gateway/markdown.js'
+import { deliverReply, dispatchInbound, streamSink } from '@lucky/gateway/index.js'
+import { MAX_MEDIA_BYTES, silkToWav } from '@lucky/gateway/media.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:qqbot')
 /** Delivery id → arrival time, shared by every adapter instance: a reconnect

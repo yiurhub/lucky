@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DataRow, Badge, Button, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import css from '../general-panel.module.css'
+import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'

@@ -109,7 +109,7 @@ esbuild src/client.tsx \
 安装/卸载/更新插件后，后端广播 `plugins:changed`。客户端 kernel：
 
 1. dispose 所有已安装插件的 fiber；
-2. 重新拉取 `/api/v1/client-plugins`；
+2. 重新拉取 `/client-plugins/manifest.json`；
 3. 重新加载 bundle 并 apply。
 
 因此：

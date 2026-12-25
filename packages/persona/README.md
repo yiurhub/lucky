@@ -34,7 +34,7 @@ The persona family defines who the agent is playing. `persona/` owns the charact
 ## Related documentation
 
 - [`persona/` README](persona/README.md) — the store, the binding resolution order, and the tool contract.
-- [`@lucky/api-server`](../api/server/src/routes/org/persona.ts) — the persona lifecycle routes: list, create, update, avatar, delete.
+- [`@lucky/api-server`](../api/server/src/rpc/org.ts) — the `personas.*` RPC methods (list, create, update, setAvatar, remove), with the avatar bytes served by `routes/org/persona.ts`.
 - [`@lucky/settings`](../settings/settings/src/schemas.ts) — `Persona` and its `Live2DConfig`, the shape both the store and the renderer read.
 - [Root README](../../README.md) — the monorepo layout and the on-disk `~/.lucky/` tree.
 - [CLAUDE.md](../../CLAUDE.md) — the architecture notes this family is bound by, including the single-binding-store rule.

@@ -39,7 +39,7 @@ kind: "package-reference"
 - **各个工具常量。** 每个工具也单独导出，消费方无需遍历列表即可注册或解析其中一个。声明（名称、描述、参数 schema）与实体同处一个常量：不存在第二处描述工具的地方。
 - **`attachStage(stage | null)`。** 实体所驱动的模块本地句柄。`@lucky/live2d-stage` 在控制器挂载时用它挂上控制器、卸载时传 `null`；它为 null 时每个实体都跳过舞台调用并返回存根文本。
 - **舞台类型面。** `StageController`——模型加载/卸载、口型同步参数、表情与表情栈、动作播放、参数读/写/blip、部位命中测试，以及供选择器渲染的各类清单（动作、表情、部位）——以及 `RuntimeModel`（`Live2DModel<Cubism4InternalModel>`），即工具与舞台实现共同书写所依据的类型。
-- **模型解析器。** `models.js` 上的 `resolveModel`、`listModels`、`readModelFile` 与 `modelResources`——`~/.lucky/live2d/` 下磁盘目录树的唯一解析器，`live2d` API 路由经它向两侧宿主提供模型。
+- **模型解析器。** `models.js` 上的 `resolveModel`、`listModels`、`readModelFile` 与 `modelResources`——`~/.lucky/live2d/` 下磁盘目录树的唯一解析器，`live2d.*` RPC 方法与 `/media/live2d/files/*` 路由经它向两侧宿主提供模型。
 - **`initDefaultLive2DModel()`。** 当 `~/.lucky/live2d/lucky` 尚未填充时，把本包自带的 `seed/model.zip` 解包进去。
 
 ### 可观测的成功与失败
@@ -100,7 +100,7 @@ zip 路径是 `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`，�
 - [`plugins/lucky-tools/src/live2d.ts`](../../../plugins/lucky-tools/src/live2d.ts)——把 `LIVE2D_TOOLS` 投影进 `ctx.tools` 的 dsh 插件。
 - [`packages/client/live2d-stage/src/stage.ts`](../../client/live2d-stage/src/stage.ts)——`StageController` 的实现与 `attachStage` 的调用点。
 - [`apps/web/src/app.tsx`](../../../apps/web/src/app.tsx)——执行转发调用的 `client-tool:<name>` 分发器。
-- [`api/routes/capability/live2d.ts`](../../api/server/src/routes/capability/live2d.ts)——`GET /api/v1/live2d/models`（控制台下拉框经上面的 `models.js` 绑定的磁盘模型树）与 persona 提示词端点。
+- [`api/rpc/media.ts`](../../api/server/src/rpc/media.ts)——`live2d.*` RPC 方法（`listModels`、`model`、`getPrompt`、`setPrompt`、`dispatch`），以及 [`api/routes/capability/live2d.ts`](../../api/server/src/routes/capability/live2d.ts)——`/media/live2d/files/*` 模型字节（控制台下拉框经上面的 `models.js` 绑定的磁盘模型树）。
 - [`boot/bootstrap/setup.ts`](../../boot/bootstrap/src/setup.ts)——阶段注册，以及每个非 dsh 阶段所处的软失败包装器。
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts)——桌面端驱动的 `live2d-config` schema。
 - [`apps/desktop/scripts/prepare-package.ts`](../../../apps/desktop/scripts/prepare-package.ts)——只为 server 包暂存 `{package.json, dist}` 的打包器，本包的种子因此完全不随包发布。

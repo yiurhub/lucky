@@ -87,7 +87,7 @@ await prefetchConsoleVendors();         // 打开前预热重型编辑器
 
 ### The readiness gate
 
-控制台在启动时隐藏创建、按需显示，因此它的面板在后端启动完成之前就挂载了。挂载即读取的面板因此会看到一个还不存在的后端 —— 早先的行为是每次启动都来一条 `GET /api/v1/sessions failed`。闸门是 health store：`live` 代表后端至少在应答，`hostReady` —— 后端自己的 `host: 'ready'` 判决 —— 则是读会话所需 dsh host 的边，因为在那个窗口里的会话读取会返回空、bind 会 404。面板在那个边上读取，并在与己相关的 server 事件上重读。
+控制台在启动时隐藏创建、按需显示，因此它的面板在后端启动完成之前就挂载了。挂载即读取的面板因此会看到一个还不存在的后端 —— 早先的行为是每次启动都来一条 `sessions.list failed`。闸门是 health store：`live` 代表后端至少在应答，`hostReady` —— 后端自己的 `host: 'ready'` 判决 —— 则是读会话所需 dsh host 的边，因为在那个窗口里的会话读取会返回空、bind 会失败。面板在那个边上读取，并在与己相关的 server 事件上重读。
 
 </details>
 

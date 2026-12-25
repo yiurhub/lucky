@@ -18,7 +18,7 @@ Hermes 集成相同的 L1 → L2 → L3 层级展示记忆：
   文档或角色 facts 文件。
 - **L3 画像/角色** — 跨会话的 USER 画像与当前绑定的角色卡。
 
-模型在 `src/memory/graph.ts`，由后端 `GET /api/v1/memory/graph` 的 payload
+模型在 `src/memory/graph.ts`，由后端 `memory.graph` RPC 的 payload
 派生。没有第二份存储：notes、knowledge 文件和角色卡仍是唯一事实源。
 
 ## UI

@@ -10,7 +10,7 @@
 // atom belongs to; L3 is the profile/persona that owns the scenes. Edges only
 // express real membership or a shared-token relation — no decorative links.
 
-import type { MemoryGraphBody } from '@lucky/api-server/routes/org/memory.js'
+import type { MemoryGraphBody } from '@lucky/api-server/rpc/org.js'
 
 export type MemoryGraphPayload = MemoryGraphBody
 

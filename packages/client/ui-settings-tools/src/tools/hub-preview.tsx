@@ -26,7 +26,7 @@ import type {
   RegistryPreview,
   SkillPreview,
 } from '@lucky/contracts/types.js'
-import toolsCss from '../tools-panel.module.css'
+import toolsCss from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { CatalogHit } from './hub-search'
 import { tileInitial } from '@lucky/ui-settings/tools/shared.js'

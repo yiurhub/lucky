@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
-import css from '../usage-panel.module.css'
+import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import {
   fmtTokens,

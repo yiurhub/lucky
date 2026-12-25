@@ -1,22 +1,12 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 /**
- * dsh API client — deepseek-harness conversation tracking integration.
- *
- * Provides:
- * - getDshInfo() - fetch dsh host status (ready, port, version)
- * - RPC client for session.list, session.history, workspace.archiveSession
- *
- * RPC contract (source: deepseek-harness/packages/host/apiproxy/src/api/):
- * - POST /api/<method> with body {rpcId, method, payload}
- * - Response: ServerResponse (always 200, errors in body.error)
- *
- * Source version: @deepseek-ai/dsh-host-apiproxy@0.1.0-rc.6
+ * dsh API client — host info, model catalog and the provider-layer host
+ * session helpers.
  */
 
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
-import { getBackendUrl } from './base'
+import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
-/** dsh host info response from GET /api/v1/dsh/info */
+/** dsh host info response from the `dsh.info` provider method */
 export interface DshInfo {
   ready: boolean
   port?: number
@@ -24,19 +14,6 @@ export interface DshInfo {
   /** Tokened root URL for the browser-session auth exchange (null on hosts
    *  without the auth bridge). */
   authUrl?: string | null
-}
-
-/** ServerResponse wrapper from dsh RPC - errors appear in body, not HTTP status */
-export interface ServerResponse<T = unknown> {
-  error?: RpcError
-  result?: T
-}
-
-/** RpcError shape from dsh when a call fails */
-export interface RpcError {
-  code?: number
-  message: string
-  details?: unknown
 }
 
 /** SessionEvent types from dsh SessionEventMap */
@@ -133,85 +110,56 @@ export interface SessionHistoryPage {
   nextCursor?: string
 }
 
-/** Fetch dsh host info from lucky backend proxy */
+/** Fetch dsh host info through the provider layer */
 export async function getDshInfo(): Promise<DshInfo> {
-  const base = await getBackendUrl()
-  try {
-    const res = await fetch(`${base}/api/v1/dsh/info`)
-    if (!res.ok) {
-      // If endpoint doesn't exist yet (dsh host not ready), return not ready
-      return { ready: false }
-    }
-    return (await res.json()) as DshInfo
-  } catch {
-    // Network error or endpoint not ready
-    return { ready: false }
-  }
+  return (await invokeOrNull<DshInfo>('dsh.info')) ?? { ready: false }
 }
 
 /** dsh's own model catalog — the provider-grouped list its picker renders, so
  *  a lucky selector offers exactly the routes dsh can serve. `null` while the
  *  host is down (an unavailable catalog must not read as an empty one). */
 export async function getModelCatalog(): Promise<ModelCatalog | null> {
-  const base = await getBackendUrl()
-  try {
-    const res = await fetch(`${base}/api/v1/dsh/model-catalog`)
-    if (!res.ok) return null
-    return ((await res.json()) as { catalog?: ModelCatalog | null }).catalog ?? null
-  } catch {
-    return null
-  }
+  const body = await invokeOrNull<{ catalog?: ModelCatalog | null }>('dsh.modelCatalog')
+  return body?.catalog ?? null
 }
 
-/** RPC client call helper */
-async function rpcCall<T>(method: string, payload: unknown, port?: number): Promise<ServerResponse<T>> {
-  if (!port) {
-    return { error: { message: 'dsh host not ready' } }
-  }
-  const rpcId = Math.random().toString(36).substring(7)
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rpcId, method, payload }),
-    })
-    return (await res.json()) as ServerResponse<T>
-  } catch (e) {
-    return { error: { message: e instanceof Error ? errorMessage(e) : String(e) } }
-  }
-}
-
-/** List sessions from dsh host */
-export async function listSessions(port?: number): Promise<SessionSummary[]> {
-  const response = await rpcCall<SessionSummary[]>('session.list', {}, port)
-  if (response.error) return []
-  return (response.result ?? [])
+/** List sessions via the provider layer */
+export async function listSessions(_port?: number): Promise<SessionSummary[]> {
+  const env = await invokeEnvelope<{ data?: SessionSummary[] }>('sessions.list', { stats: false })
+  return env.ok ? (env.data.data ?? []) : []
 }
 
 /** Get session history (paginated event replay) */
 export async function getSessionHistory(
   sessionId: string,
   opts?: { limit?: number; before?: string },
-  port?: number,
+  _port?: number,
 ): Promise<SessionHistoryPage> {
-  const response = await rpcCall<{ events: SessionEvent[]; hasMore: boolean; nextCursor?: string }>(
-    'session.history',
-    { sessionId, limit: opts?.limit ?? 50, before: opts?.before },
-    port,
+  const env = await invokeEnvelope<{
+    items?: Array<{ role?: string; createdAt?: number }>
+    oldest_cursor?: string | null
+    has_more_before?: boolean
+  }>(
+    'sessions.messages',
+    { id: sessionId, limit: opts?.limit ?? 50, ...(opts?.before === undefined ? {} : { before: opts.before }) },
   )
-  if (response.error) {
-    return { events: [], hasMore: false }
-  }
-  const result = response.result as { events?: SessionEvent[]; hasMore?: boolean; nextCursor?: string } | undefined
+  if (!env.ok) return { events: [], hasMore: false }
+  const events = (env.data.items ?? []).map((message, index) => ({
+    type: message.role === 'user' ? 'user/message' : message.role === 'assistant' ? 'assistant/message' : 'step/end',
+    seq: index,
+    time: typeof message.createdAt === 'number' ? message.createdAt : 0,
+    sessionId,
+    data: message,
+  })) as SessionEvent[]
   return {
-    events: result?.events ?? [],
-    hasMore: result?.hasMore ?? false,
-    nextCursor: result?.nextCursor,
+    events,
+    hasMore: env.data.has_more_before ?? false,
+    ...(env.data.oldest_cursor ? { nextCursor: env.data.oldest_cursor } : {}),
   }
 }
 
 /** Archive/delete a session */
-export async function archiveSession(sessionId: string, port?: number): Promise<boolean> {
-  const response = await rpcCall<void>('workspace.archiveSession', { sessionId }, port)
-  return !response.error
+export async function archiveSession(sessionId: string, _port?: number): Promise<boolean> {
+  const env = await invokeEnvelope('sessions.delete', { id: sessionId })
+  return env.ok
 }

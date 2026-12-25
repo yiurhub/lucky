@@ -5,7 +5,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // + model cache — and surfaces voice:status + voice:listening state.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startCapture, stopCapture, closeVoiceAudio } from './audio-engine'
-import { onShellEvent, shell } from '../host.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 export interface VoiceStatus {
   phase: 'downloading' | 'extracting' | 'loading' | 'ready' | 'error'

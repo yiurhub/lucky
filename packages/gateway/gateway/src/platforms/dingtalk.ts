@@ -20,12 +20,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Advanced Hermes features (AI Cards, rich cards, group policy, @mention
  *  filtering, session_webhook expiry tracking) are follow-ups. */
 import WebSocket from 'ws'
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
-import { chunkMarkdown } from '../markdown.js'
-import { MAX_MEDIA_BYTES } from '../media.js'
-import { dispatchInbound } from '../index.js'
-import logger from '../logger.js'
+import type { BasePlatformAdapter, SendMetadata } from '@lucky/gateway/base-adapter.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '@lucky/gateway/types.js'
+import { chunkMarkdown } from '@lucky/gateway/markdown.js'
+import { MAX_MEDIA_BYTES } from '@lucky/gateway/media.js'
+import { dispatchInbound } from '@lucky/gateway/index.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:dingtalk')
 const OPEN_API = 'https://api.dingtalk.com'

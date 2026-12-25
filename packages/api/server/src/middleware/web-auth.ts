@@ -4,18 +4,13 @@
  *  backend port stays the local desktop's API. Documents and `/api/*` require
  *  the session cookie, static assets stay anonymous and the root accepts the
  *  `?token=` exchange. */
-import type { MiddlewareHandler } from 'hono'
 import { getAgentContextSync } from '@lucky/agent-runtime'
 import type { AgentAuthRequest, AgentAuthResponse, AgentRemoteUrlService } from '@lucky/agent-contract'
+import type { HttpContext } from '@lucky/api-server/http.js'
+import { sendJson, sendText } from '@lucky/api-server/http.js'
 
 /** Documents that carry the application (and the API is the data behind them). */
 const DOCUMENT_PATHS = new Set(['/', '/index.html', '/ask.html', '/approval.html'])
-
-interface CollectedResponse {
-  status: number
-  headers: Record<string, string | string[]>
-  body: string | undefined
-}
 
 function remoteUrlService(): AgentRemoteUrlService | undefined {
   try {
@@ -25,35 +20,13 @@ function remoteUrlService(): AgentRemoteUrlService | undefined {
   }
 }
 
-function requestOf(c: Parameters<MiddlewareHandler>[0]): AgentAuthRequest {
+function requestOf(ctx: HttpContext): AgentAuthRequest {
   return {
-    method: c.req.method,
-    url: c.req.url,
-    headers: c.req.raw.headers,
-    signal: c.req.raw.signal,
+    method: ctx.req.method,
+    url: ctx.url.href,
+    headers: ctx.req.headers,
+    signal: ctx.signal,
   }
-}
-
-function collector(): { response: AgentAuthResponse; result: CollectedResponse } {
-  const result: CollectedResponse = { status: 401, headers: {}, body: undefined }
-  const response: AgentAuthResponse = {
-    writeHead(status, headers = {}) {
-      result.status = status
-      result.headers = headers
-    },
-    end(body) {
-      result.body = body
-    },
-  }
-  return { response, result }
-}
-
-function toResponse(result: CollectedResponse): Response {
-  const headers = new Headers()
-  for (const [name, value] of Object.entries(result.headers)) {
-    for (const item of Array.isArray(value) ? value : [value]) headers.append(name, item)
-  }
-  return new Response(result.body ?? null, { status: result.status, headers })
 }
 
 /** Whether a web-port HTTP request or upgrade carries an authenticated browser session. */
@@ -67,31 +40,47 @@ export function isWebAuthenticated(headers: AgentAuthRequest['headers']): boolea
   }
 }
 
-export function webAuthMiddleware(): MiddlewareHandler {
-  return async (c, next) => {
-    const pathname = new URL(c.req.url).pathname
-    const isDocument = DOCUMENT_PATHS.has(pathname)
-    const isApi = pathname === '/api' || pathname.startsWith('/api/')
-    if (!isDocument && !isApi) return next()
-    const svc = remoteUrlService()
-    if (svc === undefined) {
-      return isApi
-        ? c.json({ error: 'authentication unavailable' }, 503)
-        : c.text('lucky web authentication unavailable\n', 503)
-    }
-    const request = requestOf(c)
-    if (isDocument) {
-      const { response, result } = collector()
-      let allowed = false
-      try {
-        allowed = await svc.authorizeIndex(request, response)
-      } catch {
-        return c.text('lucky web authentication unavailable\n', 503)
-      }
-      if (allowed) return next()
-      return toResponse(result)
-    }
-    if (!svc.isAuthenticated(request)) return c.json({ error: 'authentication required' }, 401)
-    return next()
+/** Gate one web-port request: documents exchange or verify the browser
+ *  session, API calls require it, everything else (static assets) passes
+ *  anonymously. Writes the refusal itself and returns false when refused. */
+export async function authorizeWebRequest(ctx: HttpContext): Promise<boolean> {
+  const { pathname } = ctx
+  const isDocument = DOCUMENT_PATHS.has(pathname)
+  const isApi = pathname === '/api' || pathname.startsWith('/api/')
+  if (!isDocument && !isApi) return true
+  const svc = remoteUrlService()
+  if (svc === undefined) {
+    if (isApi) sendJson(ctx.res, 503, { error: 'authentication unavailable' })
+    else sendText(ctx.res, 503, 'lucky web authentication unavailable\n')
+    return false
   }
+  const request = requestOf(ctx)
+  if (!isDocument) {
+    if (svc.isAuthenticated(request)) return true
+    sendJson(ctx.res, 401, { error: 'authentication required' })
+    return false
+  }
+  let status = 401
+  let headers: Record<string, string | string[]> = {}
+  let body: string | undefined
+  const response: AgentAuthResponse = {
+    writeHead(nextStatus, nextHeaders = {}) {
+      status = nextStatus
+      headers = nextHeaders
+    },
+    end(nextBody) {
+      body = nextBody
+    },
+  }
+  let allowed = false
+  try {
+    allowed = await svc.authorizeIndex(request, response)
+  } catch {
+    sendText(ctx.res, 503, 'lucky web authentication unavailable\n')
+    return false
+  }
+  if (allowed) return true
+  ctx.res.writeHead(status, headers)
+  ctx.res.end(body ?? '')
+  return false
 }

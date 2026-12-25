@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Consumers are the persona lifecycle routes (`/api/v1/personas`), the memory-graph route's card anchors, the chat route (which resolves a session's card), the turn entry (`@lucky/dsh-core/loop.ts`, which warms the persona on a turn), and the two dsh plugins that own the prompt surface and the tool registration.
+Consumers are the persona lifecycle RPC methods (`personas.*`, with avatar bytes still served at `/media/personas/:id/avatar`), the memory-graph method's card anchors, the `chat.send` RPC (which resolves a session's card), the turn entry (`@lucky/dsh-core/loop.ts`, which warms the persona on a turn), and the two dsh plugins that own the prompt surface and the tool registration.
 
 ### When to choose it
 
@@ -49,7 +49,7 @@ The one piece of persona-adjacent configuration is the user's own prompt, which 
 ### What persona gives you
 
 - **The character store.** `DEFAULT_PERSONA`, `ensureDefaultPersona()`, `writePersona(persona)`, `listPersonas()`, `getPersona(id)`.
-- **How a character sounds.** The card carries both halves: `ttsVoice` (the engine voice id it is spoken with) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). The card's `voice` field is not part of this — it is the `## Voice` block, prose about how the character talks that the prompt carries for the model to read. `@lucky/tts`'s `synthesizeVoice` reads the pair off the card, and the TTS route resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
+- **How a character sounds.** The card carries both halves: `ttsVoice` (the engine voice id it is spoken with) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). The card's `voice` field is not part of this — it is the `## Voice` block, prose about how the character talks that the prompt carries for the model to read. `@lucky/tts`'s `synthesizeVoice` reads the pair off the card, and `tts.synthesize` resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
 - **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `listPersonaBindings()`.
 - **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by the `@lucky/dsh-tools` plugin's `src/persona.ts`.
 
@@ -101,7 +101,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 
 - [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) — the `lucky:persona` and `lucky:persona-prompt` sections, the persona variables, and the watchers that keep the card current.
 - [`plugins/lucky-tools/src/persona.ts`](../../../plugins/lucky-tools/src/persona.ts) — the `ctx.tools` registration of `edit_persona`; the pending-call card hints it draws come from `@lucky/tools`.
-- [`@lucky/api-server`](../../api/server/src/routes/org/persona.ts) — the persona lifecycle routes, including the avatar read/write.
+- [`@lucky/api-server`](../../api/server/src/rpc/org.ts) — the `personas.*` lifecycle handlers (including the avatar write); the avatar bytes route lives in `routes/org/persona.ts`.
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) — `Persona`, `PersonaCard`, `Live2DConfig` and `ClickAction`.
 - [persona domain README](../README.md) — the family map.
 
@@ -160,8 +160,8 @@ An edit that changes the card changes the reusable prefix from the first changed
 These limits describe what this package cannot do today and when it needs operational care. They are current constraints, not a task backlog.
 
 - **One entry, subpaths beside it** — the package's entry is `src/index.ts`, imported as `@lucky/persona`; every further module stays a subpath import (`@lucky/persona/edit-persona.tool.js`).
-- **The tool cannot author a persona** — `edit_persona` only edits a persona already bound to the session; creating one is the HTTP route's job.
-- **Two fields are unreachable from the tool** — `backstory` and `avatar` are part of the persona file and the routes, but not of the edit tool's schema.
+- **The tool cannot author a persona** — `edit_persona` only edits a persona already bound to the session; creating one is the `personas.create` RPC method's job.
+- **Two fields are unreachable from the tool** — `backstory` and `avatar` are part of the persona file and the `personas.*` RPC methods, but not of the edit tool's schema.
 - **`live2d_config` is carried, not edited** — the tool preserves it verbatim, so expressions, idle motion groups and click actions can only be changed by hand or through the renderer.
 - **A deleted character dir strands its bindings** — `setSessionPersona` validates on write, but a persona removed later leaves its binding in `config.json`, and the session falls back to the default card silently.
 - **The list cache is mtime-keyed** — `writePersona` clears it explicitly and a chokidar watcher on `~/.lucky/characters` clears it on any `persona.json` add/change/unlink, so the only stale window is a write that lands before the watcher has come up (it starts with the first persona, not with the process).

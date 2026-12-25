@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-remote-url` is the dsh implementation of `AgentRemoteUrlService`. Lucky owns the seam and every consumer — the host state, `/api/v1/dsh/info`, the desktop agents window, the browser handoff, lucky's web-head auth and the remote-address sign-in only call and display the result. dsh's adapter answers with dsh's own URL-token design: it emits dsh's `webserver/entry-url` contribution for the requested base URL (answered by dsh's authentication-token provider with `connection.authenticatedUrl(baseUrl)`), delegates the `?token=` → signed cookie exchange to dsh's already-registered `webserver/request` handler through the local webServer, and verifies session cookies through dsh's `connection.authentication` verifier. Another agent adapter implements the same interface with its own token scheme.
+`@lucky/dsh-remote-url` is the dsh implementation of `AgentRemoteUrlService`. Lucky owns the seam and every consumer — the host state, the `dsh.info` RPC, the desktop agents window, the browser handoff, lucky's web-head auth and the remote-address sign-in only call and display the result. dsh's adapter answers with dsh's own URL-token design: it emits dsh's `webserver/entry-url` contribution for the requested base URL (answered by dsh's authentication-token provider with `connection.authenticatedUrl(baseUrl)`), delegates the `?token=` → signed cookie exchange to dsh's already-registered `webserver/request` handler through the local webServer, and verifies session cookies through dsh's `connection.authentication` verifier. Another agent adapter implements the same interface with its own token scheme.
 
 ## Table of Contents
 

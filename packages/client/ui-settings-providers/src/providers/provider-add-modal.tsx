@@ -22,7 +22,7 @@ import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { ttsEngines, updateTtsEngine } from '@lucky/client-runtime/apis/tts.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import type { CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
-import css from '../providers-panel.module.css'
+import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
 import {

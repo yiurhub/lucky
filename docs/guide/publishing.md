@@ -29,7 +29,7 @@ npm publish
 发布后从一个干净环境：
 
 1. 在插件页搜索包名，或输入 `pkg@version`。
-2. 安装；确认 `/api/v1/client-plugins` / `/api/v1/plugins` 均有行。
+2. 安装；确认 `/client-plugins/manifest.json` 清单与 `plugins.list` RPC 均有行。
 3. 打开对应页面/窗口/托盘项，检查浏览器 console 和 backend 日志。
 4. 卸载，确认 profile 清理且窗口恢复。
 

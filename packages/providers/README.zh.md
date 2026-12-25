@@ -35,9 +35,9 @@ provider 域决定 lucky 里有哪些模型、从哪里访问它们、以及一�
 
 - [Provider 包参考](providers/README.md)——存储、桥接、目录与用量查询的完整说明。
 - [`settings/`](../settings/settings/src/schemas.ts)——`Provider` / `Model` / `UsageScript` schema，以及种子行来源的 `config.json` 默认值。
-- [`registry/`](../registry/registry/src/index.ts)——目录路由解析所依据的注册表来源（`presets`、`openai`、`anthropic`）。
+- [`registry/`](../registry/registry/src/index.ts)——目录方法解析所依据的注册表来源（`presets`、`openai`、`anthropic`）。
 - [`usage/`](../usage/usage/README.md)——按次调用为已解析模型行计价的账本。
-- [`api/routes/core/provider.ts`](../api/server/src/routes/core/provider.ts)——本包之上的 HTTP 表面，包括 `/usage` 与 `/usage/test`。
+- [`api/rpc/handlers.ts`](../api/server/src/rpc/handlers.ts)——本包之上的 `providers.*` RPC 面，包括 `providerUsage` 与 `testProviderUsage`。
 
 -----
 

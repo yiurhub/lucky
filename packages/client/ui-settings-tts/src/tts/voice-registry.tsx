@@ -11,7 +11,7 @@ import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } fro
 import { Icon } from '@lucky/ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import type { TtsEngine, TtsProviderInfo, TtsVoice, TtsVoices } from '@lucky/client-runtime/apis/tts.js'
-import css from '../tts-panel.module.css'
+import css from '@lucky/ui-settings-tts/tts-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
 const m = makeScoped(css)

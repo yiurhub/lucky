@@ -12,7 +12,8 @@
     "./client": {
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
-    }
+    },
+    "./*.css": "./src/*.css"
   },
   "lucky": {
     "client": {

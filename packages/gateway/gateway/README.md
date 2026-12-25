@@ -94,7 +94,7 @@ The file is keyed by **instance id**, never by adapter type, so several bots of 
 - **Delivery.** `deliver(target, content, replyTo?)` with `parseDeliveryTarget`'s `platform[:chat_id[:thread_id]]`, `origin` and `local`; `sendWithRetry` gives every send 3 attempts at 1s/2s backoff, skips retries on permanent failures and timeouts, and waits out a server-requested `retry after`.
 - **The park mechanics.** `noteTurn` / `clearTurn` / `turnTargetOf` / `gatewayInstanceOf` (the turn claim), `parkTargetOf` (the chat a park on a session belongs to), `takeVerdict` (an inbound chat message consumed as an answer), `parkTimeoutOf`, `relay` / `relayQuestions`, the prompt rendering and the approval-choice grammar. An integration's waterfall listeners call these; the engine never installs one itself.
 - **The snapshot, the config and the credentials.** `getGatewayStatus()`, `getGatewayLogs()` (the in-memory ring), `loadGatewayConfig()`, `gatewayConfigExists()`, `readGatewayConfigFile()`, `writeGatewayConfigDocument()`, `secretRef()`, `credentialRefsOf()`, `resolveSecrets(host, instanceId, config)` and `secretSlotsOf(platform)`.
-- **The service fronting all of it.** `createGateway(host)` returns `status`, `logs`, `config`, `updateConfig`, `reconnect`, `setSessionBinding`, `resetSession`, `send`, `credentialRef`, `credentialValue`, `setCredential`, `turnTargetOf`, `voiceTargetOf`, `voiceModeOf`, `setVoiceMode`, `voiceChannelJoin`, `voiceChannelLeave`, `voiceChannelInfo`, `handleWebhook(request)`, `handleFeishu(request, instanceId?)` and `inbound(source, text, attachments?)`. The HTTP face is declared by the backend: `/api/v1/gateway/*` for the console, `/api/v1/webhook/*` and `/api/v1/feishu/webhook` (plus `/api/v1/feishu/:instance/webhook`) for inbound.
+- **The service fronting all of it.** `createGateway(host)` returns `status`, `logs`, `config`, `updateConfig`, `reconnect`, `setSessionBinding`, `resetSession`, `send`, `credentialRef`, `credentialValue`, `setCredential`, `turnTargetOf`, `voiceTargetOf`, `voiceModeOf`, `setVoiceMode`, `voiceChannelJoin`, `voiceChannelLeave`, `voiceChannelInfo`, `handleWebhook(request)`, `handleFeishu(request, instanceId?)` and `inbound(source, text, attachments?)`. The console face is the provider server's `gateway.*` RPC namespace; inbound stays HTTP: `/hooks/webhook/*`, `/hooks/feishu/webhook` and `/hooks/feishu/:instance/webhook`.
 
 ### Observable success and failures
 
@@ -156,7 +156,7 @@ The reset clock is the host's own: the bound session's log stamps every event, s
 - [`plugins/lucky-gateway/src/index.ts`](../../../plugins/lucky-gateway/src/index.ts) — the dsh adapter: the ports, the `gateway` service and the boot gate.
 - [`plugins/lucky-gateway/src/parks.ts`](../../../plugins/lucky-gateway/src/parks.ts) — dsh's `approval/request` and `user-questions/request` listeners over these mechanics.
 - [`packages/boot/bootstrap/src/setup.ts`](../../boot/bootstrap/src/setup.ts) — `agentBridge`: the session creation and turn driver the dsh port calls.
-- [`packages/api/server/src/routes/org/gateway.ts`](../../api/server/src/routes/org/gateway.ts) — the `/api/v1/gateway/*`, webhook and Feishu mounts that delegate to the service.
+- [`packages/api/server/src/routes/org/gateway.ts`](../../api/server/src/routes/org/gateway.ts) — the webhook and Feishu HTTP mounts that delegate to the service; the console `gateway.*` RPC handlers live in [`packages/api/server/src/rpc/org.ts`](../../api/server/src/rpc/org.ts).
 
 -----
 

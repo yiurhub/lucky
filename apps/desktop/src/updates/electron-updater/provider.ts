@@ -5,7 +5,7 @@ import type { AppUpdater, UpdateCheckResult } from 'electron-updater'
 import { GenericProvider } from 'electron-updater/out/providers/GenericProvider.js'
 import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 import type { DesktopUpdateChannel } from '@lucky/contracts/update.js'
-import type { DesktopUpdateConfigVersion } from '../../update-settings.js'
+import type { DesktopUpdateConfigVersion } from 'lucky-live2d/update-settings.js'
 
 /** Nightly unlock eligibility: `default` before unlock, `explicit` afterward, regardless of selected channel. */
 export type DesktopChannelSource = 'default' | 'explicit'

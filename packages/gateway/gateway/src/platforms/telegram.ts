@@ -20,12 +20,12 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  Advanced Hermes features (rich text finalize, inline keyboards, forum topics,
  *  text batching) are documented follow-ups — each is a substantial port from
  *  the 8800-line Hermes adapter. */
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
-import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
-import { chunkMarkdown, stripMarkdownV2, toMarkdownV2 } from '../markdown.js'
-import { resolveBytes, transcodeBytesToOggOpus } from '../media.js'
-import { deliverReply, dispatchInbound, streamSink } from '../index.js'
-import logger from '../logger.js'
+import type { BasePlatformAdapter, SendMetadata } from '@lucky/gateway/base-adapter.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '@lucky/gateway/types.js'
+import { chunkMarkdown, stripMarkdownV2, toMarkdownV2 } from '@lucky/gateway/markdown.js'
+import { resolveBytes, transcodeBytesToOggOpus } from '@lucky/gateway/media.js'
+import { deliverReply, dispatchInbound, streamSink } from '@lucky/gateway/index.js'
+import logger from '@lucky/gateway/logger.js'
 
 const log = logger('gateway:telegram')
 const BOT_API_BASE = 'https://api.telegram.org'

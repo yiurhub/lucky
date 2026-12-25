@@ -21,7 +21,7 @@ Hermes integration:
   character card.
 
 The model lives in `src/memory/graph.ts` and is derived from the backend's
-`GET /api/v1/memory/graph` payload. No second storage exists: the notes,
+`memory.graph` RPC payload. No second storage exists: the notes,
 knowledge files and persona card remain the source of truth.
 
 ## UI

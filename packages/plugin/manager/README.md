@@ -15,7 +15,7 @@ Reads lucky plugins out of the active dsh profile (`$DSH_HOME/profiles/web` for 
 
 `listPlugins()` reads the active profile manifest, resolves each lucky dependency to its browser entry, host entry and bundle patches, and reports whether its bundle is selected in `dsh.profile.bundles`. `pluginRootPath()` names the active profile directory. `searchPlugins(query)` queries the npm registry for `lucky-agent`. `migrateLegacyLuckyProfile(targetDir)` merges dependencies and bundle selections from the retired `~/.lucky/profiles/{default,web,desktop}` and `~/.lucky/plugins` roots into the dsh profile, runs pnpm, and drops the legacy roots.
 
-The lifecycle routes in `packages/api/server/src/routes/core/plugins.ts` speak to dsh's `PluginManager`.
+The lifecycle RPC handlers in `packages/api/server/src/rpc/core.ts` (`plugins.*`) speak to dsh's `PluginManager`.
 
 ## Understand the implementation
 

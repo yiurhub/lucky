@@ -2,7 +2,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // Providers panel — manage LLM providers + TTS engines in one surface.
 //
 // `source: 'default'` entries are read-only (edit/delete hidden); `source:
-// 'local'` entries are full CRUD. Data comes from /api/v1/providers (the dsh
+// 'local'` entries are full CRUD. Data comes from the providers RPC (the dsh
 // provider seam, plus dsh adapter-shipped routes like deepseek-official).
 //
 // Card follows cc-switch's horizontal row layout: brand icon tile on the left,
@@ -123,10 +123,13 @@ export function ProvidersPanel(): React.JSX.Element {
 
   const fetchRows = async (): Promise<void> => {
     try {
-      const { providers, defaultModel: dm } = await listProviders()
+      const [{ providers, defaultModel: dm }, engines] = await Promise.all([
+        listProviders(),
+        ttsEngines().catch(() => null),
+      ])
       setRows(providers)
       setDefaultModel(dm)
-      setActiveTts((await ttsEngines().catch(() => null))?.active ?? '')
+      setActiveTts(engines?.active ?? '')
       setLoadError(null)
     } catch (e) {
       if (rows === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))

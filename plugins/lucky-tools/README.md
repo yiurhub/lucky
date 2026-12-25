@@ -46,7 +46,7 @@ Use it whenever a lucky tool should be callable by the model: this is the row th
 
 ### User-visible effect
 
-- `edit_persona`, `live2d_expression`, `live2d_expression_stack_control`, `live2d_set_param` and `play_motion` appear in the console's tool list (`GET /api/v1/tools`), attributed by source (`builtin` vs `live2d`).
+- `edit_persona`, `live2d_expression`, `live2d_expression_stack_control`, `live2d_set_param` and `play_motion` appear in the console's tool list (`toolCatalog.listTools` RPC), attributed by source (`builtin` vs `live2d`).
 - Every child follows the row's own profile setting (`disabledTools`): a tool listed there is not registered at all, so the console is the only place it can be turned back on — the `toolCatalog` service updates that profile setting through dsh's settings service and re-syncs every mounted set on each toggle.
 - The card a pending call draws comes from the tool's own `toolMeta`: `edit_persona` renders as an edit titled with the new name.
 
@@ -85,7 +85,7 @@ This section explains how the plugin mounts its modules and what each one contri
 
 Each child calls `mountToolSet(ctx, { service, tools, label, source })` from `./dsh.js` and nothing else. That call `ctx.effect`s a `ToolSet`, which adapts each `ToolDecl` into a dsh `ToolDefinition`: `name` and `description` pass through, the declaration's parameter schema reaches dsh's `defineTool` verbatim, `output.schema` stays open with a renderer that emits the returned value as one text block, `execute` calls the lucky implementation with `exec.signal` and the calling session (`exec.agent.session.header.id`) as `configurable.sessionId`, and `presentCall` reads the tool's `toolMeta` entry (`customLabel` first, else the `displayKeys` values joined) to title a generic card whose kind is `execute` for `bash`, `edit` when the meta mutates, `read` when it is read-only, and `other` otherwise. Forwarding the session matters wherever a body resolves one — the persona it edits, the voice it speaks in — and a call that arrives without one reads lucky's default session.
 
-The set's service name stays the child's own, but the console does not read it: `mountToolSet` also registers the module's declarations with the plugin's `toolCatalog` service (`source`, `toggleable`, plus the live set so a toggle can re-sync it). That service is what `GET /api/v1/tools` lists and `POST /api/v1/tools/toggle` drives — the profile-setting write lands first, then every tracked set re-syncs. The memory plugin registers its two rows through the same `track` face, non-toggleable, because nothing gates them.
+The set's service name stays the child's own, but the console does not read it: `mountToolSet` also registers the module's declarations with the plugin's `toolCatalog` service (`source`, `toggleable`, plus the live set so a toggle can re-sync it). That service is what `toolCatalog.listTools` lists and `toolCatalog.toggleTool` drives — the profile-setting write lands first, then every tracked set re-syncs. The memory plugin registers its two rows through the same `track` face, non-toggleable, because nothing gates them.
 
 ### The two children
 
@@ -101,7 +101,7 @@ The set's service name stays the child's own, but the console does not read it: 
 
 - [`src/dsh.ts`](src/dsh.ts) — `mountToolSet`, `ToolSet` and `toDefinition`: the projection every child mounts.
 - [`../../packages/core/tools/src/index.ts`](../../packages/core/tools/src/index.ts) — `defineTool` and the `ToolMeta` side-table every child reads.
-- [`../../packages/api/server/src/routes/capability/tools.ts`](../../packages/api/server/src/routes/capability/tools.ts) — the console route over `toolCatalog`, plus the MCP rows it merges.
+- [`../../packages/api/server/src/rpc/handlers.ts`](../../packages/api/server/src/rpc/handlers.ts) — the `toolCatalog.*` RPC handlers, plus the MCP rows they merge.
 - [`../../packages/persona/persona/src/edit-persona.tool.ts`](../../packages/persona/persona/src/edit-persona.tool.ts) — the `edit_persona` declaration, schema and card hint.
 - [`../../packages/live2d/live2d/src/tools.ts`](../../packages/live2d/live2d/src/tools.ts) — the `LIVE2D_TOOLS` declarations and the stage-attachment contract.
 - [`../lucky-bundle/cordis.patch.yml`](../lucky-bundle/cordis.patch.yml) — the composition row and its neighbors.

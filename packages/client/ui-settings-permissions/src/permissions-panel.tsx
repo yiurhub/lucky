@@ -1,4 +1,4 @@
-// Permission-rules panel — graphical CRUD over /api/v1/permissions plus
+// Permission-rules panel — graphical CRUD over the permissions RPC plus
 // the dsh preset picker (the registry's advertised table, rendered as-is).
 //
 // Claude Code exposes permission rules as two lists (allow / deny) in
@@ -18,7 +18,7 @@ import {
   IconPlusOutlineRegular,
   IconRefreshOutlineRegular,
   IconWarningOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, useAdaptiveCount } from '@lucky/ui-primitives'
 import {
   listPermissionRules,

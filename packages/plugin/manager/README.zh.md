@@ -15,7 +15,7 @@ kind: "package-reference"
 
 `listPlugins()` 读取当前 profile 清单，把每个 lucky 依赖解析成浏览器入口、宿主入口和 bundle patch，并报告其 bundle 是否在 `dsh.profile.bundles` 中被选中。`pluginRootPath()` 返回当前 profile 目录。`searchPlugins(query)` 在 npm registry 搜索 `lucky-agent`。`migrateLegacyLuckyProfile(targetDir)` 把已废弃的 `~/.lucky/profiles/{default,web,desktop}` 与 `~/.lucky/plugins` 根的依赖和 bundle 选中项并入 dsh profile，跑一次 pnpm，然后删除旧根。
 
-`packages/api/server/src/routes/core/plugins.ts` 的生命周期路由直接调用 dsh 的 `PluginManager`。
+`packages/api/server/src/rpc/core.ts` 的生命周期 RPC 处理器（`plugins.*`）直接调用 dsh 的 `PluginManager`。
 
 ## 实现
 

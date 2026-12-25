@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-`/api/v1/mcp` calls into this package; the settings console's MCP tab calls that route. Nothing mounts servers here — the agent layer does that on its own boot path.
+The `mcp.*` RPC namespace calls into this package; the settings console's MCP tab calls those methods. Nothing mounts servers here — the agent layer does that on its own boot path.
 
 ### When to choose it
 
@@ -36,7 +36,7 @@ Use it whenever the console should show and edit whatever MCP servers the connec
 | Function | Meaning |
 |---|---|
 | `listAgentMcpServers()` | The engine's live rows: configured entries plus plugin registrations, with status, tool count and auth park |
-| `agentMcpServerNames()` | Names only — the tools route attributes `mcp__<server>__<tool>` tools with it |
+| `agentMcpServerNames()` | Names only — the `toolCatalog.listTools` RPC attributes `mcp__<server>__<tool>` tools with it |
 | `addAgentMcpServer(body)` / `updateAgentMcpServer(id, body)` | Persist one entry through the engine; the manager mounts it and reports the outcome on its status stream (OAuth entries park for the authorization flow) |
 | `removeAgentMcpServer(id)` / `setAgentMcpServerEnabled(id, enabled)` | Delete / durable enable switch |
 | `restartAgentMcpServers()` | Rebuild every configured server with a fresh reconnect budget |

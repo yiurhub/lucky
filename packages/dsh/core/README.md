@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to host dsh inside the lucky backend process. `startDshHost()` boots the user's own dsh web profile through the official launcher with `plugins/lucky-bundle/cordis.patch.yml` as a `--patch` overlay — never a lucky profile layer on disk — and hands back a live cordis `Context`; `invoke()` drives a turn on that tree's native agent layer; `read.ts` folds the dsh session log back into the client's message shape; `fs.ts` and `credentials.ts` are the seams the tool and settings layers write through. The same module supervises the tree, because nothing inside it can watch it. It includes no HTTP routes, no tool declarations and no prompt sections: routes call it, tools are dsh plugins.
+Use this package to host dsh inside the lucky backend process. `startDshHost()` boots the user's own dsh web profile through the official launcher with `plugins/lucky-bundle/cordis.patch.yml` as a `--patch` overlay — never a lucky profile layer on disk — and hands back a live cordis `Context`; `invoke()` drives a turn on that tree's native agent layer; `read.ts` folds the dsh session log back into the client's message shape; `fs.ts` and `credentials.ts` are the seams the tool and settings layers write through. The same module supervises the tree, because nothing inside it can watch it. It includes no HTTP routes, no tool declarations and no prompt sections: the RPC handlers call it, tools are dsh plugins.
 
 ## Table of Contents
 
@@ -46,7 +46,7 @@ Use it when you need the live dsh context, a turn, or a seam over dsh's own serv
 
 Boot is loud. A profile that fails to load, a `webServer` that never allocates a port, or a throwing boot hook rejects `startDshHost()`, which clears `cachedHost` and leaves `isDshHostReady()` false; `@lucky/bootstrap` turns that into a process exit. Before booting, a stale `$DSH_HOME/profiles/node_modules.lock` whose recorded pid no longer exists is removed — dsh treats orphan recovery as an operator action, and a killed holder would otherwise time out every later boot.
 
-After boot, liveness is a TCP connect to the host's own port every 5 s. Three consecutive misses ask for a restart; a restart disposes the tree, drops lucky's dsh-side caches (`resetDshRuntimeState()`) and boots again, then re-runs the boot hook. A successful boot clears the miss and attempt counters and bumps `generation`. After three failed restarts the watchdog stands down: it sets `armed` false and logs, leaving the host down and lucky serving — `/api/v1/dsh/info` reports it, and an explicit restart resets the budget.
+After boot, liveness is a TCP connect to the host's own port every 5 s. Three consecutive misses ask for a restart; a restart disposes the tree, drops lucky's dsh-side caches (`resetDshRuntimeState()`) and boots again, then re-runs the boot hook. A successful boot clears the miss and attempt counters and bumps `generation`. After three failed restarts the watchdog stands down: it sets `armed` false and logs, leaving the host down and lucky serving — `dsh.info` (RPC) reports it, and an explicit restart resets the budget.
 
 A down host is a normal, reported state for callers: `getDshContext()` throws `dsh host not started — call startDshHost() first`, `ensureDshAgent()` returns `null`, and `invoke()` throws `dsh host not started`.
 
@@ -59,7 +59,7 @@ A down host is a normal, reported state for callers: `getDshContext()` throws `d
 
 Three decisions shape the package. First, the host is reached through dsh's own launcher (`runProfile`, the module the `dsh` binary itself boots) rather than a lucky-side boot, with lucky's rows arriving as an official `--patch` overlay — so dsh's profile model, module healing and patch semantics all stay upstream's. Second, the booted context and the supervision counters live on a `Symbol.for` global: the backend loads this module twice (from source under tsx, and from its built lib for the plugin side), and both instances must agree on which tree is up. Third, the module supervises its own tree, because a cordis effect is unregistered before the root emits the status change that would report its own disposal — a listener inside the tree can never observe the tree's death.
 
-Turns are native: lucky has no loop. `invoke()` resolves a session through `ctx.agents`, admits images and files through the attachment store, gates a `/`-prefixed line through the dsh command registry (an off-model execution that never opens a turn), then steers or follows up. The wire frames the routes stream are derived rather than emitted — `installFirehose` taps `session/event` for the settled frames and `agent/assistant-stream` for live deltas.
+Turns are native: lucky has no loop. `invoke()` resolves a session through `ctx.agents`, admits images and files through the attachment store, gates a `/`-prefixed line through the dsh command registry (an off-model execution that never opens a turn), then steers or follows up. The wire frames the chat RPC publishes are derived rather than emitted — `installFirehose` taps `session/event` for the settled frames and `agent/assistant-stream` for live deltas.
 
 ### Source map
 
@@ -98,8 +98,8 @@ Every write goes through dsh's intent waterfall and observation policy, with the
 
 - [dsh/ domain README](../README.md) — the family this package is the whole of.
 - [@lucky/bootstrap](../../boot/bootstrap/README.md) — the `dsh` phase that calls `setDshBootHook` and `startDshHost`.
-- [@lucky/api-server](../../api/server/README.md) — the routes that consume the host, the turns and the session reads.
-- [@lucky/agent](../../core/agent/src/index.ts) — the compatibility barrel that re-exports `invoke` and the registry for the agent-facing routes.
+- [@lucky/api-server](../../api/server/README.md) — the provider server that consumes the host, the turns and the session reads.
+- [@lucky/agent](../../core/agent/src/index.ts) — the compatibility barrel that re-exports `invoke` and the registry for the agent-facing RPC handlers.
 - [lucky-bundle patch manifest](../../../plugins/lucky-bundle/cordis.patch.yml) — the composition rows this host boots with.
 - dsh source (`@deepseek-ai/dsh-*` under `node_modules`) — the ground truth for every seam this package consumes.
 
@@ -120,7 +120,7 @@ No direct effect. The turn is one user message into the session's existing log, 
 
 - **Restart is all-or-nothing** — a reboot disposes the whole tree and re-runs the boot hook; there is no way to reload one row, and every dsh-side lucky cache is dropped with it.
 - **Liveness is a port probe** — the watchdog trusts a TCP connect to the web server's port, so a tree whose fibers are wedged but whose socket still accepts reads as alive; nothing richer is observable without reading dsh's internals.
-- **Giving up is terminal until asked again** — after the third failed restart the watchdog stands down and nothing retries; only `restartDshHost()` (the route, the service, or the console) puts the budget back.
+- **Giving up is terminal until asked again** — after the third failed restart the watchdog stands down and nothing retries; only `restartDshHost()` (the `dsh.restart` RPC, the service, or the console) puts the budget back.
 - **`generation` is process-local** — it counts boots within one backend process, so a client that caches frames across a backend restart cannot tell the new process's first tree from the old one's.
 - **The patch overlay must be findable** — the walk is bounded at four levels above the app package; a layout deeper than that throws at boot rather than assembling rows lazily.
 - **Two boot entries, one host** — `startDshHost()` is idempotent per process, but a second lucky process against the same `$DSH_HOME` boots its own tree; the profile lock and heal are shared, the host is not.

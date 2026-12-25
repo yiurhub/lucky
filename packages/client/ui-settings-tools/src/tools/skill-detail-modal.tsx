@@ -9,7 +9,7 @@ import { Modal, AsyncContent } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { md } from '@lucky/client-runtime/utils/markdown.js'
 import { readSkill } from '@lucky/client-runtime/apis/skills.js'
-import css from '../tools-panel.module.css'
+import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { PreviewSkeleton } from './hub-preview'
 

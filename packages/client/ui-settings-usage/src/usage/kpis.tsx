@@ -5,7 +5,7 @@
 // (范围 / Session) lives in the page header (../usage-panel.tsx).
 import { useMemo } from 'react'
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
-import css from '../usage-panel.module.css'
+import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { fmtCost, fmtTokens, type UsageFetchHandle } from './shared'
 import { useChartTheme } from './chart-theme'

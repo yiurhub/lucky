@@ -4,7 +4,7 @@
 // so the [data-card-style] retune (glass/solid/bordered/minimal) applies.
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import { Icon } from '@lucky/ui-primitives'
-import css from '../general-panel.module.css'
+import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 
 const m = makeScoped(css)

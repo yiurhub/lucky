@@ -124,7 +124,7 @@ type VoiceSink = (channel: VoiceChannel, payload?: unknown) => void
 - [`apps/desktop/src/stt.ts`](../../../apps/desktop/src/stt.ts)——Electron 那一半：main.ts 注册的面向 IPC 的流程，以及那一行 `sinkFor(sender)` 适配器。
 - [`client/contracts/src/app-config.ts`](../../client/contracts/src/app-config.ts)——`VOICE_MODELS`、`resolveVoiceModel`、`HF_MIRROR_HOST` 与 `hfMirrorUrl`：本包读取而从不复制的目录。
 - [`client/ui-settings/src/general/voice-model-row.tsx`](../../client/ui-settings/src/general/voice-model-row.tsx)——通过 `window.lucky.voice` 列出、下载、暂停与删除这些模型的设置面板。
-- [`api/routes/capability/tts.ts`](../../api/server/src/routes/capability/tts.ts)——同族能力，也是识别路由会采用的形状。
+- [`api/rpc/media.ts`](../../api/server/src/rpc/media.ts)——同族能力的 RPC 处理器（`tts.*`），也是识别方法会采用的形状。
 
 -----
 

@@ -94,7 +94,7 @@ await initGateway()
 - **投递。** `deliver(target, content, replyTo?)` 配合 `parseDeliveryTarget` 的 `platform[:chat_id[:thread_id]]`、`origin` 与 `local`；`sendWithRetry` 给每次发送 3 次尝试（1s/2s 退避），永久失败与超时不重试，并等待服务器要求的 `retry after`。
 - **停泊机制。** `noteTurn` / `clearTurn` / `turnTargetOf` / `gatewayInstanceOf`（回合归属）、`parkTargetOf`（会话上的停泊属于哪个聊天）、`takeVerdict`（把一条入站聊天消息吃成答案）、`parkTimeoutOf`、`relay` / `relayQuestions`、提示渲染与审批选项语法。集成的瀑布监听器调用这些；引擎自己从不安装监听器。
 - **快照、配置与凭据。** `getGatewayStatus()`、`getGatewayLogs()`（内存环）、`loadGatewayConfig()`、`gatewayConfigExists()`、`readGatewayConfigFile()`、`writeGatewayConfigDocument()`、`secretRef()`、`credentialRefsOf()`、`resolveSecrets(host, instanceId, config)` 与 `secretSlotsOf(platform)`。
-- **承载一切的服务。** `createGateway(host)` 返回 `status`、`logs`、`config`、`updateConfig`、`reconnect`、`setSessionBinding`、`resetSession`、`send`、`credentialRef`、`credentialValue`、`setCredential`、`turnTargetOf`、`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin`、`voiceChannelLeave`、`voiceChannelInfo`、`handleWebhook(request)`、`handleFeishu(request, instanceId?)` 与 `inbound(source, text, attachments?)`。HTTP 面由后端声明：控制台用 `/api/v1/gateway/*`，入站用 `/api/v1/webhook/*` 与 `/api/v1/feishu/webhook`（以及 `/api/v1/feishu/:instance/webhook`）。
+- **承载一切的服务。** `createGateway(host)` 返回 `status`、`logs`、`config`、`updateConfig`、`reconnect`、`setSessionBinding`、`resetSession`、`send`、`credentialRef`、`credentialValue`、`setCredential`、`turnTargetOf`、`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin`、`voiceChannelLeave`、`voiceChannelInfo`、`handleWebhook(request)`、`handleFeishu(request, instanceId?)` 与 `inbound(source, text, attachments?)`。控制台面是 provider 服务端的 `gateway.*` RPC 命名空间；入站仍是 HTTP：`/hooks/webhook/*`、`/hooks/feishu/webhook` 与 `/hooks/feishu/:instance/webhook`。
 
 ### 可观察的成功与失败
 
@@ -156,7 +156,7 @@ await initGateway()
 - [`plugins/lucky-gateway/src/index.ts`](../../../plugins/lucky-gateway/src/index.ts) —— dsh 适配器：端口、`gateway` 服务与启动门。
 - [`plugins/lucky-gateway/src/parks.ts`](../../../plugins/lucky-gateway/src/parks.ts) —— dsh 的 `approval/request` 与 `user-questions/request` 监听器。
 - [`packages/boot/bootstrap/src/setup.ts`](../../boot/bootstrap/src/setup.ts) —— `agentBridge`：dsh 端口调用的会话创建与回合驱动。
-- [`packages/api/server/src/routes/org/gateway.ts`](../../api/server/src/routes/org/gateway.ts) —— 委托给服务的 `/api/v1/gateway/*`、webhook 与飞书挂载。
+- [`packages/api/server/src/routes/org/gateway.ts`](../../api/server/src/routes/org/gateway.ts) —— 委托给服务的 webhook 与飞书 HTTP 挂载；控制台 `gateway.*` RPC 处理器在 [`packages/api/server/src/rpc/org.ts`](../../api/server/src/rpc/org.ts)。
 
 -----
 

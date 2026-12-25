@@ -18,7 +18,7 @@ kind: "package-reference"
 `@lucky/plugin-host` 在 lucky host 上挂载这个内置插件，无需配置。插件注册：
 
 - 通过 `ctx.lucky.adapters.registerSource` 注册 provider 来源（`kind: provider`）
-- 通过 `ctx.lucky.adapters.register` 注册适配器：`search`（统一 provider 搜索）、`presets`（添加 provider 的快速填充列表）、`icon`（图标字节，经 `/api/v1/providers/presets/icon/:source/:slug` 提供）、`icons`（图标元数据目录，供 `/api/v1/providers/icons`）、`catalog`（`/api/v1/providers/catalog` 模型行）与 `detail`（`/api/v1/providers/catalog/detail`）
+- 通过 `ctx.lucky.adapters.register` 注册适配器：`search`（统一 provider 搜索）、`presets`（添加 provider 的快速填充列表）、`icon`（图标字节，经 `/media/providers/:source/:slug` 提供）、`icons`（图标元数据目录，供 `providers.providerIcons` RPC）、`catalog`（`providers.providerCatalog` 模型行）与 `detail`（`providers.catalogDetail`）
 
 ## 延伸阅读
 

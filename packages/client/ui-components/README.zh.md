@@ -83,7 +83,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 
 ### 图标来自本机 provider 来源
 
-本包不内置图标库。`IconPicker` 接收 `/api/v1/providers/icons` 返回的目录（由已注册的 provider 来源插件发布），`ProviderIcon` 渲染该 `iconUrl` 或自定义图片源，无法取图时回退字母徽章。
+本包不内置图标库。`IconPicker` 接收 `providers.providerIcons` RPC 返回的目录（由已注册的 provider 来源插件发布），`ProviderIcon` 渲染该 `iconUrl` 或自定义图片源，无法取图时回退字母徽章。
 
 </details>
 

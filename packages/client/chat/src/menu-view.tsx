@@ -30,7 +30,7 @@ import {
   ReferenceIconRegular,
   useAnchoredMaxHeight,
   type IconProps,
-} from '@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './menu-view.module.css'
 
 /** dsh `InputTriggerCandidateIcon` (types.ts): a leading glyph token. */

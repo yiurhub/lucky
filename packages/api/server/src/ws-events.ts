@@ -15,7 +15,7 @@ import { isWebAuthenticated } from './middleware/web-auth.js'
 import createLogger from '@lucky/util-core/logger.js'
 const log = createLogger('ws-events')
 
-const EVENTS_PATH = '/api/v1/chat/events'
+const EVENTS_PATH = '/ws'
 
 /** Wrap a bus event name as the gateway's dotted `type` (`cron:result` →
  *  `cron.result`). Hermes tui_gateway uses `.`-separated event types. */

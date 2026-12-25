@@ -39,7 +39,7 @@ Choose it when a host must expose the stage tools to a model, when the web app m
 - **The tool consts.** Each tool is also exported on its own, so a consumer can register or resolve one without walking the list. The declaration (name, description, argument schema) and the body live together in the const: there is no second place a tool is described.
 - **`attachStage(stage | null)`.** The module-local handle the bodies drive. `@lucky/live2d-stage` calls it with its controller when one mounts and with `null` when it unmounts; while it is null every body skips its stage call and returns the stub text.
 - **The stage type surface.** `StageController` — model load/unload, the lip-sync parameter, expressions and the expression stack, motion playback, parameter read/write/blip, part hit-testing, and the listings (motions, expressions, parts) the pickers render — and `RuntimeModel` (`Live2DModel<Cubism4InternalModel>`), the types the tools and the stage implementation are both written against.
-- **The model resolver.** `resolveModel`, `listModels`, `readModelFile` and `modelResources` on `models.js` — the one resolver over the on-disk tree under `~/.lucky/live2d/`, which the `live2d` API route serves to both hosts.
+- **The model resolver.** `resolveModel`, `listModels`, `readModelFile` and `modelResources` on `models.js` — the one resolver over the on-disk tree under `~/.lucky/live2d/`, which the `live2d.*` RPC methods and the `/media/live2d/files/*` route serve to both hosts.
 - **`initDefaultLive2DModel()`.** Unpacks the package's own `seed/model.zip` into `~/.lucky/live2d/lucky` when that directory is not already populated.
 
 ### Observable success and failures
@@ -100,7 +100,7 @@ The zip path is `fileURLToPath(new URL('../seed/model.zip', import.meta.url))`, 
 - [`plugins/lucky-tools/src/live2d.ts`](../../../plugins/lucky-tools/src/live2d.ts) — the dsh plugin that projects `LIVE2D_TOOLS` into `ctx.tools`.
 - [`packages/client/live2d-stage/src/stage.ts`](../../client/live2d-stage/src/stage.ts) — the `StageController` implementation and the `attachStage` call site.
 - [`apps/web/src/app.tsx`](../../../apps/web/src/app.tsx) — the `client-tool:<name>` dispatcher that runs a forwarded call.
-- [`api/routes/capability/live2d.ts`](../../api/server/src/routes/capability/live2d.ts) — `GET /api/v1/live2d/models` (the on-disk model tree the console's dropdown binds to, through `models.js` above) and the persona prompt endpoints.
+- [`api/rpc/media.ts`](../../api/server/src/rpc/media.ts) — the `live2d.*` RPC methods (`listModels`, `model`, `getPrompt`, `setPrompt`, `dispatch`), and [`api/routes/capability/live2d.ts`](../../api/server/src/routes/capability/live2d.ts) — `/media/live2d/files/*` model bytes (the on-disk model tree the console's dropdown binds to, through `models.js` above).
 - [`boot/bootstrap/setup.ts`](../../boot/bootstrap/src/setup.ts) — the phase registration and the soft-failure wrapper every non-dsh phase runs under.
 - [`settings/schemas.ts`](../../settings/settings/src/schemas.ts) — the `live2d-config` schema the desktop drives.
 - [`apps/desktop/scripts/prepare-package.ts`](../../../apps/desktop/scripts/prepare-package.ts) — the packager that stages `{package.json, dist}` for the server package, so nothing of this package's seed ships.

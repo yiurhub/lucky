@@ -169,7 +169,7 @@ export function Input(): React.JSX.Element {
   parkedRef.current = chatState.askPending
 
   // Shared send path for Enter and voice auto-send: clears the field, pushes
-  // the user bubble, fires the SSE send, and closes the input. Refuses while
+  // the user bubble, fires the chat send, and closes the input. Refuses while
   // a turn is parked on an ask/approval: main flips that flag before the
   // question window shows so a new message can't race the answer, and the
   // draft survives the pause instead of being sent (or cleared).

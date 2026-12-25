@@ -66,7 +66,7 @@ ctx.effect(() => ctx.windows.register('example', {
 }))
 ```
 
-- 桌面 shell 从 `/api/v1/client-plugins` 取得 `windows` 并创建 OS 窗口；web 模式只渲染文档。
+- 桌面 shell 从 `/client-plugins/manifest.json` 取得 `windows` 并创建 OS 窗口；web 模式只渲染文档。
 - `chrome: 'standard'` 使用共享标题栏/provider；`none` 只建议内置窗口使用。
 - 窗口 body 仍然只能使用固定的 require 表模块。
 

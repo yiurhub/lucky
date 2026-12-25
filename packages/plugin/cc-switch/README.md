@@ -18,7 +18,7 @@ Removing this plugin leaves the provider UI without its built-in source data and
 `@lucky/plugin-host` mounts this built-in plugin on the lucky host; there is no configuration. The plugin registers:
 
 - a provider source (`kind: provider`) through `ctx.lucky.adapters.registerSource`
-- an adapter through `ctx.lucky.adapters.register`: `search` (unified provider search), `presets` (the add-provider quick-fill list), `icon` (icon bytes, served at `/api/v1/providers/presets/icon/:source/:slug`), `icons` (the icon metadata catalog for `/api/v1/providers/icons`), `catalog` (`/api/v1/providers/catalog` model rows) and `detail` (`/api/v1/providers/catalog/detail`)
+- an adapter through `ctx.lucky.adapters.register`: `search` (unified provider search), `presets` (the add-provider quick-fill list), `icon` (icon bytes, served at `/media/providers/:source/:slug`), `icons` (the icon metadata catalog for the `providers.providerIcons` RPC), `catalog` (`providers.providerCatalog` model rows) and `detail` (`providers.catalogDetail`)
 
 ## Further Exploration
 

@@ -32,7 +32,6 @@
     "@lucky/stt": "workspace:*",
     "@lucky/tts": "workspace:*",
     "@lucky/util-core": "workspace:*",
-    "hono": "^4.12.23",
     "opusscript": "^0.0.8",
     "silk-wasm": "^3.7.1",
     "ws": "*"

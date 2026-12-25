@@ -4,7 +4,7 @@
 
 import type { SessionStats, TrajectoryKind } from '@lucky/contracts/types.js'
 import { Skeleton } from '@lucky/ui-primitives'
-import css from '../sessions-panel.module.css'
+import css from '@lucky/ui-settings-sessions/sessions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { ContextOccupancy } from './context-occupancy'
 

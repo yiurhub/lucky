@@ -4,7 +4,7 @@ import { bootClientPlugins } from '@lucky/client-runtime/plugins/host.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
-import '../style.css'
+import '@lucky/web/style.css'
 import '@lucky/ui-window/style-console.css'
 
 document.documentElement.dataset.window = 'approval'

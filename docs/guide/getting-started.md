@@ -39,7 +39,7 @@
 ## 验证
 
 1. 构建产物存在：`lib/client.js`。
-2. 安装后 `/api/v1/client-plugins` 返回该插件行。
+2. 安装后 `/client-plugins/manifest.json` 返回该插件行。
 3. 浏览器 DevTools 里确认 `window.__ModuleLoader__` 已加载 bundle。
 4. 打开你的页面/窗口，或查看插件页的加载失败列表。
 

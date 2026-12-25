@@ -139,9 +139,9 @@ export interface MessagePage<T> {
   has_more_after: boolean
 }
 
-/** One row of `GET /api/v1/sessions`: the session config plus the bound
+/** One row of `sessions.list`: the session config plus the bound
  *  persona, the dsh list projections and the inlined stats. Read verbatim by
- *  the desktop's session panel and pickers, so the route builds it against
+ *  the desktop's session panel and pickers, so the handler builds it against
  *  this type rather than by hand. */
 export interface SessionListItem extends SessionConfig {
   /** Bound persona id, resolved from the personas map. */

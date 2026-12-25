@@ -16,7 +16,8 @@
     "./sessions/diff-viewer.js": {
       "types": "./src/sessions/diff-viewer.tsx",
       "default": "./src/sessions/diff-viewer.tsx"
-    }
+    },
+    "./*.css": "./src/*.css"
   },
   "lucky": {
     "client": {

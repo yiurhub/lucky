@@ -2,6 +2,7 @@
 // this document. A browser has none, so every call is null-safe and every
 // subscription a no-op disposer; the UI reads `shell` to decide what to offer.
 import type { LuckyAPI } from '@lucky/contracts/env'
+import { getDshInfo } from './apis/dsh.js'
 
 /// <reference types="vite/client" />
 
@@ -29,10 +30,9 @@ export function openShellWindow(name: string): void {
   if (name === 'agents') {
     // Open the tab inside the click: a popup opened after the await is blocked.
     const tab = window.open('', '_blank')
-    void fetch('/api/v1/dsh/info')
-      .then(r => (r.ok ? (r.json() as Promise<{ authUrl?: string }>) : null))
+    void getDshInfo()
       .then((info) => {
-        if (tab !== null && info?.authUrl) tab.location.href = info.authUrl
+        if (tab !== null && info.authUrl) tab.location.href = info.authUrl
         else tab?.close()
       })
       .catch(() => { tab?.close() })

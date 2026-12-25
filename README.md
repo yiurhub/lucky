@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 A local AI agent whose window is a Live2D character.
 
-The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
+The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. Lucky is the **provider layer**: clients speak one method-call RPC surface (`POST /api/<namespace>/<method>`, dsh's Typert wire envelope) plus the remaining static/media/webhook/health routes and the `/api/events` WebSocket, and every handler delegates to `@lucky/agent-contract` services or lucky's packages. The agent runtime is `deepseek-harness` (`dsh`) — the default implementation behind that contract; Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path, no OpenAPI REST API and no profile layer of its own.
 
 ## Requirements
 
@@ -38,7 +38,7 @@ plugins/        lucky-* dsh plugin packages (@lucky/*), built by scripts/build-p
 scripts/        lucky.mjs (the global `lucky` bin), build-plugins.mjs
 ```
 
-Nothing is reached across trees by path: a package is imported by name through its `exports` map, and a contract two trees share lives in a package rather than in an alias into the other tree's source.
+Nothing is reached across trees by path — no parent-relative `../../` imports: a package is imported by name through its `exports` map (including subpaths), and a contract two trees share lives in a package rather than in an alias into the other tree's source.
 
 ## Commands
 
@@ -71,4 +71,4 @@ Everything user-facing lives in `~/.lucky/` — `config.json` for models, provid
 - `CLAUDE.md` — the working contract: the monorepo layout, the dsh-first law, the conventions, the on-disk layout.
 - A README pair (`README.md` + `README.zh.md`) beside every package's source, describing its surface, implementation map, limits and dev notes.
 - The dsh tree (`deepseek-harness`) is the implementation standard — its `docs/development.md`, `docs/architecture.md` and `AGENTS.md` are required reading before touching anything dsh-facing.
-- The HTTP API documents itself in-process: `http://127.0.0.1:14521/docs`.
+- The client surface is the provider-layer method RPC (`POST /api/<namespace>/<method>`; namespaces and methods are declared in `@lucky/agent-contract/remote.js`). There is no OpenAPI document.

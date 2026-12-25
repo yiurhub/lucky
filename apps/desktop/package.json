@@ -4,6 +4,17 @@
   "type": "module",
   "description": "Live2D desktop pet client for lucky backend",
   "main": "lib/main.js",
+  "exports": {
+    "./package.json": "./package.json",
+    "./update-cleanup-log.js": {
+      "types": "./src/update-cleanup-log.ts",
+      "default": "./src/update-cleanup-log.ts"
+    },
+    "./update-settings.js": {
+      "types": "./src/update-settings.ts",
+      "default": "./src/update-settings.ts"
+    }
+  },
   "scripts": {
     "build": "pnpm build:shell",
     "build:shell": "tsc -b && tsdown",

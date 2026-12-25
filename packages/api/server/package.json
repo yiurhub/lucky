@@ -34,7 +34,6 @@
     "@deepseek-ai/dsh-settings": "catalog:",
     "@deepseek-ai/dsh-util-crypto": "catalog:",
     "@deepseek-ai/dsh-workspace": "catalog:",
-    "@hono/node-server": "^2.0.4",
     "@lucky/agent": "workspace:*",
     "@lucky/agent-contract": "workspace:*",
     "@lucky/agent-runtime": "workspace:*",
@@ -61,8 +60,6 @@
     "@lucky/usage": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "@lucky/web": "workspace:*",
-    "@scalar/hono-api-reference": "^0.10.19",
-    "hono": "^4.12.23",
     "ws": "^8.21.3",
     "zod": "3.25.76",
     "zod-to-json-schema": "3.25.2"

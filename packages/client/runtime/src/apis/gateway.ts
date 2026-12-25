@@ -1,15 +1,15 @@
 // Gateway API — visualization + management data from the @lucky/dsh-gateway
-// plugin, read through the backend's /api/v1/gateway routes. Status/logs are
-// plugin-memory only (boot-scoped, reset on backend restart); config is the
-// on-disk ~/.lucky/gateway.json. GET returns camelCase (the plugin's
-// PlatformConfig), but the config loader reads snake_case keys — so PUT
-// payloads are converted to the on-disk dialect here.
+// plugin over the provider RPC surface. Status/logs are plugin-memory only
+// (boot-scoped, reset on backend restart); config is the on-disk
+// ~/.lucky/gateway.json. GET returns camelCase (the plugin's PlatformConfig),
+// but the config loader reads snake_case keys — so writes are converted to
+// the on-disk dialect here.
 //
 // Everything here is keyed by gateway *instance id* — the gateway.json key —
 // never by adapter type, so several instances of one platform are each
 // addressable.
 
-import { getBackendUrl } from './base'
+import { invoke, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** Live state of one instance: the id that addresses it plus the adapter type
  *  running it. */
@@ -102,32 +102,26 @@ const EMPTY_STATUS: GatewayStatusSnapshot = {
   logs: [],
 }
 
-/** Status snapshot. The backend answers 503 + an empty available:false body
- *  while the dsh host boots — surfaced as data, not an error, so the page
- *  keeps rendering its offline state. */
+/** Normalize a failed RPC action into the `{ok, error}` result callers expect. */
+function failed(e: unknown): { ok: false; error: string } {
+  return { ok: false, error: e instanceof Error ? e.message : String(e) }
+}
+
+/** Status snapshot. The backend answers an empty available:false body while
+ *  the dsh host boots — surfaced as data, not an error, so the page keeps
+ *  rendering its offline state. */
 export async function gatewayStatus(): Promise<GatewayStatusSnapshot> {
-  const base = await getBackendUrl()
-  const res = await fetch(`${base}/api/v1/gateway/status`)
-  if (res.status === 503) return EMPTY_STATUS
-  if (!res.ok) throw new Error(`gateway/status ${res.status}`)
-  return (await res.json()) as GatewayStatusSnapshot
+  return (await invokeOrNull<GatewayStatusSnapshot>('gateway.status')) ?? EMPTY_STATUS
 }
 
 /** Recent gateway log ring (last 200 entries). */
 export async function gatewayLogs(): Promise<GatewayLogEntry[]> {
-  const base = await getBackendUrl()
-  const res = await fetch(`${base}/api/v1/gateway/logs`)
-  if (res.status === 503) return []
-  if (!res.ok) throw new Error(`gateway/logs ${res.status}`)
-  const body = (await res.json()) as { logs?: GatewayLogEntry[] }
+  const body = await invoke<{ logs?: GatewayLogEntry[] }>('gateway.logs')
   return body.logs ?? []
 }
 
 export async function gatewayConfig(): Promise<GatewayConfig> {
-  const base = await getBackendUrl()
-  const res = await fetch(`${base}/api/v1/gateway/config`)
-  if (!res.ok) throw new Error(`gateway/config ${res.status}`)
-  return (await res.json()) as GatewayConfig
+  return invoke<GatewayConfig>('gateway.getConfig')
 }
 
 /** One instance entry in the on-disk dialect. Every field the loader reads is
@@ -153,27 +147,21 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
 /** Persist the config (the plugin converts to the on-disk snake_case dialect) and
  *  reconnect every instance; the response carries the fresh status snapshot. */
 export async function saveGatewayConfig(cfg: GatewayConfig): Promise<{ ok: boolean; status: GatewayStatusSnapshot }> {
-  const base = await getBackendUrl()
   const body = {
     platforms: Object.fromEntries(Object.entries(cfg.platforms).map(([k, v]) => [k, snakePlatform(v)])),
     session_reset: cfg.sessionReset,
   }
-  const res = await fetch(`${base}/api/v1/gateway/config`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`gateway/config PUT ${res.status}`)
-  return (await res.json()) as { ok: boolean; status: GatewayStatusSnapshot }
+  return invoke<{ ok: boolean; status: GatewayStatusSnapshot }>('gateway.setConfig', body)
 }
 
 /** Reconnect one instance (load config → connect just that entry). */
 export async function reconnectGatewayInstance(instanceId: string): Promise<{ ok: boolean; error?: string }> {
-  const base = await getBackendUrl()
-  const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/reconnect`, {
-    method: 'POST',
-  })
-  return (await res.json()) as { ok: boolean; error?: string }
+  try {
+    await invoke('gateway.reconnect', { id: instanceId })
+    return { ok: true }
+  } catch (e) {
+    return failed(e)
+  }
 }
 
 /** Point an instance at the session it drives, or clear the binding (null) so
@@ -183,13 +171,12 @@ export async function setGatewaySession(
   instanceId: string,
   sessionId: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
-  const base = await getBackendUrl()
-  const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/session`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId }),
-  })
-  return (await res.json()) as { ok: boolean; error?: string }
+  try {
+    await invoke('gateway.setSession', { id: instanceId, sessionId })
+    return { ok: true }
+  } catch (e) {
+    return failed(e)
+  }
 }
 
 /** Write the secret an instance's `slot` references into the host credential
@@ -199,42 +186,45 @@ export async function setGatewayCredential(
   slot: string,
   value: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const base = await getBackendUrl()
-  const res = await fetch(
-    `${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/credentials/${encodeURIComponent(slot)}`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ value }),
-    },
-  )
-  return (await res.json()) as { ok: boolean; error?: string }
+  try {
+    await invoke('gateway.setCredential', { id: instanceId, slot, value })
+    return { ok: true }
+  } catch (e) {
+    return failed(e)
+  }
 }
 
 /** The value an instance's `slot` currently resolves to, read from the host
  *  credential store through the plugin — what makes a saved secret visible
  *  again on a reopened form. Null while nothing is stored there. */
 export async function gatewayCredential(instanceId: string, slot: string): Promise<string | null> {
-  const base = await getBackendUrl()
-  const res = await fetch(
-    `${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/credentials/${encodeURIComponent(slot)}`,
-  )
-  if (!res.ok) return null
-  const body = (await res.json()) as { value?: string | null }
-  return body.value ?? null
+  const body = await invokeOrNull<{ value?: string | null }>('gateway.getCredential', { id: instanceId, slot })
+  return body?.value ?? null
 }
 
-
+/** Push one message into an instance's conversation; `chatId` defaults to the
+ *  chat the instance last talked to, then its configured home channel. */
+export async function sendGatewayMessage(
+  instanceId: string,
+  text: string,
+  chatId?: string,
+): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+  try {
+    const r = await invoke<{ messageId?: string }>('gateway.send', { id: instanceId, text, chatId })
+    return { ok: true, ...(r.messageId ? { messageId: r.messageId } : {}) }
+  } catch (e) {
+    return failed(e)
+  }
+}
 
 /** Clear the instance's session binding, so its next inbound message creates a
  *  session and binds that. Nothing is archived: dsh's log is append-only, so
  *  the conversation started over from stays listed. */
 export async function resetGatewaySession(instanceId: string): Promise<{ ok: boolean; error?: string }> {
-  const base = await getBackendUrl()
-  const res = await fetch(`${base}/api/v1/gateway/sessions/reset`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ platform: instanceId }),
-  })
-  return (await res.json()) as { ok: boolean; error?: string }
+  try {
+    await invoke('gateway.resetSession', { platform: instanceId })
+    return { ok: true }
+  } catch (e) {
+    return failed(e)
+  }
 }

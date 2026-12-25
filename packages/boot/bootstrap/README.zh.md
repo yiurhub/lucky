@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-使用本包可启动 lucky 后端进程，并获得其他后端包共同依赖的进程级状态：启动状态机、读取缓存与持久化的 agent 定义表。`initCoreServices()` 是 `apps/server/src/index.ts` 与 HTTP 服务共用的唯一入口——它安装进程日志 sink，跑一次同步初始化，然后注册热加载阶段（`live2d`、`knowledge`、`skills`、`agent`、`plugins`）并立即触发，使 HTTP 监听可以在任何阶段结束之前先绑定端口。`agent` 阶段是承重的一环，它失败即进程退出。本包还持有读密集型路由包裹其 loader 的 mtime 缓存。本包不含 agent 循环、不含路由、不发模型调用：那些都在它所驱动的能力包中。
+使用本包可启动 lucky 后端进程，并获得其他后端包共同依赖的进程级状态：启动状态机、读取缓存与持久化的 agent 定义表。`initCoreServices()` 是 `apps/server/src/index.ts` 与 HTTP 服务共用的唯一入口——它安装进程日志 sink，跑一次同步初始化，然后注册热加载阶段（`live2d`、`knowledge`、`skills`、`agent`、`plugins`）并立即触发，使 HTTP 监听可以在任何阶段结束之前先绑定端口。`agent` 阶段是承重的一环，它失败即进程退出。本包还持有可供后端读取路径包裹 loader 的 mtime 缓存。本包不含 agent 循环、不含 RPC 处理器、不发模型调用：那些都在它所驱动的能力包中。
 
 ## 目录
 
@@ -91,7 +91,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 - [boot/ 域 README](../README.md)——启动 dsh profile 而非 lucky 自身服务的命令头。
 - [@lucky/boot-cli](../cli/README.md)——`lucky` 启动器：该路径不启动任何 lucky 服务，因此这里的一切都不参与。
 - [@lucky/dsh-core](../../dsh/core/README.md)——`agent` 阶段所启动并监督的 host。
-- [@lucky/api-server](../../api/server/README.md)——调用 `initCoreServices()` 并在读处理器中包裹本缓存的 HTTP 服务。
+- [@lucky/api-server](../../api/server/README.md)——调用 `initCoreServices()` 的 provider 服务。
 - [@lucky/events](../../util/events/src/index.ts)——WebSocket 桥订阅的同一个总线模块。
 
 -----

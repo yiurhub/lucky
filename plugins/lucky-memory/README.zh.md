@@ -90,7 +90,7 @@ kind: "package-reference"
 - [`@lucky/memory`](../../packages/memory/memory/src/notes.ts) —— 这里每次读写背后的笔记存储：文件布局、解析器、预算，以及丢弃已删除会话自身笔记的清理。
 - [`@lucky/util-core`](../../packages/util/core/src/scan.ts) —— `hasInjectionPattern`，写入据此被拒、读取出渲染占位符的那次扫描。
 - [`plugins/lucky-knowledge`](../lucky-knowledge/src/index.ts) —— 姊妹上下文，从提示词的同一段位置注入。
-- [记忆图谱 API](../../packages/api/server/src/routes/org/memory.ts) —— 控制台面板所渲染的读侧，同样基于这批文件。
+- [记忆图谱 API](../../packages/api/server/src/rpc/org.ts) —— 控制台面板所渲染的 `memory.graph` RPC 方法，同样基于这批文件。
 - [Monorepo 指南](../../CLAUDE.md) —— `~/.lucky/` 的布局，以及哪些存储属于 dsh。
 
 -----

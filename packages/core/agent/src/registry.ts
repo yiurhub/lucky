@@ -22,8 +22,8 @@ export interface AgentRecord {
   lastActiveAt: number
 }
 
-/** One row of GET /api/v1/agents: the registry fields the list exposes plus
- *  the display bits the route resolves per session. */
+/** One row of `agents.list`: the registry fields the list exposes plus
+ *  the display bits the handler resolves per session. */
 export interface AgentListItem extends Pick<
   AgentRecord,
   | 'name'

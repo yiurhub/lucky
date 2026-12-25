@@ -17,6 +17,7 @@ import { dirname, join } from 'path'
 import Database from 'better-sqlite3'
 import { getLuckyDir } from '@lucky/home-paths'
 import { dispatch, EVENTS } from '@lucky/events'
+import { bumpUsageGeneration } from './generation.js'
 
 export interface UsageRow {
   messageId: string
@@ -153,7 +154,10 @@ export function writeUsageRow(threadId: string, row: UsageRow): void {
         row.totalCostUsd,
         row.task,
       )
-    if (info.changes > 0) dispatch(EVENTS.USAGE_RECORDED)
+    if (info.changes > 0) {
+      bumpUsageGeneration()
+      dispatch(EVENTS.USAGE_RECORDED)
+    }
   } catch {
     /* audit-only — a usage write never blocks the turn */
   }

@@ -100,7 +100,7 @@ npm run build
 
 ## 自检
 
-- `/api/v1/client-plugins` 返回 `lucky-plugin-hello`。
+- `/client-plugins/manifest.json` 返回 `lucky-plugin-hello`。
 - 浏览器控制台没有 `module "..." is not in the plugin module table`。
 - 卸载后页面消失，无残留导航。
 

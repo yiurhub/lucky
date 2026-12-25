@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-Live2D 域覆盖宠物身上宿主与 web 应用都需要的那一半。一个包声明舞台工具——它们的名称、描述与参数 schema，其实体在 web 应用挂上舞台时驱动舞台、未挂上时返回一行存根——宿主因此能把它们发布进工具目录，web 应用也能执行从 chat 流收到的调用，两侧都不必伸手进对方的树。同一个包还携带播种器，在首次启动时把内置的 Cubism 模型解包到 `~/.lucky/live2d/lucky`，以及一个 API 路由所服务的、磁盘模型树上的解析器。舞台、其控制器实现、动作、点击反应与逐模型显示配置都留在客户端树（`@lucky/live2d-stage`）。这里没有运行时，也不注册服务。
+Live2D 域覆盖宠物身上宿主与 web 应用都需要的那一半。一个包声明舞台工具——它们的名称、描述与参数 schema，其实体在 web 应用挂上舞台时驱动舞台、未挂上时返回一行存根——宿主因此能把它们发布进工具目录，web 应用也能执行从 chat 流收到的调用，两侧都不必伸手进对方的树。同一个包还携带播种器，在首次启动时把内置的 Cubism 模型解包到 `~/.lucky/live2d/lucky`，以及一个由后端所服务的、磁盘模型树上的解析器。舞台、其控制器实现、动作、点击反应与逐模型显示配置都留在客户端树（`@lucky/live2d-stage`）。这里没有运行时，也不注册服务。
 
 ## 目录
 
@@ -36,7 +36,7 @@ Live2D 域覆盖宠物身上宿主与 web 应用都需要的那一半。一个�
 - [Live2D 包参考](live2d/README.md)——工具契约、舞台类型面与播种的完整说明。
 - [`plugins/lucky-tools/src/live2d.ts`](../../plugins/lucky-tools/src/live2d.ts)——把 `LIVE2D_TOOLS` 注册进 `ctx.tools` 的插件。
 - [`packages/client/live2d-stage/src/stage.ts`](../client/live2d-stage/src/stage.ts)——客户端舞台实现与 `attachStage` 的调用点。
-- [`api/routes/capability/live2d.ts`](../api/server/src/routes/capability/live2d.ts)——`GET /api/v1/live2d/models` 与控制台弹窗绑定的 persona 提示词端点。
+- [`api/server/src/rpc/media.ts`](../api/server/src/rpc/media.ts)——控制台弹窗绑定的 `live2d.*` RPC 方法（`listModels`、`model`、`getPrompt`、`setPrompt`、`dispatch`），以及 [`api/routes/capability/live2d.ts`](../api/server/src/routes/capability/live2d.ts)——`/media/live2d/files/*` 模型字节。
 - [`boot/bootstrap/setup.ts`](../boot/bootstrap/src/setup.ts)——播种阶段的注册之处，以及失败阶段如何被隔离。
 - [`settings/`](../settings/settings/src/schemas.ts)——桌面端驱动的 `live2d-config` schema。
 - [`packages/client/live2d-stage/`](../client/live2d-stage/README.md)——拥有舞台、运行时与播放的客户端包。

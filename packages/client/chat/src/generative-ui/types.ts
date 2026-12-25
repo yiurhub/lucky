@@ -1,5 +1,5 @@
 // Generative UI wire types. The backend emits chunks of shape
-// { type:'gu', name, props } over the existing SSE pipeline (any
+// { type:'gu', name, props } over the existing chat stream (any
 // non-string chunk JSON-stringifies through chat.ts:79). The renderer
 // receives them via onControl in streamChat and routes them to this
 // registry by `name`. Unknown names fall through to the placeholder

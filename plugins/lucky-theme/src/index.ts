@@ -107,7 +107,7 @@ export function apply(ctx: Context): void {
     const service = new DshTheme(ctx)
     // Installed at tree mount, not on the first theme route call: a change
     // made in dsh's own UI must reach every lucky window even if no window
-    // has read /api/v1/theme yet.
+    // has read the theme setting yet.
     return service.watch((mode) => {
       bus.emit('theme:changed', { mode })
     })

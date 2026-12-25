@@ -91,7 +91,7 @@ Read these when the plugin-level contract is not enough.
 - [`@lucky/memory`](../../packages/memory/memory/src/knowledge.ts) — the knowledge side of the store: the catalog, `knowledgeGraph`, the `<knowledge>` rendering and the docs hint, and the seeding of the default character's base.
 - [`@lucky/persona`](../../packages/persona/persona/src/index.ts) — the session→persona resolution this plugin keys the base off.
 - [`plugins/lucky-persona`](../lucky-persona/src/index.ts) — the sibling section rendering the same character's card.
-- [Memory graph API](../../packages/api/server/src/routes/org/memory.ts) — the read side the console's panel renders, over these same files.
+- [Memory graph API](../../packages/api/server/src/rpc/org.ts) — the `memory.graph` RPC method the console's panel renders, over these same files.
 - [Bundle patch](../lucky-bundle/cordis.patch.yml) — the composition rows, including this plugin's.
 - [Monorepo guide](../../CLAUDE.md) — the `~/.lucky/` layout, and which stores belong to dsh.
 
