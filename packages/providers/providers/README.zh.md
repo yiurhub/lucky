@@ -93,7 +93,7 @@ kind: "package-reference"
 | [`src/usage-types.ts`](src/usage-types.ts) | 用量行 / 结果形状，以及来源侧的检测表、模板与配置形状 |
 | [`src/usage-query.ts`](src/usage-query.ts) | 分派器——provider 来源适配器钩子 vs provider 自己的脚本 |
 | [`src/usage-script.ts`](src/usage-script.ts) | 脚本执行器：变量替换、URL 校验、worker + `node:vm` 沙箱、结果校验 |
-| [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | 替换、URL 防护与结果校验的 `node:test` 检查 |
+| [`tests/usage-script.spec.ts`](tests/usage-script.spec.ts) | 替换、URL 防护与结果校验的 vitest 检查 |
 
 ### 快照与它的持久归宿
 

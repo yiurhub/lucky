@@ -36,12 +36,12 @@ Choose it when something must persist or read per-call token and cost history. D
 - **The write path.** `writeUsageRow(threadId, row)` inserts one `usage_log` row with `INSERT OR IGNORE` on `message_id` (the primary key), and opens/creates/migrates the db on the way. A write with no `threadId` or no `messageId` is dropped, and a write that throws is swallowed — usage logging never blocks a turn.
 - **The schema.** `usage_log`: `message_id` (PK), `thread_id`, `created_at`, `total_tokens`, `input_tokens`, `output_tokens`, `cache_read`, `cache_write`, `reasoning_tokens`, `model`, `provider`, `latency_ms`, `status_code`, `input_token_semantics`, the five USD cost columns (`input_cost_usd`, `output_cost_usd`, `cache_read_cost_usd`, `cache_write_cost_usd`, `total_cost_usd`, all TEXT), and `task`.
 - **The token contract.** `input_tokens` is stored **TOTAL** — input plus cache read plus cache write — flagged by `input_token_semantics = 1`, the total-input semantics constant. Fresh (uncached) input is derived at aggregation as `input_tokens − cache_read − cache_write`. dsh's `TokenUsage` is disjoint (its `inputTokens` is uncached input only), so the caller re-adds the cache buckets before writing; the dsh loop is the one place that does.
-- **The read path.** `readUsageRows(filter)` returns rows in `[from, to]`, newest first, with optional `thread` and `statusCode` filters; `readUsagePage(filter, page, pageSize)` returns the same window paged, with the pre-page total. Both open the db read-only, so a reader never blocks the writer.
+- **The read path.** `readUsageRows(filter)` returns rows in `[from, to]`, newest first, with optional `thread` and `statusCode` filters; `readUsageFoldRows(filter)` and `readUsageStatsRows(filter)` return compact projections for the dashboard folds and provider/model stats; `readUsagePage(filter, page, pageSize)` returns the same window paged, with the pre-page total. Both open the db read-only, so a reader never blocks the writer; results stay cached until the write generation or the db/WAL file stamp changes.
 - **The cost model.** `computeCallCost(modelId, fresh, output, cacheRead, cacheWrite)` prices each bucket at its own per-1M-token rate from the model's catalog cost (through the merged provider view) and returns five 6-decimal USD strings; an unpriced model costs zero everywhere rather than throwing.
 
 ### Observable success and failures
 
-A call that reaches the tap produces exactly one row: the first write for a message id wins, and a later one with the same id changes nothing — including the `usage:recorded` event, which fires only when a row was actually inserted. The db is created on demand, runs in WAL mode with a 5-second busy timeout, and carries indexes on `(thread_id, created_at)` and `(created_at)` for the two access patterns the dashboards use.
+A call that reaches the tap produces exactly one row: the first write for a message id wins, and a later one with the same id changes nothing — including the `usage:recorded` event, which fires only when a row was actually inserted. The db is created on demand, runs in WAL mode with a 5-second busy timeout, and carries indexes on `(thread_id, created_at)`, `(created_at)` and a covering `usage_log_fold` index for the dashboard folds.
 
 An older db that predates a column is migrated on open: `ensureColumns` reads `PRAGMA table_info(usage_log)` and adds only the missing ones, because `CREATE TABLE IF NOT EXISTS` never alters an existing table.
 
@@ -79,7 +79,7 @@ The caller supplies the semantics: `inputTokens` must already be TOTAL, `inputTo
 
 ### The read path
 
-Both readers build the same `WHERE` clause from the filter (a time range, plus thread and status when given) and select a shared column list — `readUsageRows` returns everything in the range newest-first, `readUsagePage` adds `LIMIT`/`OFFSET` and a `COUNT(*)` for the pre-page total. Connections are `{readonly: true}`, which under WAL is what lets the dashboards poll while a turn is writing.
+The readers build the same `WHERE` clause from the filter (a time range, plus thread and status when given) and pick the columns their caller reads — `readUsageRows` returns the full row, `readUsageFoldRows` and `readUsageStatsRows` the narrow fold/stats projections, `readUsagePage` adds `LIMIT`/`OFFSET` and a `COUNT(*)` for the pre-page total; the API layer warms and refreshes the dashboard windows in the background. Connections are `{readonly: true}`, which under WAL is what lets the dashboards poll while a turn is writing.
 
 ### Cost
 

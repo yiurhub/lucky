@@ -18,7 +18,7 @@ English | [中文](README.zh.md)
 
 ## Development
 
-`pnpm serve` runs `node --import tsx src/index.ts serve` from this directory — start it that way (or from here), never as raw node from the repository root: tsx resolves the tsconfig `paths` from the **cwd**. `pnpm --filter lucky dev` adds `--watch`; `pnpm --filter lucky selfcheck` runs the `*.selfcheck.mts` `node:test` files that sit beside the modules they cover (excluded from the build, so they never reach `dist/`).
+`pnpm serve` runs `node --import tsx src/index.ts serve` from this directory — start it that way (or from here), never as raw node from the repository root: tsx resolves the tsconfig `paths` from the **cwd**. `pnpm --filter lucky dev` adds `--watch`; `pnpm --filter lucky test` runs the vitest suite (`packages/*/*/tests`, `plugins/*/tests`, `apps/*/tests`).
 
 Three tsconfigs, three jobs: `tsconfig.json` is the typecheck program, `tsconfig.build.json` adds `outDir`/`rootDir` for the build, and `tsconfig.plugins.json` is the wider program that also covers `plugins/*/src` — the check that keeps every plugin's use of the backend's modules honest. `pnpm build` here runs `tsc -p tsconfig.build.json` followed by `tsc-alias -p tsconfig.build.json`, so the emitted `dist/` carries no `@*` specifiers and the packaged backend boots on bare node.
 

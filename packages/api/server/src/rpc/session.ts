@@ -25,7 +25,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { sessionConsole } from '@lucky/api-server/session-console.js'
 import { isVisibleSession } from './visibility.js'
 
-type Handler = (input: Record<string, unknown>) => unknown | Promise<unknown>
+type Handler = (input: Record<string, unknown>) => unknown
 
 const sessionLog = logger('sessions-route')
 const agentLog = logger('agents-route')
@@ -79,10 +79,14 @@ const sessionMethods: Record<string, Handler> = {
     // dsh's own session views (blank bit, context pressure, token totals) —
     // observed once per session and shared: the stats below read the same
     // projections, so a second observation per row would only repeat the fold.
+    const bindingsPromise = persona.listPersonaBindings()
+    const personaIdsPromise = bindingsPromise.then(bindings =>
+      persona.getSessionPersonaIds(sessions.map(s => s.id), bindings),
+    )
     const dshResults = await Promise.allSettled(
       sessions.map(s => svc.views(s.id) as Promise<SessionViews>),
     )
-    const [statsResults, promptResults] = await Promise.all([
+    const [statsResults, promptResults, bindings, personaIds] = await Promise.all([
       Promise.allSettled(
         sessions.map((s, i) =>
           svc.stats(s.id, dshResults[i].status === 'fulfilled' ? dshResults[i].value : undefined) as Promise<SessionStats | null>,
@@ -94,26 +98,25 @@ const sessionMethods: Record<string, Handler> = {
       Promise.allSettled(
         sessions.map(s => (s.title ? Promise.resolve('') : svc.firstPrompt(s.id))),
       ),
+      bindingsPromise,
+      personaIdsPromise,
     ])
-    const data: SessionListItem[] = await Promise.all(
-      sessions.map(async (s, i): Promise<SessionListItem> => {
-        const firstPrompt = promptResults[i].status === 'fulfilled' ? promptResults[i].value : 'No prompt'
-        const dshBits = dshResults[i].status === 'fulfilled' ? dshResults[i].value : null
-        return {
-          ...s,
-          boundPersona: (await persona.getSessionPersona(s.id)).id,
-          active: s.id === active,
-          // Absent/unreadable blank reads stay visible — a missing bit must
-          // never hide a row.
-          blank: dshBits?.blank ?? false,
-          contextPressure: dshBits?.contextPressure ?? null,
-          stats: statsResults[i].status === 'fulfilled' ? statsResults[i].value : null,
-          firstPrompt,
-          title: s.title ?? firstPrompt,
-        }
-      }),
-    )
-    const bindings = await persona.listPersonaBindings()
+    const data: SessionListItem[] = sessions.map((s, i): SessionListItem => {
+      const firstPrompt = promptResults[i].status === 'fulfilled' ? promptResults[i].value : 'No prompt'
+      const dshBits = dshResults[i].status === 'fulfilled' ? dshResults[i].value : null
+      return {
+        ...s,
+        boundPersona: personaIds[i] ?? 'lucky',
+        active: s.id === active,
+        // Absent/unreadable blank reads stay visible — a missing bit must
+        // never hide a row.
+        blank: dshBits?.blank ?? false,
+        contextPressure: dshBits?.contextPressure ?? null,
+        stats: statsResults[i].status === 'fulfilled' ? statsResults[i].value : null,
+        firstPrompt,
+        title: s.title ?? firstPrompt,
+      }
+    })
     const visible = data.filter(s => isVisibleSession(s, bindings))
     return { object: 'list' as const, data: visible, limit: visible.length, offset: 0, has_more: false }
   },
@@ -244,7 +247,7 @@ const sessionMethods: Record<string, Handler> = {
       persona: parsed.data.persona,
       model: parsed.data.model,
       cwd: parsed.data.cwd,
-    }) as SessionConfig
+    })
   },
 
   // Switch the active session. Downstream (agent runtime, Live2D watcher)

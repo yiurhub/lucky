@@ -18,7 +18,7 @@
   "include": [
     "apps/desktop/*.config.ts",
     "apps/desktop/scripts/**/*.ts",
-    "packages/*/*/src/**/*.selfcheck.mts",
+    "packages/*/*/tests/**/*.spec.ts",
     "packages/api/server/src/**/*",
     "packages/api/types/src/**/*",
     "packages/agent/contract/src/**/*",
@@ -36,6 +36,7 @@
     "packages/memory/memory/src/**/*",
     "packages/permissions/permissions/src/**/*",
     "packages/persona/persona/src/**/*",
+    "packages/plugin/cc-switch/src/**/*",
     "packages/providers/providers/src/**/*",
     "packages/registry/registry/src/**/*",
     "packages/session/session/src/**/*",
@@ -47,7 +48,7 @@
     "packages/util/core/src/**/*",
     "packages/util/events/src/**/*",
     "packages/util/home-paths/src/**/*",
-    "plugins/*/*.selfcheck.mts",
+    "plugins/*/tests/**/*.spec.ts",
     "plugins/lucky-bridge/src/**/*",
     "plugins/lucky-bundle/src/**/*",
     "plugins/lucky-commands/src/**/*",
@@ -66,6 +67,10 @@
     // The browser plane has its own program (dsh separates the two planes the
     // same way, with the same expression).
     "packages/client/*/src/**",
+    "packages/client/*/tests/**",
+    // Benchmarks exercise the browser-plane client-runtime, whose DOM types
+    // this server-plane program does not load.
+    "scripts/bench/**",
     "**/node_modules",
     "**/lib",
     "**/dist",

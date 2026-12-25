@@ -809,11 +809,6 @@ html[data-window='approval'] .approval-root.is-closing {
   align-items: center;
   gap: 8px;
 }
-.approval-diff-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .approval-diff-label {
   font-size: 11px;
   line-height: 16px;
@@ -1118,8 +1113,8 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .approval-waiting-glyph {
   font-size: 30px;
-  color: var(--lucky-alias-label-dimmed);
-  opacity: 0.7;
+  color: var(--lucky-alias-label-tertiary);
+  opacity: 0.75;
 }
 
 /* Diff preview — rendered by the session detail's own DiffCard
@@ -1365,7 +1360,7 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-skeleton {
   display: block;
   flex-shrink: 0;
-  background-color: color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent);
+  background-color: var(--lucky-alias-bg-skeleton);
   border-radius: 6px;
   position: relative;
   overflow: hidden;
@@ -1380,9 +1375,9 @@ html[data-window='approval'] .approval-root.is-closing {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent) 40%,
-    color-mix(in srgb, var(--lucky-static-neutral-00) 80%, transparent) 50%,
-    color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent) 60%,
+    color-mix(in srgb, var(--lucky-alias-label-primary) 7%, transparent) 40%,
+    color-mix(in srgb, var(--lucky-alias-label-primary) 11%, transparent) 50%,
+    color-mix(in srgb, var(--lucky-alias-label-primary) 7%, transparent) 60%,
     transparent 100%
   );
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
@@ -1633,6 +1628,10 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-input:focus, .ui-textarea:focus, .ui-select:focus {
   border-color: var(--lucky-alias-state-business-primary);
 }
+.ui-input:focus-visible, .ui-textarea:focus-visible, .ui-select:focus-visible {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: 1px;
+}
 .ui-select {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23666' stroke-width='1.2' fill='none' stroke-linecap='round'/></svg>");
   background-repeat: no-repeat;
@@ -1690,6 +1689,10 @@ html[data-window='approval'] .approval-root.is-closing {
   cursor: pointer;
 }
 .ui-toggle.on .ui-toggle-knob { transform: translateX(12px); }
+.ui-toggle:has(input:focus-visible) .ui-toggle-track {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: 2px;
+}
 .ui-toggle.disabled { opacity: 0.45; cursor: default; }
 .ui-toggle-label {
   font-size: 11px;
@@ -1783,4 +1786,19 @@ html[data-window='approval'] .approval-root.is-closing {
 
 /* ---- Ask window (full visual definition in style-console.css) ---- */
 .ask-option { width: 100%; }
+
+/* Reduced-motion (last, so these win over the component rules above):
+   entrances, press scales and toggle travel are movement only; colour
+   and visibility states stay intact. */
+@media (prefers-reduced-motion: reduce) {
+  [data-stagger] > *,
+  .ui-section,
+  .window-shell,
+  .menu,
+  .flyout-card { animation: none; }
+  .approval-btn:active:not(:disabled),
+  .ui-btn:active { transform: none; }
+  .approval-switch-knob,
+  .ui-toggle-knob { transition: none; }
+}
 

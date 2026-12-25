@@ -89,20 +89,33 @@ function statusOf(view: DshView): Pick<AgentMcpServer, 'status' | 'lastError' | 
 /** Non-empty string map, or undefined. */
 function mapOf(value: unknown): Record<string, string> | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const entries = Object.entries(value)
-  return entries.length ? Object.fromEntries(entries.map(([key, item]) => [key, String(item)])) : undefined
+  const src = value as Record<string, unknown>
+  const out: Record<string, string> = {}
+  let count = 0
+  for (const key in src) {
+    if (!Object.hasOwn(src, key)) continue
+    const item = src[key]
+    out[key] = typeof item === 'string' ? item : String(item)
+    count++
+  }
+  return count > 0 ? out : undefined
 }
 
 /** Read one dsh server entry as the contract's entry shape. */
 function entryOf(raw: Record<string, unknown> | undefined): AgentMcpEntry | undefined {
   if (!raw) return undefined
-  const args = Array.isArray(raw['args']) ? raw['args'].map(String) : []
+  const rawArgs = raw['args']
+  let args: string[] | undefined
+  if (Array.isArray(rawArgs) && rawArgs.length > 0) {
+    args = []
+    for (const item of rawArgs) args.push(String(item))
+  }
   const env = mapOf(raw['env'])
   const headers = mapOf(raw['headers'])
   return {
     transport: raw['transport'] === 'streamable-http' ? 'streamable-http' : 'stdio',
     ...(typeof raw['command'] === 'string' && raw['command'] ? { command: raw['command'] } : {}),
-    ...(args.length ? { args } : {}),
+    ...(args !== undefined ? { args } : {}),
     ...(env ? { env } : {}),
     ...(typeof raw['cwd'] === 'string' && raw['cwd'] ? { cwd: raw['cwd'] } : {}),
     ...(typeof raw['url'] === 'string' && raw['url'] ? { url: raw['url'] } : {}),
@@ -171,20 +184,23 @@ class DshMcp extends Service implements AgentMcpService {
   list(): Promise<AgentMcpServer[]> {
     const manager = this.manager()
     const entries = manager.config.servers.get()
-    const views = new Map(manager.list().map(v => [v.name, v]))
-    const rows: AgentMcpServer[] = Object.keys(entries).map((serverName) => {
+    const views = new Map<string, DshView>()
+    for (const view of manager.list()) views.set(view.name, view)
+    const pendingEnabled = this.pendingEnabled
+    const rows: AgentMcpServer[] = []
+    for (const serverName of Object.keys(entries)) {
       const view = views.get(serverName)
       const entry = entryOf(entries[serverName])
-      const pending = this.pendingEnabled.get(serverName)
-      return {
+      const pending = pendingEnabled.get(serverName)
+      rows.push({
         name: serverName,
         entry: entry
           ? { ...entry, ...(pending === undefined ? {} : { enabled: pending }) }
           : undefined,
         ...(view ? statusOf(view) : { status: 'idle', toolCount: 0 }),
         ...(view?.authorization ? { authorization: view.authorization } : {}),
-      }
-    })
+      })
+    }
     // Servers an installed plugin registered: the manager lists them but no
     // config entry owns them.
     for (const view of views.values()) {
@@ -267,7 +283,7 @@ class DshMcp extends Service implements AgentMcpService {
           this.ctx.logger.warn(`lucky-mcp: watch list failed: ${errorMessage(e)}`)
         })
       }, 120)
-      timer.unref?.()
+      timer.unref()
     })
     return () => {
       if (timer !== undefined) clearTimeout(timer)

@@ -269,7 +269,7 @@ async function modeSnapshot(): Promise<PermissionModeState> {
 }
 
 const permissionMethods: Record<string, Handler> = {
-  async list() {
+  list() {
     const perm = loadPermissions()
     return {
       session: perm.session,
@@ -279,7 +279,7 @@ const permissionMethods: Record<string, Handler> = {
       policy: perm.policy,
     }
   },
-  async add(input) {
+  add(input) {
     const parsed = AddRuleSchema.safeParse(input)
     if (!parsed.success) throw new Error('invalid body')
 
@@ -303,7 +303,7 @@ const permissionMethods: Record<string, Handler> = {
       throw new Error(`failed to save: ${errorMessage(e)}`)
     }
   },
-  async delete(input) {
+  delete(input) {
     const parsed = DeleteRuleSchema.safeParse(input)
     if (!parsed.success) throw new Error('invalid body')
 
@@ -326,7 +326,7 @@ const permissionMethods: Record<string, Handler> = {
       throw new Error(`failed to save: ${errorMessage(e)}`)
     }
   },
-  async match(input) {
+  match(input) {
     const parsed = MatchSchema.safeParse(input)
     if (!parsed.success) throw new Error('invalid body')
     const { toolName, args = {} } = parsed.data

@@ -20,7 +20,7 @@
 | 托盘菜单注入 | **Beta** | 新 API；已用真实 host 插件端到端验证；无子菜单/图标 |
 | SDK / API 版本协商 | **缺失** | 包版本 0.1.0；没有兼容性检查 |
 | 安装插件的 CSS/资源管线 | **缺失** | 只能注入 `<style>` 或内联；不能加载 CSS 文件/相对资源 |
-| 插件测试 harness | **缺失** | 仓库只有 typecheck/lint/selfcheck；第三方需自建 smoke |
+| 插件测试 harness | **缺失** | 仓库只有 typecheck/lint/test；第三方需自建 smoke |
 | 权限/沙箱/签名 | **缺失（设计为受信代码）** | host 与 client 都是全权限 |
 
 ## 这不是“全部生产成熟”

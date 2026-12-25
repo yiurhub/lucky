@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/persona/persona/README.md packages/persona/persona/README.zh.md
-README.md: d3cd9a2b49c770aacb061a697bfb2b1d3572860f
-README.zh.md: 100ee2b2b16b57dfb0f70f2c9818660b57fdcb06
+README.md: bb22f1ce971d0187e317966e18691b9f2bec27fc
+README.zh.md: 5e998a23eb6c2e5b6bee9016e6a928e42b18851a

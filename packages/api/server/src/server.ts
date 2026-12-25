@@ -26,6 +26,7 @@ import { live2dRoutes } from './routes/capability/live2d.js'
 import { personaRoutes } from './routes/org/persona.js'
 import { gatewayRoutes } from './routes/org/gateway.js'
 import { handleRpcRequest } from './rpc/index.js'
+import { prewarmUsage } from './rpc/usage.js'
 import { webRoutes } from './routes/core/web.js'
 import { coreRoutes } from './routes/core/static.js'
 
@@ -97,15 +98,15 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     ...(iconBuf === null
       ? []
       : [{
-          method: 'GET' as const,
-          path: '/favicon.ico',
-          handler: (ctx: HttpContext): void => {
-            sendBytes(ctx.res, 200, iconBuf, {
-              'Content-Type': 'image/x-icon',
-              'Cache-Control': 'public, max-age=86400',
-            })
-          },
-        }]),
+        method: 'GET' as const,
+        path: '/favicon.ico',
+        handler: (ctx: HttpContext): void => {
+          sendBytes(ctx.res, 200, iconBuf, {
+            'Content-Type': 'image/x-icon',
+            'Cache-Control': 'public, max-age=86400',
+          })
+        },
+      }]),
     ...rpcRoutes,
     ...live2dRoutes,
     ...personaRoutes,
@@ -304,6 +305,11 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // The same seam whether or not THIS head serves the document — the desktop's
   // windows read the same tree over the app scheme and the same event socket.
   watchWebBuild()
+
+  // Warm the usage dashboard's default windows off the request path once the
+  // listeners are up; writes refresh the same windows in the background.
+  const usageWarm = setTimeout(() => { prewarmUsage() }, 250)
+  usageWarm.unref()
 
   // Hermes parity (web_server.py ready surface): after the socket binds,
   // print one machine-parseable sentinel — for the lucky-live2d desktop

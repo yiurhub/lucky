@@ -811,7 +811,7 @@ function statusSnapshot(): GatewayStatusSnapshot {
     platforms: getGatewayStatus(),
     connected: getConnectedInstances(),
     metrics: Object.fromEntries(metrics),
-    logs: gatewayLogs().slice(-100),
+    logs: gatewayLogs(100),
   }
 }
 
@@ -1041,7 +1041,7 @@ class GatewayEngineImpl implements GatewayEngine {
   }
 
   logs(): GatewayLogEntry[] {
-    return gatewayLogs().slice(-200)
+    return gatewayLogs(200)
   }
 
   async config(): Promise<unknown> {

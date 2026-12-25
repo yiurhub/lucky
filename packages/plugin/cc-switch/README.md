@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This is the builtin lucky plugin (in `packages/plugin/cc-switch`) implementing the built-in provider source. Lucky's provider layer is only the seam: `@lucky/registry` holds the plugin-registered sources and adapters, and `@lucky/providers` exposes the routes over them. The plugin reads the locally installed data source's presets, model lists, icon catalog, icon assets and usage-query tables in memory — nothing is copied or maintained in this repo. It registers a provider source plus adapter carrying `search`, `presets`, `icon`, `icons`, `catalog`, `detail`, `usageQuery`, `usageScriptDefaults` and `usageConfig` hooks, and implements the native coding-plan / balance queries itself against the extracted detector tables.
+This is the builtin lucky plugin (in `packages/plugin/cc-switch`) implementing the built-in provider source. Lucky's provider layer is only the seam: `@lucky/registry` holds the plugin-registered sources and adapters, and `@lucky/providers` exposes the routes over them. The plugin reads the locally installed data source's presets, model lists, icon catalog, icon assets and usage-query tables in memory — nothing is copied or maintained in this repo. It registers a provider source plus adapter carrying `search`, `presets`, `icon`, `icons`, `catalog`, `detail`, `usageQuery`, `usageScriptDefaults` and `usageConfig` hooks, warms the extraction in the background when the plugin row applies so the first provider/usage call reads memory, and implements the native coding-plan / balance queries itself against the extracted detector tables.
 
 Removing this plugin leaves the provider UI without its built-in source data and native usage queries, failing with a clear adapter error; the core carries no source code, assets or provider-usage tables.
 
@@ -22,9 +22,9 @@ Removing this plugin leaves the provider UI without its built-in source data and
 
 ## Further Exploration
 
-- `cc-switch.ts` — source locator, asset extraction, preset mapper, icon metadata and usage-config extraction (selfcheck in `cc-switch.selfcheck.mts`)
-- `coding-plan.ts` — coding-plan detection through the extracted detector table, per-vendor query/parsing and the Volcengine SigV4 signing (selfcheck in `coding-plan.selfcheck.mts`)
-- `balance.ts` — balance detection through the extracted detector table and per-vendor response parsing (selfcheck in `balance.selfcheck.mts`)
+- `cc-switch.ts` — source locator, asset extraction, preset mapper, icon metadata and usage-config extraction (tests in `tests/cc-switch.spec.ts`)
+- `coding-plan.ts` — coding-plan detection through the extracted detector table, per-vendor query/parsing and the Volcengine SigV4 signing (tests in `tests/coding-plan.spec.ts`)
+- `balance.ts` — balance detection through the extracted detector table and per-vendor response parsing (tests in `tests/balance.spec.ts`)
 - `usage-query.ts` — the native usage-query template answers and usage-script seeding
 - `@lucky/agent-sdk` — the lucky host plugin contract (`ctx.lucky`)
 - `@lucky/registry` — the provider source and adapter seam

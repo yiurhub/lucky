@@ -320,7 +320,7 @@
 .sources-row-tag {
   font-family: var(--lucky-font-family-code);
   font-size: 8.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--lucky-static-neutral-00); background: var(--lucky-alias-state-business-primary);
+  color: var(--lucky-alias-label-primary-foreground); background: var(--lucky-alias-state-business-primary);
   padding: 1px 6px; border-radius: var(--r-pill);
 }
 .sources-row-tag.is-custom { background: var(--lucky-static-deepseek-500); }
@@ -459,7 +459,7 @@
   animation: reg-card-flash-pop 1.5s ease-out forwards;
 }
 :global(.hit-card).is-flash-ok .reg-card-flash-pill { color: var(--lucky-alias-state-success-primary); }
-:global(.hit-card).is-flash-err .reg-card-flash-pill { color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 85%, var(--lucky-static-neutral-00)); }
+:global(.hit-card).is-flash-err .reg-card-flash-pill { color: var(--lucky-alias-state-error-primary); }
 .reg-card-flash-pill > svg { animation: reg-card-flash-icon 0.4s var(--ease-spring) 0.12s backwards; }
 @keyframes reg-card-flash-pop {
   0%   { opacity: 0; transform: translateY(8px) scale(0.9); }
@@ -482,7 +482,7 @@
   border-radius: 999px;
   padding: 6px 18px;
   background: var(--lucky-alias-label-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
   font: 500 13px/1.4 var(--lucky-font-family);
   cursor: pointer;
   flex-shrink: 0;
@@ -520,6 +520,7 @@
   outline: none;
   border-color: var(--lucky-alias-label-dimmed);
 }
+.hit-card--provider:focus-visible { box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary); }
 .hit-tag--danger { color: var(--lucky-alias-state-error-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 40%, transparent); }
 /* ── MCP manifest chrome (module-scoped) ────────────────────────────
    Restored airway-bill pieces that only the MCP modal renders; every
@@ -1039,4 +1040,15 @@ aside.manifest-aside {
   top: 48px;
   z-index: 1;
   background: var(--lucky-alias-bg-layer-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skills-stat-dot,
+  .telemetry-live,
+  .manifest-burst,
+  .manifest-sparkles > i { animation: none; }
+  .manifest-burst,
+  .manifest-sparkles > i { opacity: 0; }
+  .hit-card-install-btn { transition: none; }
+  .hit-card-install-btn:active:not(:disabled) { transform: none; }
 }

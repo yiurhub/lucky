@@ -3,9 +3,10 @@
  *  polls are free. */
 import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
 import type { SessionMessage, SessionStats } from '@lucky/session'
-import { getSession } from './session-config.js'
+import { getSession, splitModelId } from './session-config.js'
 import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from './read.js'
 import { getEffectiveModelConfig, getGlobalDefaultModel } from '@lucky/providers'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 
 /** Structural face of the host's llm facility (dsh types it generically). */
 interface LlmFace {
@@ -23,9 +24,7 @@ interface LlmFace {
  *  the route doesn't resolve, or the model exposes no reasoning metadata. */
 export async function sessionReasoning(modelId?: string): Promise<LlmModelReasoningInfo | null> {
   try {
-    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
     if (!isAgentRuntimeReady()) return null
-    const { splitModelId } = await import('./session-config.js')
     const route = await splitModelId(modelId || getGlobalDefaultModel())
     if (!route.model) return null
     const ctx = await getAgentContext()
@@ -152,7 +151,7 @@ export async function computeSessionStats(
       }
       // The distribution the session card charts — dsh's own trajectory kinds
       // over this session's durable records (dsh/read.ts owns the rules).
-      const byKind = (await dshTrajectoryKinds(id)) ?? {
+      const byKind = (await dshTrajectoryKinds(id, version)) ?? {
         system: 0,
         user: 0,
         context: 0,

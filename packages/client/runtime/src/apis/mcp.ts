@@ -78,7 +78,7 @@ export function authenticateMcpServer(id: string) {
 }
 
 export async function searchMcp(q: string): Promise<{ results: RegistryHit[]; error?: string } | null> {
-  return invokeOrNull(`mcp.search`, { q })
+  return invokeOrNull('mcp.search', { q })
 }
 
 export async function mcpSources(): Promise<RegistrySource[]> {

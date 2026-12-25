@@ -1320,3 +1320,13 @@ export function ccSwitchIcons(): ProviderIconItem[] | null {
 export function ccSwitchUsageConfig(): ProviderUsageConfig | null {
   return getExtracted()?.usage ?? null
 }
+
+/** Run the extraction ahead of the first console call; failures stay contained
+ *  in the retry window and degrade to empty catalogs. */
+export function warmCcSwitch(): void {
+  try {
+    void ccSwitchPresets()
+  } catch {
+    /* extraction failure is recorded for the next call */
+  }
+}

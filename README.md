@@ -53,7 +53,7 @@ pnpm check           # typecheck + lint
 pnpm build           # server dist + plugin libs + web dist + desktop shell
 pnpm build:plugins   # plugin + shared package libs only
 pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows installer
-pnpm --filter lucky selfcheck  # the *.selfcheck.mts node:test files beside the modules they cover
+pnpm test                      # vitest run (packages/*/*/tests, plugins/*/tests, apps/*/tests, scripts/**/*.spec.ts)
 ```
 
 A running dev session reloads itself, the way dsh's does. `vite build --watch` rewrites the document the backend serves, and the backend's stat-poll announces the rebuild, so every window reloads onto the new bundle. dsh's own `hmr` row — pointed at `plugins/` and `packages/` by the bundle patch — reloads the plugin libs the host loads by name once the watch build rewrites them, so an edit there reaches the running host without a restart. Code of the backend *process* is neither: a change to `apps/server` or `packages/api` needs a restart.

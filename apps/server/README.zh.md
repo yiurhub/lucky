@@ -18,7 +18,7 @@
 
 ## 开发
 
-`pnpm serve` 在本目录执行 `node --import tsx src/index.ts serve` —— 请以这种方式（或在本目录内）启动，绝不要在仓库根直接跑裸 node：tsx 是按 **cwd** 解析 tsconfig `paths` 的。`pnpm --filter lucky dev` 多一个 `--watch`；`pnpm --filter lucky selfcheck` 跑与模块同目录的 `*.selfcheck.mts`（`node:test`）文件（已被构建排除，因此永远不会进 `dist/`）。
+`pnpm serve` 在本目录执行 `node --import tsx src/index.ts serve` —— 请以这种方式（或在本目录内）启动，绝不要在仓库根直接跑裸 node：tsx 是按 **cwd** 解析 tsconfig `paths` 的。`pnpm --filter lucky dev` 多一个 `--watch`；`pnpm --filter lucky test` 跑 vitest 套件（`packages/*/*/tests`、`plugins/*/tests`、`apps/*/tests`）。
 
 三个 tsconfig，三种职责：`tsconfig.json` 是类型检查程序，`tsconfig.build.json` 为构建补上 `outDir`/`rootDir`，`tsconfig.plugins.json` 是更宽的程序、额外覆盖 `plugins/*/src` —— 它保证每个插件对后端模块的使用是真的成立。这里的 `pnpm build` 依次执行 `tsc -p tsconfig.build.json` 与 `tsc-alias -p tsconfig.build.json`，因此产出的 `dist/` 不含任何 `@*` 说明符，打包后的后端能在裸 node 上启动。
 

@@ -5,6 +5,7 @@ import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import { atomicWriteJson } from '@lucky/settings/engine.js'
 import { dispatch, EVENTS } from '@lucky/events'
+import { getAgentContext } from '@lucky/agent-runtime'
 import { startPersonaWatch } from './watch.js'
 
 export const DEFAULT_PERSONA: Persona = {
@@ -33,7 +34,6 @@ const CHARS_DIR = join(getLuckyDir(), 'characters')
  *  seam. Undefined while the engine is down — the disk default answers then. */
 async function sessionPersonaId(sid: string): Promise<string | undefined> {
   try {
-    const { getAgentContext } = await import('@lucky/agent-runtime')
     const record = await (await getAgentContext()).sessionConsole.get(sid) as { config?: { persona?: string } } | null
     return record?.config?.persona
   } catch {
@@ -49,18 +49,29 @@ async function sessionPersonaId(sid: string): Promise<string | undefined> {
  *  delete `~/.lucky/characters/lucky/persona.json` and let the next
  *  lookup recreate it. Other persona ids are untouched here;
  *  `writePersona` owns their lifecycle. */
+let defaultPersonaInFlight: Promise<void> | null = null
+
 export async function ensureDefaultPersona(): Promise<void> {
-  const dir = join(CHARS_DIR, 'lucky')
-  await mkdir(dir, { recursive: true })
-  const p = join(dir, 'persona.json')
-  // Strict lazy: only seed when the file genuinely does not exist. Any
-  // user-edited persona on disk — even if it's empty, even if it's the
-  // same JSON we would write — is left alone. The `id` is the identity
-  // ("lucky"); if the file is there it represents the user's choice and
-  // we never overwrite it.
-  if (await pathExists(p)) return
-  atomicWriteJson(p, DEFAULT_PERSONA)
-  invalidatePersonaCache()
+  if (defaultPersonaInFlight !== null) return defaultPersonaInFlight
+  const work = (async () => {
+    const dir = join(CHARS_DIR, 'lucky')
+    await mkdir(dir, { recursive: true })
+    const p = join(dir, 'persona.json')
+    // Strict lazy: only seed when the file genuinely does not exist. Any
+    // user-edited persona on disk — even if it's empty, even if it's the
+    // same JSON we would write — is left alone. The `id` is the identity
+    // ("lucky"); if the file is there it represents the user's choice and
+    // we never overwrite it.
+    if (await pathExists(p)) return
+    atomicWriteJson(p, DEFAULT_PERSONA)
+    invalidatePersonaCache()
+  })()
+  defaultPersonaInFlight = work
+  try {
+    await work
+  } finally {
+    if (defaultPersonaInFlight === work) defaultPersonaInFlight = null
+  }
 }
 
 /** Persist a Persona to disk. Used by the persona edit tool; the caller is
@@ -87,7 +98,9 @@ export async function writePersona(persona: Persona): Promise<void> {
 // the number of personas on disk (typically 1-3).
 let personasCache: { key: string; entries: Persona[] } | null = null
 
-export async function listPersonas(): Promise<Persona[]> {
+let personasInFlight: Promise<Persona[]> | null = null
+
+async function loadPersonas(): Promise<Persona[]> {
   await ensureDir()
   try {
     const dirs = (await readdir(CHARS_DIR, { withFileTypes: true })).filter(d => d.isDirectory())
@@ -111,6 +124,17 @@ export async function listPersonas(): Promise<Persona[]> {
     return entries
   } catch {
     return []
+  }
+}
+
+export async function listPersonas(): Promise<Persona[]> {
+  if (personasInFlight !== null) return personasInFlight
+  const work = loadPersonas()
+  personasInFlight = work
+  try {
+    return await work
+  } finally {
+    if (personasInFlight === work) personasInFlight = null
   }
 }
 
@@ -180,4 +204,38 @@ export async function getSessionPersona(sid: string): Promise<Persona> {
   // bound to `lucky` gets, so restarts and new agents stay consistent.
   const id = (await sessionPersonaId(sid)) || 'lucky'
   return (await getPersona(id)) || DEFAULT_PERSONA
+}
+
+/** The `.id` of {@link getSessionPersona} for a whole session list: one
+ *  config read, one concurrent session-record read, one persona scan. */
+export async function getSessionPersonaIds(
+  ids: readonly string[],
+  bindings: Readonly<Record<string, string | undefined>> = loadConfig().personas ?? {},
+): Promise<string[]> {
+  if (ids.length === 0) return []
+  let recordPersonas: Array<string | undefined> | undefined
+  if (ids.some(sid => !bindings[sid])) {
+    try {
+      const svc = (await getAgentContext()).sessionConsole
+      recordPersonas = await Promise.all(ids.map(async (sid) => {
+        if (bindings[sid]) return undefined
+        try {
+          const record = await svc.get(sid) as { config?: { persona?: string } } | null
+          return record?.config?.persona
+        } catch {
+          return undefined
+        }
+      }))
+    } catch {
+      recordPersonas = undefined
+    }
+  }
+  const requested = ids.map((sid, i) => {
+    const bound = bindings[sid]
+    if (bound) return bound
+    return recordPersonas?.[i] || 'lucky'
+  })
+  if (requested.some(id => id === 'lucky')) await ensureDefaultPersona()
+  const present = new Set((await listPersonas()).map(p => p.id))
+  return requested.map(id => (present.has(id) ? id : DEFAULT_PERSONA.id))
 }

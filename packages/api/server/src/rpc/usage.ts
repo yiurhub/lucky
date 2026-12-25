@@ -1,6 +1,13 @@
 /** Usage console methods hosted on the `ctx.lucky` service: the panels call
  *  these through dsh's Typert gateway instead of a REST route. */
-import { readUsagePage, readUsageRows, type UsageRec } from '@lucky/usage/read.js'
+import { bus, EVENTS } from '@lucky/events'
+import {
+  readUsageFoldRows,
+  readUsagePage,
+  readUsageStatsRows,
+  type UsageFoldRec,
+  type UsageStatsRec,
+} from '@lucky/usage/read.js'
 
 const formatDate = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -65,7 +72,7 @@ function dayTemplate(days: number): DayTemplate {
 }
 
 const num = (v: number | null | undefined): number => (typeof v === 'number' ? v : 0)
-const cost = (r: UsageRec): number => {
+const cost = (r: { total_cost_usd: string | null }): number => {
   const n = Number(r.total_cost_usd)
   return Number.isFinite(n) ? n : 0
 }
@@ -121,7 +128,7 @@ interface RowFold {
 
 /** Derive one row's folded values once; a row contributes to both `all` and
  *  its session block without re-parsing the timestamp in each fold. */
-function foldRow(r: UsageRec, tpl: DayTemplate): RowFold {
+function foldRow(r: UsageFoldRec, tpl: DayTemplate): RowFold {
   const t = new Date(r.created_at)
   const cr = num(r.cache_read)
   const cw = num(r.cache_write)
@@ -193,14 +200,14 @@ function finishBlock(id: string, acc: FoldAcc): Record<string, unknown> {
   }
 }
 
-function foldBlock(id: string, rows: UsageRec[], days: number): Record<string, unknown> {
+function foldBlock(id: string, rows: UsageFoldRec[], days: number): Record<string, unknown> {
   const tpl = dayTemplate(days)
   const acc = newAcc(tpl)
   for (const r of rows) applyRow(acc, foldRow(r, tpl))
   return finishBlock(id, acc)
 }
 
-function foldAggregate(rows: UsageRec[], days: number): {
+function foldAggregate(rows: UsageFoldRec[], days: number): {
   all: Record<string, unknown>
   bySession: Record<string, unknown>[]
 } {
@@ -230,10 +237,10 @@ function windowStart(days: number): number {
 }
 
 /** Folded aggregate cache keyed by the row set returned from the read layer:
- *  the read cache hands back the same array until its generation/TTL window
- *  expires, so a new array is the invalidation signal. */
-const aggregateCache = new WeakMap<UsageRec[], Map<string, Record<string, unknown>>>()
-const sessionCache = new WeakMap<UsageRec[], Map<string, Record<string, unknown>>>()
+ *  the read cache hands back the same array until its data stamp changes, so
+ *  a new array is the invalidation signal. */
+const aggregateCache = new WeakMap<UsageFoldRec[], Map<string, Record<string, unknown>>>()
+const sessionCache = new WeakMap<UsageFoldRec[], Map<string, Record<string, unknown>>>()
 
 function aggregate(input: Record<string, unknown>): Record<string, unknown> {
   const rawDays = Number(input.days)
@@ -242,7 +249,7 @@ function aggregate(input: Record<string, unknown>): Record<string, unknown> {
   }
   const d = Math.floor(rawDays)
   const sessionFilter = typeof input.session === 'string' && input.session !== '' ? input.session : undefined
-  const rows = readUsageRows({
+  const rows = readUsageFoldRows({
     from: windowStart(d),
     to: Date.now(),
     ...(sessionFilter ? { thread: sessionFilter } : {}),
@@ -272,7 +279,7 @@ function session(input: Record<string, unknown>): Record<string, unknown> {
   const id = typeof input.id === 'string' ? input.id : ''
   const rawDays = Number(input.days)
   const d = Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : 30
-  const rows = readUsageRows({ from: windowStart(d), to: Date.now(), thread: id })
+  const rows = readUsageFoldRows({ from: windowStart(d), to: Date.now(), thread: id })
   let cache = sessionCache.get(rows)
   if (cache === undefined) {
     cache = new Map()
@@ -334,9 +341,14 @@ function statsWindow(input: Record<string, unknown>): { from: number; to: number
   }
 }
 
-function statsRows(input: Record<string, unknown>): UsageRec[] {
+function statsRows(input: Record<string, unknown>): UsageStatsRec[] {
   const sessionFilter = typeof input.session === 'string' && input.session !== '' ? input.session : undefined
-  return readUsageRows({ ...statsWindow(input), ...(sessionFilter ? { thread: sessionFilter } : {}) })
+  return readUsageStatsRows({ ...statsWindow(input), ...(sessionFilter ? { thread: sessionFilter } : {}) })
+}
+
+function trendRows(input: Record<string, unknown>): UsageFoldRec[] {
+  const sessionFilter = typeof input.session === 'string' && input.session !== '' ? input.session : undefined
+  return readUsageFoldRows({ ...statsWindow(input), ...(sessionFilter ? { thread: sessionFilter } : {}) })
 }
 
 interface GroupStat {
@@ -349,7 +361,7 @@ interface GroupStat {
   latencyN: number
 }
 
-function groupStats(rows: UsageRec[], keyOf: (r: UsageRec) => string): GroupStat[] {
+function groupStats(rows: UsageStatsRec[], keyOf: (r: UsageStatsRec) => string): GroupStat[] {
   const groups = new Map<string, GroupStat>()
   for (const r of rows) {
     const key = keyOf(r)
@@ -368,8 +380,8 @@ function groupStats(rows: UsageRec[], keyOf: (r: UsageRec) => string): GroupStat
   return [...groups.values()].sort((a, b) => b.tokens - a.tokens)
 }
 
-const providerStatsCache = new WeakMap<UsageRec[], Record<string, unknown>[]>()
-const modelStatsCache = new WeakMap<UsageRec[], Record<string, unknown>[]>()
+const providerStatsCache = new WeakMap<UsageStatsRec[], Record<string, unknown>[]>()
+const modelStatsCache = new WeakMap<UsageStatsRec[], Record<string, unknown>[]>()
 
 function providerStats(input: Record<string, unknown>): Record<string, unknown>[] {
   const rows = statsRows(input)
@@ -422,11 +434,11 @@ function fillDailyRange(
   return out
 }
 
-const trendsCache = new WeakMap<UsageRec[], Map<string, unknown[]>>()
+const trendsCache = new WeakMap<UsageFoldRec[], Map<string, unknown[]>>()
 
 function trends(input: Record<string, unknown>): unknown[] {
   const { from, to } = statsWindow(input)
-  const rows = statsRows(input)
+  const rows = trendRows(input)
   if (rows.length === 0) return []
   const key = `${dayKeyOf(new Date(from))}|${dayKeyOf(new Date(to))}`
   let cache = trendsCache.get(rows)
@@ -464,4 +476,56 @@ export const usageMethods = {
   providerStats,
   modelStats,
   trends,
+}
+
+/** Default dashboard windows: 7d/30d range tabs and the 168d heatmap. */
+const PREWARM_DAYS = [7, 30, 168]
+const PREWARM_TREND_DAYS = [7, 30]
+const PREWARM_DEBOUNCE_MS = 150
+let prewarmTimer: ReturnType<typeof setTimeout> | undefined
+let prewarmWired = false
+
+function warmUsage(): void {
+  const to = Date.now()
+  for (const days of PREWARM_DAYS) {
+    try {
+      aggregate({ days })
+    } catch {
+      /* best-effort warm-up */
+    }
+  }
+  for (const days of PREWARM_TREND_DAYS) {
+    const from = windowStart(days)
+    for (const run of [
+      () => trends({ startDate: from, endDate: to }),
+      () => requestLogs({ page: 0, pageSize: 20, startDate: from, endDate: to }),
+      () => providerStats({ startDate: from, endDate: to }),
+      () => modelStats({ startDate: from, endDate: to }),
+    ]) {
+      try {
+        run()
+      } catch {
+        /* best-effort warm-up */
+      }
+    }
+  }
+}
+
+function scheduleUsagePrewarm(): void {
+  if (prewarmTimer !== undefined) return
+  prewarmTimer = setTimeout(() => {
+    prewarmTimer = undefined
+    warmUsage()
+  }, PREWARM_DEBOUNCE_MS)
+  prewarmTimer.unref()
+}
+
+/** Warm the dashboard's default windows, then refresh them after each written
+ *  usage row so the first open hits memory instead of SQLite. */
+export function prewarmUsage(): void {
+  if (!prewarmWired) {
+    prewarmWired = true
+    bus.on(EVENTS.USAGE_RECORDED, scheduleUsagePrewarm)
+  }
+  warmUsage()
 }

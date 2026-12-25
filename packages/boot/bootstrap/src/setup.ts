@@ -119,17 +119,28 @@ async function bootAgentRuntime(): Promise<void> {
   // MCP servers live in the agent layer's own manager (mounted by the dsh
   // profile). The manager's status relay lives in the dsh adapter plugin, one
   // listener per host tree.
-  // Warm the engine's skill catalog in the background: its first registry
-  // walk costs seconds, and the Skills panel would otherwise pay for it on
-  // the first open. The catalog is the agent integration's (skillStore); a
-  // tree without one skips the warm-up.
-  void bridgeCtx.skillStore?.list().catch(() => undefined)
   // First boot seeds the default skill source through the agent layer's skill
   // store (the contract seam); initDefaultSkills is a no-op once any skill exists.
+  // Warm the catalog immediately and again after seeding so the first console
+  // open hits the registry's warm catalog instead of walking on the request path.
   const skillStore = bridgeCtx.skillStore
   if (skillStore) {
-    void initDefaultSkills(skillStore)
-      .catch((e: unknown) => { log.warn(`default skill seed failed: ${errorMessage(e)}`) })
+    const prewarmSkillCatalog = async (): Promise<void> => {
+      try {
+        await skillStore.list()
+      } catch (e) {
+        log.warn({ err: errorMessage(e) }, 'skill catalog prewarm failed')
+      }
+    }
+    void prewarmSkillCatalog()
+    void (async () => {
+      try {
+        await initDefaultSkills(skillStore)
+      } catch (e) {
+        log.warn({ err: errorMessage(e) }, 'default skill seed failed')
+      }
+      await prewarmSkillCatalog()
+    })()
   }
   // The persona panel's disk cards are read on every open; warm the cache once.
   void import('@lucky/persona').then(({ listPersonas }) => listPersonas()).catch(() => undefined)

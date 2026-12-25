@@ -35,6 +35,10 @@
       "types": "./src/sse-client.ts",
       "default": "./src/sse-client.ts"
     },
+    "./speech-mark.js": {
+      "types": "./src/speech-mark.ts",
+      "default": "./src/speech-mark.ts"
+    },
     "./dsh-theme.css": "./src/dsh-theme.css",
     "./package.json": "./package.json",
     "./generative-ui/gu.css": "./src/generative-ui/gu.css",

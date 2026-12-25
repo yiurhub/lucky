@@ -40,7 +40,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--lucky-alias-bg-layer-2);
+  background: var(--lucky-alias-bg-skeleton);
 }
 .memory-budget-track i {
   display: block;
@@ -175,7 +175,7 @@
   text-align: left;
   cursor: pointer;
 }
-.memory-graph-hit:hover { background: var(--lucky-alias-bg-layer-2); }
+.memory-graph-hit:hover { background: var(--lucky-alias-interactive-bg-hover); }
 .memory-graph-hit-layer {
   grid-row: span 2;
   align-self: start;
@@ -436,7 +436,7 @@
 .memory-trait {
   padding: 2px 7px;
   border-radius: 5px;
-  background: var(--lucky-alias-bg-layer-2);
+  background: var(--lucky-alias-bg-module-platform);
   color: var(--lucky-alias-label-secondary);
   font-size: 10px;
 }
@@ -445,7 +445,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--lucky-alias-bg-layer-2);
+  background: var(--lucky-alias-bg-skeleton);
 }
 .memory-bar-fill {
   height: 100%;
@@ -526,7 +526,7 @@
 }
 .memory-rail-item:hover {
   border-color: var(--lucky-alias-border-l1);
-  background: var(--lucky-alias-bg-layer-2);
+  background: var(--lucky-alias-interactive-bg-hover);
   transform: translateX(2px);
 }
 .memory-rail-icon {
@@ -536,7 +536,7 @@
   height: 24px;
   flex: none;
   border-radius: 7px;
-  background: var(--lucky-alias-bg-layer-2);
+  background: var(--lucky-alias-bg-module-platform);
   color: var(--lucky-alias-label-secondary);
 }
 .memory-rail-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }

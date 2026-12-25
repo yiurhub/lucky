@@ -126,6 +126,31 @@ async function directoryMtime(path: string): Promise<number> {
   }
 }
 
+interface DirMeta {
+  source?: string
+  installedAt: number
+  managed: boolean
+}
+const ZERO_META: DirMeta = { installedAt: 0, managed: false }
+
+/** One console row from a registry summary plus its cached directory metadata. */
+function rowFromSummary(s: SkillSummaryFace, dir: string, meta: DirMeta): AgentSkillRow {
+  const enabled = s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false
+  return {
+    name: s.name,
+    description: s.description,
+    source: meta.managed ? (meta.source ?? s.source) : s.source,
+    provider: s.provider,
+    origin: meta.managed ? 'user' : s.source,
+    ...(dir ? { path: dir } : {}),
+    enabled,
+    managed: meta.managed,
+    installedAt: meta.installedAt,
+    ...(s.invocation ? { invocation: s.invocation } : {}),
+    body: '',
+  }
+}
+
 /** Hub provenance the skill directory carries (`.skill-source.json`): where
  *  the bundle came from and when it landed. Absent for hand-written skills. */
 const sourceMetaMemo = new Map<string, { mtimeMs: number; meta: { source?: string; installedAt?: number } }>()
@@ -192,7 +217,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
   /** Per-directory provenance + install time; cleared whenever the catalog
    *  invalidates (`skills/change`) or this store writes a skill directory.
    *  Scope changes do not move a directory's filesystem metadata. */
-  private readonly dirMeta = new Map<string, { source?: string; installedAt: number }>()
+  private readonly dirMeta = new Map<string, DirMeta>()
   private metaGeneration = 0
 
   constructor(ctx: Context) {
@@ -207,17 +232,39 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     this.dirMeta.clear()
   }
 
-  private async dirMetaOf(dir: string, managed: boolean): Promise<{ source?: string; installedAt: number }> {
-    const hit = this.dirMeta.get(dir)
-    if (hit !== undefined) return hit
+  /** Resolve directory metadata for one batch of summaries: cache hits are
+   *  read synchronously, misses load concurrently and once per unique dir. */
+  private async rowsFromSummaries(listed: readonly SkillSummaryFace[]): Promise<AgentSkillRow[]> {
+    const dirs = listed.map(dirOf)
+    const dirMeta = this.dirMeta
     const generation = this.metaGeneration
-    const meta = managed ? await readSourceMeta(dir) : {}
-    const value: { source?: string; installedAt: number } = {
-      installedAt: meta.installedAt ?? await directoryMtime(dir),
+    const resolved = new Map<string, DirMeta>()
+    const pending = new Map<string, Promise<DirMeta>>()
+    for (const dir of dirs) {
+      if (dir === '' || resolved.has(dir) || pending.has(dir)) continue
+      const hit = dirMeta.get(dir)
+      if (hit !== undefined) {
+        resolved.set(dir, hit)
+        continue
+      }
+      const managed = insideResolved(USER_SKILLS_ROOT, dir)
+      pending.set(dir, (async () => {
+        const meta = managed ? await readSourceMeta(dir) : {}
+        return {
+          installedAt: meta.installedAt ?? await directoryMtime(dir),
+          managed,
+          ...(meta.source !== undefined ? { source: meta.source } : {}),
+        }
+      })())
     }
-    if (meta.source !== undefined) value.source = meta.source
-    if (generation === this.metaGeneration) this.dirMeta.set(dir, value)
-    return value
+    if (pending.size > 0) {
+      const loaded = await Promise.all([...pending].map(async ([dir, task]) => [dir, await task] as const))
+      for (const [dir, value] of loaded) {
+        resolved.set(dir, value)
+        if (generation === this.metaGeneration) dirMeta.set(dir, value)
+      }
+    }
+    return listed.map((s, i) => rowFromSummary(s, dirs[i] ?? '', resolved.get(dirs[i] ?? '') ?? ZERO_META))
   }
 
   /** The registry view a dsh agent actually sees: the host registry plus the
@@ -247,32 +294,12 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     }
   }
 
-  private async rowFromSummary(s: SkillSummaryFace): Promise<AgentSkillRow> {
-    const dir = dirOf(s)
-    const managed = dir !== '' && insideResolved(USER_SKILLS_ROOT, dir)
-    const meta = dir === '' ? { installedAt: 0 } : await this.dirMetaOf(dir, managed)
-    const enabled = s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false
-    return {
-      name: s.name,
-      description: s.description,
-      source: managed ? (meta.source ?? s.source) : s.source,
-      provider: s.provider,
-      origin: managed ? 'user' : s.source,
-      ...(dir ? { path: dir } : {}),
-      enabled,
-      managed,
-      installedAt: meta.installedAt,
-      ...(s.invocation ? { invocation: s.invocation } : {}),
-      body: '',
-    }
-  }
-
   async list(options?: { cwd?: string }): Promise<AgentSkillRow[]> {
     const view = await this.registry()
     if (!view) return []
     try {
       const listed = await view.reg.list(viewOptions(view.scope, options?.cwd))
-      return await Promise.all(listed.map(s => this.rowFromSummary(s)))
+      return await this.rowsFromSummaries(listed)
     } catch (e) {
       log.warn({ err: errorMessage(e) }, 'registry skill list failed')
       return []
@@ -287,7 +314,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     try {
       const def = await view.reg.get(name, viewOptions(view.scope, options?.cwd))
       if (!def) return undefined
-      const row = await this.rowFromSummary(def)
+      const [row] = await this.rowsFromSummaries([def])
       return { ...row, body: def.content, content: def.content }
     } catch (e) {
       log.warn({ skill: name, err: errorMessage(e) }, 'registry skill load failed')

@@ -51,7 +51,12 @@ let lastKnownGood: LuckyConfig | null = null
 const warnedSigs = new Set<string>()
 
 export function ensureLuckyDir(): void {
-  if (!existsSync(getLuckyDir())) mkdirSync(getLuckyDir(), { recursive: true })
+  const dir = getLuckyDir()
+  try {
+    statSync(dir)
+  } catch {
+    mkdirSync(dir, { recursive: true })
+  }
 }
 
 // --- Bidirectional config file watching ---

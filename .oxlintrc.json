@@ -181,10 +181,8 @@
       ]
     },
     {
-      // Self-checks sit beside the module they cover; they may assert on
-      // deliberately invalid shapes and may inspect a store they own.
+      // Tests may assert on deliberately invalid shapes and may inspect a store they own.
       "files": [
-        "**/*.selfcheck.mts",
         "**/*.spec.{ts,tsx,mts}"
       ],
       "rules": {

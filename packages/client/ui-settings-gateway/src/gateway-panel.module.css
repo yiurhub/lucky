@@ -253,6 +253,7 @@
 }
 .gw-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
@@ -265,7 +266,11 @@
   padding: var(--sp-1);
   border-radius: 8px;
   background: var(--lucky-alias-bg-skeleton);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.gw-tabs-capsule::-webkit-scrollbar { display: none; }
 .gw-tabs-trigger {
   display: inline-flex;
   align-items: center;
@@ -286,7 +291,7 @@
 .gw-tabs-trigger:hover { opacity: 1; background: var(--lucky-alias-interactive-bg-hover); }
 .gw-tabs-trigger.is-active {
   background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
   opacity: 1;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
 }

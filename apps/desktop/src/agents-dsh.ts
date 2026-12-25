@@ -32,7 +32,7 @@ import { windowBackgroundColor } from './window-options.js'
 // with the renderer's dsh-theme.css.
 import dshTokenSheet from 'virtual:dsh-tokens.css?raw'
 import { scope } from './log.js'
-import { apiFetch, apiRpc } from './api-fetch.js'
+import { apiRpc } from './api-fetch.js'
 import { onAgentHostState } from './backend.js'
 
 /** Every line this module writes carries its own scope, so a desktop
@@ -562,7 +562,7 @@ async function openActiveSessionInView(wc: WebContents, baseUrl: string): Promis
   let sessionId = ''
   try {
     const body = await apiRpc<{ id?: unknown }>(baseUrl, 'sessions.active')
-    if (typeof body?.id === 'string') sessionId = body.id
+    if (typeof body.id === 'string') sessionId = body.id
   } catch {
     return
   }

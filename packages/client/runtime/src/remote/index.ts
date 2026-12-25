@@ -54,7 +54,7 @@ async function ensureRemote(): Promise<ClientRemoteHandle> {
     const remote = ctx.get('remote') as { $mount(contribution: unknown): Promise<unknown> } | undefined
     if (remote === undefined) throw new Error('dsh remote service did not install')
     await remote.$mount(createRemoteInfo())
-    mount = remote as unknown as ClientRemoteHandle
+    mount = remote
     return mount
   })()
   try {
@@ -78,8 +78,9 @@ export async function invoke<T = unknown>(
   const ns = remote[namespace] as Record<string, unknown> | undefined
   const fn = ns?.[method]
   if (typeof fn !== 'function') throw new Error(`remote method unavailable: ${endpoint}`)
-  const result = await (fn as (input: Record<string, unknown>) => Promise<InvokeResult>).call(ns, input)
-  if (result === null || typeof result !== 'object') throw new Error(`remote call failed: ${endpoint}`)
+  const raw: unknown = await (fn as (input: Record<string, unknown>) => Promise<unknown>).call(ns, input)
+  if (raw === null || typeof raw !== 'object') throw new Error(`remote call failed: ${endpoint}`)
+  const result = raw as InvokeResult
   if (!result.ok) throw new Error(result.error?.message ?? `remote call failed: ${endpoint}`)
   return result.value as T
 }

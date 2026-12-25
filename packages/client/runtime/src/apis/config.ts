@@ -22,14 +22,14 @@ export interface CwdConfig {
 /** Read the default working directory together with dsh's workspace list. */
 export async function getCwdConfig(): Promise<CwdConfig> {
   const body = await invoke<{ cwd?: string; workspaces?: WorkspaceOption[] | null }>('config.cwd')
-  return { cwd: body?.cwd ?? '', workspaces: body?.workspaces ?? null }
+  return { cwd: body.cwd ?? '', workspaces: body.workspaces ?? null }
 }
 
 /** Persist the default working directory; an empty string clears it. Throws
  *  the backend's message when the path is not an existing directory. */
 export async function setDefaultCwd(cwd: string): Promise<string> {
   const body = await invoke<{ cwd?: string }>('config.setCwd', { cwd })
-  return body?.cwd ?? ''
+  return body.cwd ?? ''
 }
 
 /** Raw ~/.lucky/config.json — the Backend panel's read-only view. The envelope

@@ -311,12 +311,13 @@ export function AddVoiceModal({
 
   if (!open) return null
   return (
-    <div data-phase={phase}>
+    <>
       <Modal
         open
         size="lg"
         shellClassName="voice-modal"
         noEnterSubmit
+        dataPhase={phase}
         title="01 — VOICE REGISTRY"
         confirmLabel={confirmLabel}
         confirmVariant="primary"
@@ -410,7 +411,7 @@ export function AddVoiceModal({
           ) : null}
         </div>
       </Modal>
-    </div>
+    </>
   )
 }
 
@@ -479,11 +480,12 @@ export function EditVoiceModal({
 
   if (!open) return null
   return (
-    <div data-phase={phase}>
+    <>
       <Modal
         open
         size="md"
         noEnterSubmit
+        dataPhase={phase}
         title="编辑音色"
         confirmLabel={confirmLabel}
         confirmVariant="primary"
@@ -536,6 +538,6 @@ export function EditVoiceModal({
           </div>
         ) : null}
       </Modal>
-    </div>
+    </>
   )
 }

@@ -36,12 +36,12 @@ kind: "package-reference"
 - **写入路径。** `writeUsageRow(threadId, row)` 以 `message_id`（主键）上的 `INSERT OR IGNORE` 插入一行 `usage_log`，顺带创建、打开并迁移数据库。缺少 `threadId` 或 `messageId` 的写入被丢弃，抛错的写入被吞掉——用量记录永远不会阻塞一轮对话。
 - **Schema。** `usage_log`：`message_id`（主键）、`thread_id`、`created_at`、`total_tokens`、`input_tokens`、`output_tokens`、`cache_read`、`cache_write`、`reasoning_tokens`、`model`、`provider`、`latency_ms`、`status_code`、`input_token_semantics`，五个 USD 成本列（`input_cost_usd`、`output_cost_usd`、`cache_read_cost_usd`、`cache_write_cost_usd`、`total_cost_usd`，均为 TEXT），以及 `task`。
 - **Token 契约。** `input_tokens` 存的是**总量**——输入加缓存读加缓存写——由 `input_token_semantics = 1` 标记，即总量口径的语义常量。未命中（fresh）输入在聚合时以 `input_tokens − cache_read − cache_write` 推导。dsh 的 `TokenUsage` 是互斥口径（其 `inputTokens` 只是未命中输入），因此调用方在写入前要把缓存桶加回去；dsh 循环是唯一这样做的地方。
-- **读取路径。** `readUsageRows(filter)` 返回 `[from, to]` 区间内的行，最新在前，可选 `thread` 与 `statusCode` 过滤；`readUsagePage(filter, page, pageSize)` 返回同区间的分页结果与分页前的总数。两者都以只读方式打开数据库，因此读者永远不会阻塞写者。
+- **读取路径。** `readUsageRows(filter)` 返回 `[from, to]` 区间内的行，最新在前，可选 `thread` 与 `statusCode` 过滤；`readUsageFoldRows(filter)` 与 `readUsageStatsRows(filter)` 返回仪表盘折叠与 provider/model 统计所需的窄投影；`readUsagePage(filter, page, pageSize)` 返回同区间的分页结果与分页前的总数。两者都以只读方式打开数据库，因此读者永远不会阻塞写者；结果缓存到写入代际或 db/WAL 文件指纹变化为止。
 - **成本模型。** `computeCallCost(modelId, fresh, output, cacheRead, cacheWrite)` 按模型目录价中每个桶各自的每百万 token 费率计价（经由合并 provider 视图），返回五个 6 位小数的 USD 字符串；未定价的模型处处为零而不是抛错。
 
 ### 可观测的成功与失败
 
-到达 tap 的一次调用恰好产生一行：同一 message id 的首次写入胜出，之后同 id 的写入不改变任何东西——包括 `usage:recorded` 事件，它只在确实插入了行时触发。数据库按需创建，运行在 WAL 模式并带 5 秒 busy 超时，并在 `(thread_id, created_at)` 与 `(created_at)` 上建索引，对应仪表盘使用的两种访问模式。
+到达 tap 的一次调用恰好产生一行：同一 message id 的首次写入胜出，之后同 id 的写入不改变任何东西——包括 `usage:recorded` 事件，它只在确实插入了行时触发。数据库按需创建，运行在 WAL 模式并带 5 秒 busy 超时，并在 `(thread_id, created_at)`、`(created_at)` 与覆盖索引 `usage_log_fold` 上建索引，供仪表盘折叠读取。
 
 缺少某列的旧数据库会在打开时迁移：`ensureColumns` 读取 `PRAGMA table_info(usage_log)`，只添加缺失的列，因为 `CREATE TABLE IF NOT EXISTS` 永远不会改动已存在的表。
 
@@ -79,7 +79,7 @@ kind: "package-reference"
 
 ### 读取路径
 
-两个读取函数都从过滤器（时间区间，加上给出时的 thread 与 status）拼出同样的 `WHERE` 子句，并选出同一份列清单——`readUsageRows` 返回区间内全部行、最新在前，`readUsagePage` 增加 `LIMIT`/`OFFSET` 与用于分页前总数的 `COUNT(*)`。连接是 `{readonly: true}`，在 WAL 下这正是仪表盘能在一轮对话写入的同时轮询的原因。
+读取函数都从过滤器（时间区间，加上给出时的 thread 与 status）拼出同样的 `WHERE` 子句，并按调用方读取的列投影——`readUsageRows` 返回完整行，`readUsageFoldRows` 与 `readUsageStatsRows` 返回窄的折叠/统计投影，`readUsagePage` 增加 `LIMIT`/`OFFSET` 与用于分页前总数的 `COUNT(*)`；API 层在后台预热并刷新仪表盘窗口。连接是 `{readonly: true}`，在 WAL 下这正是仪表盘能在一轮对话写入的同时轮询的原因。
 
 ### 成本
 

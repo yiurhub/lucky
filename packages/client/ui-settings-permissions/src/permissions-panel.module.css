@@ -105,4 +105,10 @@
   font-size: 12px;
 }
 .perm-row-glyph--allow { color: var(--lucky-alias-state-business-primary); }
-.perm-row-glyph--deny { color: var(--lucky-alias-state-warn-label); }
+.perm-row-glyph--ask { color: var(--lucky-alias-state-warn-label); }
+.perm-row-glyph--deny { color: var(--lucky-alias-state-error-primary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .perm-list .perm-row:not(:global(.is-skeleton)) { animation: none; }
+  .perm-row.is-removing { animation: none; opacity: 0; }
+}

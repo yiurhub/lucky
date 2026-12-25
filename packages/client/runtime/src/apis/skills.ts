@@ -32,7 +32,7 @@ export async function listSkills(): Promise<Skill[]> {
 
 /** Aggregated search across every enabled skills.sh-compatible source. */
 export async function searchSkills(q: string): Promise<{ results: RegistryHit[]; error?: string } | null> {
-  return invokeOrNull(`skillStore.search`, { q })
+  return invokeOrNull('skillStore.search', { q })
 }
 
 export function installSkill(body: { source: string; registryId?: string }) {
@@ -50,7 +50,7 @@ export function toggleSkill(name: string, enabled: boolean) {
 }
 
 export async function readSkill(name: string): Promise<{ skill: SkillDetail } | null> {
-  return invokeOrNull(`skillStore.skillDetail`, { name })
+  return invokeOrNull('skillStore.skillDetail', { name })
 }
 
 /** Effective skill install sources — enabled built-ins + custom. */

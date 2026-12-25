@@ -115,7 +115,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/rpc/org.ts`](src/rpc/org.ts) | `personas`、`permissions`、`memory`、`gateway` 处理器 |
 | [`src/rpc/media.ts`](src/rpc/media.ts) | `live2d`、`tts`（含 `synthesize`）与 `references` 处理器 |
 | [`src/rpc/usage.ts`](src/rpc/usage.ts) | `usage` 处理器（`ctx.lucky` 的用量方法） |
-| [`src/rpc/visibility.ts`](src/rpc/visibility.ts) | `isVisibleSession`——控制台会话列表规则，独立于路由导入以供 selfcheck 使用 |
+| [`src/rpc/visibility.ts`](src/rpc/visibility.ts) | `isVisibleSession`——控制台会话列表规则，独立于路由导入以供测试使用 |
 | [`src/schemas.ts`](src/schemas.ts) | `ChatRequestSchema`、`TTSRequestSchema`、`CreateEngineSchema`、`UpdateEngineSchema` |
 | [`src/session-console.ts`](src/session-console.ts) | `sessionConsole()`——连接 agent 的 `AgentSessionConsoleService` |
 | [`src/routes/capability/live2d.ts`](src/routes/capability/live2d.ts) | `/media/live2d/files/*` 上的 Live2D 模型树字节 |

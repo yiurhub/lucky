@@ -52,8 +52,34 @@ const COLUMNS =
   'message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model, provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, task'
 const INSERT_SQL = `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
+interface DbFileMemo {
+  userProfile: string | undefined
+  home: string | undefined
+  homeDrive: string | undefined
+  homePath: string | undefined
+  file: string
+}
+let dbFileMemo: DbFileMemo | undefined
+
+/** The db path is read on every cache probe; resolving it through `homedir()`
+ *  and two path joins cost microseconds per read. Cache it against the home
+ *  environment so a moved home (or a test switching homes) still resolves. */
 export function usageDbFile(): string {
-  return join(getLuckyDir(), 'usage.db')
+  const userProfile = process.env.USERPROFILE
+  const home = process.env.HOME
+  const homeDrive = process.env.HOMEDRIVE
+  const homePath = process.env.HOMEPATH
+  const hit = dbFileMemo
+  if (
+    hit !== undefined
+    && hit.userProfile === userProfile
+    && hit.home === home
+    && hit.homeDrive === homeDrive
+    && hit.homePath === homePath
+  ) return hit.file
+  const file = join(getLuckyDir(), 'usage.db')
+  dbFileMemo = { userProfile, home, homeDrive, homePath, file }
+  return file
 }
 
 /** Add columns that older usage.db files lack. `CREATE TABLE IF NOT EXISTS`
@@ -120,6 +146,10 @@ function open(): { file: string; db: Database.Database; insert: Database.Stateme
   ensureColumns(db)
   db.exec('CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)')
   db.exec('CREATE INDEX IF NOT EXISTS usage_log_created ON usage_log(created_at)')
+  db.exec(`CREATE INDEX IF NOT EXISTS usage_log_fold ON usage_log(
+    created_at, thread_id, total_tokens, input_tokens, output_tokens,
+    cache_read, cache_write, reasoning_tokens, total_cost_usd
+  )`)
   writer = { file, db, insert: db.prepare(INSERT_SQL) }
   return writer
 }

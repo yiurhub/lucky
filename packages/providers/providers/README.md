@@ -93,7 +93,7 @@ The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profil
 | [`src/usage-types.ts`](src/usage-types.ts) | Usage-row / result shapes and the source-facing detector, template and config shapes |
 | [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — provider-source adapter hooks vs. the provider's own script |
 | [`src/usage-script.ts`](src/usage-script.ts) | The script executor: variable substitution, URL validation, the worker + `node:vm` sandbox, result validation |
-| [`src/usage-script.selfcheck.mts`](src/usage-script.selfcheck.mts) | `node:test` checks over substitution, the URL guards and result validation |
+| [`tests/usage-script.spec.ts`](tests/usage-script.spec.ts) | vitest checks over substitution, the URL guards and result validation |
 
 ### The snapshot and its durable home
 

@@ -267,6 +267,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .kind-bar-seg { transition: none; }
+  .session-card.is-active .session-card-dot { animation: none; }
 }
 .usage-ring { display: grid; place-items: center; }
 .usage-ring svg,
@@ -286,6 +287,9 @@
   color: var(--lucky-alias-label-primary);
 }
 .usage-ring circle { transition: stroke-dasharray var(--lucky-transition-duration) var(--lucky-ease-in-out), stroke var(--lucky-transition-duration) var(--lucky-ease-in-out); }
+@media (prefers-reduced-motion: reduce) {
+  .usage-ring circle { transition: none; }
+}
 @media (max-width: 720px) {
   .session-card { grid-template-columns: 1fr; }
   .kind-bars { width: 100%; }
@@ -312,7 +316,7 @@
    ended up out of reach. `.ui-modal-body` sets no overflow of its own, so the
    flex chain below gives it one and keeps the head and the footer in place. */
 .new-session-modal {
-  width: 520px;
+  width: min(520px, calc(100vw - 48px));
   max-width: 520px;
   /* 480 = lead + two fields + the ledger, with the empty margins a dialog
      wants and none it does not. The 100vh arm caps against the backdrop's
@@ -514,7 +518,7 @@
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: white;
+  color: var(--lucky-alias-label-primary-foreground);
   background: var(--lucky-alias-state-error-primary);
   padding: 2px 8px 2px 6px;
   border-radius: 999px;
@@ -524,8 +528,8 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: white;
-  box-shadow: 0 0 4px white;
+  background: currentColor;
+  box-shadow: 0 0 4px currentColor;
 }
 .delete-session-hero {
   display: flex;
@@ -598,7 +602,7 @@
   height: 24px;
   border-radius: 50%;
   background: var(--lucky-alias-state-warn-primary);
-  color: white;
+  color: var(--lucky-static-neutral-1000);
   font-size: 13px;
   flex-shrink: 0;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-warn-primary) 20%, transparent);

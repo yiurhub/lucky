@@ -72,15 +72,31 @@ interface SessionHeaderLike {
   cwd?: string
 }
 
+interface LiveSessionLike {
+  header: SessionHeaderLike
+  seq?: number
+  snapshotEvents?: () => readonly SessionEvent[]
+}
+
+let liveSessionLookup: ((sid: string) => LiveSessionLike | null) | undefined
+
+/** `loop.ts` reads this module's helpers, so the twin map stays behind a
+ *  one-time dynamic import; subsequent lookups reuse the resolved function
+ *  instead of paying an import per session in list polls. */
+async function getLiveSession(sid: string): Promise<LiveSessionLike | null> {
+  if (liveSessionLookup === undefined) {
+    const module = await import('./loop.js')
+    liveSessionLookup = module.getDshSession
+  }
+  return liveSessionLookup(sid)
+}
+
 /** The attached session's in-memory events, or `null` when the tree does not
  *  hold it. dsh's own `inspect()` reads its sessions this way — no persistence
  *  round-trip for a session the process is already driving. */
 async function attachedLog(sid: string): Promise<{ header: SessionHeaderLike; events: SessionEvent[] } | null> {
   try {
-    const { getDshSession } = await import('./loop.js')
-    const live = getDshSession(sid) as
-      | { header: SessionHeaderLike; snapshotEvents?: () => readonly SessionEvent[] }
-      | null
+    const live = await getLiveSession(sid)
     const events = live?.snapshotEvents?.()
     return live && events ? { header: live.header, events: [...events] } : null
   } catch {
@@ -372,7 +388,7 @@ interface TranscriptFold {
   kinds: TrajectoryKindCounts
 }
 const transcriptCache = new Map<string, { key: number; value: TranscriptFold }>()
-const kindCache = new Map<string, { key: number; value: TrajectoryKindCounts }>()
+const kindCache = new Map<string, { key: string | number; value: TrajectoryKindCounts }>()
 
 function cachedFold(
   cache: Map<string, { key: number; value: SessionMessage[] }>,
@@ -392,6 +408,7 @@ export function invalidateDshReads(sid: string): void {
   surfaceCache.delete(sid)
   transcriptCache.delete(sid)
   kindCache.delete(sid)
+  versionMemo.delete(sid)
 }
 
 /** Short memo for the persisted-revision lookup — list walks the whole store
@@ -399,18 +416,43 @@ export function invalidateDshReads(sid: string): void {
 const versionMemo = new Map<string, { until: number; value: number | string | null }>()
 const VERSION_MEMO_MS = 1000
 
+type DshCtx = Awaited<ReturnType<typeof getDshContext>>
+let persistenceRevisions:
+  | { ctx: DshCtx; promise: Promise<Map<string, string>> }
+  | undefined
+
+/** Concurrent version lookups from one poll share a single store walk; the
+ *  in-flight entry clears as soon as the walk settles (no staleness window). */
+function revisionsOf(ctx: DshCtx): Promise<Map<string, string>> {
+  const hit = persistenceRevisions
+  if (hit !== undefined && hit.ctx === ctx) return hit.promise
+  const promise = ctx.sessionPersistence.list().then((rows) => {
+    const map = new Map<string, string>()
+    for (const row of rows) {
+      map.set(row.header.id, String(row.revision))
+    }
+    return map
+  })
+  const record = { ctx, promise }
+  persistenceRevisions = record
+  const clear = (): void => {
+    if (persistenceRevisions === record) persistenceRevisions = undefined
+  }
+  void promise.then(clear, clear)
+  return promise
+}
+
 /** A cheap change signal for one session's dsh log — the live twin's event
  *  count, else the persisted artifact's revision. `null` when the host is
  *  down or the session has no records; callers fold it into mtime cache keys
  *  that would otherwise never bust for dsh-owned transcripts. */
 export async function dshLogVersion(sid: string): Promise<number | string | null> {
   try {
-    const { getDshSession } = await import('./loop.js')
-    const live = getDshSession(sid)
+    const live = await getLiveSession(sid)
     // `seq` is the log length by dsh's own contract — the snapshot call this
     // replaces materialized a whole transcript copy to read `.length` off it,
     // and this runs per session on every list and stats read.
-    if (live) return live.seq
+    if (live) return live.seq ?? null
     // A session the dsh window drives is attached in ctx.sessions, not in
     // lucky's twin map. Its seq is the live fold dsh's projection feed just
     // moved; without this the callers below key on the flushed revision and
@@ -424,8 +466,8 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
     if (memo && memo.until > Date.now()) return memo.value
     if (!isDshHostReady()) return null
     const ctx = await getDshContext()
-    const hit = (await ctx.sessionPersistence.list()).find(s => s.header.id === sid)
-    const value = hit ? String(hit.revision) : null
+    const revisions = await revisionsOf(ctx)
+    const value = revisions.get(sid) ?? null
     versionMemo.set(sid, { until: Date.now() + VERSION_MEMO_MS, value })
     return value
   } catch {
@@ -450,14 +492,24 @@ export async function dshTranscriptMessages(sid: string): Promise<SessionMessage
 
 /** Trajectory-kind counts for one session — its own fold: the session list
  *  asks for the distribution alone and must not pay for the message
- *  materialization only the transcript reader needs. */
-export async function dshTrajectoryKinds(sid: string): Promise<TrajectoryKindCounts | null> {
+ *  materialization only the transcript reader needs. When the caller already
+ *  holds the log version, a memo hit skips the raw-log read entirely. */
+export async function dshTrajectoryKinds(
+  sid: string,
+  version?: number | string | null,
+): Promise<TrajectoryKindCounts | null> {
+  const versionKey = version === undefined || version === null ? undefined : `v:${typeof version}:${version}`
+  if (versionKey !== undefined) {
+    const hit = kindCache.get(sid)
+    if (hit && hit.key === versionKey) return hit.value
+  }
   const events = await loadDshRawLog(sid)
   if (!events) return null
+  const key = versionKey ?? events.length
   const hit = kindCache.get(sid)
-  if (hit && hit.key === events.length) return hit.value
+  if (hit && hit.key === key) return hit.value
   const value = trajectoryKindCounts(events)
-  kindCache.set(sid, { key: events.length, value })
+  kindCache.set(sid, { key, value })
   return value
 }
 

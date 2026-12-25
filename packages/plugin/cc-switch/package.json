@@ -9,6 +9,14 @@
       "types": "./src/index.ts",
       "default": "./lib/index.js"
     },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

@@ -67,7 +67,7 @@ Turns are native: lucky has no loop. `invoke()` resolves a session through `ctx.
 |---|---|
 | [`src/host.ts`](src/host.ts) | Boot, supervision and the `Symbol.for` runtime global: `startDshHost`, `stopDshHost`, `restartDshHost`, the orphan heal-lock recovery, the boot hook, and the `dshSupervisor` provide |
 | [`src/watchdog.ts`](src/watchdog.ts) | The liveness policy alone — probe cadence, miss threshold, restart budget, and the pure `probeStep()` transition |
-| [`src/watchdog.selfcheck.mts`](src/watchdog.selfcheck.mts) | The `node:test` self-check for the give-up rule (`pnpm selfcheck`) |
+| [`tests/watchdog.spec.ts`](tests/watchdog.spec.ts) | The vitest spec for the give-up rule (`pnpm test`) |
 | [`src/loop.ts`](src/loop.ts) | The turn driver: agent establishment, the firehose taps, the answerer waterfalls, `invoke`, parks, and the per-session runtime maps |
 | [`src/read.ts`](src/read.ts) | The dsh log → read-model folds (surface, transcript, trajectory kinds) and the change signal callers key caches off |
 | [`src/fs.ts`](src/fs.ts) | The `ctx.fs` seam plus the model-facing read/write presentation, with the direct `node:fs` path as the no-host fallback |

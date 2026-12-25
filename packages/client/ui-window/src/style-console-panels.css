@@ -27,13 +27,13 @@
      keeps its box even on a window shorter than head + search. */
   flex-shrink: 0;
 }
-.panel-page-title { flex: 1; }
 .panel-page-actions { margin-left: auto; }
 @media (max-width: 720px) {
   .panel-page-head { flex-wrap: wrap; }
   .panel-page-actions { margin-left: 0; }
 }
 .panel-page-title {
+  flex: 1;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -287,32 +287,38 @@
   height: 56px;
   color: var(--lucky-alias-label-tertiary);
 }
+.ui-empty-loading .ui-loading-glyph { font-size: 32px; line-height: 1; }
 .ui-empty-error .ui-empty-icon { color: var(--lucky-alias-state-error-primary); }
 .ui-empty-title {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--lucky-alias-label-primary);
   font-weight: 500;
 }
 .ui-empty-hint {
-  font-size: 11.5px;
-  color: var(--lucky-alias-label-tertiary);
-  line-height: 1.5;
+  font-size: 12px;
+  color: var(--lucky-alias-label-secondary);
+  line-height: 1.55;
   max-width: 320px;
 }
 .ui-empty-action {
   font: inherit;
-  font-size: 11.5px;
-  padding: 5px 12px;
+  font-size: 12px;
+  padding: 6px 14px;
   border: 1px solid var(--lucky-alias-state-business-primary);
   background: transparent;
   color: var(--lucky-alias-state-business-primary);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   -webkit-app-region: no-drag;
   margin-top: 4px;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .ui-empty-action:hover { background: var(--lucky-alias-state-business-tertiary); }
+.ui-empty-action:focus-visible {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: 2px;
+}
 
 /* ---- Spinner (Linear / Vercel three-dot pulse) ----
    Three soft dots that breathe in sequence. Restrained by design —
@@ -347,7 +353,7 @@
 }
 .ui-badge-success { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent); color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, transparent); }
 .ui-badge-warn    { background: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 18%, transparent); color: var(--lucky-alias-state-warn-label); border-color: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 30%, transparent); }
-.ui-badge-error   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 70%, var(--lucky-static-neutral-1000)); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 30%, transparent); }
+.ui-badge-error   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 70%, var(--lucky-alias-label-primary)); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 30%, transparent); }
 .ui-badge-info    { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 18%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 30%, transparent); }
 .ui-badge-neutral { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 15%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 30%, transparent); }
 
@@ -542,7 +548,7 @@
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .ui-modal-close:hover { background: var(--lucky-alias-interactive-bg-hover); }
-.ui-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lucky-alias-border-l3); }
+.ui-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary); }
 /* The console's list-row delete — the session cards' ghost icon button, one
    rule for every list that carries one: quiet until hovered, then the error
    hue. Lists pass this as the button's own className. */
@@ -599,17 +605,15 @@
    12/400 tertiary eyebrow, meta count beside it — no pill chrome. */
 .skills-zone-head {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
   /* Uniform zone cadence: every section starts at the same offset from the
      previous block's last row (28px), title row sits 8px above its list. */
   margin: 28px 2px 8px;
 }
 .panel-page-head + .skills-zone-head,
 .panel-page > .skills-zone-head:first-child { margin-top: 0; }
-.skills-zone-head {
-  align-items: baseline;
-}
 .skills-zone-head > .ui-btn {
   align-self: center;
 }
@@ -631,7 +635,7 @@
   color: var(--lucky-alias-label-tertiary);
   font-feature-settings: "tnum" on;
 }
-.skills-zone-meta.is-error { color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 85%, var(--lucky-static-neutral-00)); }
+.skills-zone-meta.is-error { color: var(--lucky-alias-state-error-primary); }
 .skills-zone-head > .ui-btn {
   margin-left: auto;
 }
@@ -1088,6 +1092,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   outline: none;
   border-color: var(--lucky-alias-label-dimmed);
 }
+.hit-card.is-clickable:focus-visible { box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary); }
 /* Press — the row dips under the cursor, on the compositor only. The
    short duration applies while held; the release rides back on the base
    spring, so the click reads as a press + rebound. */
@@ -1171,9 +1176,9 @@ body[data-ds-dark-theme] .provider-icon-fallback {
 
 /* Skeleton state — the one language every loading placeholder speaks.
    An element carrying `.is-skeleton` rises in on its list's stagger, and
-   its `.sk-line` bones shimmer with a pastel candy sheen (cyan→pink, no
-   borders) so the loading read stays soft and 二次元 instead of grey
-   ledger bars. Variants below add their own footprint + bone sizes. */
+   its `.sk-line` bones shimmer with a neutral sheen shared by the rest of
+   the console skeletons so loading placeholders read as one quiet language,
+   never tinted with the live card's hue. Variants below add their own footprint + bone sizes. */
 .is-skeleton {
   animation: reg-card-in 0.36s var(--lucky-ease-in-out) backwards;
   animation-delay: var(--row-delay, 0ms);
@@ -1183,7 +1188,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   position: relative;
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
+  background: var(--lucky-alias-bg-skeleton);
 }
 /* Sheen rides a pseudo-element with a transform-only sweep — GPU
    composited, zero repaint per frame (background-position animation
@@ -1195,8 +1200,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   transform: translateX(-100%);
   background: linear-gradient(90deg,
     transparent 20%,
-    color-mix(in srgb, var(--lucky-static-red-400) 35%, transparent) 50%,
-    color-mix(in srgb, var(--lucky-static-blue-300) 30%, transparent) 50%,
+    color-mix(in srgb, var(--lucky-alias-label-primary) 9%, transparent) 50%,
     transparent 80%);
   animation: sk-sheen 1.6s ease-in-out infinite;
 }
@@ -1231,7 +1235,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   height: 48px;
   border-radius: 12px;
   margin-right: 16px;
-  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
+  background: var(--lucky-alias-bg-skeleton);
 }
 .hit-card.is-skeleton .sk-lines {
   flex: 1 1 auto;
@@ -1248,7 +1252,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   transform: translateX(-100%);
   background: linear-gradient(90deg,
     transparent 20%,
-    color-mix(in srgb, var(--lucky-static-neutral-00) 40%, transparent) 50%,
+    color-mix(in srgb, var(--lucky-alias-label-primary) 9%, transparent) 50%,
     transparent 80%);
   animation: sk-sheen 1.6s ease-in-out infinite;
 }
@@ -1301,7 +1305,10 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   height: 63px;
   pointer-events: none;
   background: var(--lucky-alias-bg-layer-1);
+  border-color: var(--lucky-alias-border-l2);
+  box-shadow: none;
 }
+.voice-card.is-skeleton::before { content: none; }
 .voice-card.is-skeleton .sk-line--head { height: 12px; width: 55%; margin: 0; }
 .voice-card.is-skeleton .sk-line--id   { height: 9px; width: 75%; margin: 0; }
 .voice-card.is-skeleton .sk-line--cmd,
@@ -1354,7 +1361,7 @@ input[type="checkbox"]:checked::after {
   top: 1px;
   width: 5px;
   height: 9px;
-  border: solid var(--lucky-static-neutral-00);
+  border: solid var(--lucky-alias-label-primary-foreground);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
@@ -1460,7 +1467,7 @@ input[type="range"]::-moz-range-thumb {
   height: 18px;
   padding: 0 6px;
   border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 65%, transparent);
+  background: var(--lucky-alias-bg-skeleton);
   font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1468,7 +1475,7 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--lucky-alias-border-l1);
 }
 .engine-chip.active .engine-chip-count {
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent);
+  background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-state-business-primary);
 }
 
@@ -1675,6 +1682,7 @@ input[type="range"]::-moz-range-thumb {
    actions (cc-switch pattern — quiet state is pure info). */
 @media (prefers-reduced-motion: reduce) {
   .voice-card, .engine-chip, .voice-card .ui-btn { transition: none; }
+  .voice-card[role="button"]:hover, .engine-chip:hover { transform: none; }
 }
 /* ============================================================================
    Add-voice modal — "Studio Monitor" variant
@@ -1734,6 +1742,9 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 .add-voice-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+@media (max-width: 560px) {
+  .add-voice-grid { grid-template-columns: 1fr; }
+}
 .add-voice-col--form { flex: 1; }
 .add-voice-eyebrow {
   font-family: 'Courier New', monospace;
@@ -1838,7 +1849,7 @@ input[type="range"]::-moz-range-thumb {
   margin-top: 4px;
   opacity: 0.55;
   transform: translateY(4px);
-  transition: opacity var(--t-med) var(--lucky-ease-in-out), transform var(--t-med) var(--lucky-ease-in-out);
+  transition: opacity var(--t-base) var(--lucky-ease-in-out), transform var(--t-base) var(--lucky-ease-in-out);
 }
 .add-voice-preview.is-ready {
   opacity: 1;
@@ -1852,6 +1863,11 @@ input[type="range"]::-moz-range-thumb {
   color: var(--lucky-alias-label-tertiary);
   font-weight: 700;
   margin-bottom: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .add-voice-bar { animation: none; }
+  .add-voice-channel, .add-voice-preview { transition: none; }
+  .add-voice-channel:hover { transform: none; }
 }
 
 /* ── General panel — Considered Settings ──────────────────────
@@ -1929,7 +1945,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .ui-code-editor .cm-editor.cm-focused {
   outline: none;
-  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
+  box-shadow: inset 0 0 0 2px var(--lucky-alias-state-business-primary);
 }
 .ui-code-editor .cm-scroller { font-family: var(--lucky-font-family-code); line-height: 1.55; }
 .ui-code-editor .cm-gutters {
@@ -2017,7 +2033,7 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 3px;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.ui-chip-x:hover { color: var(--lucky-alias-state-error-primary); background: rgba(217, 115, 115, 0.12); }
+.ui-chip-x:hover { color: var(--lucky-alias-state-error-primary); background: var(--lucky-alias-interactive-bg-hover-danger); }
 .ui-chip-input-field {
   flex: 1;
   min-width: 120px;
@@ -2171,9 +2187,8 @@ input[type="range"]::-moz-range-thumb {
   line-height: 22px;
 }
 .ui-dropdown.is-field.is-block .ui-dropdown-trigger { min-width: 0; }
-.ui-dropdown-value { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ui-dropdown-value { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; }
 .ui-dropdown-value-label { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ui-dropdown-value { min-width: 0; overflow: hidden; }
 .ui-dropdown-value-sub { font-size: 10px; color: var(--lucky-alias-label-tertiary); font-family: var(--lucky-font-family-code); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-dropdown-placeholder { color: var(--lucky-alias-label-tertiary); }
 .ui-dropdown-trailing { display: inline-flex; align-items: center; gap: 6px; color: var(--lucky-alias-label-secondary); }
@@ -2256,11 +2271,6 @@ input[type="range"]::-moz-range-thumb {
   align-self: center;
   line-height: 0;
 }
-.ui-dropdown-value-icon svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
 .ui-dropdown-item {
   display: flex;
   align-items: center;
@@ -2290,17 +2300,16 @@ input[type="range"]::-moz-range-thumb {
   height: 16px;
   padding: 0 5px;
   border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
+  background: var(--lucky-alias-bg-skeleton);
   font-size: 10px;
   font-weight: 600;
   color: var(--lucky-alias-label-secondary);
   font-variant-numeric: tabular-nums;
 }
 .ui-dropdown-item.is-active .ui-dropdown-item-hint {
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent);
+  background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-state-business-primary);
 }
-.ui-dropdown-check { color: var(--lucky-alias-state-business-primary); flex-shrink: 0; }
 .ui-dropdown-item.is-highlight { background: var(--lucky-alias-interactive-bg-hover); }
 
 /* Searchable trigger — input lives inside the trigger */
@@ -2347,7 +2356,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .ui-dropdown-tag-x:hover { opacity: 1; }
 .ui-dropdown-tag.is-overflow {
-  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
+  background: var(--lucky-alias-bg-skeleton);
   color: var(--lucky-alias-label-secondary);
   font-size: 10px;
   padding: 2px 6px;
@@ -2362,13 +2371,14 @@ input[type="range"]::-moz-range-thumb {
   height: 16px;
   border-radius: 3px;
   flex-shrink: 0;
+  color: var(--lucky-alias-state-business-primary);
   transition: background .12s ease, border-color .12s ease;
 }
 .ui-dropdown-check.is-checked {
   background: var(--lucky-alias-state-business-primary);
   border: 1.5px solid var(--lucky-alias-state-business-primary);
 }
-.ui-dropdown-check.is-checked svg { display: block; color: var(--lucky-static-neutral-00); }
+.ui-dropdown-check.is-checked svg { display: block; color: var(--lucky-alias-label-primary-foreground); }
 .ui-dropdown-check:not(.is-checked) {
   border: 1.5px solid var(--lucky-alias-border-l2);
   background: var(--lucky-alias-bg-layer-1);
@@ -2442,7 +2452,7 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 .fm-close:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 .fm-close:disabled { opacity: 0.4; cursor: not-allowed; }
-.fm-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lucky-alias-border-l3); }
+.fm-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary); }
 
 /* Phase status line under the title. */
 .fm-status {
@@ -2893,11 +2903,11 @@ input[type='number'] { -moz-appearance: textfield; }
   pointer-events: none;
   opacity: 0.92;
 }
-[data-phase="saving"]  .ui-btn.primary { background: var(--lucky-alias-state-business-tertiary); }
-[data-phase="success"] .ui-btn.primary { background: var(--lucky-alias-state-success-primary); color: var(--lucky-static-neutral-00); }
+[data-phase="saving"]  .ui-btn.primary { background: var(--lucky-alias-state-business-tertiary); color: var(--lucky-alias-label-primary); }
+[data-phase="success"] .ui-btn.primary { background: var(--lucky-alias-state-success-primary); color: var(--lucky-static-neutral-1000); }
 /* error keeps its tint but STAYS clickable — the confirm button becomes
    "再试一次", so disabling it here would trap the modal on a red state. */
-[data-phase="error"]   .ui-btn.primary { background: var(--lucky-alias-state-error-primary); color: var(--lucky-static-neutral-00); }
+[data-phase="error"]   .ui-btn.primary { background: var(--lucky-alias-state-error-primary); color: var(--lucky-alias-label-primary-foreground); }
 
 /* ============================================================================
    Patch bay — shared modal primitives (TTS engine create + provider add)
@@ -2929,7 +2939,7 @@ input[type='number'] { -moz-appearance: textfield; }
 .tce-model-row:first-of-type { grid-template-columns: 2fr 1fr; }
 .tce-model-row .ui-field { gap: 2px; min-width: 0; }
 .tce-model-row .ui-field-label {
-  font: 500 9px/1 'JetBrains Mono', monospace;
+  font: 500 9px/1 var(--lucky-font-family-code);
   letter-spacing: .08em;
   color: var(--lucky-alias-label-tertiary);
   text-transform: uppercase;
@@ -2963,7 +2973,7 @@ input[type='number'] { -moz-appearance: textfield; }
   padding: 8px 4px 6px;
   border: 1.5px solid transparent;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 45%, transparent);
+  background: var(--lucky-alias-bg-module-platform);
   cursor: pointer;
   transition: border-color .15s ease, background .15s ease;
 }
@@ -3005,7 +3015,7 @@ input[type='number'] { -moz-appearance: textfield; }
   padding: 8px 10px;
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent);
+  background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-label-primary);
   font-size: 11.5px;
   font-weight: 500;
@@ -3028,7 +3038,7 @@ input[type='number'] { -moz-appearance: textfield; }
 .ss-panel {
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 95%, transparent);
+  background: var(--lucky-alias-bg-layer-3);
   box-shadow: 0 6px 20px -8px color-mix(in srgb, var(--lucky-static-neutral-1000) 18%, transparent);
   overflow: hidden;
 }
@@ -3038,7 +3048,7 @@ input[type='number'] { -moz-appearance: textfield; }
   gap: 6px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--lucky-alias-border-l2);
-  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-50) 50%, transparent);
+  background: var(--lucky-alias-bg-layer-2);
 }
 .ss-search > svg { color: var(--lucky-alias-label-tertiary); flex-shrink: 0; }
 .ss-search > input {
@@ -3166,6 +3176,7 @@ input[type='number'] { -moz-appearance: textfield; }
 .ui-modal-backdrop[data-phase="success"] .ui-modal-actions .ui-btn.primary {
   background: var(--lucky-alias-state-success-primary);
   border-color: var(--lucky-alias-state-success-primary);
+  color: var(--lucky-static-neutral-1000);
 }
 .ui-modal-backdrop[data-phase="error"]   .ui-modal-actions .ui-btn.primary {
   background: var(--lucky-alias-state-error-primary);
@@ -3245,7 +3256,7 @@ input[type='number'] { -moz-appearance: textfield; }
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .manifest-row:hover {
-  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 2.5%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-label-primary) 3%, transparent);
 }
 .manifest-row-marker { grid-area: marker; display: flex; align-items: flex-start; padding-top: 6px; }
 .manifest-row-tick {
@@ -3457,4 +3468,29 @@ input[type='number'] { -moz-appearance: textfield; }
   border-left: 1px solid var(--lucky-alias-border-l2);
   margin-left: 2px;
   position: relative;
+}
+
+/* Reduced-motion: drop the phase choreography, entrances and hover lifts
+   while keeping every state readable at rest. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-modal-vignette,
+  .ui-dropdown-panel,
+  .fm-status,
+  .manifest-status-line > *,
+  .manifest-row.is-invalid .manifest-row-tick,
+  .inspector-seal.is-ready .inspector-seal-svg,
+  .inspector-seal.is-invalid .inspector-seal-svg,
+  .ui-modal-backdrop[data-phase="success"] .ui-modal,
+  .ui-modal-backdrop[data-phase="error"] .ui-modal,
+  .ui-modal-backdrop[data-phase="saving"] .inspector-seal-svg,
+  .ui-modal-backdrop[data-phase="error"] .inspector-seal-svg { animation: none; }
+  .manifest-row { animation: none; opacity: 1; transform: none; }
+  .ui-dropdown-chevron,
+  .fm-status,
+  .manifest-row-input::before,
+  .inspector-seal-svg,
+  .ui-modal-backdrop[data-phase] .shell-paper,
+  .ui-modal-backdrop[data-phase="success"] .inspector-seal { transition: none; }
+  .ui-modal-backdrop[data-phase="saving"] .shell-paper { transform: none; }
+  .ss-trigger, .ss-item { transition: none; }
 }

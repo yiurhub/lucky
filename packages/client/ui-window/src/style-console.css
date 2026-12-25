@@ -140,7 +140,7 @@
 }
 .ui-nav-tabs.is-cards .ui-nav-tab:hover {
   border-color: var(--lucky-alias-border-l2);
-  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 2%, transparent);
+  background: var(--lucky-alias-interactive-bg-hover);
   color: var(--lucky-alias-label-primary);
 }
 .ui-nav-tabs.is-cards .ui-nav-tab-icon {
@@ -173,7 +173,7 @@
 }
 .ui-nav-tabs.is-cards .ui-nav-tab.active .ui-nav-tab-trailing {
   background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
 }
 
 /* ============================================================================
@@ -366,7 +366,7 @@
   bottom: -1px;
   width: 11px;
   height: 11px;
-  border: 2px solid var(--lucky-static-neutral-bluish-75);
+  border: 2px solid var(--lucky-specific-sidebar-fill);
   border-radius: 50%;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
 }
@@ -403,7 +403,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--lucky-alias-state-error-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
@@ -546,7 +546,7 @@
   display: flex;
   gap: 3px;
   padding: 4px;
-  background: color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent);
+  background: var(--lucky-alias-bg-skeleton);
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
   overflow-x: auto;
@@ -906,6 +906,10 @@ html[data-window='ask'] .ui-tab.active::after {
 .ask-option:focus-visible {
   background: var(--lucky-alias-interactive-bg-hover);
 }
+.ask-option:focus-visible {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: -2px;
+}
 .ask-option:active { transform: translateY(0.5px); }
 .ask-option:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 /* Selected — dsh optionSelected: tinted fill + l2 border. */
@@ -1168,6 +1172,14 @@ html[data-window='ask'] .ui-tab.active::after {
   .ask-stack,
   .ask-option-row,
   .ask-waiting-glyph { animation: none; }
+  .settings-side,
+  .settings-item-label,
+  .settings-tab,
+  .ui-nav-tab,
+  .ui-tab { transition: none; }
+  .settings-tab:hover,
+  .settings-tab:active,
+  .ui-nav-tab:active { transform: none; }
 }
 
 /* General panel rhythm (the home page cards' shared column gap). */
@@ -1286,7 +1298,7 @@ html[data-window='ask'] .ui-tab.active::after {
   outline: none;
   border-color: var(--lucky-alias-brand-primary);
 }
-.dsh-field::placeholder { color: var(--lucky-alias-label-dimmed); }
+.dsh-field::placeholder { color: var(--lucky-alias-label-tertiary); }
 .dsh-field:disabled { opacity: 0.6; cursor: default; }
 /* Mono value fields (ids, keys, urls) — same family as the multi-line form. */
 .dsh-field.is-mono { font-family: var(--lucky-font-family-code); }

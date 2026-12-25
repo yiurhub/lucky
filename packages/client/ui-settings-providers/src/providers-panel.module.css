@@ -34,7 +34,7 @@
 }
 .provider-model:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
+  box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary);
 }
 /* Group header — quiet spec text over a hairline, the same voice the meta
    strip uses: it names the capability without competing with the rows. */
@@ -179,6 +179,7 @@
 }
 .provider-preset-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
@@ -241,7 +242,7 @@
 .provider-preset-btn:focus-visible {
   outline: none;
   border-color: var(--lucky-alias-state-business-primary);
-  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
+  box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary);
 }
 .provider-preset-btn.is-selected {
   color: var(--lucky-alias-state-business-primary);
@@ -501,7 +502,7 @@
 .tce-preview-icon:focus-visible {
   outline: none;
   border-color: var(--lucky-alias-state-business-primary);
-  box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
+  box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary);
 }
 
 /* ── Coding-plan usage readout on a provider row ─────────────────────
@@ -663,7 +664,7 @@ span.tce-model-summary:hover {
 }
 .tce-model-summary:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--lucky-alias-state-business-tertiary);
+  box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary);
 }
 .tce-model-summary-id {
   overflow: hidden;

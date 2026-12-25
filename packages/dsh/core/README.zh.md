@@ -67,7 +67,7 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 |---|---|
 | [`src/host.ts`](src/host.ts) | 启动、监督与 `Symbol.for` 运行时全局：`startDshHost`、`stopDshHost`、`restartDshHost`、孤儿 heal 锁恢复、启动钩子，以及 `dshSupervisor` 的 provide |
 | [`src/watchdog.ts`](src/watchdog.ts) | 只有存活策略——探测节奏、未命中阈值、重启预算，以及纯粹的 `probeStep()` 状态转移 |
-| [`src/watchdog.selfcheck.mts`](src/watchdog.selfcheck.mts) | 针对收手规则的 `node:test` 自检（`pnpm selfcheck`） |
+| [`tests/watchdog.spec.ts`](tests/watchdog.spec.ts) | 针对收手规则的 vitest 测试（`pnpm test`） |
 | [`src/loop.ts`](src/loop.ts) | 回合驱动：agent 建立、firehose 监听、answerer 瀑布、`invoke`、park，以及按会话的运行时映射 |
 | [`src/read.ts`](src/read.ts) | dsh 日志 → 读模型的各种折叠（surface、transcript、trajectory 类型计数）与调用方用来做缓存键的变化信号 |
 | [`src/fs.ts`](src/fs.ts) | `ctx.fs` 接缝与面向模型的读写呈现，无 host 时退化为直接的 `node:fs` 路径 |

@@ -50,7 +50,7 @@ dsh 插件行来自 bundle patch：
 
 - **角色存储。** `DEFAULT_PERSONA`、`ensureDefaultPersona()`、`writePersona(persona)`、`listPersonas()`、`getPersona(id)`。
 - **角色用什么声音说话。** 卡上带着两半：`ttsVoice`（朗读它时使用的引擎音色 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。卡上的 `voice` 字段不属于这一对——它是 `## Voice` 块，描述角色怎么说话，由提示词带给模型阅读。`@lucky/tts` 的 `synthesizeVoice` 从卡上读这一对，`tts.synthesize` 为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
-- **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`listPersonaBindings()`。
+- **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`getSessionPersonaIds(sids, bindings?)`、`listPersonaBindings()`。
 - **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tools` 插件的 `src/persona.ts` 注册到 `ctx.tools`。
 
 ### 可观测的成功与失败
@@ -86,7 +86,7 @@ dsh 插件行来自 bundle patch：
 
 ### 解析顺序
 
-`getSessionPersona(sid)` 先读绑定映射；已绑定的会话解析出那个人格，若文件此后消失则退回 `DEFAULT_PERSONA`。未绑定的会话依次退回 dsh 会话自身的 `config.persona`、最后是字面量 `lucky` —— 因此一个 dsh 原生会话与一个显式绑定到 `lucky` 的 lucky 会话渲染同一张卡，这正是重启与新建 agent 保持一致的原因。
+`getSessionPersona(sid)` 先读绑定映射；已绑定的会话解析出那个人格，若文件此后消失则退回 `DEFAULT_PERSONA`。未绑定的会话依次退回 dsh 会话自身的 `config.persona`、最后是字面量 `lucky` —— 因此一个 dsh 原生会话与一个显式绑定到 `lucky` 的 lucky 会话渲染同一张卡，这正是重启与新建 agent 保持一致的原因。`getSessionPersonaIds(sids, bindings?)` 一次人格扫描、一次并发会话记录读取即可为整张列表解析出同样的 `.id`，保持 绑定 → 会话记录 → `lucky` 的解析顺序。
 
 ### 文件
 

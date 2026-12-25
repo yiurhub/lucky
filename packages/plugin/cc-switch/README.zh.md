@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 摘要
 
-本包是 lucky 的内置插件（位于 `packages/plugin/cc-switch`），实现内置 provider 来源。lucky 的 provider 层只提供接缝：`@lucky/registry` 存放插件注册的来源与适配器，`@lucky/providers` 在其上暴露路由。本插件在内存中读取本机已安装数据源的预置、模型列表、图标目录、图标资源与用量查询表——仓库里不拷贝也不维护这些资源。它注册一个 provider 来源与适配器，提供 `search`、`presets`、`icon`、`icons`、`catalog`、`detail`、`usageQuery`、`usageScriptDefaults` 与 `usageConfig` 钩子，并基于提取出的检测表实现原生 coding-plan / 余额查询。
+本包是 lucky 的内置插件（位于 `packages/plugin/cc-switch`），实现内置 provider 来源。lucky 的 provider 层只提供接缝：`@lucky/registry` 存放插件注册的来源与适配器，`@lucky/providers` 在其上暴露路由。本插件在内存中读取本机已安装数据源的预置、模型列表、图标目录、图标资源与用量查询表——仓库里不拷贝也不维护这些资源。它注册一个 provider 来源与适配器，提供 `search`、`presets`、`icon`、`icons`、`catalog`、`detail`、`usageQuery`、`usageScriptDefaults` 与 `usageConfig` 钩子，在插件行挂载时于后台预热提取，使首次 provider/用量调用直接读取内存，并基于提取出的检测表实现原生 coding-plan / 余额查询。
 
 去掉这个插件，provider 界面就没有该内置来源数据与原生用量查询，并以明确的适配器错误失败；核心不携带任何来源代码、资源或 provider 用量表。
 
@@ -22,9 +22,9 @@ kind: "package-reference"
 
 ## 延伸阅读
 
-- `cc-switch.ts` —— 来源定位、资源提取、预置映射、图标元数据与用量配置提取（自检在 `cc-switch.selfcheck.mts`）
-- `coding-plan.ts` —— 基于提取检测表的 coding-plan 识别、按厂商查询/解析与 Volcengine SigV4 签名（自检在 `coding-plan.selfcheck.mts`）
-- `balance.ts` —— 基于提取检测表的余额识别与按厂商响应解析（自检在 `balance.selfcheck.mts`）
+- `cc-switch.ts` —— 来源定位、资源提取、预置映射、图标元数据与用量配置提取（测试在 `tests/cc-switch.spec.ts`）
+- `coding-plan.ts` —— 基于提取检测表的 coding-plan 识别、按厂商查询/解析与 Volcengine SigV4 签名（测试在 `tests/coding-plan.spec.ts`）
+- `balance.ts` —— 基于提取检测表的余额识别与按厂商响应解析（测试在 `tests/balance.spec.ts`）
 - `usage-query.ts` —— 原生用量查询模板应答与用量脚本播种
 - `@lucky/agent-sdk` —— lucky host 插件契约（`ctx.lucky`）
 - `@lucky/registry` —— provider 来源与适配器接缝

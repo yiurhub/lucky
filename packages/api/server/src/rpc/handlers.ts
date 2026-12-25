@@ -5,7 +5,7 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import type {
-  AgentMcpService,
+  AgentProviderDiscoveryRequest,
   AgentSkillDefinition,
   AgentSkillRow,
   AgentSkillStoreService,
@@ -64,6 +64,10 @@ const log = logger('rpc')
 type Handler = (input: Record<string, unknown>) => unknown
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
+const pageInt = (v: unknown, fallback: number): number => {
+  const text = typeof v === 'string' || typeof v === 'number' ? String(v) : ''
+  return Number.parseInt(text, 10) || fallback
+}
 
 async function agent(): Promise<Awaited<ReturnType<typeof getAgentContext>>> {
   if (!isAgentRuntimeReady()) throw new Error('agent runtime not ready')
@@ -73,12 +77,6 @@ async function agent(): Promise<Awaited<ReturnType<typeof getAgentContext>>> {
 async function skillStore(): Promise<AgentSkillStoreService> {
   const svc = (await agent()).skillStore
   if (!svc) throw new Error('agent runtime has no skill store')
-  return svc
-}
-
-async function mcpService(): Promise<AgentMcpService> {
-  const svc = (await agent()).mcp
-  if (!svc) throw new Error('agent runtime has no MCP service')
   return svc
 }
 
@@ -155,7 +153,8 @@ const skills: Record<string, Handler> = {
     const q = str(input.q)
     if (q.length === 0 || q.length > 100) return { results: [] }
     const k = q.toLowerCase()
-    return { results: (await (await skillStore()).list()).filter(s => s.name.toLowerCase().includes(k) || s.description.toLowerCase().includes(k)) }
+    const rows = await (await skillStore()).list()
+    return { results: rows.filter(s => s.name.toLowerCase().includes(k) || s.description.toLowerCase().includes(k)) }
   },
   async search(input) {
     const q = str(input.q)
@@ -271,7 +270,14 @@ const mcp: Record<string, Handler> = {
     mcpPayload(input)
     const r = await addAgentMcpServer(payload)
     log.info({ name: payload.name }, 'mcp added')
-    return { ok: true, id: payload.name, status: r.status, toolCount: r.toolCount, ...(r.error ? { error: r.error } : {}), ...(r.needsAuth ? { needsAuth: true } : {}) }
+    return {
+      ok: true,
+      id: payload.name,
+      status: r.status,
+      toolCount: r.toolCount,
+      ...(r.error ? { error: r.error } : {}),
+      ...(r.needsAuth ? { needsAuth: true } : {}),
+    }
   },
   async removeServer(input) {
     const id = str(input.id)
@@ -285,7 +291,14 @@ const mcp: Record<string, Handler> = {
     mcpPayload(input, id)
     const r = await updateAgentMcpServer(id, payload)
     log.info({ name: payload.name }, 'mcp updated')
-    return { ok: true, id: payload.name, status: r.status, toolCount: r.toolCount, ...(r.error ? { error: r.error } : {}), ...(r.needsAuth ? { needsAuth: true } : {}) }
+    return {
+      ok: true,
+      id: payload.name,
+      status: r.status,
+      toolCount: r.toolCount,
+      ...(r.error ? { error: r.error } : {}),
+      ...(r.needsAuth ? { needsAuth: true } : {}),
+    }
   },
   async toggleServer(input) {
     const id = str(input.id)
@@ -311,15 +324,27 @@ const tools: Record<string, Handler> = {
     const ctx = await agent()
     const catalog = ctx.toolCatalog
     if (!catalog) throw new Error('agent runtime has no tool catalog')
-    const declared = await catalog.list()
-    const declaredByName = new Map(declared.map(t => [t.name, t]))
     const mcpService = ctx.mcp
-    const servers = mcpService ? (await mcpService.list()).map((s: { name: string }) => s.name) : []
+    const [declared, mcpRows] = await Promise.all([
+      catalog.list(),
+      mcpService ? mcpService.list() : Promise.resolve([]),
+    ])
+    const declaredByName = new Map(declared.map(t => [t.name, t]))
+    const servers = (mcpRows as Array<{ name: string }>).map(s => s.name)
+    const mcpPrefixes = servers.map(name => `mcp__${name}__`)
     const live = (ctx.tools as unknown as { getAll(): Array<{ name: string; description: string }> }).getAll()
     const list: Array<AgentToolRow & { mcpServer?: string }> = []
     const listed = new Set<string>()
     for (const t of live) {
-      const mcpServer = servers.find(n => t.name.startsWith(`mcp__${n}__`))
+      let mcpServer: string | undefined
+      if (t.name.startsWith('mcp__')) {
+        for (let i = 0; i < servers.length; i++) {
+          if (t.name.startsWith(mcpPrefixes[i])) {
+            mcpServer = servers[i]
+            break
+          }
+        }
+      }
       const declaredRow = declaredByName.get(t.name)
       listed.add(t.name)
       if (mcpServer) list.push({ name: t.name, description: t.description, enabled: true, source: 'mcp', toggleable: false, mcpServer })
@@ -413,8 +438,16 @@ function decoratedPreset(adapterId: string, adapter: RegistryAdapterRegistration
 }
 const NO_PRESETS: ProviderPresetItem[] = []
 const NO_ICON_ROWS: Array<Record<string, unknown>> = []
-const presetCache = new Map<string, { reg: RegistryAdapterRegistration; source: readonly ProviderPresetItem[]; out: ProviderPresetItem[] }>()
-const iconListCache = new Map<string, { reg: RegistryAdapterRegistration; source: readonly ProviderIconItem[]; out: Array<Record<string, unknown>> }>()
+const presetCache = new Map<string, {
+  reg: RegistryAdapterRegistration
+  source: readonly ProviderPresetItem[]
+  out: ProviderPresetItem[]
+}>()
+const iconListCache = new Map<string, {
+  reg: RegistryAdapterRegistration
+  source: readonly ProviderIconItem[]
+  out: Array<Record<string, unknown>>
+}>()
 let presetsResponse: { key: unknown[]; value: { presets: ProviderPresetItem[] } } | undefined
 let iconsResponse: { key: unknown[]; value: { icons: Array<Record<string, unknown>> } } | undefined
 let listedProviders: { version: number; presets: PresetSnapshot; providers: Array<Record<string, unknown>> } | undefined
@@ -437,12 +470,16 @@ function defaultUsageScript(baseUrl: string): UsageScript | undefined {
   }
   return undefined
 }
-function providerBody(input: Record<string, unknown>): { raw: Record<string, unknown>; provider: Record<string, unknown>; meta?: { usage_script?: UsageScript } } {
+function providerBody(input: Record<string, unknown>): {
+  raw: Record<string, unknown>
+  provider: Record<string, unknown>
+  meta?: { usage_script?: UsageScript }
+} {
   const raw = (input.provider ?? {}) as Record<string, unknown>
   if (typeof raw.baseUrl !== 'string' || raw.baseUrl.length === 0 || typeof raw.api !== 'string' || raw.api.length === 0
     || !Array.isArray(raw.models) || raw.models.length === 0) throw new Error('Invalid provider payload')
   const { meta, ...provider } = raw
-  return { raw, provider, ...(meta && typeof meta === 'object' ? { meta: meta as { usage_script?: UsageScript } } : {}) }
+  return { raw, provider, ...(meta && typeof meta === 'object' ? { meta } : {}) }
 }
 
 const providers: Record<string, Handler> = {
@@ -462,7 +499,17 @@ const providers: Record<string, Handler> = {
         icon, iconColor: p.iconColor ?? preset?.iconColor, ...(iconSrc ? { iconUrl: iconSrc } : {}),
         category: p.category ?? preset?.category, apiKeyField: p.apiKeyField, providerType: p.providerType,
         websiteUrl: p.websiteUrl ?? preset?.websiteUrl, meta: p.meta, source: p.source,
-        models: p.models.map(m => ({ id: m.id, name: m.name, input: m.input, output: m.output, cost: m.cost, contextWindow: m.contextWindow, maxTokens: m.maxTokens, url: m.url, reasoningEfforts: m.reasoningEfforts })),
+        models: p.models.map(m => ({
+          id: m.id,
+          name: m.name,
+          input: m.input,
+          output: m.output,
+          cost: m.cost,
+          contextWindow: m.contextWindow,
+          maxTokens: m.maxTokens,
+          url: m.url,
+          reasoningEfforts: m.reasoningEfforts,
+        })),
       }
     })
     listedProviders = { version, presets: snapshot, providers: list }
@@ -471,8 +518,8 @@ const providers: Record<string, Handler> = {
   async providerCatalog(input) {
     const q = str(input.q)
     const sourceId = str(input.source)
-    const offset = Math.max(0, Number.parseInt(String(input.offset ?? '0'), 10) || 0)
-    const limit = Math.max(1, Math.min(200, Number.parseInt(String(input.limit ?? '60'), 10) || 60))
+    const offset = Math.max(0, pageInt(input.offset, 0))
+    const limit = Math.max(1, Math.min(200, pageInt(input.limit, 60)))
     const sources = await effectiveSources('provider')
     const all: Array<Record<string, unknown>> = []
     await Promise.all(sources.map(async (src) => {
@@ -481,7 +528,10 @@ const providers: Record<string, Handler> = {
       try {
         if (reg?.catalog !== undefined) {
           for (const row of await reg.catalog(src, q)) {
-            all.push({ ...row, source: src.id, ...(row.iconUrl === undefined && row.icon !== undefined && reg.icon !== undefined ? { iconUrl: iconUrl(adapterId, row.icon) } : {}) })
+            const icon = row.iconUrl === undefined && row.icon !== undefined && reg.icon !== undefined
+              ? iconUrl(adapterId, row.icon)
+              : undefined
+            all.push({ ...row, source: src.id, ...(icon === undefined ? {} : { iconUrl: icon }) })
           }
         } else if (adapterId === 'openai' || adapterId === 'anthropic') {
           const catalog = await fetchCatalogCached(src.baseUrl, adapterId === 'openai' ? 'openai' : 'anthropic')
@@ -572,19 +622,20 @@ const providers: Record<string, Handler> = {
     return null
   },
   async discoverProviderModels(input) {
-    const request: Record<string, string> = {}
-    for (const k of ['provider', 'baseURL', 'api', 'apiKey']) {
-      if (typeof input[k] === 'string' && (input[k] as string) !== '') request[k] = input[k] as string
+    const request: AgentProviderDiscoveryRequest = {}
+    for (const k of ['provider', 'baseURL', 'api', 'apiKey'] as const) {
+      const value = input[k]
+      if (typeof value === 'string' && value !== '') request[k] = value
     }
     if (request.provider === undefined && request.baseURL === undefined) throw new Error('provider or baseURL required')
-    return { models: await discoverProviderModels(request as never) }
+    return { models: await discoverProviderModels(request) }
   },
   async addProvider(input) {
     const name = str(input.name)
     if (name.length === 0) throw new Error('Missing ?name= query param')
     const { provider, meta } = providerBody(input)
     const usage = meta?.usage_script ?? defaultUsageScript(provider.baseUrl as string)
-    const p = await addProvider(name, provider as never)
+    const p = await addProvider(name, provider)
     if (usage) await writeUsageConfig(name, usage)
     dispatch(EVENTS.CONFIG_CHANGED)
     return { ok: true, provider: p }
@@ -592,7 +643,7 @@ const providers: Record<string, Handler> = {
   async updateProvider(input) {
     const name = str(input.name)
     const { provider, meta } = providerBody(input)
-    const p = await updateProvider(name, provider as never)
+    const p = await updateProvider(name, provider)
     if (meta?.usage_script) await writeUsageConfig(name, meta.usage_script)
     dispatch(EVENTS.CONFIG_CHANGED)
     return { ok: true, provider: p }
@@ -656,7 +707,7 @@ const config: Record<string, Handler> = {
     reloadConfig()
     return { ok: true, cwd: resolved }
   },
-  async export() { return loadConfig() },
+  export() { return loadConfig() },
 }
 
 const registryMethods: Record<string, Handler> = {

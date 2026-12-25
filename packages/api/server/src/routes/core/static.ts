@@ -12,8 +12,8 @@ function serveHealth(ctx: HttpContext): void {
 }
 
 function serveProviderIcon(ctx: HttpContext): void {
-  const reg = getRegistryAdapter(ctx.params.source ?? '')
-  const icon = reg?.icon?.(ctx.params.slug ?? '')
+  const reg = getRegistryAdapter(ctx.params.source)
+  const icon = reg?.icon?.(ctx.params.slug)
   if (!icon) {
     sendJson(ctx.res, 404, { error: 'Icon not found' })
     return
@@ -36,7 +36,7 @@ function serveClientPluginManifest(ctx: HttpContext): void {
 }
 
 async function serveClientPluginBundle(ctx: HttpContext): Promise<void> {
-  const id = ctx.params.id ?? ''
+  const id = ctx.params.id
   const row = listPlugins().find(plugin => plugin.id === id && plugin.file !== undefined)
   if (row?.file === undefined) {
     sendEmpty(ctx.res, 404)

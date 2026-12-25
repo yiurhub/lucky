@@ -29,13 +29,13 @@
 }
 .config-switch-item.is-on {
   background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
   font-weight: 600;
   box-shadow: var(--lucky-shadow-lv1);
 }
 .config-switch-item.is-on:hover {
   background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
 }
 .backend-config {
   display: flex;

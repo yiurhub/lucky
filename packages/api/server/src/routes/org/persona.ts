@@ -10,7 +10,7 @@ const PERSONAS_DIR = join(getLuckyDir(), 'characters')
 
 /** Serve the persona's avatar image (PNG). */
 async function serveAvatar(ctx: HttpContext): Promise<void> {
-  const id = ctx.params.id ?? ''
+  const id = ctx.params.id
   if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) {
     sendJson(ctx.res, 400, { error: 'Invalid id' })
     return

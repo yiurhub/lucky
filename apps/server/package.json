@@ -12,7 +12,7 @@
     "dev": "node --import tsx --watch src/index.ts",
     "predev": "node ../../scripts/build-plugins.mjs",
     "preserve": "node ../../scripts/build-plugins.mjs",
-    "selfcheck": "node --test-force-exit --import tsx --test \"src/**/*.selfcheck.mts\" \"../../packages/**/*.selfcheck.mts\" \"../../plugins/**/*.selfcheck.mts\"",
+    "test": "pnpm -w test",
     "serve": "node --import tsx src/index.ts serve",
     "start": "node --import tsx src/index.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json",

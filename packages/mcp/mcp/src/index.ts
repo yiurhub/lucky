@@ -24,10 +24,19 @@ export const MCP_SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/
  *  storm. One relay per booted tree, re-armed after a supervised restart. */
 let relayedGeneration: number | undefined
 
+/** Cordis hands out a fresh traceable proxy per service access; its exported
+ *  `symbols.original` key unwraps to the raw instance. Method calls through
+ *  the proxy build per-call shadows, so list/edit calls run on the raw
+ *  service; plain (non-cordis) services are returned unchanged. */
+const RAW_SERVICE = Symbol.for('cordis.original')
+function originalOf<T extends object>(svc: T): T {
+  return (svc as unknown as Record<symbol, T | undefined>)[RAW_SERVICE] ?? svc
+}
+
 function ensureRelay(svc: AgentMcpService): void {
-  if (!svc.watch) return
   const generation = getAgentRuntimeInfo().generation
   if (relayedGeneration === generation) return
+  if (!svc.watch) return
   relayedGeneration = generation
   svc.watch(() => {
     // Trigger only — panels re-read over HTTP, so credentials in entries
@@ -43,8 +52,10 @@ async function mcpService(): Promise<AgentMcpService | undefined> {
   try {
     const ctx = await getAgentContext()
     const svc = ctx.mcp
-    if (svc) ensureRelay(svc)
-    return svc
+    if (!svc) return undefined
+    const raw = originalOf(svc)
+    ensureRelay(raw)
+    return raw
   } catch (e) {
     log.debug({ err: errorMessage(e) }, 'agent MCP service unavailable')
     return undefined
@@ -85,14 +96,15 @@ export interface AgentMcpServerRow {
 export async function listAgentMcpServers(): Promise<AgentMcpServerRow[]> {
   const svc = await mcpService()
   if (!svc) return []
-  return (await svc.list()).map((s) => {
+  const rows = await svc.list()
+  return rows.map((s) => {
     const entry = s.entry
     return {
       id: s.name,
       name: s.name,
       transport: entry?.transport ?? 'stdio',
       command: entry?.command ?? '',
-      args: entry?.args ?? [],
+      args: entry?.args ?? EMPTY_ARGS,
       ...(entry?.env && Object.keys(entry.env).length ? { env: entry.env } : {}),
       ...(entry?.cwd ? { cwd: entry.cwd } : {}),
       ...(entry?.url ? { url: entry.url } : {}),
@@ -108,6 +120,8 @@ export async function listAgentMcpServers(): Promise<AgentMcpServerRow[]> {
     }
   })
 }
+
+const EMPTY_ARGS: string[] = []
 
 /** Server names for the tools route's `mcp__<server>__` attribution. Never
  *  throws; a down host lists nothing. */

@@ -19,6 +19,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionConfig } from '@lucky/session'
 import { pruneSessionKeys, resolveSessionCwd, SessionConfigSchema } from '@lucky/session'
 import { dispatch, EVENTS } from '@lucky/events'
+import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getDefaultCwd, loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from './read.js'
@@ -79,6 +80,29 @@ export async function splitModelId(modelId: string): Promise<{ provider: string;
   return { provider: provider ?? (idx !== -1 ? modelId.slice(0, idx) : 'lucky'), model: bare }
 }
 
+interface SessionSelectionCtx {
+  sessions: { get(id: string): unknown }
+  sessionProjections: {
+    stateOf(session: unknown, projection: string): {
+      pending?: { provider: string; model: string; reasoningEffort?: unknown }
+      lastUsed?: { provider: string; model: string; reasoningEffort?: unknown }
+    } | undefined
+  }
+}
+
+function routeFromCtx(ctx: unknown, sid: string): Route | undefined {
+  try {
+    const view = ctx as SessionSelectionCtx
+    const session = view.sessions.get(sid)
+    if (!session) return undefined
+    const state = view.sessionProjections.stateOf(session, 'modelSelection')
+    const picked = state?.pending ?? state?.lastUsed
+    return picked ? routeOf(picked) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The session's live model/effort from dsh's own `modelSelection` projection
  *  (`pending ?? lastUsed`), for a Session the tree still has attached — its
  *  in-memory fold runs ahead of the persisted log. Undefined when the host is
@@ -86,14 +110,8 @@ export async function splitModelId(modelId: string): Promise<{ provider: string;
  *  the log fold stands. */
 async function attachedRoute(sid: string): Promise<Route | undefined> {
   try {
-    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
     if (!isAgentRuntimeReady()) return undefined
-    const ctx = await getAgentContext()
-    const session = ctx.sessions.get(sid)
-    if (!session) return undefined
-    const state = ctx.sessionProjections.stateOf(session, 'modelSelection')
-    const picked = state?.pending ?? state?.lastUsed
-    return picked ? routeOf(picked) : undefined
+    return routeFromCtx(await getAgentContext(), sid)
   } catch {
     return undefined
   }
@@ -140,6 +158,25 @@ function configFromLog(
  *  entry, route polls) refold only when the session's log moved. */
 const metaMemo = new Map<string, { ver: number | string; config: SessionConfig }>()
 
+/** Header-only fallback configs (no log records / light list without a memo),
+ *  keyed on the immutable header fields they project. */
+const lightConfigMemo = new Map<string, { key: string; config: SessionConfig }>()
+
+function fallbackConfig(header: { id: string; createdAt: number; cwd?: string }): SessionConfig {
+  const key = `${header.createdAt}|${header.cwd ?? ''}`
+  const hit = lightConfigMemo.get(header.id)
+  if (hit !== undefined && hit.key === key) return hit.config
+  const config = SessionConfigSchema.parse({
+    id: header.id,
+    model: '',
+    ...(header.cwd !== undefined ? { cwd: header.cwd } : {}),
+    createdAt: header.createdAt,
+    updatedAt: header.createdAt,
+  })
+  lightConfigMemo.set(header.id, { key, config })
+  return config
+}
+
 /** Whether `id` is one lucky hides: dsh archived it, and an archive IS dsh's
  *  delete — its own surfaces stop showing the id, and it has no inverse
  *  (`archiveSession` is the whole API; the "unarchiving restores its position"
@@ -158,7 +195,6 @@ export async function isDeleted(id: string): Promise<boolean> {
  *  down. */
 async function isArchived(id: string): Promise<boolean> {
   try {
-    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
     if (!isAgentRuntimeReady()) return false
     const ctx = await getAgentContext()
     const archived = (ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)
@@ -209,7 +245,6 @@ function appendEvent(session: unknown, type: string, data: unknown): void {
  *  responses see the write landed. */
 async function flushTwin(sid: string, session: unknown): Promise<void> {
   try {
-    const { getAgentContext } = await import('@lucky/agent-runtime')
     const ctx = await getAgentContext()
     await ctx.sessions.flush(session)
   } catch (e) {
@@ -231,7 +266,6 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
  *  host boot's change feed turns that into `session:meta-changed`. */
 async function selectDshModel(sessionId: string, route: Route): Promise<boolean> {
   try {
-    const { getAgentContext } = await import('@lucky/agent-runtime')
     const ctx = await getAgentContext()
     await ctx.sessionController.selectModel({
       sessionId,
@@ -255,7 +289,6 @@ async function selectDshModel(sessionId: string, route: Route): Promise<boolean>
  *  (`ensureDshAgent`). */
 async function createDshSession(sid: string, cwd?: string): Promise<void> {
   try {
-    const { getAgentContext } = await import('@lucky/agent-runtime')
     // The host boot hook runs while the runtime's `ready` latch is still
     // false, so awaiting the published tree is the readiness test: it
     // resolves once the host's services exist, which is exactly what this
@@ -398,7 +431,6 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
   const twin = await ensureTwin(sessionId, s.config.cwd)
   if (!twin) return false
   try {
-    const { getAgentContext } = await import('@lucky/agent-runtime')
     const ctx = await getAgentContext()
     const titleService = ctx.get('sessionTitle') as
       { rename(session: unknown, title: string): unknown; refresh(session: unknown): Promise<unknown> } | undefined
@@ -477,7 +509,6 @@ export async function patchSession(sessionId: string, patch: Partial<SessionConf
  *  children, which live under their parent's catalog rather than as top-level
  *  rows. Each config is folded from the session's log. */
 export async function listSessions(): Promise<SessionConfig[]> {
-  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
   const rows = new Map<string, SessionConfig>()
   if (isAgentRuntimeReady()) {
     try {
@@ -493,7 +524,7 @@ export async function listSessions(): Promise<SessionConfig[]> {
       const headers = []
       for (const { header, revision } of persistence) {
         if (header.origin === 'subagent') continue
-        if (archived.has(header.id) && (await isDeleted(header.id))) continue
+        if (archived.has(header.id)) continue
         const live = (ctx.sessions.get(header.id) as { seq?: number } | undefined)?.seq
         versions.set(header.id, live ?? String(revision))
         headers.push(header)
@@ -506,28 +537,23 @@ export async function listSessions(): Promise<SessionConfig[]> {
         const cached = metaMemo.get(header.id)
         if (cached && version !== null && cached.ver === version) return [header.id, cached.config] as const
         const log = await dshSessionLog(header.id)
-        const config = log
-          ? await configFromLog(header.id, log)
-          : SessionConfigSchema.parse({
-            id: header.id,
-            model: '',
-            ...(header.cwd !== undefined ? { cwd: header.cwd } : {}),
-            createdAt: header.createdAt,
-            updatedAt: header.createdAt,
-          })
+        const config = log ? await configFromLog(header.id, log) : fallbackConfig(header)
         if (version !== null) metaMemo.set(header.id, { ver: version, config })
         return [header.id, config] as const
       }))
       for (const [id, config] of entries) rows.set(id, config)
-      for (const sid of [...metaMemo.keys()]) {
+      for (const sid of metaMemo.keys()) {
         if (!listed.has(sid)) metaMemo.delete(sid)
+      }
+      for (const sid of lightConfigMemo.keys()) {
+        if (!listed.has(sid)) lightConfigMemo.delete(sid)
       }
       // A session the tree still has attached outranks the persisted log: its
       // selection lives in dsh's in-memory fold until the next flush.
-      await Promise.all([...rows].map(async ([sid, config]) => {
-        const live = await attachedRoute(sid)
+      for (const [sid, config] of rows) {
+        const live = routeFromCtx(ctx, sid)
         if (live) rows.set(sid, withRoute(config, live))
-      }))
+      }
     } catch (e) {
       log.debug({ err: errorMessage(e) }, 'dsh session listing failed')
     }
@@ -540,7 +566,6 @@ export async function listSessions(): Promise<SessionConfig[]> {
  *  appear as soon as metaMemo has them (the boot prewarm fills it), otherwise
  *  the row is the id; the console hydrates one record at a time. */
 export async function listSessionsLight(): Promise<SessionConfig[]> {
-  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
   if (!isAgentRuntimeReady()) return []
   try {
     const ctx = await getAgentContext()
@@ -551,16 +576,9 @@ export async function listSessionsLight(): Promise<SessionConfig[]> {
     const rows: SessionConfig[] = []
     for (const { header } of persistence) {
       if (header.origin === 'subagent') continue
-      if (archived.has(header.id) && (await isDeleted(header.id))) continue
+      if (archived.has(header.id)) continue
       const cached = metaMemo.get(header.id)
-      if (cached) { rows.push(cached.config); continue }
-      rows.push(SessionConfigSchema.parse({
-        id: header.id,
-        model: '',
-        ...(header.cwd !== undefined ? { cwd: header.cwd } : {}),
-        createdAt: header.createdAt,
-        updatedAt: header.createdAt,
-      }))
+      rows.push(cached ? cached.config : fallbackConfig(header))
     }
     return rows
   } catch (e) {
@@ -585,7 +603,6 @@ type SessionDeleteCaller = 'api:sessions' | 'api:agent' | 'gateway:reset'
  *  uses. Best-effort: the delete already happened. */
 async function clearGatewayBindings(sessionId: string): Promise<void> {
   try {
-    const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
     if (!isAgentRuntimeReady()) return
     const ctx = await getAgentContext()
     const gw = ctx.get('gateway') as AgentGatewayService | undefined
@@ -609,6 +626,8 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
  *  hold both (`@lucky/memory`) drop them alongside. */
 export function forgetSession(id: string): void {
   if (!id) return
+  metaMemo.delete(id)
+  lightConfigMemo.delete(id)
   try {
     const cfg = loadConfig()
     // The hide is dsh's own archive (`isDeleted` reads it and nothing else);
@@ -628,12 +647,13 @@ export function forgetSession(id: string): void {
  *  ones lucky hides ({@link isDeleted}). Headers only — the session row list
  *  folds every transcript, which is far too much work for a sweep. */
 export async function listSessionIds(): Promise<string[]> {
-  const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
   if (!isAgentRuntimeReady()) return []
   const ctx = await getAgentContext()
+  const archived = new Set(
+    (ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ?? [],
+  )
   const ids = (await ctx.sessionPersistence.list()).map(h => h.header.id)
-  const hidden = await Promise.all(ids.map(id => isDeleted(id)))
-  return ids.filter((_, i) => !hidden[i])
+  return ids.filter(id => !archived.has(id))
 }
 
 /** Delete one session. The archive is the load-bearing step (dsh's delete is a
@@ -646,7 +666,6 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
     // registry's storage) before tearing the live twin down. Without this a
     // deleted lucky session resurrects in the dsh sidebar on the next boot.
     try {
-      const { isAgentRuntimeReady, getAgentContext } = await import('@lucky/agent-runtime')
       if (isAgentRuntimeReady()) {
         const ctx = (await getAgentContext()) as {
           workspaceRegistry?: {
@@ -708,6 +727,7 @@ export async function resetSession(id: string): Promise<boolean> {
  *  (called by delete/reset/removeMessage). */
 export function invalidateCacheFor(id: string): void {
   metaMemo.delete(id)
+  lightConfigMemo.delete(id)
   forgetFirstPrompt(id)
   invalidateDshReads(id)
 }

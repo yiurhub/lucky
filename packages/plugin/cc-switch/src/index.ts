@@ -17,7 +17,7 @@ import type {
   RegistrySource,
 } from '@lucky/registry'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
-import { ccSwitchIcon, ccSwitchIcons, ccSwitchPresets, ccSwitchUsageConfig } from './cc-switch.js'
+import { ccSwitchIcon, ccSwitchIcons, ccSwitchPresets, ccSwitchUsageConfig, warmCcSwitch } from './cc-switch.js'
 import { nativeUsageQuery, usageScriptDefaults } from './usage-query.js'
 
 /** Plugin name — must match the package name for plugin loading. */
@@ -127,4 +127,11 @@ export const apply: PluginModule['apply'] = (ctx) => {
     },
     usageConfig: () => ccSwitchUsageConfig() ?? undefined,
   }))
+  // Warm the extraction off the plugin-apply path so the first provider/usage
+  // config request reads the in-memory extract (the exe walk runs once per mtime).
+  ctx.effect(() => {
+    const warm = setImmediate(() => { warmCcSwitch() })
+    warm.unref()
+    return () => { clearImmediate(warm) }
+  }, 'cc-switch.warm')
 }

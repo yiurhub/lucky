@@ -75,8 +75,8 @@ function push(scope: string, level: GatewayLogEntry['level'], obj: unknown, msg?
   notifyGatewayActivity()
 }
 
-export function gatewayLogs(): GatewayLogEntry[] {
-  return ring.slice()
+export function gatewayLogs(max?: number): GatewayLogEntry[] {
+  return max === undefined ? ring.slice() : ring.slice(-max)
 }
 
 type LogFn = (obj: unknown, msg?: string) => void

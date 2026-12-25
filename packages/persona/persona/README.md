@@ -50,7 +50,7 @@ The one piece of persona-adjacent configuration is the user's own prompt, which 
 
 - **The character store.** `DEFAULT_PERSONA`, `ensureDefaultPersona()`, `writePersona(persona)`, `listPersonas()`, `getPersona(id)`.
 - **How a character sounds.** The card carries both halves: `ttsVoice` (the engine voice id it is spoken with) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). The card's `voice` field is not part of this — it is the `## Voice` block, prose about how the character talks that the prompt carries for the model to read. `@lucky/tts`'s `synthesizeVoice` reads the pair off the card, and `tts.synthesize` resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
-- **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `listPersonaBindings()`.
+- **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `getSessionPersonaIds(sids, bindings?)`, `listPersonaBindings()`.
 - **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by the `@lucky/dsh-tools` plugin's `src/persona.ts`.
 
 ### Observable success and failures
@@ -86,7 +86,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 
 ### Resolution order
 
-`getSessionPersona(sid)` reads the binding map first; a bound session resolves that persona, falling back to `DEFAULT_PERSONA` if the file has since disappeared. An unbound session falls back to the dsh session's own `config.persona`, then the literal `lucky` — so a dsh-native session and a lucky session explicitly bound to `lucky` render the same card, which is what keeps restarts and newly created agents consistent.
+`getSessionPersona(sid)` reads the binding map first; a bound session resolves that persona, falling back to `DEFAULT_PERSONA` if the file has since disappeared. An unbound session falls back to the dsh session's own `config.persona`, then the literal `lucky` — so a dsh-native session and a lucky session explicitly bound to `lucky` render the same card, which is what keeps restarts and newly created agents consistent. `getSessionPersonaIds(sids, bindings?)` resolves the same `.id` for a whole list in one persona scan and one concurrent session-record read, preserving the binding → session-record → `lucky` order.
 
 ### The file
 

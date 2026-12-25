@@ -10,7 +10,7 @@
  *  module only reads the profile's lucky faces for the browser route and
  *  searches the npm registry. */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { activeProfileName } from '@lucky/home-paths'
@@ -84,18 +84,59 @@ export function pluginRootPath(): string {
   return pluginRoot()
 }
 
-function readManifest(root: string): ProfileManifest {
+let manifestMemo: { root: string; sig: string; value: ProfileManifest } | undefined
+
+function statSig(path: string): string | null {
   try {
-    return readProfileManifest('lucky', root)
+    const st = statSync(path)
+    return `${st.mtimeMs}:${st.size}`
+  } catch {
+    return null
+  }
+}
+
+function fileExists(path: string): boolean {
+  try {
+    statSync(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readManifest(root: string): ProfileManifest {
+  const sig = statSig(join(root, 'package.json'))
+  if (sig === null) {
+    if (manifestMemo?.root === root) manifestMemo = undefined
+    return {}
+  }
+  if (manifestMemo?.root === root && manifestMemo.sig === sig) return manifestMemo.value
+  try {
+    const value = readProfileManifest('lucky', root) as ProfileManifest
+    manifestMemo = { root, sig, value }
+    return value
   } catch {
     return {}
   }
 }
 
+const jsonMemo = new Map<string, { sig: string; value: unknown }>()
+
 function readJson(path: string): unknown {
+  const sig = statSig(path)
+  if (sig === null) {
+    jsonMemo.delete(path)
+    return null
+  }
+  const hit = jsonMemo.get(path)
+  if (hit !== undefined && hit.sig === sig) return hit.value
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as unknown
+    const value = JSON.parse(readFileSync(path, 'utf8')) as unknown
+    if (jsonMemo.size >= 512) jsonMemo.clear()
+    jsonMemo.set(path, { sig, value })
+    return value
   } catch {
+    jsonMemo.delete(path)
     return null
   }
 }
@@ -121,9 +162,10 @@ function bundlePatches(pkg: PackageJson, dir: string): string[] {
   const files = typeof declared === 'string'
     ? [declared]
     : Array.isArray(declared) ? declared.filter((file): file is string => typeof file === 'string') : []
+  const base = resolve(dir)
   return files
     .map(file => resolve(dir, file))
-    .filter(file => file.startsWith(`${resolve(dir)}${sep}`) && existsSync(file))
+    .filter(file => file.startsWith(`${base}${sep}`) && fileExists(file))
 }
 
 function isWindowSpec(value: unknown): value is ClientPluginWindowSpec {
@@ -136,13 +178,12 @@ function isWindowSpec(value: unknown): value is ClientPluginWindowSpec {
 /** A dependency pnpm recorded as a tarball, not a local package directory. */
 const TARBALL_DEP = /\.(?:tgz|tar\.gz)(?:#.*)?$/i
 
-function packageDir(root: string, name: string, spec: string): string | null {
+function packageDir(root: string, name: string, spec: string): string {
   const local = /^(file|link):(.*)$/s.exec(spec)
   const path = local?.[2] ?? ''
-  const dir = local !== null && !TARBALL_DEP.test(path)
+  return local !== null && !TARBALL_DEP.test(path)
     ? resolve(root, path.replace(/^~(?=$|[\\/])/, () => homedir()))
     : join(root, 'node_modules', ...name.split('/'))
-  return existsSync(join(dir, 'package.json')) ? dir : null
 }
 
 /** A package that belongs to lucky's plugin ecosystem rather than dsh's own
@@ -161,15 +202,15 @@ export function listPlugins(): InstalledPlugin[] {
   const rows: InstalledPlugin[] = []
   for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
     const dir = packageDir(root, name, spec)
-    if (dir === null) continue
     const pkg = readJson(join(dir, 'package.json')) as PackageJson | null
     if (pkg === null || !isLuckyPackage(pkg)) continue
     const client = clientEntry(pkg)
     const host = nodeEntry(pkg)
     const file = client === null ? null : resolve(dir, client)
     const hostEntry = host === null ? null : resolve(dir, host)
-    const validFile = file !== null && file.startsWith(`${resolve(dir)}${sep}`) && existsSync(file)
-    const validHost = hostEntry !== null && hostEntry.startsWith(`${resolve(dir)}${sep}`) && existsSync(hostEntry)
+    const base = resolve(dir)
+    const validFile = file !== null && file.startsWith(`${base}${sep}`) && fileExists(file)
+    const validHost = hostEntry !== null && hostEntry.startsWith(`${base}${sep}`) && fileExists(hostEntry)
     const patches = bundlePatches(pkg, dir)
     if (!validFile && !validHost && patches.length === 0 && pkg.lucky === undefined) continue
     const windows = Array.isArray(pkg.lucky?.windows) ? pkg.lucky.windows.filter(isWindowSpec) : []

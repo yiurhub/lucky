@@ -50,7 +50,7 @@ bundle patch 把它挂成 `lucky-providers` 行，无需其它配置。它等待
 <summary>实现内部 —— 点击展开</summary>
 
 - **持久事实归 dsh。** 这里不创建任何 provider 存储。档案在 pi-ai section（stock Models 页面编辑的那份），密钥在 credential store，自带路由在 llm registry；插件只做投影。
-- **投影是单向的，且无需宿主即可测试。** `section-profile.ts` 把 lucky 形状的 provider 转成 section 的 pi-ai 档案（模型行整行传递、`input` 压到 `text`/`image`、协议用 dsh 自己的 `supportedProtocols()` 校验），往返传递控制台编辑的 `reasoningEfforts` 与其余已声明字段，保留其它界面写入的字段（`compat`、`retryPolicy` 等），不注入臆造默认值；`section-profile.selfcheck.mts` 钉住契约。
+- **投影是单向的，且无需宿主即可测试。** `section-profile.ts` 把 lucky 形状的 provider 转成 section 的 pi-ai 档案（模型行整行传递、`input` 压到 `text`/`image`、协议用 dsh 自己的 `supportedProtocols()` 校验），往返传递控制台编辑的 `reasoningEfforts` 与其余已声明字段，保留其它界面写入的字段（`compat`、`retryPolicy` 等），不注入臆造默认值；`tests/section-profile.spec.ts` 钉住契约。
 - **`extras` 设置补 section 的盲区。** pi-ai 只携带 chat 行，所以非 chat 模型（tts / image / video / embedding）、模型全部非 chat 的 provider、以及 provider 级展示字段住在本行自己的 volatile `extras` profile 设置里，由 dsh 的 settings 服务持久化。写入发生在 section 写入之前，section 写入触发的采纳因此已能看到这些行。
 - **自带路由就是 dsh 的已配置集合。** 列表镜像 dsh 自己 Models 页面的拼装——settings 命名空间能解析出档案的目录项加已注册路由，账号路由在认证并列出模型前隐藏——因此 lucky 展示的 DeepSeek（以及其它自带 provider）与 dsh 一致。
 - **结构性服务面。** 插件通过本地小接口读 `ctx.get('llm' | 'settings' | 'credentials')`，不绑定具体 dsh 包版本。

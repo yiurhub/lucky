@@ -49,7 +49,7 @@ pnpm check           # typecheck + lint
 pnpm build           # 后端 dist + 插件 lib + web dist + 桌面端外壳
 pnpm build:plugins   # 仅插件与共享包的 lib
 pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装包
-pnpm --filter lucky selfcheck  # 与模块同目录的 *.selfcheck.mts（node:test）
+pnpm test                      # vitest run（packages/*/*/tests、plugins/*/tests、apps/*/tests、scripts/**/*.spec.ts）
 ```
 
 运行中的开发会话按 dsh 的方式自更新。`vite build --watch` 重写后端所提供的那份文档，后端的 stat 轮询随之宣告重建，于是每个窗口都重载到新 bundle。dsh 自己的 `hmr` 行 —— 由 bundle 补丁指向 `plugins/` 与 `packages/` —— 在监听构建重写出插件 lib 后，把它们重新载入运行中的 host，因此那里的改动无需重启即可生效。后端**进程**本身的代码两者都不是：改动 `apps/server` 或 `packages/api` 仍需重启。

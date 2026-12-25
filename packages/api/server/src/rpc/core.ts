@@ -3,8 +3,6 @@
  *  method delegates to lucky's packages or the agent contract — never the
  *  connected engine's internals. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type {
   ChangeResult,
   PluginInstallRequestId,
@@ -24,7 +22,6 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
 import { getEffectiveProviders, getGlobalDefaultModel, providersVersion } from '@lucky/providers'
 import type { AgentThemeMode, AgentThemeService } from '@lucky/agent-contract'
-import { webDistRoot } from '@lucky/api-server/routes/core/web.js'
 
 type Handler = (input: Record<string, unknown>) => unknown
 
@@ -83,33 +80,9 @@ interface BuiltinPlugin {
   description?: string
 }
 
-/** Every built-in lucky plugin: host-side built-ins mounted by lucky's plugin
- *  host plus the browser built-ins composed into the web build (the roster the
- *  vite build emits beside the web dist). */
+/** Built-in lucky plugins mounted by lucky's plugin host. */
 function builtinPlugins(): BuiltinPlugin[] {
-  const rows: BuiltinPlugin[] = [...builtinLuckyPlugins()]
-  const seen = new Set(rows.map(row => row.id))
-  const roster = join(webDistRoot(), 'builtin-plugins.json')
-  if (existsSync(roster)) {
-    try {
-      const parsed = JSON.parse(readFileSync(roster, 'utf8')) as unknown
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          const row = item as Partial<BuiltinPlugin>
-          if (typeof row.id !== 'string' || seen.has(row.id)) continue
-          seen.add(row.id)
-          rows.push({
-            id: row.id,
-            ...(typeof row.version === 'string' ? { version: row.version } : {}),
-            ...(typeof row.description === 'string' ? { description: row.description } : {}),
-          })
-        }
-      }
-    } catch (e) {
-      pluginLog.warn({ err: errorMessage(e) }, 'builtin plugin roster read failed')
-    }
-  }
-  return rows
+  return [...builtinLuckyPlugins()]
 }
 
 const plugins: Record<string, Handler> = {

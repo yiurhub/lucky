@@ -254,7 +254,6 @@
 .command-row.is-live .command-row-pill-dot {
   animation: command-row-blink 1.8s ease-in-out infinite;
 }
-.command-row-control { position: relative; padding-left: 32px; }
 .hotkey-capture {
   text-align: left;
   cursor: pointer;
@@ -433,7 +432,7 @@
   height: 15px;
   border-radius: 50%;
   background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-static-neutral-00);
+  color: var(--lucky-alias-label-primary-foreground);
   font-size: 10px;
   font-weight: 700;
   flex-shrink: 0;
@@ -523,6 +522,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .command-card:hover { transform: none; }
+  .command-row.is-live .command-row-pill-dot { animation: none; }
 }
 .command-row-main {
   display: flex;
@@ -566,6 +566,18 @@
 }
 .command-row.is-full .command-row-right { justify-content: stretch; }
 .command-row.is-full .command-row-control > * { width: 100%; }
+@media (max-width: 760px) {
+  .command-row {
+    grid-template-columns: 1fr;
+    row-gap: 10px;
+  }
+  .command-row-right { justify-content: flex-start; }
+  .command-row-control { justify-content: flex-start; }
+  .command-row-control > :global(.ui-input),
+  .command-row-control > :global(.dsh-field),
+  .command-row-control > :global(.ui-dropdown.is-block) { width: 100%; }
+  .command-row-control > :global(.dsh-field)[type="number"] { width: 120px; }
+}
 .voice-models {
   display: flex;
   flex-direction: column;
@@ -599,6 +611,9 @@
   border-radius: 2px;
   background: var(--lucky-alias-state-business-primary);
   transition: width 0.3s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-model-progress span { transition: none; }
 }
 @keyframes command-row-blink {
   0%, 100% { opacity: 1; }
