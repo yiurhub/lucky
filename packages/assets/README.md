@@ -72,7 +72,7 @@ The package ships as hand-written JavaScript with a `.d.ts` beside it rather tha
 ## Further Exploration
 
 - [@lucky/api-server](../api/server/README.md) — serves the icon at `/favicon.ico`.
-- [`apps/server/src/index.ts`](../../apps/server/src/index.ts) — the process entry that boots that server.
+- [`apps/cli/src/bin.ts`](../../apps/cli/src/bin.ts) — the process entry that boots that server.
 - [`apps/desktop/src/window-options.ts`](../../apps/desktop/src/window-options.ts) and [`apps/web/src/brand.ts`](../../apps/web/src/brand.ts) — Electron window chrome, and the web app's bundled brand icon.
 - [`apps/desktop/electron-builder.config.mjs`](../../apps/desktop/electron-builder.config.mjs) — the packaging consumer.
 

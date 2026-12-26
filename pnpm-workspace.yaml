@@ -71,9 +71,9 @@ overrides:
   '@opentelemetry/api': 1.9.1
 
 nodeLinker: hoisted
-# Deliberate cycle: the server composes @lucky/* plugins, the plugins' built
-# libs import lucky/dist/* (one shared runtime identity, healed in packaged
-# builds). Task ordering may pick either end first.
+# Deliberate cycle: the CLI composes @lucky/* plugins and the plugins depend on
+# lucky for the shared runtime identity (healed in packaged builds). Task
+# ordering may pick either end first.
 ignoreWorkspaceCycles: true
 
 allowBuilds:

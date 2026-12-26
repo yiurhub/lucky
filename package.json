@@ -6,9 +6,9 @@
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
   },
-  "description": "Lucky monorepo — apps/server (agent + HTTP backend) and apps/desktop (Live2D Electron client), dsh plugins under plugins/",
+  "description": "Lucky monorepo — apps/cli (the lucky launcher and backend) and apps/desktop (Live2D Electron client), dsh plugins under plugins/",
   "bin": {
-    "lucky": "scripts/lucky.mjs"
+    "lucky": "apps/cli/lib/bin.js"
   },
   "scripts": {
     "serve": "pnpm --filter lucky serve",

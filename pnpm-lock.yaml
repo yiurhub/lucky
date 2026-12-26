@@ -180,83 +180,7 @@ importers:
         specifier: ^4.1.11
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@8.2.2(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/desktop:
-    dependencies:
-      '@lucky/api-types':
-        specifier: workspace:*
-        version: link:../../packages/api/types
-      '@lucky/assets':
-        specifier: workspace:*
-        version: link:../../packages/assets
-      '@lucky/contracts':
-        specifier: workspace:*
-        version: link:../../packages/client/contracts
-      '@lucky/settings':
-        specifier: workspace:*
-        version: link:../../packages/settings/settings
-      '@lucky/stt':
-        specifier: workspace:*
-        version: link:../../packages/stt/stt
-      '@lucky/ui-theme':
-        specifier: workspace:*
-        version: link:../../packages/client/ui-theme
-      '@lucky/util-core':
-        specifier: workspace:*
-        version: link:../../packages/util/core
-      electron-updater:
-        specifier: ^6.8.9
-        version: 6.8.11(supports-color@8.1.1)
-      pino:
-        specifier: ^9.5.0
-        version: 9.14.0
-      semver:
-        specifier: ^7.8.5
-        version: 7.8.6
-      sherpa-onnx-node:
-        specifier: 1.12.20
-        version: 1.12.20
-      zod:
-        specifier: ^3.25.76
-        version: 3.25.76
-    devDependencies:
-      '@types/js-yaml':
-        specifier: ^4.0.9
-        version: 4.0.9
-      '@types/node':
-        specifier: ^22.20.1
-        version: 22.20.8
-      '@types/semver':
-        specifier: ^7.8.0
-        version: 7.8.0
-      cos-nodejs-sdk-v5:
-        specifier: 3.0.0
-        version: 3.0.0
-      electron:
-        specifier: ^44.11.5
-        version: 44.13.3(supports-color@8.1.1)
-      electron-builder:
-        specifier: ^26.17.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1)
-      extract-zip:
-        specifier: ^2.0.1
-        version: 2.0.1(supports-color@8.1.1)
-      js-yaml:
-        specifier: ^4.3.2
-        version: 4.3.2
-      tar:
-        specifier: ^7.4.3
-        version: 7.5.24
-      tencentcloud-sdk-nodejs-teo:
-        specifier: 4.1.330
-        version: 4.1.330(supports-color@8.1.1)
-      tsx:
-        specifier: ^4.23.13
-        version: 4.23.15
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-
-  apps/server:
+  apps/cli:
     dependencies:
       '@deepseek-ai/cordis':
         specifier: 4.2.0
@@ -460,9 +384,82 @@ importers:
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.2
-      tsc-alias:
-        specifier: ^1.9.4
-        version: 1.9.12
+      tsx:
+        specifier: ^4.23.13
+        version: 4.23.15
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
+  apps/desktop:
+    dependencies:
+      '@lucky/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api/types
+      '@lucky/assets':
+        specifier: workspace:*
+        version: link:../../packages/assets
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../../packages/client/contracts
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../packages/settings/settings
+      '@lucky/stt':
+        specifier: workspace:*
+        version: link:../../packages/stt/stt
+      '@lucky/ui-theme':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-theme
+      '@lucky/util-core':
+        specifier: workspace:*
+        version: link:../../packages/util/core
+      electron-updater:
+        specifier: ^6.8.9
+        version: 6.8.11(supports-color@8.1.1)
+      pino:
+        specifier: ^9.5.0
+        version: 9.14.0
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.6
+      sherpa-onnx-node:
+        specifier: 1.12.20
+        version: 1.12.20
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.8
+      '@types/semver':
+        specifier: ^7.8.0
+        version: 7.8.0
+      cos-nodejs-sdk-v5:
+        specifier: 3.0.0
+        version: 3.0.0
+      electron:
+        specifier: ^44.11.5
+        version: 44.13.3(supports-color@8.1.1)
+      electron-builder:
+        specifier: ^26.17.0
+        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1)
+      extract-zip:
+        specifier: ^2.0.1
+        version: 2.0.1(supports-color@8.1.1)
+      js-yaml:
+        specifier: ^4.3.2
+        version: 4.3.2
+      tar:
+        specifier: ^7.4.3
+        version: 7.5.24
+      tencentcloud-sdk-nodejs-teo:
+        specifier: 4.1.330
+        version: 4.1.330(supports-color@8.1.1)
       tsx:
         specifier: ^4.23.13
         version: 4.23.15
@@ -2552,7 +2549,7 @@ importers:
         version: link:../../packages/core/tools
       lucky:
         specifier: workspace:*
-        version: link:../../apps/server
+        version: link:../../apps/cli
 
 packages:
 

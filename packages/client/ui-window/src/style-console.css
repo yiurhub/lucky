@@ -348,6 +348,8 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
+
+  corner-shape: round;
   color: var(--lucky-alias-label-secondary);
   border: 1px solid var(--lucky-alias-border-l2);
   background: var(--lucky-alias-button-elevated-fill);
@@ -368,6 +370,7 @@
   height: 11px;
   border: 2px solid var(--lucky-specific-sidebar-fill);
   border-radius: 50%;
+  corner-shape: round;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
 }
 .settings-id-meta {
@@ -626,6 +629,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--lucky-alias-label-tertiary);
   flex-shrink: 0;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
@@ -724,6 +728,7 @@
   object-fit: cover;
   display: block;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 /* ============================================================================

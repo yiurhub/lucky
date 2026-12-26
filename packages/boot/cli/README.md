@@ -25,7 +25,7 @@ Use this package to parse one `lucky` invocation and dispatch its dsh side. `par
 <a id="use-this-package"></a>
 ## Use this package
 
-The process entry (`apps/server/src/index.ts`) calls `parseLaunchArgs(process.argv.slice(2))`: a warning is printed, the mapped permission preset is written to `DSH_PERMISSION_MODE`, and the resolved surface decides between lucky's `serve()` and `runHead(launch.argv)`.
+The process entry (`apps/cli/src/bin.ts`) handles the `desktop` dev token first, then calls `parseLaunchArgs(process.argv.slice(2))`: a warning is printed, the mapped permission preset is written to `DSH_PERMISSION_MODE`, and the resolved surface decides between lucky's `serve()` and `runHead(launch.argv)`.
 
 ### When to choose it
 

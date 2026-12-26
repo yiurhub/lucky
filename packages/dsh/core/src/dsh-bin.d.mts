@@ -1,6 +1,6 @@
 /** Type face for `@deepseek-ai/dsh/lib/bin.js`, which ships without a
  *  declaration beside it. The host programs include this file explicitly
- *  (apps/server's tsconfigs and tsconfig.host.json). dsh's `runCli` forwards
+ *  (apps/cli's tsconfigs and tsconfig.host.json). dsh's `runCli` forwards
  *  every option except `manageDesktopProfile` to `runProfile`, which is how
  *  lucky supplies the application-owned profile its install anchor resolves. */
 declare module '@deepseek-ai/dsh/lib/bin.js' {

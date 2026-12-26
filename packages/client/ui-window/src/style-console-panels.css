@@ -1565,6 +1565,8 @@ input[type="range"]::-moz-range-thumb {
   height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
+
+  corner-shape: round;
   color: var(--lucky-static-neutral-00);
   background: linear-gradient(135deg, hsl(var(--hue) 72% 64%), hsl(var(--hue) 68% 52%));
   box-shadow:
@@ -1581,6 +1583,7 @@ input[type="range"]::-moz-range-thumb {
   width: 7px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--lucky-static-neutral-00) 72%, transparent);
   transform: rotate(-24deg);
 }
@@ -1589,6 +1592,7 @@ input[type="range"]::-moz-range-thumb {
   position: absolute;
   inset: -3px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1px solid color-mix(in srgb, hsl(var(--hue) 72% 62%) 65%, transparent);
   animation: voice-halo 1.7s var(--lucky-ease-in-out) 0.5s infinite;
 }

@@ -11,7 +11,7 @@ import { build } from 'vite';
 import fg from 'fast-glob';
 
 // Repo root, resolved from this file so the script runs from any cwd
-// (root package.json and apps/server scripts both invoke it).
+// (root package.json and apps/cli scripts both invoke it).
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // The Live2D tools are the desktop app's module — it owns the stage, and the
@@ -62,9 +62,9 @@ for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targ
     clearScreen: false,
     logLevel: 'warn',
 
-    // Ignore tsconfig paths integration (apps/server maps lucky/dist/* → its
-    // dist): resolving that would inline server modules into the lib and
-    // fork the runtime identity. Unresolvable specifiers stay external.
+    // Ignore tsconfig paths integration: resolving workspace aliases would
+    // inline server modules into the lib and fork the runtime identity.
+    // Unresolvable specifiers stay external.
     resolve: { tsconfigPaths: false },
 
     build: {

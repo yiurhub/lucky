@@ -10,15 +10,15 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 
-function run(command: string, args: readonly string[], env = process.env): Promise<void> {
+function run(command: string, args: readonly string[], env = process.env, shell = false): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd: APP_ROOT, env, stdio: 'inherit' })
+    const child = spawn(command, args, { cwd: APP_ROOT, env, stdio: 'inherit', shell })
     child.once('error', reject)
     child.once('exit', (code) => {
       if (code === 0) resolvePromise()
@@ -27,13 +27,29 @@ function run(command: string, args: readonly string[], env = process.env): Promi
   })
 }
 
+/** pnpm's Node entry: the invoking pnpm when it is JS, otherwise corepack or
+ *  npm's global install beside Node. `lucky desktop` starts this script
+ *  directly, so `npm_execpath` may be unset; running the JS entry also keeps
+ *  Ctrl+C out of a Windows `.cmd` batch chain. */
+function pnpmEntry(): string | undefined {
+  const exec = process.env.npm_execpath
+  if (exec && /\.(?:c|m)?js$/.test(exec) && existsSync(exec)) return exec
+  const nodeDir = dirname(process.execPath)
+  return [
+    join(nodeDir, 'node_modules', 'corepack', 'dist', 'pnpm.js'),
+    join(nodeDir, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs'),
+  ].find(candidate => existsSync(candidate))
+}
+
 /** Run one of this package's scripts through the invoking package manager.
  *  pnpm installs either as a JS entry (`.cjs`) or, on Windows, as a standalone
  *  executable — node can only run the first, so the exe is spawned directly. */
 async function runScript(script: string): Promise<void> {
-  const manager = process.env.npm_execpath
-  if (manager === undefined || manager === '') {
-    throw new Error('desktop development: invoke this launcher through a pnpm package command')
+  const manager = pnpmEntry()
+  if (manager === undefined) {
+    // Last resort: the pnpm on PATH (a shell resolves the Windows `.cmd` shim).
+    await run('pnpm', ['run', script], process.env, true)
+    return
   }
   const runsOnNode = /\.(?:c|m)?js$/.test(manager)
   await run(runsOnNode ? process.execPath : manager, runsOnNode ? [manager, 'run', script] : ['run', script])

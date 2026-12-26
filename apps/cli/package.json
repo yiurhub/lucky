@@ -5,18 +5,18 @@
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
   },
-  "description": "Lucky backend — agent runtime, HTTP API and embedded dsh host",
+  "description": "Lucky CLI — the lucky launcher (serve, web, desktop) and the dsh command head",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && tsdown",
     "build:plugins": "node ../../scripts/build-plugins.mjs",
-    "dev": "node --import tsx --watch src/index.ts",
+    "dev": "node --import tsx --watch src/bin.ts",
     "predev": "node ../../scripts/build-plugins.mjs",
     "preserve": "node ../../scripts/build-plugins.mjs",
     "test": "pnpm -w test",
-    "serve": "node --import tsx src/index.ts serve",
-    "start": "node --import tsx src/index.ts",
+    "serve": "node --import tsx src/bin.ts serve",
+    "start": "node --import tsx src/bin.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json",
-    "web": "node --import tsx src/index.ts web"
+    "web": "node --import tsx src/bin.ts web"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
@@ -88,21 +88,19 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.20.1",
     "@types/ws": "^8.5.13",
-    "tsc-alias": "^1.9.4",
     "tsx": "^4.23.13",
     "typescript": "^6.0.3"
   },
-  "module": "src/index.ts",
   "exports": {
-    "./dist/*": "./dist/*",
+    "./lib/*": "./lib/*",
     "./package.json": "./package.json"
   },
   "license": "MIT",
   "bin": {
-    "lucky": "dist/index.js"
+    "lucky": "lib/bin.js"
   },
   "files": [
-    "dist/**",
+    "lib/**",
     "package.json"
   ]
 }

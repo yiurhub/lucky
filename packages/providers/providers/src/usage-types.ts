@@ -2,28 +2,16 @@
  *  core dispatcher and the console. The wire shape is cc-switch's `UsageResult`
  *  / `UsageData`; the detector, template, default and string tables are what a
  *  provider source extracts from its own app and exposes to the console. */
+import type { AgentProviderUsageResult, AgentProviderUsageRow } from '@lucky/agent-contract'
 import type { UsageScript } from '@lucky/settings'
 
 export type { UsageScript }
 
-/** One usage row (cc-switch `UsageData`). */
-export interface UsageData {
-  planName?: string | null
-  extra?: string | null
-  isValid?: boolean | null
-  invalidMessage?: string | null
-  total?: number | null
-  used?: number | null
-  remaining?: number | null
-  unit?: string | null
-}
+/** One usage row (the contract's engine-neutral usage shape). */
+export type UsageData = AgentProviderUsageRow
 
 /** The wire shape both the script and the native paths answer with. */
-export interface UsageResult {
-  success: boolean
-  data?: UsageData[]
-  error?: string
-}
+export type UsageResult = AgentProviderUsageResult
 
 /** Provider fields a usage query reads. */
 export interface UsageProvider {

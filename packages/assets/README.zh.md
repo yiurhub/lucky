@@ -72,7 +72,7 @@ import { faviconPath, iconPath } from '@lucky/assets';
 ## 延伸阅读
 
 - [@lucky/api-server](../api/server/README.md)——在 `/favicon.ico` 服务该图标。
-- [`apps/server/src/index.ts`](../../apps/server/src/index.ts)——启动该服务的进程入口。
+- [`apps/cli/src/bin.ts`](../../apps/cli/src/bin.ts)——启动该服务的进程入口。
 - [`apps/desktop/src/window-options.ts`](../../apps/desktop/src/window-options.ts) 与 [`apps/web/src/brand.ts`](../../apps/web/src/brand.ts)——Electron 窗口外观，与 web 应用打包后的品牌图标。
 - [`apps/desktop/electron-builder.config.mjs`](../../apps/desktop/electron-builder.config.mjs)——打包消费方。
 

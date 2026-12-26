@@ -119,12 +119,12 @@ function stripSlim(): void {
   console.log(`slim profile: removed ${removed} optional packages`)
 }
 
-/** The backend runtime tree. The app package gets ONE home — under node_modules
- *  — so the plugins' bare `lucky/dist/*` import resolves by ordinary node
- *  lookup, the spawn entry and the profile's heal anchor name the same
- *  package.json, and no file ships twice. `plugins/` above it carries the
- *  overlay whose file the boot walks up for, and `.agents/` above it the
- *  skills the tree carries, which the skill provider roots there too. */
+/** The backend runtime tree. The CLI package gets ONE home — under node_modules
+ *  — so the spawn entry, the profile's heal anchor and the install closure's
+ *  package resolution all name the same package.json, and no file ships twice.
+ *  `plugins/` above it carries the overlay whose file the boot walks up for,
+ *  and `.agents/` above it the skills the tree carries, which the skill
+ *  provider roots there too. */
 async function stageBackend(): Promise<void> {
   deployClosure('lucky')
   rmSync(BACKEND, { recursive: true, force: true, maxRetries: 10, retryDelay: 120 })
@@ -134,7 +134,7 @@ async function stageBackend(): Promise<void> {
   mkdirSync(app, { recursive: true })
   // No `public/`: the default model seed rides in @lucky/live2d (`seed/**`
   // is in its package files) and first boot unpacks it into ~/.lucky/live2d.
-  for (const name of ['package.json', 'dist']) {
+  for (const name of ['package.json', 'lib']) {
     await move(join(DEPLOY, name), join(app, name))
   }
   const overlay = join(BACKEND, 'plugins', 'lucky-bundle')

@@ -6,6 +6,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import type {
   AgentProviderDiscoveryRequest,
+  AgentProviderUsageResult,
   AgentSkillDefinition,
   AgentSkillRow,
   AgentSkillStoreService,
@@ -482,6 +483,19 @@ function providerBody(input: Record<string, unknown>): {
   return { raw, provider, ...(meta && typeof meta === 'object' ? { meta } : {}) }
 }
 
+/** Engine-owned provider routes answer their own usage reads; undefined lets
+ *  provider sources take the query. */
+async function engineUsage(
+  id: string,
+  provider: { baseUrl: string; apiKey: string },
+  script: UsageScript | undefined,
+): Promise<AgentProviderUsageResult | undefined> {
+  if (!script?.enabled || !isAgentRuntimeReady()) return undefined
+  const svc = (await agent()).providers
+  if (svc?.queryUsage === undefined) return undefined
+  return await svc.queryUsage({ id, baseUrl: provider.baseUrl, apiKey: provider.apiKey })
+}
+
 const providers: Record<string, Handler> = {
   async listProviders() {
     const snapshot = await localPresets()
@@ -657,7 +671,10 @@ const providers: Record<string, Handler> = {
     const name = str(input.name)
     const provider = getEffectiveProvider(name)
     if (!provider) throw new Error(`Provider "${name}" not found`)
-    return await queryProviderUsage(provider, provider.meta?.usage_script)
+    const script = provider.meta?.usage_script
+    const owned = await engineUsage(name, provider, script)
+    if (owned !== undefined) return owned
+    return await queryProviderUsage(provider, script)
   },
   async testProviderUsage(input) {
     const name = str(input.name)
@@ -666,6 +683,8 @@ const providers: Record<string, Handler> = {
     const { UsageScriptSchema } = await import('@lucky/settings')
     const parsed = UsageScriptSchema.safeParse(input.script)
     if (!parsed.success) throw new Error('Invalid usage script')
+    const owned = await engineUsage(name, provider, parsed.data)
+    if (owned !== undefined) return owned
     return await queryProviderUsage(provider, parsed.data)
   },
   async saveProviderUsage(input) {

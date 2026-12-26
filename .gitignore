@@ -6,7 +6,7 @@ out
 dist
 *.tgz
 
-# generated branded node copy (84MB; lazy-built by bin/lucky.mjs on first run)
+# generated branded node copy (84MB)
 bin/Lucky.exe
 
 # code coverage
@@ -43,6 +43,7 @@ packages/*/*/lib/
 
 # desktop packaging: staged backend runtime + electron-builder output
 apps/desktop/.build/
+apps/cli/lib/
 # desktop packaging/upload local release settings (templates are .example)
 apps/desktop/.env.windows
 apps/desktop/.env.macos

@@ -1,9 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "outDir": "./dist",
+    "outDir": "./lib/types",
     "rootDir": "./src"
   },
   "include": ["src/**/*", "../../packages/dsh/core/src/dsh-bin.d.mts"],
-  "exclude": ["node_modules", "dist"]
+  "exclude": ["node_modules", "lib", "dist"]
 }

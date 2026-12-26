@@ -4,7 +4,7 @@
 
 本地运行的 AI agent，窗口是一个 Live2D 角色。
 
-应用本体是 `apps/web` —— 宠物窗口、设置控制台、ask/approval 弹窗，一次 vite 构建覆盖 `packages/client/*` —— 而 `apps/desktop` 是它外面的 Electron 外壳：自己没有 UI、不开端口，只做 OS 层那一半，并把构建产物交给自己的窗口。二者都通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。Lucky 是**provider 层**：客户端只说一套方法调用 RPC（`POST /api/<namespace>/<method>`，dsh 的 Typert wire 信封）以及剩余的静态/媒体/webhook/health 路由与 `/ws` WebSocket，每个处理器都委派给 `@lucky/agent-contract` 服务或 lucky 自己的包。agent 运行时是 `deepseek-harness`（`dsh`）—— 该契约背后的默认实现；Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径、不提供 OpenAPI REST API，也没有自己的 profile 层。
+应用本体是 `apps/web` —— 宠物窗口、设置控制台、ask/approval 弹窗，一次 vite 构建覆盖 `packages/client/*` —— 而 `apps/desktop` 是它外面的 Electron 外壳：自己没有 UI、不开端口，只做 OS 层那一半，并把构建产物交给自己的窗口。二者都通过 HTTP 与 `apps/cli`（包名 `lucky`，dsh `apps/cli` 的形状）通信，后者是启动器与本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。Lucky 是**provider 层**：客户端只说一套方法调用 RPC（`POST /api/<namespace>/<method>`，dsh 的 Typert wire 信封）以及剩余的静态/媒体/webhook/health 路由与 `/ws` WebSocket，每个处理器都委派给 `@lucky/agent-contract` 服务或 lucky 自己的包。agent 运行时是 `deepseek-harness`（`dsh`）—— 该契约背后的默认实现；Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径、不提供 OpenAPI REST API，也没有自己的 profile 层。
 
 ## 环境要求
 
@@ -24,14 +24,14 @@ pnpm dev     # 后端 :14521 + Live2D 客户端
 ## 目录结构
 
 ```
-apps/server/    后端：运行模式分派器及其 tsconfig（包名 "lucky"）
+apps/cli/       CLI + 后端：启动器入口（src/bin.ts → lib/bin.js）及其 tsconfig（包名 "lucky"）
 apps/web/       web 应用（包名 "@lucky/web"），由后端提供
 apps/desktop/   web 应用外面的 Live2D Electron 外壳（包名 "lucky-live2d"）
 packages/       每一项能力，按 dsh 的形状组织为 packages/<domain>/<name>
                 （core session settings permissions memory persona skill mcp providers tts
                   usage live2d registry util boot api client dsh，另有 assets）
 plugins/        lucky-* dsh 插件包（@lucky/*），由 scripts/build-plugins.mjs 构建
-scripts/        lucky.mjs（全局 `lucky` 命令）、build-plugins.mjs
+scripts/        build-plugins.mjs
 ```
 
 任何东西都不跨树按路径引用 —— 没有父级相对 `../../` 导入：包按名字经 `exports` 映射（含子路径）导入，两棵树共用的契约放在包里，而不是放在指向另一棵树源码的别名里。
@@ -46,17 +46,17 @@ pnpm desktop         # 先完整构建各 lib 与 apps/web，再在运行外壳�
 pnpm typecheck       # 静态门禁之一
 pnpm lint            # 之二（根目录单一 .oxlintrc.json）
 pnpm check           # typecheck + lint
-pnpm build           # 后端 dist + 插件 lib + web dist + 桌面端外壳
+pnpm build           # CLI 构建（tsc + tsdown → apps/cli/lib）+ 插件 lib + web dist + 桌面端外壳
 pnpm build:plugins   # 仅插件与共享包的 lib
 pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装包
 pnpm test                      # vitest run（packages/*/*/tests、plugins/*/tests、apps/*/tests、scripts/**/*.spec.ts）
 ```
 
-运行中的开发会话按 dsh 的方式自更新。`vite build --watch` 重写后端所提供的那份文档，后端的 stat 轮询随之宣告重建，于是每个窗口都重载到新 bundle。dsh 自己的 `hmr` 行 —— 由 bundle 补丁指向 `plugins/` 与 `packages/` —— 在监听构建重写出插件 lib 后，把它们重新载入运行中的 host，因此那里的改动无需重启即可生效。后端**进程**本身的代码两者都不是：改动 `apps/server` 或 `packages/api` 仍需重启。
+运行中的开发会话按 dsh 的方式自更新。`vite build --watch` 重写后端所提供的那份文档，后端的 stat 轮询随之宣告重建，于是每个窗口都重载到新 bundle。dsh 自己的 `hmr` 行 —— 由 bundle 补丁指向 `plugins/` 与 `packages/` —— 在监听构建重写出插件 lib 后，把它们重新载入运行中的 host，因此那里的改动无需重启即可生效。后端**进程**本身的代码两者都不是：改动 `apps/cli` 或 `packages/api` 仍需重启。
 
 ## `lucky` 命令
 
-`lucky` 同时充当 `dsh` 命令头：`lucky serve` 运行后端，`lucky web` 运行同一个后端并挂载 web 应用，其它任何调用（`plugin`、`--profile`、`--patch`、`--dump-config`）都会在应用 Lucky 的组合补丁的前提下启动底层 dsh profile。那份补丁（`plugins/lucky-bundle/cordis.patch.yml`）就是 Lucky 的 dsh 界面地图 —— 工具聚合、权限、persona、知识、记忆、技能、MCP、网关与会话导航桥。
+`lucky` 同时充当 `dsh` 命令头：`lucky serve` 运行后端，`lucky web` 运行同一个后端并挂载 web 应用，`lucky desktop` 运行工作区的 Electron 开发启动器，其它任何调用（`plugin`、`--profile`、`--patch`、`--dump-config`）都会在应用 Lucky 的组合补丁的前提下启动底层 dsh profile。那份补丁（`plugins/lucky-bundle/cordis.patch.yml`）就是 Lucky 的 dsh 界面地图 —— 工具聚合、权限、persona、知识、记忆、技能、MCP、网关与会话导航桥。
 
 ## 配置
 

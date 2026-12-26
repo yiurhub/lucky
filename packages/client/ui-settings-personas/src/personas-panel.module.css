@@ -38,6 +38,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
+  corner-shape: round;
   background: radial-gradient(circle at 30% 30%, var(--lucky-alias-bg-layer-1), var(--lucky-alias-bg-module-platform));
   box-shadow: 0 3px 10px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--lucky-alias-label-primary) 10%, transparent);
 }
@@ -45,6 +46,7 @@
   position: absolute;
   inset: -2px;
   border-radius: 50%;
+  corner-shape: round;
   background:
     radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--lucky-alias-state-business-primary) 35%, transparent), transparent 70%),
     conic-gradient(from 0deg, var(--lucky-alias-state-business-primary), color-mix(in srgb, var(--lucky-alias-state-business-primary) 20%, transparent), var(--lucky-alias-state-business-primary));
@@ -536,6 +538,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
   box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
   animation: command-row-blink 1.8s ease-in-out infinite;
@@ -551,6 +554,7 @@
   width: 96px;
   height: 96px;
   border-radius: 50%;
+  corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -748,6 +752,7 @@
   width: 56px;
   height: 56px;
   border-radius: 50%;
+  corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;

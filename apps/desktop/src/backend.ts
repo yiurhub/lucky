@@ -103,32 +103,32 @@ async function pollBackendReady(baseUrl: string): Promise<void> {
 }
 
 /** The backend entry by install shape: the staged runtime tree when packaged,
- *  the sibling server package in dev. Undefined when neither exists, so a
- *  missing server leaves the app backend-less instead of failing a spawn. */
+ *  the sibling CLI package in dev. Undefined when neither exists, so a
+ *  missing CLI leaves the app backend-less instead of failing a spawn. */
 function backendEntry(): { entry: string; cwd: string; nodeFlags: string[] } | undefined {
   const overlayFlag = (path: string): string[] => existsSync(path)
     ? ['--import', pathToFileURL(path).href] : []
   if (app.isPackaged) {
-    // The app package lives in the shipped closure (scripts/prepare-package.ts),
-    // so the spawn entry, the profile's heal anchor and the plugins' bare
-    // `lucky/dist/*` import all name the same package.json.
+    // The CLI package lives in the shipped closure (scripts/prepare-package.ts),
+    // so the spawn entry, the profile's heal anchor and the install closure
+    // all name the same package.json.
     const dir = join(process.resourcesPath, 'backend')
-    const entry = join(dir, 'node_modules', 'lucky', 'dist', 'index.js')
+    const entry = join(dir, 'node_modules', 'lucky', 'lib', 'bin.js')
     return existsSync(entry)
-      ? { entry, cwd: dir, nodeFlags: overlayFlag(join(dir, 'node_modules', 'lucky', 'dist', 'agent-overlay.js')) }
+      ? { entry, cwd: dir, nodeFlags: overlayFlag(join(dir, 'node_modules', 'lucky', 'lib', 'agent-overlay.js')) }
       : undefined
   }
-  const dir = join(app.getAppPath(), '..', 'server')
-  // A built server starts in a fraction of tsx's compile time. `lucky desktop`
+  const dir = join(app.getAppPath(), '..', 'cli')
+  // A built CLI starts in a fraction of tsx's compile time. `lucky desktop`
   // launches beside a tree the user already built; the source path stays for a
-  // no-build loop via LUCKY_SERVER_SRC=1 (or a tree without dist/).
-  const dist = join(dir, 'dist', 'index.js')
-  if (process.env.LUCKY_SERVER_SRC !== '1' && existsSync(dist)) {
-    return { entry: dist, cwd: dir, nodeFlags: overlayFlag(join(dir, 'dist', 'agent-overlay.js')) }
+  // no-build loop via LUCKY_SERVER_SRC=1 (or a tree without lib/).
+  const built = join(dir, 'lib', 'bin.js')
+  if (process.env.LUCKY_SERVER_SRC !== '1' && existsSync(built)) {
+    return { entry: built, cwd: dir, nodeFlags: overlayFlag(join(dir, 'lib', 'agent-overlay.js')) }
   }
-  const entry = join(dir, 'src', 'index.ts')
+  const entry = join(dir, 'src', 'bin.ts')
   return existsSync(entry)
-    ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx', ...overlayFlag(join(dir, 'dist', 'agent-overlay.js'))] }
+    ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx', ...overlayFlag(join(dir, 'lib', 'agent-overlay.js'))] }
     : undefined
 }
 

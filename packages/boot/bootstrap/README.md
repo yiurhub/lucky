@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to start the lucky backend process and to share the process-wide state every other backend package reads: the boot state machine, the read cache and the persisted agent store. `initCoreServices()` is the single entry both `apps/server/src/index.ts` and the HTTP server call; it installs the process log sink and runs one synchronous init pass, then registers the hot-load phases (`live2d`, `knowledge`, `skills`, `agent`, `plugins`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — its failure exits the process. It also owns the mtime-keyed read cache available to backend read paths. It includes no agent loop, no RPC handler and no model calls: those live in the capability packages it drives.
+Use this package to start the lucky backend process and to share the process-wide state every other backend package reads: the boot state machine, the read cache and the persisted agent store. `initCoreServices()` is the single entry both `apps/cli/src/bin.ts` and the HTTP server call; it installs the process log sink and runs one synchronous init pass, then registers the hot-load phases (`live2d`, `knowledge`, `skills`, `agent`, `plugins`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — its failure exits the process. It also owns the mtime-keyed read cache available to backend read paths. It includes no agent loop, no RPC handler and no model calls: those live in the capability packages it drives.
 
 ## Table of Contents
 

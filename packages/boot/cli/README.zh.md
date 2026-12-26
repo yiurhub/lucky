@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-进程入口（`apps/server/src/index.ts`）调用 `parseLaunchArgs(process.argv.slice(2))`：打印警告、把映射后的权限预设写入 `DSH_PERMISSION_MODE`，再由解析出的界面决定走 lucky 的 `serve()` 还是 `runHead(launch.argv)`。
+进程入口（`apps/cli/src/bin.ts`）先处理 `desktop` 开发 token，再调用 `parseLaunchArgs(process.argv.slice(2))`：打印警告、把映射后的权限预设写入 `DSH_PERMISSION_MODE`，再由解析出的界面决定走 lucky 的 `serve()` 还是 `runHead(launch.argv)`。
 
 ### 何时选择
 

@@ -26,7 +26,16 @@ import type {
   AgentProviderModel,
   AgentProviderRow,
   AgentProvidersService,
+  AgentProviderUsageRequest,
+  AgentProviderUsageResult,
 } from '@lucky/agent-contract'
+import {
+  accountClientMetadata,
+  mapAccountBalance,
+  routeFactsFromAuth,
+  type DeepSeekAccount,
+  type DeepSeekAuth,
+} from './account-usage.js'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import type { Model, Provider } from '@lucky/settings'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -218,6 +227,20 @@ class DshProviders extends Service implements AgentProvidersService {
     return this.ctx.get('llm') as DshLlm
   }
 
+  private deepseekAuth(): DeepSeekAuth | undefined {
+    return this.ctx.get('deepseekAuth') as DeepSeekAuth | undefined
+  }
+
+  private deepseekAccount(): DeepSeekAccount | undefined {
+    return this.ctx.get('deepseekAccount') as DeepSeekAccount | undefined
+  }
+
+  /** Endpoint origin and API-key reference of a dsh-shipped DeepSeek route,
+   *  read through dsh's own auth service so no default URL is duplicated. */
+  private routeFacts(id: string): { baseUrl?: string; reference?: string } {
+    return routeFactsFromAuth(this.deepseekAuth(), id)
+  }
+
   /** The pi-ai adapter's fixed settings namespace. dsh-llm-pi-ai registers
    *  this constant itself; a profile row id may differ and is not the key. */
   private namespace(): string {
@@ -329,11 +352,13 @@ class DshProviders extends Service implements AgentProvidersService {
   /** A provider the section carries no profile for (no chat models) — its
    *  lucky-only record is the whole row. */
   private async extraRow(key: string, extra: Provider): Promise<AgentProviderRow> {
+    const route = this.routeFacts(key)
+    const apiKey = extra.apiKey || await this.resolveKey(route.reference ?? deriveKeyRef(key))
     const row: DshProviderRow = {
       id: key,
-      baseUrl: extra.baseUrl,
+      baseUrl: extra.baseUrl || (route.baseUrl ?? ''),
       api: extra.api,
-      apiKey: await this.resolveKey(deriveKeyRef(key)),
+      apiKey,
       models: extra.models.map(modelFromLucky),
     }
     if (extra.displayName) row.displayName = extra.displayName
@@ -378,11 +403,12 @@ class DshProviders extends Service implements AgentProvidersService {
         models?: unknown
       }
       const route = registered.get(id)
+      const routeFacts = this.routeFacts(id)
       const apiKeyEnv = id === 'deepseek-account'
         ? undefined
         : typeof facts.apiKeyEnv === 'string' && facts.apiKeyEnv.length > 0
           ? facts.apiKeyEnv
-          : undefined
+          : routeFacts.reference
       const models: AgentProviderModel[] = listed.length > 0
         ? listed.map(m => ({
           id: m.id,
@@ -401,12 +427,13 @@ class DshProviders extends Service implements AgentProvidersService {
             }]
           })
           : []
+      const factsBaseUrl =
+        typeof facts.baseURL === 'string' && facts.baseURL.length > 0
+          ? facts.baseURL
+          : (entry?.defaultBaseURL ?? '')
       const row: DshProviderRow = {
         id,
-        baseUrl:
-          typeof facts.baseURL === 'string' && facts.baseURL.length > 0
-            ? facts.baseURL
-            : (entry?.defaultBaseURL ?? ''),
+        baseUrl: factsBaseUrl || (routeFacts.baseUrl ?? ''),
         api:
           (typeof facts.api === 'string' ? LUCKY_API[facts.api] : undefined)
           ?? 'openai_chat',
@@ -433,6 +460,20 @@ class DshProviders extends Service implements AgentProvidersService {
       return await llm.listModels(id)
     } catch {
       return []
+    }
+  }
+
+  /** Answer usage for the engine's own DeepSeek routes: the account route
+   *  reads its signed-in wallet through the account service; API-key routes
+   *  keep the provider source's balance query path. */
+  async queryUsage(input: AgentProviderUsageRequest): Promise<AgentProviderUsageResult | undefined> {
+    if (this.deepseekAuth()?.routeKind(input.id) !== 'account') return undefined
+    const account = this.deepseekAccount()
+    if (account === undefined) return undefined
+    try {
+      return mapAccountBalance(await account.getBalance(accountClientMetadata()))
+    } catch (error) {
+      return { success: false, error: errorMessage(error) }
     }
   }
 

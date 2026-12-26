@@ -1,9 +1,9 @@
 /** The lucky app package — the one node resolves the workspace install
- *  against: `apps/server/package.json` in the workspace, the staged
+ *  against: `apps/cli/package.json` in the workspace, the staged
  *  `node_modules/lucky/package.json` in the packaged backend. Found from the
- *  process entry, not from the calling module: the packages live outside the
- *  app tree, so walking up from one of them reaches a package that is not the
- *  anchor. */
+ *  process entry (`apps/cli/src/bin.ts` or its `lib/bin.js` build), not from
+ *  the calling module: the packages live outside the app tree, so walking up
+ *  from one of them reaches a package that is not the anchor. */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 

@@ -9,13 +9,15 @@
   "compilerOptions": {
     "composite": true,
     "noEmit": true,
-    // Matches apps/server, the program that actually compiles these sources:
+    // Matches apps/cli, the program that actually compiles these sources:
     // the editor must resolve the same `exports` maps and `.js` specifiers.
     "module": "NodeNext",
     "moduleResolution": "nodenext",
     "lib": ["ES2022", "ESNext.Disposable"]
   },
   "include": [
+    "apps/cli/src/**/*",
+    "apps/cli/tests/**/*.spec.ts",
     "apps/desktop/*.config.ts",
     "apps/desktop/scripts/**/*.ts",
     "packages/*/*/tests/**/*.spec.ts",

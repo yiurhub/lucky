@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "../.."
+  },
+  "include": [
+    "src/**/*",
+    "tests/**/*.spec.ts",
+    "../../plugins/*/src/**/*",
+    "../../packages/dsh/core/src/dsh-bin.d.mts"
+  ],
+  "exclude": ["node_modules", "lib", "dist"]
+}

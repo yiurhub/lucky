@@ -624,7 +624,39 @@ export interface AgentProvidersService {
   /** Ask the engine what models a draft provider endpoint serves. Engines
    *  without a discovery surface leave this absent. */
   discoverModels?(request: AgentProviderDiscoveryRequest, signal?: AbortSignal): Promise<AgentDiscoveredModel[]>
+  /** Answer an enabled usage query for a route whose credentials the engine
+   *  itself owns (its sign-in or bundled-key routes); undefined defers to the
+   *  provider sources and generic script path. Engines without such routes
+   *  omit this. */
+  queryUsage?(request: AgentProviderUsageRequest): Promise<AgentProviderUsageResult | undefined>
   watch?(listener: (rows: AgentProviderRow[]) => void): () => void
+}
+
+/** One usage query for a provider route the engine may own. */
+export interface AgentProviderUsageRequest {
+  /** Provider route id. */
+  id: string
+  /** Route endpoint the console holds for it (empty when unknown). */
+  baseUrl: string
+  /** API key the console resolved for it (empty when none). */
+  apiKey: string
+}
+
+export interface AgentProviderUsageRow {
+  planName?: string | null
+  extra?: string | null
+  isValid?: boolean | null
+  invalidMessage?: string | null
+  total?: number | null
+  used?: number | null
+  remaining?: number | null
+  unit?: string | null
+}
+
+export interface AgentProviderUsageResult {
+  success: boolean
+  data?: AgentProviderUsageRow[]
+  error?: string
 }
 
 /** One advertised permission preset. */

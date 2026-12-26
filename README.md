@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 A local AI agent whose window is a Live2D character.
 
-The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. Lucky is the **provider layer**: clients speak one method-call RPC surface (`POST /api/<namespace>/<method>`, dsh's Typert wire envelope) plus the remaining static/media/webhook/health routes and the `/ws` WebSocket, and every handler delegates to `@lucky/agent-contract` services or lucky's packages. The agent runtime is `deepseek-harness` (`dsh`) — the default implementation behind that contract; Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path, no OpenAPI REST API and no profile layer of its own.
+The application is `apps/web` — the pet window, the settings console, the ask/approval popups, one vite build over `packages/client/*` — and `apps/desktop` is an Electron shell around it: no UI of its own and no port, just the OS-level half and the built tree served to its windows. Both talk over HTTP to `apps/cli` (package `lucky`, dsh's `apps/cli` shape), the launcher and local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. Lucky is the **provider layer**: clients speak one method-call RPC surface (`POST /api/<namespace>/<method>`, dsh's Typert wire envelope) plus the remaining static/media/webhook/health routes and the `/ws` WebSocket, and every handler delegates to `@lucky/agent-contract` services or lucky's packages. The agent runtime is `deepseek-harness` (`dsh`) — the default implementation behind that contract; Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path, no OpenAPI REST API and no profile layer of its own.
 
 ## Requirements
 
@@ -28,14 +28,14 @@ The first run seeds a complete `~/.lucky/config.json` and the default persona. N
 ## Layout
 
 ```
-apps/server/    backend: the run-mode dispatcher and its tsconfigs (package "lucky")
+apps/cli/       CLI + backend: the launcher entry (src/bin.ts → lib/bin.js) and its tsconfigs (package "lucky")
 apps/web/       the web application (package "@lucky/web"), served by the backend
 apps/desktop/   Live2D Electron shell around the web application (package "lucky-live2d")
 packages/       every capability, dsh-shaped as packages/<domain>/<name>
                 (core session settings permissions memory persona skill mcp providers tts
                  usage live2d registry util boot api client dsh, plus assets)
 plugins/        lucky-* dsh plugin packages (@lucky/*), built by scripts/build-plugins.mjs
-scripts/        lucky.mjs (the global `lucky` bin), build-plugins.mjs
+scripts/        build-plugins.mjs
 ```
 
 Nothing is reached across trees by path — no parent-relative `../../` imports: a package is imported by name through its `exports` map (including subpaths), and a contract two trees share lives in a package rather than in an alias into the other tree's source.
@@ -50,17 +50,17 @@ pnpm desktop         # builds every lib + apps/web once, then watches both besid
 pnpm typecheck       # the static gates, part one
 pnpm lint            # part two (one root .oxlintrc.json)
 pnpm check           # typecheck + lint
-pnpm build           # server dist + plugin libs + web dist + desktop shell
+pnpm build           # CLI build (tsc + tsdown → apps/cli/lib) + plugin libs + web dist + desktop shell
 pnpm build:plugins   # plugin + shared package libs only
 pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows installer
 pnpm test                      # vitest run (packages/*/*/tests, plugins/*/tests, apps/*/tests, scripts/**/*.spec.ts)
 ```
 
-A running dev session reloads itself, the way dsh's does. `vite build --watch` rewrites the document the backend serves, and the backend's stat-poll announces the rebuild, so every window reloads onto the new bundle. dsh's own `hmr` row — pointed at `plugins/` and `packages/` by the bundle patch — reloads the plugin libs the host loads by name once the watch build rewrites them, so an edit there reaches the running host without a restart. Code of the backend *process* is neither: a change to `apps/server` or `packages/api` needs a restart.
+A running dev session reloads itself, the way dsh's does. `vite build --watch` rewrites the document the backend serves, and the backend's stat-poll announces the rebuild, so every window reloads onto the new bundle. dsh's own `hmr` row — pointed at `plugins/` and `packages/` by the bundle patch — reloads the plugin libs the host loads by name once the watch build rewrites them, so an edit there reaches the running host without a restart. Code of the backend *process* is neither: a change to `apps/cli` or `packages/api` needs a restart.
 
 ## The `lucky` command
 
-`lucky` doubles as the `dsh` command head: `lucky serve` runs the backend, `lucky web` runs the same backend with the web application mounted, and any other invocation (`plugin`, `--profile`, `--patch`, `--dump-config`) boots the underlying dsh profile with Lucky's composition patch applied. The patch (`plugins/lucky-bundle/cordis.patch.yml`) is the map of Lucky's dsh surface — tool aggregate, permissions, persona, knowledge, memory, skills, MCP, gateway and the session-navigation bridge.
+`lucky` doubles as the `dsh` command head: `lucky serve` runs the backend, `lucky web` runs the same backend with the web application mounted, `lucky desktop` runs the workspace Electron dev launcher, and any other invocation (`plugin`, `--profile`, `--patch`, `--dump-config`) boots the underlying dsh profile with Lucky's composition patch applied. The patch (`plugins/lucky-bundle/cordis.patch.yml`) is the map of Lucky's dsh surface — tool aggregate, permissions, persona, knowledge, memory, skills, MCP, gateway and the session-navigation bridge.
 
 ## Configuration
 
