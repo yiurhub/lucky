@@ -40,6 +40,7 @@ Use it when you need the live dsh context, a turn, or a seam over dsh's own serv
 - **The filesystem seam.** `readFile()` / `writeFile()` / `getFileSize()` for the tool layer (read windows, token caps, binary rejection, CRLF-safe line edits, unified diffs), plus the raw seam primitives `seamResolve`, `seamStat`, `seamReadBytesAt`, `seamReadTextAt`, `seamWrite`, `seamEditGuard`, `seamWriteGuarded`, `hasFsSeam()` and the `SeamFsError` / `seamErrorCode()` taxonomy.
 - **Credentials.** `setStoredCredential()` and `describeStoredCredential()` over the host's credential store — config carries the reference name only.
 - **Agent layer updates.** `updates.ts` implements `AgentUpdateProvider` for dsh: `check` reads the `@deepseek-ai/dsh` npm release line (channel-aware), `prepare` stages the matching `@deepseek-ai` package family into `~/.lucky/agent-updates/dsh/<version>/node_modules`, and `apply` activates it via `active.json`. The backend's `--import` preload (`apps/server/src/agent-overlay.ts`) resolves newer staged `@deepseek-ai/*` packages ahead of the bundled closure; a stale overlay is ignored.
+- **Command head.** `cli-head.ts` runs dsh's own `runCli` (`@deepseek-ai/dsh/lib/bin.js`) under the `lucky` name, injecting the application-owned profile (`loadProfile('lucky', name, appPackageJson())`, reset via dsh's `initializeProfileFromDefault` on `--from-default-profile`) as `resolvedProfile` so rows resolve from lucky's installed closure; `lucky -V/--version` keeps lucky's package version.
 - **One ctx service, provided on the booted tree.** `dshSupervisor` (`{ restart(), state() }`), so another plugin row on that tree can ask for a restart without importing this package.
 
 ### Observable success and failures
@@ -66,6 +67,8 @@ Turns are native: lucky has no loop. `invoke()` resolves a session through `ctx.
 | File | Role |
 |---|---|
 | [`src/host.ts`](src/host.ts) | Boot, supervision and the `Symbol.for` runtime global: `startDshHost`, `stopDshHost`, `restartDshHost`, the orphan heal-lock recovery, the boot hook, and the `dshSupervisor` provide |
+| [`src/cli-head.ts`](src/cli-head.ts) | The dsh command head: `launcherProfile` scans the launcher flag region for the profile anchor, `runHead` hands the invocation to dsh's `runCli` with the lazy `resolvedProfile` |
+| [`tests/cli-head.spec.ts`](tests/cli-head.spec.ts) | The vitest spec for the launcher profile scan |
 | [`src/watchdog.ts`](src/watchdog.ts) | The liveness policy alone — probe cadence, miss threshold, restart budget, and the pure `probeStep()` transition |
 | [`tests/watchdog.spec.ts`](tests/watchdog.spec.ts) | The vitest spec for the give-up rule (`pnpm test`) |
 | [`src/loop.ts`](src/loop.ts) | The turn driver: agent establishment, the firehose taps, the answerer waterfalls, `invoke`, parks, and the per-session runtime maps |

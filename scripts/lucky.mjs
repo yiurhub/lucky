@@ -53,12 +53,13 @@ if (command === 'desktop') {
   });
   p.on('exit', (code) => process.exit(code || 0));
 } else {
-  // server 子进程崩溃重拉：连续 MAX_RESPAWNS 次都没能活下来才放弃。
+  // The workspace bin runs the server package's entry through tsx — the same
+  // entry `bin.lucky` points at once built (`apps/server/dist/index.js`), so
+  // the launcher grammar and the service surfaces are the package's own.
+  // 连续 MAX_RESPAWNS 次都没能活下来才放弃。
   const appDir = join(rootDir, 'apps', 'server');
   const main = join(appDir, 'src', 'index.ts');
-
   const childEnv = { ...process.env };
-  if (!('LUCKY_ANIM' in childEnv)) childEnv.LUCKY_ANIM = '1';
 
   const MAX_RESPAWNS = 5;
   let respawns = 0;

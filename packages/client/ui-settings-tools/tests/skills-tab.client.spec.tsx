@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { Skill } from '@lucky/client-runtime/apis/skills.js'
+
+const api = vi.hoisted(() => ({
+  listSkills: vi.fn<() => Promise<Skill[]>>(),
+  toggleSkill: vi.fn<(name: string, enabled: boolean) => Promise<{ ok: boolean; error?: string; status?: number }>>(),
+  uninstallSkill: vi.fn<(name: string) => Promise<{ ok: boolean; error?: string; status?: number }>>(),
+  readSkill: vi.fn<() => Promise<null>>(),
+  searchSkills: vi.fn<() => Promise<null>>(),
+  installSkill: vi.fn<() => Promise<{ ok: boolean }>>(),
+  skillSources: vi.fn<() => Promise<never[]>>(),
+  previewSkill: vi.fn<() => Promise<{ ok: boolean }>>(),
+}))
+
+const events = vi.hoisted(() => ({
+  handler: null as ((event: string, payload: unknown) => void) | null,
+}))
+
+const ui = vi.hoisted(() => ({
+  toast: vi.fn<(text: string, durationMs?: number, onRetry?: () => void, kind?: string) => void>(),
+}))
+
+vi.mock('@lucky/client-runtime/apis/skills.js', () => api)
+vi.mock('@lucky/client-runtime/core/api-client.js', () => ({
+  connectEvents: (onEvent: (event: string, payload: unknown) => void) => {
+    events.handler = onEvent
+    return () => {}
+  },
+}))
+vi.mock('@lucky/client-runtime/stores/ui-store.js', () => ({
+  useUIActions: () => ({ toast: ui.toast }),
+}))
+
+const { SkillsTab } = await import('@lucky/ui-settings-tools/tools/skills-tab.js')
+
+afterEach(() => {
+  cleanup()
+  document.body.replaceChildren()
+  events.handler = null
+  vi.clearAllMocks()
+})
+
+function skill(overrides: Partial<Skill> & Pick<Skill, 'name'>): Skill {
+  return {
+    description: '',
+    source: 'acme/skills',
+    installedAt: 1_700_000_000_000,
+    enabled: true,
+    ...overrides,
+  }
+}
+
+describe('SkillsTab', () => {
+  it('renders the loading skeleton rows and lets a bone skip loading', async () => {
+    api.listSkills.mockReturnValue(new Promise<Skill[]>(() => {}))
+    api.toggleSkill.mockResolvedValue({ ok: true })
+    const view = render(<SkillsTab />)
+    expect(screen.getByText('加载中…')).toBeTruthy()
+    const bones = view.container.querySelectorAll('.hit-card.is-skeleton')
+    expect(bones).toHaveLength(2)
+    expect(bones[0]?.getAttribute('role')).toBe('button')
+    expect(bones[0]?.getAttribute('title')).toBe('点击跳过加载')
+    fireEvent.click(bones[0]!)
+    expect(await screen.findByText('还没有安装任何 skill')).toBeTruthy()
+  })
+
+  it('renders loaded rows and toggles a card with the flipped value optimistically', async () => {
+    api.listSkills.mockResolvedValue([
+      skill({ name: 'alpha', description: 'Alpha skill', enabled: true }),
+      skill({ name: 'beta', description: 'Beta skill', enabled: false }),
+    ])
+    let resolveToggle: (result: { ok: boolean }) => void = () => {}
+    api.toggleSkill.mockReturnValue(new Promise((resolve) => { resolveToggle = resolve }))
+    render(<SkillsTab />)
+    const alpha = await screen.findByRole('button', { name: '关闭 alpha（右键查看详情）' })
+    const beta = screen.getByRole('button', { name: '开启 beta（右键查看详情）' })
+    expect(beta.className).toContain('is-off')
+    expect(screen.getByText('2/2 个')).toBeTruthy()
+    expect(screen.getByText('✓ 启用')).toBeTruthy()
+    expect(screen.getByText('已关闭')).toBeTruthy()
+
+    fireEvent.click(alpha)
+    expect(api.toggleSkill).toHaveBeenCalledExactlyOnceWith('alpha', false)
+    const flipped = screen.getByRole('button', { name: '开启 alpha（右键查看详情）' })
+    expect(flipped.className).toContain('is-off')
+    expect(flipped.className).toContain('is-toggling')
+
+    await act(async () => {
+      resolveToggle({ ok: true })
+      await Promise.resolve()
+    })
+    await waitFor(() => {
+      expect(flipped.className).not.toContain('is-toggling')
+    })
+  })
+
+  it('patches enabled state from the skill.enabled-changed event and ignores malformed frames', async () => {
+    api.listSkills.mockResolvedValue([skill({ name: 'alpha', enabled: true })])
+    render(<SkillsTab />)
+    await screen.findByRole('button', { name: '关闭 alpha（右键查看详情）' })
+    expect(events.handler).toBeTypeOf('function')
+
+    act(() => {
+      events.handler?.('skill.enabled-changed', { name: 'alpha', enabled: false })
+    })
+    expect(screen.getByRole('button', { name: '开启 alpha（右键查看详情）' })).toBeTruthy()
+    expect(screen.getByText('已关闭')).toBeTruthy()
+
+    act(() => {
+      events.handler?.('skill.enabled-changed', { name: 'alpha', enabled: 'nope' })
+      events.handler?.('other.event', { name: 'alpha', enabled: true })
+    })
+    expect(screen.getByRole('button', { name: '开启 alpha（右键查看详情）' })).toBeTruthy()
+  })
+
+  it('renders the empty state when no skill is installed', async () => {
+    api.listSkills.mockResolvedValue([])
+    render(<SkillsTab />)
+    expect(await screen.findByText('还没有安装任何 skill')).toBeTruthy()
+    expect(screen.getByText('0/0 个')).toBeTruthy()
+  })
+})

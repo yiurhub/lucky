@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-`apps/server` is the backend application — package `lucky`, built of nothing but the run-mode dispatcher in `src/index.ts`. It holds no logic: every service it starts is resolved through an `@lucky/*` package, and the dispatcher only decides *which* surface this process becomes. Its package name is load-bearing beyond the workspace: the name is what `appPackageJson()` (`@lucky/util-core/app-paths`) walks up from the process entry to find, and that path is the anchor the dsh profile heal (`healProfilesModuleFallback`) installs against — one package named `lucky`, found in the workspace as `apps/server/package.json` and in the installer as the staged `node_modules/lucky/package.json`.
+`apps/server` is the backend application — package `lucky`, built of nothing but the run-mode entry in `src/index.ts`. It holds no logic: launch arguments come from `@lucky/boot-cli/args.js`, every service it starts is resolved through an `@lucky/*` package, and the entry only decides *which* surface this process becomes. Its package name is load-bearing beyond the workspace: the name is what `appPackageJson()` (`@lucky/util-core/app-paths`) walks up from the process entry to find, and that path is the install anchor dsh profile resolution uses for lucky's bundles and plugins — one package named `lucky`, found in the workspace as `apps/server/package.json` and in the installer as the staged `node_modules/lucky/package.json`.
 
 ## Entry modes
 
@@ -12,9 +12,9 @@ English | [中文](README.zh.md)
 |---|---|
 | no arguments, or `serve` | `initCoreServices()` (`@lucky/bootstrap`) then `serve()` (`@lucky/api-server`) — the provider-layer HTTP API on `http://127.0.0.1:14521` (method RPC at `POST /api/:namespace/:method` plus the remaining static/media/webhook/health routes and the `/ws` WebSocket; no OpenAPI) plus the embedded dsh web host on dsh's own default port |
 | `web` | the same backend, bound to the web application's port (`5173`) as well as the configured one, with the app's document mounted at `/` |
-| anything else (`plugin`, `--profile`, `--patch`, `--dump-config`) | the dsh command head (`@lucky/boot-cli/head.js`) — `lucky` replaces the `dsh` binary, no lucky service boots, and the composed profile tree owns the process |
+| anything else (`plugin`, `--profile`, `<profile>`, `--patch`, `--dump-config`, …) | the dsh command head (`@lucky/boot-cli/head.js` → the dsh adapter's `runCli` call) — `lucky` replaces the `dsh` binary, no lucky service boots, and the composed profile tree owns the process |
 
-`--dangerously-skip-permissions` and `--permission-mode <default|plan|acceptEdits|bypassPermissions>` apply to both modes; the dispatcher strips that flag pair before deciding, and the arguments that remain reach whichever surface. Inner arguments after the launcher's own flags ride into `ctx.cmdlineArgs` for the profile's app plugins to parse.
+`--dangerously-skip-permissions` and `--permission-mode <default|plan|acceptEdits|bypassPermissions>` apply to both modes; `parseLaunchArgs()` maps the flag pair onto dsh's `DSH_PERMISSION_MODE` preset and strips it before deciding, and the arguments that remain reach whichever surface. The dsh command head is dsh's own CLI launcher (`runCli` from `@deepseek-ai/dsh/lib/bin.js`), given the application-owned profile resolved against this package's manifest as the install anchor; `lucky -V`/`--version` prints this package's version, while help and parse diagnostics are dsh's. Inner arguments after the launcher's own flags ride into `ctx.cmdlineArgs` for the profile's app plugins to parse.
 
 ## Development
 
@@ -33,4 +33,4 @@ Nothing in this app is packaged directly. `pnpm package:desktop:win:x64` (root) 
 
 ## Dev Note
 
-`src/index.ts` is deliberately the entire app. Adding entry-point-specific init here is the one change this app must not take — the shared bring-up lives in `initCoreServices()`, which both this dispatcher and `serve()` call, so a new service belongs in `@lucky/bootstrap`, not in a branch of this file.
+`src/index.ts` is deliberately just the entry. Adding entry-point-specific init here is the one change this app must not take — the shared bring-up lives in `initCoreServices()`, which both this dispatcher and `serve()` call, so a new service belongs in `@lucky/bootstrap`, not in a branch of this file.

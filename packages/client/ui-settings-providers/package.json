@@ -13,6 +13,10 @@
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
     },
+    "./providers-panel.js": {
+      "types": "./src/providers-panel.tsx",
+      "default": "./src/providers-panel.tsx"
+    },
     "./*.css": "./src/*.css"
   },
   "lucky": {

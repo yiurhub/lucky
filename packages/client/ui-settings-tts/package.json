@@ -13,6 +13,10 @@
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
     },
+    "./tts-panel.js": {
+      "types": "./src/tts-panel.tsx",
+      "default": "./src/tts-panel.tsx"
+    },
     "./*.css": "./src/*.css"
   },
   "lucky": {

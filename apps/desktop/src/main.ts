@@ -632,7 +632,7 @@ function registerIpc(): void {
         // The shell exposes these to its own documents only; a foreign page
         // (the dsh agents view or a navigated window) must not drive native
         // capability just because it shares the default session.
-        const url = event.senderFrame.url || event.sender.getURL()
+        const url = event.senderFrame?.url || event.sender.getURL()
         if (!ownsDocument(url)) {
           log.warn(`IPC ${ch} rejected sender: ${url}`)
           return

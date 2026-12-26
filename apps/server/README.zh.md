@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-`apps/server` 是后端应用 —— 包名 `lucky`，除了 `src/index.ts` 里的运行模式分派器之外不含任何东西。它自身不持有逻辑：它启动的每个服务都通过 `@lucky/*` 包解析，分派器只决定这个进程成为哪一种界面。这个包名的作用超出工作区：`appPackageJson()`（`@lucky/util-core/app-paths`）正是从进程入口向上walk、按名字找到它，而这个路径就是 dsh profile 自愈（`healProfilesModuleFallback`）安装所依赖的锚点 —— 名叫 `lucky` 的那一个包，在工作区里是 `apps/server/package.json`，在安装包里是被 stage 出来的 `node_modules/lucky/package.json`。
+`apps/server` 是后端应用 —— 包名 `lucky`，除 `src/index.ts` 里的运行模式入口之外不含任何东西。它自身不持有逻辑：启动参数来自 `@lucky/boot-cli/args.js`，它启动的每个服务都通过 `@lucky/*` 包解析，入口只决定这个进程成为哪一种界面。这个包名的作用超出工作区：`appPackageJson()`（`@lucky/util-core/app-paths`）正是从进程入口向上 walk、按名字找到它，而这个路径就是 dsh profile 解析 lucky bundle 与插件所用的安装锚点 —— 名叫 `lucky` 的那一个包，在工作区里是 `apps/server/package.json`，在安装包里是被 stage 出来的 `node_modules/lucky/package.json`。
 
 ## 入口模式
 
@@ -12,9 +12,9 @@
 |---|---|
 | 无参数，或 `serve` | 先 `initCoreServices()`（`@lucky/bootstrap`），再 `serve()`（`@lucky/api-server`）—— `http://127.0.0.1:14521` 上的 provider 层 HTTP API（`POST /api/:namespace/:method` 方法 RPC 加剩余的静态/媒体/webhook/health 路由与 `/ws` WebSocket；没有 OpenAPI）加内嵌的 dsh web host（用它自己的默认端口） |
 | `web` | 同一个后端，除配置端口外**另绑** web 应用的端口（`5173`），应用文档挂在 `/` |
-| 其它任何参数（`plugin`、`--profile`、`--patch`、`--dump-config`） | dsh 命令头（`@lucky/boot-cli/head.js`）—— `lucky` 取代 `dsh` 二进制，不启动任何 lucky 服务，进程归组合出来的 profile 树所有 |
+| 其它任何参数（`plugin`、`--profile`、`<profile>`、`--patch`、`--dump-config` 等） | dsh 命令头（`@lucky/boot-cli/head.js` → dsh 适配器的 `runCli` 调用）—— `lucky` 取代 `dsh` 二进制，不启动任何 lucky 服务，进程归组合出来的 profile 树所有 |
 
-`--dangerously-skip-permissions` 与 `--permission-mode <default|plan|acceptEdits|bypassPermissions>` 对两种模式都生效；分派器在做判断之前先摘掉这一对参数，剩下参数才抵达对应界面。启动器自身参数之后的内部参数会进入 `ctx.cmdlineArgs`，由该 profile 的应用插件自行解析。
+`--dangerously-skip-permissions` 与 `--permission-mode <default|plan|acceptEdits|bypassPermissions>` 对两种模式都生效；`parseLaunchArgs()` 把这一对参数映射到 dsh 的 `DSH_PERMISSION_MODE` 预设并在判断前摘掉，剩下参数才抵达对应界面。dsh 命令头就是 dsh 自己的 CLI 启动器（`@deepseek-ai/dsh/lib/bin.js` 的 `runCli`），传入以本包清单为安装锚点解析出的应用自有 profile；`lucky -V`/`--version` 输出版本包的版本，帮助与解析诊断则是 dsh 的。启动器自身参数之后的内部参数会进入 `ctx.cmdlineArgs`，由该 profile 的应用插件自行解析。
 
 ## 开发
 
@@ -33,4 +33,4 @@
 
 ## Dev Note
 
-`src/index.ts` 刻意就是整个应用。在这里加入入口专属的初始化，是这个应用唯一不能接受的一类改动 —— 共享的启动流程住在 `initCoreServices()` 里，分派器与 `serve()` 都调用它，所以新服务属于 `@lucky/bootstrap`，而不是这个文件里的一个分支。
+`src/index.ts` 刻意只做入口。在这里加入入口专属的初始化，是这个应用唯一不能接受的一类改动 —— 共享的启动流程住在 `initCoreServices()` 里，分派器与 `serve()` 都调用它，所以新服务属于 `@lucky/bootstrap`，而不是这个文件里的一个分支。

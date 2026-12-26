@@ -87,8 +87,8 @@ async function serveAppDocument(request: Request): Promise<Response> {
  *  its own policy, so this app's CSP must not be laid over it. */
 export function ownsDocument(url: string): boolean {
   if (remoteBaseUrl !== null && url.startsWith(`${remoteBaseUrl}/`)) return true
-  const devUrl = process.env.ELECTRON_RENDERER_URL ?? ''
-  return url.startsWith(`${APP_SCHEME}://`) || (devUrl !== '' && url.startsWith(devUrl))
+  const devBase = (process.env.ELECTRON_RENDERER_URL ?? '').replace(/\/+$/u, '')
+  return url.startsWith(`${APP_SCHEME}://`) || (devBase !== '' && url.startsWith(`${devBase}/`))
 }
 
 /** Scheme privileges, declared before `app` is ready. */

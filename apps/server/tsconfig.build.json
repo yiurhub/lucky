@@ -4,6 +4,6 @@
     "outDir": "./dist",
     "rootDir": "./src"
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "../../packages/dsh/core/src/dsh-bin.d.mts"],
   "exclude": ["node_modules", "dist"]
 }

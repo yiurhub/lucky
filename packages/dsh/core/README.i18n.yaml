@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/dsh/core/README.md packages/dsh/core/README.zh.md
-README.md: 0a179a1085eaaf8f9eb53e0c7f5c813b0a1de873
-README.zh.md: 256a3fec0caa6c72f41fc5e4f66fcd81a135cc77
+README.md: fabd4d8120cdf20a0b42e9a5fcda9bdd2342e847
+README.zh.md: c426a0d898abdf13e46b4653de92e80b52fee272

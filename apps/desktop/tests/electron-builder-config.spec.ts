@@ -1,0 +1,64 @@
+import { afterAll, describe, expect, it, vi } from 'vitest'
+
+vi.stubEnv('LUCKY_DESKTOP_UNSIGNED', '1')
+vi.stubEnv('LUCKY_DESKTOP_TARGET_PLATFORM', 'win32')
+vi.stubEnv('LUCKY_DESKTOP_TARGET_ARCH', 'x64')
+vi.stubEnv('LUCKY_DESKTOP_BUILD_COMMIT', '')
+vi.stubEnv('LUCKY_DESKTOP_BUILD_VERSION', '')
+
+const { createElectronBuilderConfig } = await import('lucky-live2d/electron-builder.config.mjs')
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+})
+
+describe('createElectronBuilderConfig', () => {
+  it('builds the unsigned Windows NSIS configuration with no remote install variant', () => {
+    const config = createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1' }, 'win32', 'x64')
+    expect(config.productName).toBe('Lucky')
+    expect(config.appId).toBe('com.lucky.desktop')
+    expect(config.artifactName).toBe('lucky-${version}-${os}-${arch}.${ext}')
+    expect(config.publish).toBeNull()
+    expect(config.win).toMatchObject({ target: ['nsis'], forceCodeSigning: false })
+    expect(config.nsis).toMatchObject({
+      oneClick: false,
+      perMachine: false,
+      allowElevation: false,
+      allowToChangeInstallationDirectory: false,
+      differentialPackage: true,
+    })
+    expect(config.nsis.installerLanguages).toEqual(expect.arrayContaining(['en_US', 'zh_CN']))
+    expect(config.extraMetadata).toMatchObject({ luckyDesktopUpdateChannel: 'nightly' })
+    expect(config.files).toContain('lib/main.js')
+    expect(config.files).toContain('lib/preload.cjs')
+    expect(config.files).toContain('package.json')
+    expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'backend' }))
+    expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'runtime' }))
+    expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'favicon.ico' }))
+    expect(String(config.directories.output)).toContain('unsigned-artifacts')
+    expect(JSON.stringify(config)).not.toMatch(/remote\.json|-[rR]emote/u)
+  })
+
+  it('embeds the configured update feed for signed builds', () => {
+    const config = createElectronBuilderConfig({
+      LUCKY_DESKTOP_UPDATE_CHANNEL: 'stable',
+      DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
+    }, 'win32', 'x64')
+    expect(config.extraMetadata).toMatchObject({ luckyDesktopUpdateChannel: 'stable' })
+    expect(config.publish).toEqual([{
+      provider: 'generic',
+      url: 'https://updates.example.com/lucky-desk/feeds/win-x64/',
+      channel: 'stable',
+    }])
+    expect(JSON.stringify(config)).not.toMatch(/remote\.json|-[rR]emote/u)
+  })
+
+  it('rejects invalid unsigned flags, non-Windows unsigned targets and a missing feed', () => {
+    expect(() => createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '2' }, 'win32', 'x64'))
+      .toThrow('LUCKY_DESKTOP_UNSIGNED must be 0 or 1')
+    expect(() => createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64'))
+      .toThrow('unsigned builds require Windows')
+    expect(() => createElectronBuilderConfig({}, 'win32', 'x64'))
+      .toThrow(/DOWNLOAD_TEST_ORIGIN/)
+  })
+})

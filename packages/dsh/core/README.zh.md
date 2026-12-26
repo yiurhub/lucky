@@ -40,6 +40,7 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 - **文件系统接缝。** 工具层用的 `readFile()` / `writeFile()` / `getFileSize()`（读取窗口、token 上限、二进制拒绝、CRLF 安全行编辑、unified diff），加上原始接缝原语 `seamResolve`、`seamStat`、`seamReadBytesAt`、`seamReadTextAt`、`seamWrite`、`seamEditGuard`、`seamWriteGuarded`、`hasFsSeam()`，以及 `SeamFsError` / `seamErrorCode()` 错误分类。
 - **凭据。** `setStoredCredential()` 与 `describeStoredCredential()` 作用于 host 的凭据存储——配置里只保留引用名。
 - **Agent 层更新。** `updates.ts` 为 dsh 实现 `AgentUpdateProvider`：`check` 读取 `@deepseek-ai/dsh` 的 npm 发布线（区分 channel），`prepare` 把对应的 `@deepseek-ai` 包家族暂存到 `~/.lucky/agent-updates/dsh/<version>/node_modules`，`apply` 通过 `active.json` 激活。后端 `--import` 预加载（`apps/server/src/agent-overlay.ts`）让更新的暂存 `@deepseek-ai/*` 包先于内置闭包解析；过期的 overlay 会被忽略。
+- **命令头。** `cli-head.ts` 以 `lucky` 之名运行 dsh 自己的 `runCli`（`@deepseek-ai/dsh/lib/bin.js`），通过 `resolvedProfile` 传入应用自有 profile（`loadProfile('lucky', name, appPackageJson())`，带 `--from-default-profile` 时先走 dsh 的 `initializeProfileFromDefault` 重置），使行从 lucky 已安装的闭包解析；`lucky -V/--version` 仍输出 lucky 的包版本。
 - **一个 ctx 服务，挂在被启动的树上。** `dshSupervisor`（`{ restart(), state() }`），使该树上的其他插件行无需导入本包即可请求重启。
 
 ### 可观察的成功与失败
@@ -66,6 +67,8 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 | 文件 | 职责 |
 |---|---|
 | [`src/host.ts`](src/host.ts) | 启动、监督与 `Symbol.for` 运行时全局：`startDshHost`、`stopDshHost`、`restartDshHost`、孤儿 heal 锁恢复、启动钩子，以及 `dshSupervisor` 的 provide |
+| [`src/cli-head.ts`](src/cli-head.ts) | dsh 命令头：`launcherProfile` 扫描启动器 flag 区域定位 profile 锚点，`runHead` 把调用连同惰性 `resolvedProfile` 交给 dsh 的 `runCli` |
+| [`tests/cli-head.spec.ts`](tests/cli-head.spec.ts) | 针对启动器 profile 扫描的 vitest 测试 |
 | [`src/watchdog.ts`](src/watchdog.ts) | 只有存活策略——探测节奏、未命中阈值、重启预算，以及纯粹的 `probeStep()` 状态转移 |
 | [`tests/watchdog.spec.ts`](tests/watchdog.spec.ts) | 针对收手规则的 vitest 测试（`pnpm test`） |
 | [`src/loop.ts`](src/loop.ts) | 回合驱动：agent 建立、firehose 监听、answerer 瀑布、`invoke`、park，以及按会话的运行时映射 |

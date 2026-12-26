@@ -4,6 +4,6 @@
     "noEmit": true,
     "rootDir": "../.."
   },
-  "include": ["src/**/*", "../../plugins/*/src/**/*"],
+  "include": ["src/**/*", "../../plugins/*/src/**/*", "../../packages/dsh/core/src/dsh-bin.d.mts"],
   "exclude": ["node_modules", "dist"]
 }
