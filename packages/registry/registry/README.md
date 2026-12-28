@@ -82,7 +82,7 @@ The observable behavior is fully covered in [Use this package](#use-this-package
 
 The package separates three things cheaply. A **source** is a row of configuration (id, kind, baseUrl, enabled, adapter). An **adapter** is the code that talks to it, selected by that row. And the **overrides** are a two-key file on disk. Everything else follows: search is a fan-out over sources, a new adapter is one entry in `ADAPTER_CATALOG` plus its implementation, and the UI's source list is derived rather than stored.
 
-The default adapter per kind is applied at query time (`skillsh` for skills, `official` for MCP, `presets` for providers), so a source row without an adapter is still usable. Provider adapters beyond `presets` plug in through `registerRegistryAdapter`; a legacy provider row naming the removed `modelsdev` adapter (or a `models.dev` id) is ignored on read — no fetch, no crash, and the file is not rewritten.
+The default adapter per kind is applied at query time (`skillsh` for skills, `official` for MCP, `presets` for providers), so a source row without an adapter is still usable. Provider adapters beyond `presets` plug in through `registerRegistryAdapter`.
 
 ### Source map
 

@@ -138,8 +138,8 @@ const ProviderSchema = z
     /** API key */
     apiKey: z.string(),
     /** API protocol — cc-switch `ClaudeApiFormat` vocabulary (anthropic /
-     *  openai_chat / openai_responses / gemini_native). Free-form on purpose:
-     *  legacy spellings on disk alias to these at the merged-view choke point. */
+     *  openai_chat / openai_responses / gemini_native); free-form here because
+     *  protocol aliases are resolved at the merged-view choke point. */
     api: z.string(),
     /** Display name for the UI — defaults to the provider id when absent */
     displayName: z.string().optional(),
@@ -323,14 +323,6 @@ export const PersonaSchema = z.object({
    */
   avatar: z.string().optional(),
 })
-
-// ── Memory section (core owns only the slots it uses itself) ──
-//
-//   `embedder` / `vectorStore` / `llm` are NOT validated here — they're
-//   mem0 (or other memory-plugin) implementation details and now live
-//   in the active plugin. `.passthrough()` preserves whatever the user
-//   wrote so an upgrade doesn't drop their values; the plugin re-parses
-//   and self-degrades on schema mismatch.
 
 // ── Top-level config ──
 // ── MCP server bridge spec ──

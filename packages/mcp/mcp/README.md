@@ -46,7 +46,7 @@ Use it whenever the console should show and edit whatever MCP servers the connec
 
 Add and amend only persist the entry through the engine. The engine's manager mounts the server and reports the connection on its own status stream, which the panel follows (`mcp.status-changed`). lucky never opens a connection of its own — no save-time probe and no test probe: a probe connection made the MCP server see two clients (`dsh-mcp-client` + `dsh-mcp-probe`) for one entry. Only the live manager connection exists.
 
-There is no lucky-side MCP store and no legacy import: the engine's manager is the only entry store.
+There is no lucky-side MCP store: the engine's manager is the only entry store.
 
 -----
 
@@ -67,7 +67,7 @@ There is no lucky-side MCP store and no legacy import: the engine's manager is t
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The whole console seam: rows, write orchestration, restart, authorization start, engine-event relay, legacy import |
+| [`src/index.ts`](src/index.ts) | The whole console seam: rows, write orchestration, restart, authorization start, engine-event relay |
 
 </details>
 
@@ -93,7 +93,6 @@ Each connected server's tools appear as native tools named `mcp__<serverName>__<
 <a id="known-limitations-and-deferred-work"></a>
 
 - **OAuth is engine-defined.** An entry only parks when the engine's own OAuth option is configured; a 401 from a static-header server is reported as an error, not an authorization prompt.
-- **The legacy import is one-way.** Imported clients start without grants; they re-authorize through the panel.
 - **No lucky-side MCP server** — this is a client surface only.
 
 <a id="dev-note"></a>

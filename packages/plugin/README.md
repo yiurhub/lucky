@@ -15,6 +15,6 @@ Packages here manage `lucky-agent` plugins — packages that extend Lucky's wind
 
 | Package | Role |
 |---|---|
-| [`manager/`](manager/README.md) | Read lucky faces from the active dsh profile, search npm, migrate legacy plugin roots |
+| [`manager/`](manager/README.md) | Read lucky faces from the active dsh profile, search npm |
 | [`agent-sdk/`](agent-sdk/README.md) | The typed authoring contract: host services and the browser plugin surfaces |
 | [`host/`](host/README.md) | Provides `ctx.lucky` on the dsh host tree and bridges plugin-manager events |

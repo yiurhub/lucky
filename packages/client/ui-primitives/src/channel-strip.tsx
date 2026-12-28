@@ -1,5 +1,4 @@
 // Numbered field row: rail/index + label + status pill + control.
-// "tce" prefix in CSS classes is a legacy of the TTS Create Engine
 // layout; both the TTS modal and provider modal share it.
 
 interface ChannelStripProps {

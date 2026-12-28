@@ -82,7 +82,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 本包以极低的成本分离了三件事。**来源**是配置的一行（id、kind、baseUrl、enabled、adapter）。**适配器**是与之对话的代码，由该行选出。**覆盖项**是磁盘上一个只有两个键的文件。其余一切由此推出：搜索是对来源的扇出，新增适配器等于 `ADAPTER_CATALOG` 中的一行加上它的实现，而 UI 的来源清单是推导出来的而不是存储的。
 
-分类别的默认适配器在查询时套用（技能为 `skillsh`，MCP 为 `official`，provider 为 `presets`），因此没有 adapter 的来源行依然可用。`presets` 之外的 provider 适配器通过 `registerRegistryAdapter` 接入；旧安装残留的 provider 行若指向已移除的 `modelsdev` 适配器（或 `models.dev` id），读取时会被忽略——不抓取、不崩溃，也不改写文件。
+分类别的默认适配器在查询时套用（技能为 `skillsh`，MCP 为 `official`，provider 为 `presets`），因此没有 adapter 的来源行依然可用。`presets` 之外的 provider 适配器通过 `registerRegistryAdapter` 接入。
 
 ### 源码地图
 

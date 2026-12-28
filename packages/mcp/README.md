@@ -32,7 +32,7 @@ The MCP family connects lucky's console to external Model Context Protocol serve
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [`mcp/` README](mcp/README.md) — the console seam, write/verify contract and legacy import.
+- [`mcp/` README](mcp/README.md) — the console seam and the write/verify contract.
 - [Root README](../../README.md) — the monorepo layout and how the backend, desktop client and dsh host relate.
 - [CLAUDE.md](../../CLAUDE.md) — the architecture notes this family is bound by, including the dsh-first rule and the boot-phase contract.
 
