@@ -77,25 +77,14 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
-// ANGLE backend selection. Default is D3D11 (set explicitly for clarity):
-// on the NVIDIA dGPU 鈥?where the app should be pinned via Windows Graphics
-// Settings ("high performance") 鈥?D3D11 is the standard path and composites
-// transparent windows correctly (bubble overlay included). The historical
-// `use-angle=gl` pin existed because this machine's AMD iGPU runs a 2020
-// driver whose D3D11 path crashes; but under WGL the GPU compositor never
-// presents a pure-DOM transparent window (the bubble overlay reports
-// visible + healthy DOM yet paints nothing 鈥?WebGL canvases like the pet
-// still show). So: D3D11 on the dGPU fixes the bubbles. To fall back to the
-// old iGPU-safe GL pin, run with LUCKY_ANGLE=gl. The watchdog/blocklist
-// switches stay: they keep Chromium from disabling the GPU on flaky
-// hardware either way. Before ready.
-// Before any output: the Electron main process shares the launching console,
-// whose default code page mangles the `[backend] 鈥 lines it forwards.
+// Chromium chooses its Windows GPU backend (dsh desktop sets no ANGLE
+// switches); LUCKY_ANGLE remains an explicit opt-in override for hardware
+// that needs a specific ANGLE backend.
 ensureUtf8Console()
 
-app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'd3d11')
-app.commandLine.appendSwitch('disable-gpu-watchdog')
-app.commandLine.appendSwitch('ignore-gpu-blocklist')
+if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
+  app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE)
+}
 
 // App identity for the Windows taskbar / Task Manager 鈥?without this the
 // running app shows as "Electron". Safe to call before ready; does not
