@@ -15,6 +15,8 @@ import { onShellEvent } from '@lucky/client-runtime/host.js'
  *  translated hint outranks the claim's raw hint — the precedence InputBar
  *  applies. The goal.active variant needs the session's goal projection,
  *  which this composer has no host for. */
+const CLOSE_DELAY_MS = 180
+
 const CLAIM_HINTS: Readonly<Record<string, string | undefined>> = {
   goal: '输入目标，智能体将持续执行',
   plan: '描述你的任务以生成计划',
@@ -67,6 +69,21 @@ export function Input(): React.JSX.Element {
   const [listening, setListening] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const wrapRef = useRef<HTMLFormElement | null>(null)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelClose = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }, [])
+  const closeInput = useCallback(() => {
+    cancelClose()
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null
+      actions.setInputOpen(false)
+    }, CLOSE_DELAY_MS)
+  }, [actions, cancelClose])
+  useEffect(() => cancelClose, [cancelClose])
 
   // ── dsh input-trigger menu ('/' commands, '@' files/sessions) ───
   const trigger = useInputTrigger(value)
@@ -142,9 +159,9 @@ export function Input(): React.JSX.Element {
   const idleMs = uiState.settings?.chatInputIdleMs ?? CHAT_INPUT_DEFAULTS.idleMs
   useEffect(() => {
     if (!chatState.inputOpen) return
-    const id = setTimeout(() => { actions.setInputOpen(false) }, idleMs)
+    const id = setTimeout(() => { closeInput() }, idleMs)
     return () => { clearTimeout(id) }
-  }, [chatState.inputOpen, value, idleMs, actions])
+  }, [chatState.inputOpen, value, idleMs, closeInput])
 
   // Auto-close when the user clicks anywhere outside the input wrap.
   // By the time the user clicks anywhere not the input, the pet window's
@@ -157,9 +174,9 @@ export function Input(): React.JSX.Element {
       if (!chatState.inputOpen || listening) return
       const next = e.relatedTarget as Node | null
       if (next && wrapRef.current?.contains(next)) return
-      actions.setInputOpen(false)
+      closeInput()
     },
-    [chatState.inputOpen, listening, actions],
+    [chatState.inputOpen, listening, closeInput],
   )
 
   // Live mirror of the parked-turn flag. `sendNow` is memoised on
@@ -183,9 +200,9 @@ export function Input(): React.JSX.Element {
       actions.pushUser(t)
       actions.setSending(true)
       bus.emit('chat:user-sent', t)
-      actions.setInputOpen(false)
+      closeInput()
     },
-    [actions],
+    [actions, closeInput],
   )
 
   function handleSubmit(): void {
@@ -193,6 +210,7 @@ export function Input(): React.JSX.Element {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
+    if (e.key !== 'Escape') cancelClose()
     // Combobox discipline (dsh input-trigger arbitrate): while the menu is
     // open the navigation keys belong to it. Enter picks the highlight, Tab
     // is the drill key — a directory row descends instead of settling, every
@@ -236,7 +254,7 @@ export function Input(): React.JSX.Element {
       handleSubmit()
     } else if (e.key === 'Escape') {
       e.preventDefault()
-      actions.setInputOpen(false)
+      closeInput()
     }
   }
 
@@ -331,6 +349,7 @@ export function Input(): React.JSX.Element {
         e.stopPropagation()
         if (chatState.askPending) return
       }}
+      onFocus={cancelClose}
       onBlur={handleBlur}
       aria-hidden={!chatState.inputOpen || chatState.askPending}
     >
@@ -353,6 +372,7 @@ export function Input(): React.JSX.Element {
         // it); the visual cue is the .is-listening halo + placeholder.
         readOnly={listening}
         onChange={(e) => {
+          cancelClose()
           const v = e.currentTarget.value
           const caret = e.currentTarget.selectionStart
           setValue(v)
