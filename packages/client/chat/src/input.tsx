@@ -169,10 +169,11 @@ export function Input(): React.JSX.Element {
   parkedRef.current = chatState.askPending
 
   // Shared send path for Enter and voice auto-send: clears the field, pushes
-  // the user bubble, fires the chat send, and closes the input. Refuses while
-  // a turn is parked on an ask/approval: main flips that flag before the
-  // question window shows so a new message can't race the answer, and the
-  // draft survives the pause instead of being sent (or cleared).
+  // the user bubble, fires the chat send, and keeps the composer open so the
+  // in-flight turn's stop control and "continue typing" placeholder stay
+  // visible. Refuses while a turn is parked on an ask/approval: main flips
+  // that flag before the question window shows so a new message can't race
+  // the answer, and the draft survives the pause instead of being sent.
   const sendNow = useCallback(
     (text: string): void => {
       if (parkedRef.current) return
@@ -183,7 +184,7 @@ export function Input(): React.JSX.Element {
       actions.pushUser(t)
       actions.setSending(true)
       bus.emit('chat:user-sent', t)
-      actions.setInputOpen(false)
+      inputRef.current?.focus()
     },
     [actions],
   )
@@ -421,6 +422,7 @@ export function Input(): React.JSX.Element {
             cancelActive()
           }}
           aria-label="停止生成"
+          title="停止生成"
           tabIndex={chatState.inputOpen && !chatState.askPending ? 0 : -1}
         >
           <Icon name="stop" size={12} />
