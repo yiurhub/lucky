@@ -150,7 +150,7 @@ Chat turns ride the `chat.send` RPC (streaming frames are published as `chat:fra
 
 **The web app is a composition of `packages/client/*`.** Its own tree (`apps/web/src/`) holds only what exactly the app owns — `main.tsx` (the kernel boot), `entries/` (the two MPA entries), the global `style.css` and the ambient declarations. Everything two windows need, or that a package needs, lives in a package: `@lucky/contracts` (the shapes main, preload and the windows agree on), `@lucky/client-runtime` (the API clients, stores, event bus, TTS/voice and the browser plugin kernel), `@lucky/ui-theme` (the token stylesheet, the mode runtime and its `lucky.client` plugin), `@lucky/ui-primitives` (the kit), `@lucky/ui-components` (the composed widgets and the provider icon/picker over source-served icons), `@lucky/chat` (the conversation surface and its event-socket turn client), `@lucky/live2d-stage` (the model runtime), `@lucky/ui-settings` / `@lucky/ui-window` (the shared console registry, appearance and styles, and the shared window frame/shell/styles) and the `@lucky/ui-settings-*` / `@lucky/ui-window-*` client plugin packages (each page or window plugin owns its own implementation). Those packages are **browser sources, not builds**: they declare an `exports` map pointing at `src/` and a small named surface, because neither TS nor vite substitutes an extension after an `exports` match and one pattern cannot cover a tree mixing `.ts` and `.tsx`. `pnpm build:plugins` skips them — there is no `lib/` to go stale — with the one exception of `@lucky/contracts`, which does declare `lib/` (the preload's CJS pass and the shell's bundler read it) and must be rebuilt after an edit.
 
-dsh's client packages ship a browser module-loader bundle (`lib/client.js` calling `window.__ModuleLoader__`) and the sources it was built from. Lucky's build takes the package's `/src/client/index.ts` export (the same source entry dsh's own tsconfig maps the package root to) and type-checks it through the published `/client` declarations — `types/dsh-client-ui-primitives.d.ts` maps that specifier in `tsconfig.base.json`, so dsh's React 19/Node-free assumptions never enter lucky's programs.
+dsh's client packages ship a browser module-loader bundle (`lib/client.js` calling `window.__ModuleLoader__`) and the sources it was built from. Lucky's build takes the package's `/src/client/index.ts` export (the same source entry dsh's own tsconfig maps the package root to) and type-checks it through the published `/client` declarations; vite source aliases resolve those specifiers to the installed package sources, so dsh's React/Node assumptions never enter lucky's programs and no lucky-side `.d.ts` shim is needed.
 
 ## On-disk layout (`~/.lucky/`)
 
@@ -158,13 +158,15 @@ dsh's client packages ship a browser module-loader bundle (`lib/client.js` calli
 config.json  (config.json.corrupt.<ts>.bak only when a load fails)   .env
                                  characters/<id>/persona.json
 knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
-memory/{USER.md,<sid>/MEMORY.md}   profiles/<web|desktop>/  (dsh profile per form — $DSH_HOME/profiles/<form>, holding lucky-agent plugins: package.json + cordis.patch.yml + pnpm-workspace.yaml + node_modules)
+memory/{USER.md,<sid>/MEMORY.md}
 skills/<name>/SKILL.md  agents/<name>.json
 live2d/  voice-models/   (desktop-owned: model tree + STT models)
                                  live2d-config.json   (desktop host only: apiBaseUrl, alwaysOnTop)
 registries.json  gateway.json   file-history/<sid>/__blobs__
 usage.db  logs/
 ```
+
+dsh profiles (`$DSH_HOME/profiles/<form>/`, holding lucky-agent plugins: package.json + cordis.patch.yml + pnpm-workspace.yaml + node_modules) and the dsh storage domains live under `$DSH_HOME`, not under `~/.lucky/`.
 
 `sessionId` is the dsh session id — the durable-log key every consumer addresses — and the key of `config.json`'s `personas` binding map. Default session is `"main"`. The global default model is dsh's own (`ctx.agentDefaultModel`, read through `getGlobalDefaultModel()`), unset until one is chosen in the settings console or per session; default persona `lucky`. Session logs and the dsh storage domains live under `$DSH_HOME`, not under `~/.lucky/`.
 

@@ -21,11 +21,11 @@ export const ChatRequestSchema = z
     stream: z.boolean().optional(),
     system: z.string().optional(),
     /** Continue generating the last assistant message instead of starting a new
-     *  turn: no new HumanMessage is appended, the loop re-enters with the
-     *  existing checkpoint state. `message`/`content` ignored. */
+     *  turn: no new HumanMessage is appended, the turn re-enters from the
+     *  existing session state. `message`/`content` ignored. */
     continue: z.boolean().optional(),
     /** Present → resume an interrupted turn (tool approval / ask tool).
-     *  When set, `message` is ignored and the graph continues from its
+     *  When set, `message` is ignored and the parked turn continues from its
      *  last interrupt point with this resume payload. */
     resume: z
       .object({

@@ -77,7 +77,7 @@ The engine and its full source map are documented in [`@lucky/gateway`](../../pa
 ## Further Exploration
 
 - [`packages/gateway/gateway/README.md`](../../packages/gateway/gateway/README.md) — the engine, its host port, the config and the platform adapters.
-- [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) — `agentBridge`: the session creation and turn driver this adapter's ports call.
+- [`packages/dsh/core/src/gateway-bridge.ts`](../../packages/dsh/core/src/gateway-bridge.ts) — `agentBridge`: the session creation and turn driver this adapter's ports call.
 - [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) — the inbound webhook/Feishu mounts that delegate to the service; the console `gateway.*` RPC handlers live in [`packages/api/server/src/rpc/org.ts`](../../packages/api/server/src/rpc/org.ts).
 - [`packages/permissions/permissions/src/match.ts`](../../packages/permissions/permissions/src/match.ts) — `matchPermissionPattern` / `rememberApproval`, which the relay consults before asking a human.
 

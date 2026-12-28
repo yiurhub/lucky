@@ -5,8 +5,7 @@
  *  upstream's own projection rules — the current surface
  *  (`ctx.sessionQuery.readSurface`, post-replacement model view) and the
  *  append-origin transcript (raw log, human-visible history).
- *  A session with no dsh records reads as `null` so every caller keeps its
- *  legacy checkpoint path. */
+ *  A session with no dsh records reads as `null`. */
 import { SessionId, isAppendSurfaceEvent, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type { ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
@@ -108,7 +107,7 @@ async function attachedLog(sid: string): Promise<{ header: SessionHeaderLike; ev
  *  single read: header (id/createdAt/cwd), `session/title` events, and the
  *  request/header EpochHeader fold (the session's model binding) all derive
  *  from one observation. `null` when the host is down / the log does not
- *  exist (callers keep their legacy-row path). */
+ *  exist. */
 export async function dshSessionLog(
   sid: string,
 ): Promise<{ header: { id: string; createdAt: number; cwd?: string }; events: SessionEvent[] } | null> {
@@ -183,9 +182,8 @@ export function reasoningOfBlocks(blocks: readonly ContentBlock[]): string {
     .join('')
 }
 
-/** callId → { name, args } from every assistant message's tool-call blocks —
- *  the same index the legacy reader built off AI `tool_calls`, so a tool row
- *  rehydrates its Input on reload. */
+/** callId → { name, args } from every assistant message's tool-call blocks,
+ *  so a tool row rehydrates its Input on reload. */
 function buildCallIndex(events: readonly SurfaceEvent[]): Map<string, { name: string; args?: unknown }> {
   const idx = new Map<string, { name: string; args?: unknown }>()
   for (const ev of events) {
@@ -204,7 +202,7 @@ function buildCallIndex(events: readonly SurfaceEvent[]): Map<string, { name: st
   return idx
 }
 
-/** Disjoint dsh TokenUsage → the legacy SessionMessage usage fields. The wire
+/** Disjoint dsh TokenUsage → the renderer SessionMessage usage fields. The wire
  *  counts `inputTokens` as the canonical prompt total (input + cache), so the
  *  cache split folds back in. */
 function usageFields(usage: TokenUsage | undefined): Partial<SessionMessage> {
@@ -475,8 +473,8 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
   }
 }
 
-/** Current model surface → renderer rows. `null` keeps the caller on its
- *  legacy reader (host down / no dsh records). */
+/** Current model surface → renderer rows. `null` when the host is down or the
+ *  log holds no records. */
 export async function dshSurfaceMessages(sid: string): Promise<SessionMessage[] | null> {
   const snap = await loadDshSurface(sid)
   if (!snap) return null

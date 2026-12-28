@@ -20,12 +20,21 @@ export interface AgentDef {
 
 const AGENTS_DIR = join(getLuckyDir(), 'agents')
 
+/** An agent name is one path segment — it becomes an agent file's basename. */
+export function isSafeAgentName(name: string): boolean {
+  if (!name || name === '.' || name === '..') return false
+  if (/[\\/:*?"<>|\x00-\x1f]/.test(name)) return false
+  return name === name.trim() && !name.endsWith('.')
+}
+
 export async function writeAgent(def: AgentDef): Promise<void> {
+  if (!isSafeAgentName(def.name)) throw new Error(`invalid agent name "${def.name}"`)
   await mkdir(AGENTS_DIR, { recursive: true })
   atomicWriteJson(join(AGENTS_DIR, `${def.name}.json`), def)
 }
 
 export async function deleteAgentFile(name: string): Promise<void> {
+  if (!isSafeAgentName(name)) throw new Error(`invalid agent name "${name}"`)
   const target = join(AGENTS_DIR, `${name}.json`)
   await unlink(target).catch((e: unknown) => {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e

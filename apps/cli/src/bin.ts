@@ -24,7 +24,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   ensureUtf8Console()
   // Bump libuv's thread pool so fs/dns/crypto parallelism matches the host.
   // Default size 4 starves any host with >4 cores during burst I/O (parallel
-  // session checkpoints, parallel persona reads). Setting before any fs/dns
+  // session log reads, parallel persona reads). Setting before any fs/dns
   // import is essential — the value is captured at module-load time.
   if (!process.env.UV_THREADPOOL_SIZE) {
     process.env.UV_THREADPOOL_SIZE = String(Math.max(4, availableParallelism()))

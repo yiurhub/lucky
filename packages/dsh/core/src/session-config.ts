@@ -22,6 +22,7 @@ import { dispatch, EVENTS } from '@lucky/events'
 import { getAgentContext, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getDefaultCwd, loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
+import { isDshHostReady } from './host.js'
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from './read.js'
 import { foldSelection, nextSelection, routeOf, type Route } from './session-selection.js'
 import { forgetFirstPrompt } from './session-messages.js'
@@ -205,9 +206,8 @@ async function isArchived(id: string): Promise<boolean> {
   }
 }
 
-/** Resolve a session's config: dsh log first (host up + log exists), then
- *  the legacy row (pre-migration). Null when neither knows the id — or when
- *  the session was deleted (dsh-archived). */
+/** Resolve a session's config from dsh's session log. Null when the host is
+ *  down, the log does not exist — or the session was deleted (dsh-archived). */
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
     if (await isDeleted(id)) return null
@@ -392,9 +392,9 @@ export async function createSession(
 }
 
 /** Pin a session's working directory. The log header is immutable (it owns
- *  the dsh workspace grouping), so a re-pin mirrors onto the legacy row
- *  while one exists; a session whose header carries a different cwd can only
- *  be re-homed by creating a new session (dsh-native). Returns false for an
+ *  the dsh workspace grouping), so a re-pin can only restate the creation
+ *  binding; a session whose header carries a different cwd can only be
+ *  re-homed by creating a new session (dsh-native). Returns false for an
  *  unknown session or a non-existent directory. */
 export async function setSessionCwd(sessionId: string, cwd: string): Promise<boolean> {
   const s = await getSession(sessionId)
@@ -645,9 +645,12 @@ export function forgetSession(id: string): void {
 
 /** The ids of the sessions that exist: dsh's own persistence list, minus the
  *  ones lucky hides ({@link isDeleted}). Headers only — the session row list
- *  folds every transcript, which is far too much work for a sweep. */
+ *  folds every transcript, which is far too much work for a sweep.
+ *  Readiness is the host tree's own latch: the boot hook runs before the
+ *  runtime reports `ready`, and the boot sweep must see the real id list
+ *  there (an empty answer is refused by the sweeps, so it would never run). */
 export async function listSessionIds(): Promise<string[]> {
-  if (!isAgentRuntimeReady()) return []
+  if (!isDshHostReady()) return []
   const ctx = await getAgentContext()
   const archived = new Set(
     (ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ?? [],
@@ -665,26 +668,35 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
     // archive — hide the twin from every dsh surface (durable in the
     // registry's storage) before tearing the live twin down. Without this a
     // deleted lucky session resurrects in the dsh sidebar on the next boot.
+    // A delete that could not archive is refused instead of tearing down
+    // lucky-side state (bindings, notes) for a session dsh still lists.
+    let registry: {
+      archivedSessionIds?: readonly string[]
+      archiveSession(sid: string): Promise<void>
+    } | undefined
     try {
       if (isAgentRuntimeReady()) {
         const ctx = (await getAgentContext()) as {
-          workspaceRegistry?: {
-            archivedSessionIds?: readonly string[]
-            archiveSession(sid: string): Promise<void>
-          }
+          workspaceRegistry?: typeof registry
         }
-        const registry = ctx.workspaceRegistry
-        const alreadyArchived = registry?.archivedSessionIds?.includes(id) ?? false
-        await registry?.archiveSession(id)
-        log.info(
-          { sessionId: id, caller, registryMounted: registry !== undefined, alreadyArchived },
-          'session archived',
-        )
-      } else {
-        log.warn({ sessionId: id, caller }, 'session archive skipped: dsh host down')
+        registry = ctx.workspaceRegistry
       }
+      if (!registry?.archiveSession) {
+        log.warn(
+          { sessionId: id, caller, registryMounted: registry !== undefined },
+          'session delete refused: dsh archive unavailable',
+        )
+        return false
+      }
+      const alreadyArchived = registry.archivedSessionIds?.includes(id) ?? false
+      await registry.archiveSession(id)
+      log.info(
+        { sessionId: id, caller, registryMounted: true, alreadyArchived },
+        'session archived',
+      )
     } catch (e) {
-      log.warn({ sessionId: id, caller, err: errorMessage(e) }, 'session archive failed')
+      log.warn({ sessionId: id, caller, err: errorMessage(e) }, 'session archive failed — delete refused')
+      return false
     }
     // Drop the dsh twin (agent registry + live session entry) so the
     // dsh UI stops listing a session whose lucky store is about to vanish.
@@ -712,10 +724,9 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
   }
 }
 
-/** Reset a session; the session row is kept so it reappears. The transcript
- *  is the dsh log now — /clear re-drives turns on the same log until the
- *  dsh-native clear lands, so only caches are dropped here. The shared
- *  dsh log is intentionally left intact (audit log, not state). */
+/** Reset a session; the session row is kept so it reappears. Only the caches
+ *  are dropped here — the dsh log is intentionally left intact (audit log,
+ *  not state). */
 export async function resetSession(id: string): Promise<boolean> {
   const session = await getSession(id)
   if (!session) return false

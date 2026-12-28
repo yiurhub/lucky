@@ -146,7 +146,7 @@ function defaultHandler(event: string, payload: unknown): void {
       })
       return
     }
-    // dsh-user-approval shape; `args` is the legacy QueryEngine key.
+    // dsh-user-approval shape; older frames carry the arguments under `args`.
     const approval = {
       toolName: typeof first.toolName === 'string' ? first.toolName : 'tool',
       arguments: first.arguments ?? first.args,

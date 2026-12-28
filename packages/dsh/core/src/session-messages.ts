@@ -1,8 +1,6 @@
 /** Transcript readers. The dsh session log is the conversation's single
- *  source of truth; src/dsh/read.ts folds it into SessionMessage[] and this
- *  module is the cached, route-facing face of those reads. The legacy
- *  checkpoint/archive store these readers used to fall back to is removed
- *  with the checkpoint tree. mtime/version-cached via cache.ts. */
+ *  source of truth; ./read.js folds it into SessionMessage[] and this module
+ *  is the route-facing face of those reads (cached on the log version). */
 import type { SessionMessage } from '@lucky/session'
 import { dshSurfaceMessages, dshTranscriptMessages, dshFirstUserPrompt } from './read.js'
 

@@ -765,7 +765,7 @@ export default function App(): React.JSX.Element {
   // `/clear` slash command — emits chat:clear-history from the input box
   // and lands here. Mirrors claude-code's behaviour: drop every in-flight
   // turn, reset the chat store to empty, clear TTS, and reload from the
-  // persisted checkpoint so the surface doesn't drift from the disk state.
+  // persisted transcript so the surface doesn't drift from the disk state.
   // The reload path is the same one `session:active-changed` uses — keeps
   // the session bookkeeping single-source-of-truth on the backend.
   useEffect(() => {
@@ -773,7 +773,7 @@ export default function App(): React.JSX.Element {
       cancelActive()
       await ttsQueue.reset()
       dispatchChat({ type: 'reset', messages: [] })
-      // Re-pull the active session's checkpoint — without this the chat
+      // Re-pull the active session's transcript — without this the chat
       // would clear in-memory but the next user message would still be
       // streamed against the old history on the backend, producing a
       // confusing "I thought I cleared this" experience.

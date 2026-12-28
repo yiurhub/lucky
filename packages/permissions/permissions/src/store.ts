@@ -2,11 +2,12 @@
  *  ~/.lucky/permissions.json. Atomic rename-bak write + watchFile hot-reload.
  *  Mirrors config/index.ts so the sync approval gate reads in-memory without
  *  per-call file I/O. */
-import { readFileSync, writeFileSync, existsSync, renameSync, statSync, watchFile } from 'fs'
+import { readFileSync, copyFileSync, existsSync, statSync, watchFile } from 'fs'
 import { join } from 'path'
 import type { PermissionLayers, PermissionMode, PermissionRule } from './types.js'
 import { VALID_MODES } from './types.js'
 import { getLuckyDir } from '@lucky/home-paths'
+import { atomicWriteJson } from '@lucky/settings/engine.js'
 
 const PERMISSIONS_PATH = join(getLuckyDir(), 'permissions.json')
 const PERMISSIONS_BAK = `${PERMISSIONS_PATH}.bak`
@@ -97,17 +98,19 @@ export function loadPermissionMode(): PermissionMode {
   return mode
 }
 
-/** Atomic write (rename → .bak → write) preserving whichever of layers/mode
- *  the caller didn't touch, then update the in-memory cache + mtime. */
+/** Atomic write (backup copy + temp-file rename) preserving whichever of
+ *  layers/mode the caller didn't touch, then update the in-memory cache +
+ *  mtime. A failed write leaves the existing file intact instead of moving it
+ *  away to the backup path. */
 function writeRaw(nextLayers: PermissionLayers, nextMode: PermissionMode): void {
   if (existsSync(PERMISSIONS_PATH)) {
     try {
-      renameSync(PERMISSIONS_PATH, PERMISSIONS_BAK)
+      copyFileSync(PERMISSIONS_PATH, PERMISSIONS_BAK)
     } catch {
       /* best-effort backup */
     }
   }
-  writeFileSync(PERMISSIONS_PATH, JSON.stringify({ mode: nextMode, ...nextLayers }, null, 2))
+  atomicWriteJson(PERMISSIONS_PATH, { mode: nextMode, ...nextLayers })
   layers = nextLayers
   mode = nextMode
   permCachedMtime = statSync(PERMISSIONS_PATH).mtimeMs

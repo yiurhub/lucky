@@ -2,8 +2,7 @@
  *  registered on ctx.agents (created/resumed through the upstream AgentLoop
  *  factory), turns are driven with followup/steer, and the chat wire frames
  *  (start/content/thinking/tool_call/finish) are DERIVED from the session's
- *  `session/event` firehose. The SSE contract is unchanged: only the event
- *  source moved from the removed QueryEngine pipe to the dsh session log. */
+ *  `session/event` firehose. */
 import { randomUUID } from 'crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentContext, AgentGatewayService } from '@lucky/agent-contract'
@@ -416,7 +415,7 @@ export async function disposeDshTwinAwaited(sid: string): Promise<void> {
   }
 }
 
-// ── wire-frame derivation (session events → lucky SSE contract) ──
+// ── wire-frame derivation (session events → lucky wire contract) ──
 
 interface HubState {
   turnId: string
@@ -688,8 +687,8 @@ export function installFirehose(ctx: Context): void {
         // lucky-chat turn — and a turn the user drives elsewhere in between
         // finds the set empty and keeps dsh's own answerer chain.
         chatDriven.delete(sid)
-        // A failed turn surfaces as a tips frame — the legacy wire's error
-        // channel (the loop reports failures here, not as thrown chunks).
+        // A failed turn surfaces as a tips frame — the wire's error channel
+        // (the loop reports failures here, not as thrown chunks).
         const reason = d.reason as { kind?: string; error?: { message?: string } } | undefined
         if (reason?.kind === 'error') {
           hubPush(sid, {
@@ -811,7 +810,7 @@ export function installAnswerers(ctx: Context): void {
 
 // ── invoke (the wire surface the routes consume) ──
 
-/** Native invoke options — the subset of the legacy surface the routes use. */
+/** Native invoke options — the subset of the invoke surface the routes use. */
 export interface InvokeOptions {
   sessionId: string
   streaming?: boolean

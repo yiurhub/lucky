@@ -1,8 +1,9 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { z } from 'zod'
+import { atomicWriteJson, backupCorruptConfig } from '@lucky/settings/engine.js'
 import type { Settings } from '@lucky/contracts/types.js'
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
 import { scope } from './log.js'
@@ -72,25 +73,26 @@ function ensureDir(): void {
 
 export function loadSettings(): Settings {
   ensureDir()
-  let raw: Record<string, unknown> = {}
-  let invalid = false
   if (existsSync(SETTINGS_FILE)) {
     try {
-      raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8')) as Record<string, unknown>
+      const raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8')) as Record<string, unknown>
+      return SettingsSchema.parse(raw)
     } catch (e: unknown) {
       const msg = e instanceof Error ? errorMessage(e) : String(e)
       log.warn(`live2d-config.json 解析失败，用默认: ${msg}`)
-      invalid = true
+      // Keep the unreadable document beside the defaults instead of letting the
+      // self-heal overwrite lose it.
+      backupCorruptConfig(SETTINGS_FILE, Date.now())
     }
   }
-  const settings = SettingsSchema.parse(raw)
-  if (invalid || !existsSync(SETTINGS_FILE)) saveSettings(settings)
+  const settings = SettingsSchema.parse({})
+  saveSettings(settings)
   return settings
 }
 
 export function saveSettings(s: Settings): void {
   ensureDir()
-  writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2))
+  atomicWriteJson(SETTINGS_FILE, s)
 }
 
 /**

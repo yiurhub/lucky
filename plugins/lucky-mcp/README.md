@@ -62,7 +62,7 @@ Use it whenever dsh is the connected agent — the default. A different agent ad
 ## Further Exploration
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) — the `AgentMcpService` contract this implements.
-- [`@lucky/mcp`](../../packages/mcp/mcp/src/index.ts) — the console-side facade and the one-time legacy import.
+- [`@lucky/mcp`](../../packages/mcp/mcp/src/index.ts) — the console-side facade over the same seam.
 
 -----
 

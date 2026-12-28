@@ -662,7 +662,7 @@ function NewSessionForm({
  *    2. Subject card — replica of the SessionCard shape so the user
  *       sees exactly which session is being deleted
  *    3. Active-session banner (only when target is active)
- *    4. Consequences list — directory / checkpoint / history
+ *    4. Consequences list — session log / transcript / history
  *    5. Footer note — "此操作无法撤销" */
 function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Element {
   return (

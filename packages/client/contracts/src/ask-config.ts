@@ -202,9 +202,7 @@ export interface AskCopy {
 
 // ─── The full config ───────────────────────────────────────────────────
 
-/** One bag, one import. Resolved at module load; personas can
- *  override fields via a future deep-merge hook (`persona.askConfig`
- *  in `~/.lucky/characters/<id>/ask.json` or similar). */
+/** One bag, one import. Resolved at module load. */
 export interface AskConfig {
   window: AskWindowGeometry
   anchor: AskAnchorPolicy

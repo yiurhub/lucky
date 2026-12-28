@@ -333,10 +333,10 @@ export const PersonaSchema = z.object({
 //   and self-degrades on schema mismatch.
 
 // ── Top-level config ──
-// ── external MCP server config (Claude Code-style client) ──
-//   lucky is an MCP *client*: it connects to user-configured external servers
-//   and injects their tools into the agent. Format mirrors Claude Code's
-//   .mcp.json — stdio is inferred from `command`, http/sse carry `type`.
+// ── MCP server bridge spec ──
+//   The connection spec registry hits/console rows carry: stdio
+//   (`command`/`args`/`env`) or HTTP (`url`/`headers`/`auth`); the dsh MCP
+//   manager owns the persisted server entries and connections.
 const McpServerStdioSchema = z.object({
   command: z.string(),
   args: z.array(z.string()).optional(),

@@ -27,7 +27,7 @@ kind: "package-reference"
 
 ```ts
 import { useStores, useChatActions } from '@lucky/client-runtime/stores/index.js';
-import { streamChat, cancelActive } from '@lucky/client-runtime/apis/chat.js';
+import { streamChat } from '@lucky/client-runtime/apis/chat.js';
 import { bus } from '@lucky/client-runtime/events/event-bus.js';
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js';
 import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
@@ -54,9 +54,10 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 
 ### Lucky 插件
 
-**Lucky 插件**是放在 `~/.lucky/plugins/<name>/` 下、声明了
+**Lucky 插件**是装在当前 dsh profile（`$DSH_HOME/profiles/web` 或
+`$DSH_HOME/profiles/desktop`）里、声明了
 `"lucky": { "client": { "platform": "web" } }` 和 `exports["./client"]`
-浏览器 bundle 的包。它不是 dsh 插件：dsh 插件包住在工作区 `plugins/` 目录，
+浏览器 bundle 的包。它不是 dsh 插件行：工作区 `plugins/` 目录里的 dsh 插件包
 用来组合 dsh 树（`dsh.client` 是它们的 dsh 浏览器半）。`plugins/host.ts`
 会在渲染前把每个 Lucky 插件 bundle 加载进控制台、宠物窗口和每个插件声明的窗口：
 

@@ -1,9 +1,9 @@
 // Gateway API — visualization + management data from the @lucky/dsh-gateway
 // plugin over the provider RPC surface. Status/logs are plugin-memory only
 // (boot-scoped, reset on backend restart); config is the on-disk
-// ~/.lucky/gateway.json. GET returns camelCase (the plugin's PlatformConfig),
-// but the config loader reads snake_case keys — so writes are converted to
-// the on-disk dialect here.
+// ~/.lucky/gateway.json. `gateway.getConfig` returns camelCase (the plugin's
+// PlatformConfig), but the config loader reads snake_case keys — so writes
+// are converted to the on-disk dialect here.
 //
 // Everything here is keyed by gateway *instance id* — the gateway.json key —
 // never by adapter type, so several instances of one platform are each

@@ -29,22 +29,18 @@ Consumers are the persona lifecycle RPC methods (`personas.*`, with avatar bytes
 
 ### When to choose it
 
-Use it for anything that reads or writes a character file or a session's persona binding. Do not add a second binding store: `config.json`'s `personas` map is the single source of truth, and the retired `sessions/<id>/session.json` is dead.
+Use it for anything that reads or writes a character file or a session's persona binding. Do not add a second binding store: `config.json`'s `personas` map is the single source of truth.
 
 ### Mount and configure
 
-The dsh plugin rows come from the bundle patch:
+The dsh plugin row comes from the bundle patch:
 
 ```yaml
 - id: lucky-persona
   name: '@lucky/dsh-persona'
 ```
 
-The one piece of persona-adjacent configuration is the user's own prompt, which lives in dsh's settings document under this plugin's namespace — lucky keeps no copy:
-
-| Field | Default | Meaning |
-|---|---|---|
-| `prompt` (`lucky-persona` namespace) | `''` | The user-authored prompt rendered as the `lucky:persona-prompt` section, right behind the card |
+There is no persona-adjacent settings namespace: the operator's own instructions are dsh's `$DSH_HOME/AGENTS.md`, loaded and rendered by dsh itself, and lucky keeps no copy of them.
 
 ### What persona gives you
 
@@ -99,7 +95,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) — the `lucky:persona` and `lucky:persona-prompt` sections, the persona variables, and the watchers that keep the card current.
+- [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) — the `lucky:persona` section and the watchers that keep the card current.
 - [`plugins/lucky-tools/src/persona.ts`](../../../plugins/lucky-tools/src/persona.ts) — the `ctx.tools` registration of `edit_persona`; the pending-call card hints it draws come from `@lucky/tools`.
 - [`@lucky/api-server`](../../api/server/src/rpc/org.ts) — the `personas.*` lifecycle handlers (including the avatar write); the avatar bytes route lives in `routes/org/persona.ts`.
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) — `Persona`, `PersonaCard`, `Live2DConfig` and `ClickAction`.
@@ -123,20 +119,6 @@ The card text enters every assembled prompt for that session. The vocabulary app
 #### KV Cache effect
 
 Unchanged card text retains an identical prefix. A persona edit or a binding switch changes the next assembled system message from the changed block onward.
-
-### The persona variables
-
-#### What the model sees
-
-Seven variables — `persona_name`, `persona_character`, `persona_traits`, `persona_voice`, `persona_expressions`, `persona_emotion_vector`, `persona_click_actions` — which the user's own prompt may interpolate. Each resolves to a rendered block or an empty string, never to an undefined value, so an unfilled persona cannot break an interpolation.
-
-#### Token effect
-
-Only what the user's prompt actually references.
-
-#### KV Cache effect
-
-Follows the prompt that interpolates them.
 
 ### The edit_persona tool
 

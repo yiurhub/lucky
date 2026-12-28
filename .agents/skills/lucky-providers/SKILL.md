@@ -9,13 +9,15 @@ A provider is one row — a name you choose, the API it speaks, its base URL and
 key, and the models that key can reach. A row written through these methods is
 projected into the connected agent's provider store (dsh's `llm-pi-ai` settings
 section and credential store), and that projection is what survives the next
-boot. **Only the chat half of a row travels**: the provider needs at least one
-chat model (`text` in `input`, and `output` starting with `text`) and an `api`
-pi-ai speaks (`openai_chat`, `openai_responses`, `anthropic`) — its other model
-rows stay in memory with it. A tts-, image-, video- or embedding-only host, or
-one whose `api` is outside that set, is accepted and works until the restart,
-and is gone after it. The models a session can run are the rows inside
-providers — there is no separate catalog to register into. You address a
+boot. **Only the chat half of a row goes into `llm-pi-ai`**: the provider needs
+at least one chat model (`text` in `input`, and `output` starting with `text`)
+and an `api` pi-ai speaks (`openai_chat`, `openai_responses`, `anthropic`,
+`gemini_native`) for that projection. The rest of the row — non-chat models,
+presentation facts and the usage query — rides the adapter's own `extras`
+settings field, so a tts-, image-, video- or embedding-only host survives a
+restart too. A chat-capable row whose `api` pi-ai cannot serve fails the write
+loud rather than vanishing later. The models a session can run are the rows
+inside providers — there is no separate catalog to register into. You address a
 provider by its name, which is the id every method uses.
 
 Each call is a provider-layer method RPC: `POST
@@ -85,7 +87,7 @@ curl -sS -X POST http://127.0.0.1:14521/api/providers/providerSources \
 API it speaks, its curated models); `searchProviders` fans out across every
 enabled source and needs at least two characters; `providerCatalog` is the same
 fan-out paginated (`{results, total}`), its rows carrying the `api` a write
-needs and a `baseUrl` that a models.dev-sourced row usually leaves **empty** —
+needs and a `baseUrl` that a catalog row usually leaves **empty** —
 a write refuses an empty one, so fill it in from the provider's own docs;
 `catalogDetail` is the hub's preview of one provider or model;
 `providerSources` is which catalogs are enabled, which is what `source` in the

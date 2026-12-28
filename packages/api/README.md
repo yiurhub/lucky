@@ -35,7 +35,7 @@ The API family is the boundary between the backend and every client of it — th
 - [@lucky/api-server](server/README.md) — the request pipeline, the RPC namespace/method table and the remaining transport routes.
 - [@lucky/agent-contract](../agent/contract/README.md) — the service tree the RPC handlers delegate to and the Remote namespace declaration.
 - [@lucky/api-types](types/README.md) — the usage contract.
-- [@lucky/bootstrap](../boot/bootstrap/README.md) — the init the listener falls back to and the read cache its handlers use.
+- [@lucky/bootstrap](../boot/bootstrap/README.md) — the init the listener falls back to.
 - [@lucky/dsh-core](../dsh/core/README.md) — the default implementation behind the contract.
 
 -----

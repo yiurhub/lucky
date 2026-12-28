@@ -5,14 +5,8 @@
  * `lucky:persona` prompt section assembled fresh every model step.
  *
  * The card carries the Live2D vocabulary every session needs — the expression
- * names and emotion-vector labels, appended exactly as the retired
- * client-side runtime block did — so the model knows the avatar's vocabulary
- * whether or not the user's prompt mentions it.
- *
- * The same card backs the persona prompt variables (`{{persona_name}}` …), so
- * a prompt that wants the persona's own text or that vocabulary can reference
- * them deliberately. Every variable resolves to a string (empty when the
- * persona has nothing to say), because dsh's interpolation is strict.
+ * names and emotion-vector labels — so the model knows the avatar's
+ * vocabulary whether or not the user's prompt mentions it.
  *
  * The operator's own instructions are not this plugin's: dsh loads
  * `$DSH_HOME/AGENTS.md` itself and renders it into every session's context.
@@ -44,9 +38,9 @@ export const inject = ['systemPrompt'] as const
 export const Config = z.object({})
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** The card slice the section and its variables render: the persona fields the
- *  card shows, plus the Live2D vocabulary lifted out of `live2d_config` (where
- *  the persona stores it) — `expressions` flattened to just the names, and the
+/** The card slice the section renders: the persona fields the card shows,
+ *  plus the Live2D vocabulary lifted out of `live2d_config` (where the
+ *  persona stores it) — `expressions` flattened to just the names, and the
  *  click reactions whole. Both contracts come from lucky's own schema. */
 interface PersonaCard extends Pick<Persona, 'name' | 'character' | 'traits' | 'voice' | 'emotionVector'> {
   expressions?: string[]
@@ -86,7 +80,7 @@ function toCard(p: Persona): PersonaCard {
   }
 }
 
-/** Card cache per session id — the sync view the section and variables read. */
+/** Card cache per session id — the sync view the section reads. */
 const cards = new Map<string, PersonaCard>()
 /** The card sessions without a binding render. */
 let defaultCard: PersonaCard = FALLBACK
@@ -95,8 +89,8 @@ let loadCard: (sid: string) => Promise<PersonaCard> = () => Promise.resolve(defa
 /** Bound-session ids per the facade; empty until apply swaps it in. */
 let listBoundSessions: () => Promise<string[]> = () => Promise.resolve([])
 
-/** Same template semantics as the legacy persona prompt: identity line,
- *  optional Character/Traits/Voice blocks, in-character reminder. */
+/** Identity line, optional Character/Traits/Voice blocks, in-character
+ *  reminder. */
 function renderCard(p: PersonaCard): string {
   const parts = [
     `You are roleplaying as: ${p.name}`,
@@ -177,8 +171,7 @@ function sidOf(context: AssembleContext): string | undefined {
 
 /**
  * Plugin apply function — wires the facade loader, prewarms, and registers the
- * `lucky:persona` section (order 1: right after dsh's deployment persona) plus
- * the persona variables a prompt can interpolate.
+ * `lucky:persona` section (order 1: right after dsh's deployment persona).
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {

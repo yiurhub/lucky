@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 挂载与配置
 
-这是普通 workspace 模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/key-ref.js`、`/usage-query.js`、`/usage-script.js`、`/usage-types.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它从 dsh 启动钩子（`bootDshRuntime`）运行，因此重启后的宿主与首次启动的接线完全一致；引擎接缝不可用时它会抛错，因为接入的引擎是唯一运行时形态。
+这是普通 workspace 模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/key-ref.js`、`/usage-query.js`、`/usage-script.js`、`/usage-types.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它从 dsh 启动钩子（`bootAgentRuntime`）运行，因此重启后的宿主与首次启动的接线完全一致；引擎接缝不可用时它会抛错，因为接入的引擎是唯一运行时形态。
 
 本包没有自己的配置。它读写的位置：
 

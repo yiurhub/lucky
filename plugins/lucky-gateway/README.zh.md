@@ -77,7 +77,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 ## 延伸阅读
 
 - [`packages/gateway/gateway/README.zh.md`](../../packages/gateway/gateway/README.zh.md) —— 引擎、宿主端口、配置与平台适配器。
-- [`packages/boot/bootstrap/src/setup.ts`](../../packages/boot/bootstrap/src/setup.ts) —— `agentBridge`：本适配器端口调用的会话创建与回合驱动。
+- [`packages/dsh/core/src/gateway-bridge.ts`](../../packages/dsh/core/src/gateway-bridge.ts) —— `agentBridge`：本适配器端口调用的会话创建与回合驱动。
 - [`packages/api/server/src/routes/org/gateway.ts`](../../packages/api/server/src/routes/org/gateway.ts) —— 委托给服务的入站 webhook/飞书挂载；控制台 `gateway.*` RPC 处理器在 [`packages/api/server/src/rpc/org.ts`](../../packages/api/server/src/rpc/org.ts)。
 - [`packages/permissions/permissions/src/match.ts`](../../packages/permissions/permissions/src/match.ts) —— 中继在询问人类之前咨询的 `matchPermissionPattern` / `rememberApproval`。
 

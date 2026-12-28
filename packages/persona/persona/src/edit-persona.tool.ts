@@ -64,6 +64,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         id: personaId,
         name: patch.name ?? current.name,
         character: patch.character ?? current.character,
+        backstory: current.backstory,
         traits: patch.traits ?? current.traits,
         voice: patch.voice ?? current.voice,
         ttsEngine: patch.ttsEngine ?? current.ttsEngine,
@@ -71,6 +72,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         emotionVector: patch.emotionVector ?? current.emotionVector,
         live2d_model: current.live2d_model,
         live2d_config: current.live2d_config,
+        avatar: current.avatar,
       }
       await writePersona(updated)
       const changed = Object.keys(patch).join(', ')

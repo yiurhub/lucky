@@ -47,6 +47,6 @@ Start with the package README, then the monorepo guide for which stores live whe
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The family has one package because a capability owns its contract: the shapes the routes serve and the client renders must not be declared twice. It is mid-migration by construction — the readers and the config fold are dsh-native, while the per-message mutation trio and parts of the post-compact tracker are leftovers of the removed checkpoint store, kept so their callers compile.
+The family has one package because a capability owns its contract: the shared session shapes and pure helpers are declared once here, while the session log facade, transcripts and stats belong to the connected agent adapter (`@lucky/dsh-core` for dsh) behind `AgentSessionConsoleService`.
 
 </details>

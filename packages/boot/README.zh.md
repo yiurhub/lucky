@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概要
 
-boot 家族决定进程变成什么。lucky 自身服务用 `bootstrap/`：唯一的初始化入口、热加载阶段，以及其他所有后端包都读取的进程级启动状态、读取缓存与持久化 agent 定义表。另一条路径用 `cli/`——`lucky` 命令头，它替代 `dsh` 二进制启动一个 dsh profile，完全不运行 lucky 服务。两者从不同时运行：入口点按其参数分发，被选中的那条路径接管整个进程。
+boot 家族决定进程变成什么。lucky 自身服务用 `bootstrap/`：唯一的初始化入口、热加载阶段，以及其他所有后端包都读取的启动状态机与持久化 agent 定义表。另一条路径用 `cli/`——`lucky` 命令头，它替代 `dsh` 二进制启动一个 dsh profile，完全不运行 lucky 服务。两者从不同时运行：入口点按其参数分发，被选中的那条路径接管整个进程。
 
 ## 目录
 
@@ -24,7 +24,7 @@ boot 家族决定进程变成什么。lucky 自身服务用 `bootstrap/`：唯�
 
 | 包 | 职责 | ctx key |
 |---|---|---|
-| [`bootstrap/`](bootstrap/README.md) | 服务启动：`initCoreServices()`、分阶段热加载驱动、mtime 读取缓存与持久化 agent 定义表 | —（进程级状态） |
+| [`bootstrap/`](bootstrap/README.md) | 服务启动：`initCoreServices()`、分阶段热加载驱动、启动状态机与持久化 agent 定义表 | —（进程级状态） |
 | [`cli/`](cli/README.md) | `lucky` 启动器：profile 启动、插件管理与配置转储，镜像 dsh bin 的语法 | —（被启动的 profile 接管进程） |
 
 -----
@@ -36,7 +36,7 @@ boot 家族决定进程变成什么。lucky 自身服务用 `bootstrap/`：唯�
 
 - [@lucky/bootstrap](bootstrap/README.md)——serve 路径及它发布的状态。
 - [@lucky/boot-cli](cli/README.md)——启动器路径。
-- [@lucky/dsh-core](../dsh/core/README.md)——`dsh` 阶段所启动的 host。
+- [@lucky/dsh-core](../dsh/core/README.md)——`agent` 阶段所启动的 host。
 - [@lucky/api-server](../api/server/README.md)——serve 路径最终抵达的监听器。
 
 -----

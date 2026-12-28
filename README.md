@@ -70,7 +70,7 @@ A running dev session reloads itself, the way dsh's does. `vite build --watch` r
 
 ## Configuration
 
-Everything user-facing lives in `~/.lucky/` — `config.json` for models, providers, TTS and the per-session persona bindings; `permissions.json` for the approval rules; `mcp.json` for external MCP servers; plus the knowledge base, memory notes, skills and agents. Session logs and the dsh storage domains live under `$DSH_HOME`.
+Lucky's own user-facing state lives in `~/.lucky/` — `config.json` for models, providers, TTS and the per-session persona bindings; `permissions.json` for the approval rules; plus the knowledge base, memory notes, skills and agents. External MCP servers and dsh provider/session state live in the dsh profile and storage under `$DSH_HOME`.
 
 ## Documentation
 

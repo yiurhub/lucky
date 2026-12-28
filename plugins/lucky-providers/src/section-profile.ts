@@ -108,7 +108,7 @@ export function chatRows(provider: Provider): PiAiModelRow[] {
 const OWNED_MODEL_FIELDS = ['id', 'name', 'contextWindow', 'maxTokens', 'input', 'output', 'cost', 'url', 'reasoningEfforts'] as const
 
 /** Merge one projected row over the profile's existing row of the same id,
- *  keeping fields lucky does not own (`reasoningEfforts`, `compat`, …). */
+ *  keeping fields lucky does not own (`compat`, …). */
 function mergeModelRow(row: PiAiModelRow, existing: PiAiModelRow | undefined): PiAiModelRow {
   if (existing === undefined) return row
   const kept: Record<string, unknown> = { ...existing }

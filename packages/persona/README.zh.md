@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## Summary
 
-人格家族定义 agent 正在扮演谁。`persona/` 拥有 `~/.lucky/characters/` 下的角色文件与 `config.json` 中的会话→人格绑定；dsh 插件拥有提示词面 —— 角色卡、用户自己的人格提示词，以及该提示词可插值的变量 —— 还有 `edit_persona` 工具。一个门面、两个消费者、一个绑定存储：某个会话渲染的人格，就是它该回合组装时所请求的那个，每一步都如此，而不是会话创建时缓存下来的值。
+人格家族定义 agent 正在扮演谁。`persona/` 拥有 `~/.lucky/characters/` 下的角色文件与 `config.json` 中的会话→人格绑定；dsh 插件拥有提示词面 —— 带 Live2D 词汇表的 `lucky:persona` 角色卡段落 —— 还有 `edit_persona` 工具。一个门面、两个消费者、一个绑定存储：某个会话渲染的人格，就是它该回合组装时所请求的那个，每一步都如此，而不是会话创建时缓存下来的值。
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ kind: "package-group"
 | 包 | 职责 | ctx key |
 |---|---|---|
 | [`persona/`](persona/README.zh.md) | 角色文件、惰性的默认播种、按 mtime 的列表缓存、会话绑定映射，以及 `edit_persona` 实现 | ——（纯模块） |
-| [`@lucky/dsh-persona`](../../plugins/lucky-persona/src/index.ts) | dsh 插件：`lucky:persona` 角色卡段落、来自其自身设置命名空间的 `lucky:persona-prompt` 用户提示词、人格变量，以及保持缓存最新的监听器 | 注册到 `ctx.systemPrompt` |
+| [`@lucky/dsh-persona`](../../plugins/lucky-persona/src/index.ts) | dsh 插件：`lucky:persona` 角色卡段落与保持缓存最新的监听器 | 注册到 `ctx.systemPrompt` |
 | [`@lucky/dsh-tools`](../../plugins/lucky-tools/src/persona.ts) | dsh 插件：注册 `edit_persona`（已被 dsh 自带定义占用的槽位保持不动），且它的待处理调用卡取自 `@lucky/tools` 里的 lucky 渲染提示 | 注册到 `ctx.tools` |
 
 -----

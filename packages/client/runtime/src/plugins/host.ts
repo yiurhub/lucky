@@ -1,8 +1,9 @@
 /** Lucky's browser-side plugin host, dsh's client shape: a frozen module table,
  *  a `__ModuleLoader__` facade each bundle calls, one cordis Context per
  *  window, and effect-scoped registries for pages, pet surfaces and windows.
- *  This hosts LUCKY plugins (`~/.lucky/plugins/`, `lucky.client`) — a different
- *  kind from dsh plugin packages, which compose the dsh tree. */
+ *  This hosts LUCKY plugins (packages in the active dsh profile,
+ *  `$DSH_HOME/profiles/<web|desktop>`, carrying a `lucky.client` face) — a
+ *  different kind from dsh plugin packages, which compose the dsh tree. */
 
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type { ReactNode } from 'react'
@@ -115,7 +116,7 @@ export interface BootOptions {
    *  bundles on the same context. The list is the composition; each module
    *  decides what it contributes from `ctx.windowName`. */
   plugins?: ReadonlyArray<Promise<ClientPluginModule>>
-  /** Load installed `~/.lucky` bundles too; shell-owned windows skip them. */
+  /** Load installed profile bundles too; shell-owned windows skip them. */
   thirdParty?: boolean
 }
 

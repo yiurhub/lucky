@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -100,6 +100,15 @@ describe('desktop shell settings', () => {
     const loaded = loadSettings()
     expect(loaded).toEqual(getDefaultSettings())
     expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toEqual(loaded)
+  })
+
+  it('backs up a corrupt settings file before self-healing', () => {
+    mkdirSync(settingsDir(), { recursive: true })
+    writeFileSync(settingsFile(), '{not json')
+    loadSettings()
+    const backups = readdirSync(settingsDir()).filter(name => name.startsWith('live2d-config.json.corrupt.') && name.endsWith('.bak'))
+    expect(backups).toHaveLength(1)
+    expect(readFileSync(join(settingsDir(), backups[0]!), 'utf8')).toBe('{not json')
   })
 
   it('validates patch objects through SettingsPatchSchema', () => {

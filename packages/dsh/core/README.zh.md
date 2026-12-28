@@ -35,7 +35,7 @@ host 由 `@lucky/bootstrap` 的 `agent` 阶段启动一次，其后所有消费�
 
 - **Host 生命周期。** `startDshHost()`（幂等——重复调用共享同一个 promise）、`stopDshHost()`、`restartDshHost()`、`getDshContext()`、`isDshHostReady()`、`getDshHostState()`，以及 `setDshBootHook(fn)`——用于注册重启后必须重跑的启动后安装。
 - **回合。** `invoke(prompt, opts)` 返回助手文本，或返回一串 wire 帧的 `AsyncGenerator<IResponseMessage>`。`opts` 承载 `sessionId`、`streaming`、`unattended`、`chat`、`awaitParks`、`signal`、`system`、`images` / `files`、`cwd`，以及供已暂停回合使用的 `resume` / `continue` 裁定对。其余接口为 `ensureDshAgent()`、`disposeDshTwin()` / `disposeDshTwinAwaited()`、`resolvePark()`、`isChatDrivenSession()`、`getDshSession()`、`attachWorkspace()` 与 `resetDshRuntimeState()`。
-- **网关桥。** `provideGatewayBridge(ctx)` 发布 `agentBridge`，网关插件按平台消息解析：会话创建/绑定走引擎、回合走 `invoke`、活跃度走 `ctx.sessionQuery`、回复经 `dshSurfaceMessages()` / `dshTranscriptMessages()` 落定。它是 `GatewayHostPort` 的 dsh 实现，由 agent 启动钩子安装。
+- **网关桥。** `provideGatewayBridge(ctx)` 发布 `agentBridge`，网关插件按平台消息解析：会话创建/绑定走引擎、回合走 `invoke`、活跃度走 `ctx.sessionQuery`、回复经 `dshSurfaceMessages()` / `dshTranscriptMessages()` 落定。它是 `GatewayHostPort` 的 dsh 实现，由 `@lucky/dsh-gateway` 插件在 apply 时调用。
 - **会话读取。** `loadDshSurface()`、`loadDshRawLog()`、`dshSessionLog()`、`dshSessionViews()`、`dshSurfaceMessages()`、`dshTranscriptMessages()`、`dshTrajectoryKinds()`、`dshFirstUserPrompt()`、`dshLogVersion()` 与 `invalidateDshReads()`。
 - **文件系统接缝。** 工具层用的 `readFile()` / `writeFile()` / `getFileSize()`（读取窗口、token 上限、二进制拒绝、CRLF 安全行编辑、unified diff），加上原始接缝原语 `seamResolve`、`seamStat`、`seamReadBytesAt`、`seamReadTextAt`、`seamWrite`、`seamEditGuard`、`seamWriteGuarded`、`hasFsSeam()`，以及 `SeamFsError` / `seamErrorCode()` 错误分类。
 - **凭据。** `setStoredCredential()` 与 `describeStoredCredential()` 作用于 host 的凭据存储——配置里只保留引用名。

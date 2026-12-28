@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选用
 
-凡是要读写角色文件或会话人格绑定的地方都用它。不要新增第二个绑定存储：`config.json` 的 `personas` 映射是唯一事实源，而退役的 `sessions/<id>/session.json` 已死。
+凡是要读写角色文件或会话人格绑定的地方都用它。不要新增第二个绑定存储：`config.json` 的 `personas` 映射是唯一事实源。
 
 ### 挂载与配置
 
@@ -40,11 +40,7 @@ dsh 插件行来自 bundle patch：
   name: '@lucky/dsh-persona'
 ```
 
-唯一与人格相关的配置是用户自己的提示词，它住在 dsh 的设置文档中、挂在插件的命名空间下 —— lucky 不保留副本：
-
-| 字段 | 默认值 | 含义 |
-|---|---|---|
-| `prompt`（`lucky-persona` 命名空间） | `''` | 用户撰写的提示词，渲染为紧跟在角色卡之后的 `lucky:persona-prompt` 段落 |
+没有与人格相关的设置命名空间：操作者自己的指令是 dsh 的 `$DSH_HOME/AGENTS.md`，由 dsh 自己加载并渲染，lucky 不保留副本。
 
 ### persona 提供的能力
 
@@ -99,7 +95,7 @@ dsh 插件行来自 bundle patch：
 <a id="further-exploration"></a>
 ## 延伸阅读
 
-- [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) —— `lucky:persona` 与 `lucky:persona-prompt` 段落、人格变量，以及保持角色卡最新的监听器。
+- [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) —— `lucky:persona` 段落与保持角色卡最新的监听器。
 - [`plugins/lucky-tools/src/persona.ts`](../../../plugins/lucky-tools/src/persona.ts) —— `edit_persona` 在 `ctx.tools` 上的注册；它画出的待处理调用卡提示来自 `@lucky/tools`。
 - [`@lucky/api-server`](../../api/server/src/rpc/org.ts) —— `personas.*` 生命周期处理器（含头像写入）；头像字节路由在 `routes/org/persona.ts`。
 - [`@lucky/settings`](../../settings/settings/src/schemas.ts) —— `Persona`、`PersonaCard`、`Live2DConfig` 与 `ClickAction`。
@@ -123,20 +119,6 @@ dsh 插件行来自 bundle patch：
 #### KV Cache 影响
 
 角色卡文本不变则前缀逐字相同。一次人格编辑或绑定切换会从变化的那一块起改变下一次组装的系统消息。
-
-### 人格变量
-
-#### 模型看到什么
-
-七个变量 —— `persona_name`、`persona_character`、`persona_traits`、`persona_voice`、`persona_expressions`、`persona_emotion_vector`、`persona_click_actions` —— 用户自己的提示词可以插值它们。每个都解析为渲染后的块或空字符串，永不解析为 undefined，因此未填写的人格不会破坏插值。
-
-#### Token 影响
-
-只有用户提示词实际引用的部分。
-
-#### KV Cache 影响
-
-跟随插值它们的提示词。
 
 ### edit_persona 工具
 

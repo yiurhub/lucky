@@ -62,7 +62,7 @@ OAuth 条目会自动带上 dsh 要求的稳定 `oauth.credentialKey`（`mcp-cli
 ## 延伸阅读
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) —— 本包实现的 `AgentMcpService` 契约。
-- [`@lucky/mcp`](../../packages/mcp/mcp/src/index.ts) —— 控制台侧 facade 与一次性旧配置导入。
+- [`@lucky/mcp`](../../packages/mcp/mcp/src/index.ts) —— 同一 seam 之上的控制台侧 facade。
 
 -----
 

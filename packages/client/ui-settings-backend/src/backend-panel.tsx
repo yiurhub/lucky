@@ -1,7 +1,8 @@
-// Config (配置) panel — the frontend `~/.lucky/live2d-config.json` (the
-// renderer's own settings, exposed via `getSettings()`, edited through the
-// host settings store) and the backend `~/.lucky/config.json` (the agent's
-// live config, via `exportConfig()`, read-only here).
+// Config (配置) panel — the frontend settings (the client preferences in the
+// window's own storage over the host's `~/.lucky/live2d-config.json` fields,
+// exposed via `getSettings()` and edited through `updateSettings()`) and the
+// backend `~/.lucky/config.json` (the agent's live config, via
+// `exportConfig()`, read-only here).
 //
 // A segmented switch at the top flips between the two sources so both
 // live in one panel without doubling the chrome. Each source runs its
@@ -301,7 +302,7 @@ function ConfigSkeleton(): React.JSX.Element {
 
 interface BackendConfig {
   agent?: { runtime?: string }
-  defaults?: { model?: { primary?: string }; tts?: { primary?: string } }
+  defaults?: { tts?: { primary?: string } }
   api?: { port?: number }
   /** Session → persona-id bindings (config schema: z.record(string, string)). */
   personas?: Record<string, string>
@@ -315,9 +316,6 @@ function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Eleme
   return (
     <div className={m('config-form')}>
       <FormSection title="默认" hint="新会话沿用">
-        <FormRow label="Primary Model">
-          <code className={m('config-form-code')}>{config.defaults?.model?.primary ?? '—'}</code>
-        </FormRow>
         <FormRow label="TTS Engine">
           <code className={m('config-form-code')}>{config.defaults?.tts?.primary ?? '—'}</code>
         </FormRow>

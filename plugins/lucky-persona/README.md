@@ -1,5 +1,5 @@
 ---
-description: "Renders lucky's session-bound character card as a dsh system-prompt section — the persona binding, the Live2D vocabulary, and the persona variables a prompt can interpolate."
+description: "Renders lucky's session-bound character card as a dsh system-prompt section — the persona binding and the Live2D vocabulary, refreshed from the persona files and config bindings."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-persona` puts the character card of the session a turn belongs to in front of the model. It resolves the binding through lucky's persona facade — `config.json`'s `personas` map, read as `getSessionPersona(sid)` — renders the card as the `lucky:persona` system-prompt section, and appends the Live2D vocabulary the card carries: the persona's expression names and its emotion-vector labels, so the avatar's vocabulary is in context whether or not the prompt mentions it. Two more contributions ride the same card: the `lucky:persona-prompt` section carrying the user's own prompt (this plugin's `lucky-persona` dsh settings namespace), and the seven `persona_*` variables that prompt may interpolate. It owns no card on disk — `~/.lucky/characters/<id>/persona.json` is lucky's persona file, and this plugin only reads it, re-resolving on a watch so an edit lands on the next assembly.
+`@lucky/dsh-persona` puts the character card of the session a turn belongs to in front of the model. It resolves the binding through lucky's persona facade — `config.json`'s `personas` map, read as `getSessionPersona(sid)` — renders the card as the `lucky:persona` system-prompt section, and appends the Live2D vocabulary the card carries: the persona's expression names and its emotion-vector labels, so the avatar's vocabulary is in context whether or not the prompt mentions it. It owns no card on disk — `~/.lucky/characters/<id>/persona.json` is lucky's persona file, and this plugin only reads it, re-resolving on a watch so an edit lands on the next assembly. The operator's own instructions are not this plugin's: dsh loads `$DSH_HOME/AGENTS.md` itself and renders it into every session's context.
 
 ## Table of Contents
 
@@ -32,7 +32,7 @@ It registers nothing itself — it mounts as one composition row on the dsh host
   name: '@lucky/dsh-persona'
 ```
 
-The plugin declares `inject: ['systemPrompt', 'settings']` and takes no options (`Config` is an empty object): every value it renders comes from the persona files and from dsh's settings. Use it whenever a session should run in character — the card is what carries the persona's name, character text, traits and voice into the prompt, plus the vocabulary the Live2D tools act on. There is no per-session switch: a session with no binding resolves the default character, so the section is present for every turn the host runs.
+The plugin declares `inject: ['systemPrompt']` and takes no options (`Config` is an empty object): every value it renders comes from the persona files and the config bindings. Use it whenever a session should run in character — the card is what carries the persona's name, character text, traits and voice into the prompt, plus the vocabulary the Live2D tools act on. There is no per-session switch: a session with no binding resolves the default character, so the section is present for every turn the host runs.
 
 | Card field | Where it renders |
 |---|---|
@@ -40,15 +40,9 @@ The plugin declares `inject: ['systemPrompt', 'settings']` and takes no options 
 | `character` / `traits` / `voice` | the `## Character`, `## Personality Traits` and `## Voice` blocks, each only when the field has content |
 | expressions | appended to the section as the `Available Expressions (call live2d_expression with the name)` block — flattened out of `live2d_config.expressions`, whether that is a flat array or a category map |
 | emotion vector | appended as the `Emotion Vector Label (use inline in replies when natural)` block |
-| click reactions | never the section — they are the `persona_click_actions` variable only, because the renderer fires them client-side |
+| click reactions | never the section — the renderer fires them client-side on touch, and the model never authors them |
 
 The card is wrapped in `<persona>…</persona>` and ends with `Always stay in character.` after whichever optional blocks the persona has.
-
-### The user prompt and its variables
-
-The `lucky-persona` settings namespace holds `{ prompt: string }`, default `''`, registered with `applies: 'live'`. dsh resolves the schema default, the composition base and the user layer, and the plugin reads the value at every assembly, so a save applies to the next turn with no watcher of its own; the value lives in dsh's user document, and lucky keeps no copy. It renders as its own section right behind the card, and an empty value contributes nothing (dsh drops empty sections).
-
-A prompt that wants the persona's own text interpolates these variables: `persona_name`, `persona_character`, `persona_traits`, `persona_voice`, `persona_expressions`, `persona_emotion_vector`, `persona_click_actions` — each a whole titled block or `''`, never `undefined`, because dsh's interpolation is strict. They come from the same per-session card the section rendered, so prompt and card can never disagree.
 
 ### Observable success and failures
 
@@ -76,13 +70,13 @@ This section explains how a card reaches a synchronous prompt provider; the obse
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The whole plugin: card projection and rendering, the per-session cache, the facade loader, the watchers, and the section and variable registrations |
+| [`src/index.ts`](src/index.ts) | The whole plugin: card projection and rendering, the per-session cache, the facade loader, the watchers and the `lucky:persona` section registration |
 
 ### Rendering and the cache
 
-`toCard()` projects the facade's `Persona` onto the slice the prompt shows, defaulting every field rather than trusting the hand-editable file: a missing `live2d_config` yields no expressions, a non-array `emotionVector` an empty list. `renderCard()` builds the `<persona>` block, `variables()` renders the same fields as titled blocks, and `runtimeAppend()` appends the expression and emotion-vector blocks to the section — only when the persona has one.
+`toCard()` projects the facade's `Persona` onto the slice the prompt shows, defaulting every field rather than trusting the hand-editable file: a missing `live2d_config` yields no expressions, a non-array `emotionVector` an empty list. `renderCard()` builds the `<persona>` block and `runtimeAppend()` appends the expression and emotion-vector blocks to the section — only when the persona has one.
 
-`cardFor()` is the synchronous read the section and every variable share; `refresh()` re-resolves one session and keeps the default card on failure, `refreshAll()` re-resolves the cached set (a persona file edit) and `refreshBound()` the config-bound ids (a binding switch).
+`cardFor()` is the synchronous read the section uses; `refresh()` re-resolves one session and keeps the default card on failure, `refreshAll()` re-resolves the cached set (a persona file edit) and `refreshBound()` the config-bound ids (a binding switch).
 
 </details>
 
@@ -102,19 +96,19 @@ This section explains how a card reaches a synchronous prompt provider; the obse
 <a id="model-experience"></a>
 ## Model Experience
 
-### The persona prompt
+### The persona card
 
 #### What the model sees
 
-Two system-prompt sections, assembled on every model step. `lucky:persona` at order 1, right after dsh's own deployment persona prefix, carries the `<persona>` block — identity line, the Character/Traits/Voice blocks the persona has, the in-character reminder — followed by the expression-name block and the emotion-vector block when the persona registers them. `lucky:persona-prompt` at order 2 carries the `lucky-persona` namespace's `prompt` value verbatim, nothing at all while it is empty, and it is where the `{{persona_*}}` variables resolve, from the same card the first section rendered. A session the cache has never seen renders the default character's card for that one assembly.
+One system-prompt section, assembled on every model step: `lucky:persona` at order 1, right after dsh's own deployment persona prefix, carries the `<persona>` block — identity line, the Character/Traits/Voice blocks the persona has, the in-character reminder — followed by the expression-name block and the emotion-vector block when the persona registers them. A session the cache has never seen renders the default character's card for that one assembly.
 
 #### Token effect
 
-The card's own text plus the two vocabulary blocks, plus the user prompt's own length and whatever its variables interpolate — on every step while each is set. Nothing truncates the card: what the persona file holds is what the model receives.
+The card's own text plus the two vocabulary blocks, on every step. Nothing truncates the card: what the persona file holds is what the model receives.
 
 #### KV Cache effect
 
-Both sections are assembled fresh each step from the same sources, so an unchanged card and prompt reproduce the same text. A persona edit, a binding switch or a prompt save changes text near the top of the system prompt, which invalidates the cached prefix from there on.
+The section is assembled fresh each step from the same sources, so an unchanged card reproduces the same text. A persona edit or a binding switch changes text near the top of the system prompt, which invalidates the cached prefix from there on.
 
 ## Known Limitations and Deferred Work
 
@@ -125,7 +119,8 @@ These limits define when the card needs special care. They are current package c
 - **The card can lag an edit by one interval, and a first-seen session renders the default once** — the sync provider reads the cache, which a `fs.watch` event or the one-minute timer fills; a miss serves the default card and fills asynchronously, so the assembly that first sees a session may not carry that session's card yet.
 - **The facade is resolved through a dynamic import** — while `@lucky/persona` cannot be loaded, the plugin stays on the fallback card (`{ name: 'LUCKY' }`) and only logs a warn; the failure is invisible to the turn.
 - **Card text is never truncated** — a persona with a long `character` field sends all of it on every step.
-- **The binding store is `config.json`'s `personas` map** — an unbound session resolves through the session's own persona field and then the built-in default, so a wrong binding shows up as the wrong card rather than as an error; the prompt value is dsh's own, and lucky keeps no copy of it.
+- **The binding store is `config.json`'s `personas` map** — an unbound session resolves through the session's own persona field and then the built-in default, so a wrong binding shows up as the wrong card rather than as an error.
+- **Click reactions stay out of the prompt** — the renderer fires them client-side on touch; the model neither sees nor authors them.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -133,6 +128,6 @@ These limits define when the card needs special care. They are current package c
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-Two things about this plugin invite a wrong edit. The first is the cache: it is what makes a synchronous provider possible, so any new prompt contribution has to read it through `cardFor()` rather than resolving the facade itself, or one step can render a card and a set of variables that disagree. The second is the prewarm — it exists for the single step a cold cache would render the fallback card for, and it is exactly what a "lazy is better" refactor would delete. The watches and the interval are a pair on purpose too: the interval is not a substitute for a missing feature but the backstop for watcher events that Windows drops under atomic writes.
+Two things about this plugin invite a wrong edit. The first is the cache: it is what makes a synchronous provider possible, so any new prompt contribution has to read it through `cardFor()` rather than resolving the facade itself. The second is the prewarm — it exists for the single step a cold cache would render the fallback card for, and it is exactly what a "lazy is better" refactor would delete. The watches and the interval are a pair on purpose too: the interval is not a substitute for a missing feature but the backstop for watcher events that Windows drops under atomic writes.
 
 </details>

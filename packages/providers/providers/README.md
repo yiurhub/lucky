@@ -33,7 +33,7 @@ Choose it when a consumer needs the effective provider/model list, a provider's 
 
 ### Mount and configure
 
-This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/key-ref.js`, `/usage-query.js`, `/usage-script.js`, `/usage-types.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when the engine seam is unavailable, because the connected engine is the only runtime form.
+This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/key-ref.js`, `/usage-query.js`, `/usage-script.js`, `/usage-types.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootAgentRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when the engine seam is unavailable, because the connected engine is the only runtime form.
 
 The package takes no configuration of its own. What it reads and writes:
 

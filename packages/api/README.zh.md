@@ -35,7 +35,7 @@ api 家族是后端与其所有客户端之间的边界——web 应用的各个
 - [@lucky/api-server](server/README.md)——请求管线、RPC 命名空间/方法表与剩余传输路由。
 - [@lucky/agent-contract](../agent/contract/README.md)——RPC 处理器委派的服务树与 Remote 命名空间声明。
 - [@lucky/api-types](types/README.md)——用量契约。
-- [@lucky/bootstrap](../boot/bootstrap/README.md)——监听器兜底调用的初始化，以及各处理器所用的读取缓存。
+- [@lucky/bootstrap](../boot/bootstrap/README.md)——监听器兜底调用的初始化。
 - [@lucky/dsh-core](../dsh/core/README.md)——契约背后的默认实现。
 
 -----

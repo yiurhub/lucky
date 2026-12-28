@@ -100,7 +100,7 @@ export async function computeSessionStats(
   // along with the effective model: a default-model switch (providers page)
   // must re-resolve reasoning metadata even when the log version stands still.
   // Key-only caching: dsh re-folds the log's projections on every observation
-  // (its own persisted checkpoint only shortens the tail), so an entry that
+  // (its own persisted snapshot only shortens the tail), so an entry that
   // expired on the wall clock while the version stood still would re-pay that
   // fold on every read of a page nobody had touched for a while.
   const version = await dshLogVersion(id).catch(() => null)

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The persona family defines who the agent is playing. `persona/` owns the character files under `~/.lucky/characters/` and the session→persona binding in `config.json`; the dsh plugins own the prompt surface — the card, the user's own persona prompt, and the variables that prompt can interpolate — and the `edit_persona` tool. One facade, two consumers, and a single binding store: the persona a session renders is the one its turn's assembly asks for, every step, not a value cached at session creation.
+The persona family defines who the agent is playing. `persona/` owns the character files under `~/.lucky/characters/` and the session→persona binding in `config.json`; the dsh plugins own the prompt surface — the `lucky:persona` card section with its Live2D vocabulary — and the `edit_persona` tool. One facade, two consumers, and a single binding store: the persona a session renders is the one its turn's assembly asks for, every step, not a value cached at session creation.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ The persona family defines who the agent is playing. `persona/` owns the charact
 | Package | Role | ctx key |
 |---|---|---|
 | [`persona/`](persona/README.md) | Character files, the lazy default seed, the mtime-keyed list cache, the session binding map, and the `edit_persona` implementation | — (plain module) |
-| [`@lucky/dsh-persona`](../../plugins/lucky-persona/src/index.ts) | dsh plugin: the `lucky:persona` card section, the `lucky:persona-prompt` user prompt from its own settings namespace, the persona variables, and the watchers that keep the cache current | registers on `ctx.systemPrompt` |
+| [`@lucky/dsh-persona`](../../plugins/lucky-persona/src/index.ts) | dsh plugin: the `lucky:persona` card section and the watchers that keep the cache current | registers on `ctx.systemPrompt` |
 | [`@lucky/dsh-tools`](../../plugins/lucky-tools/src/persona.ts) | dsh plugin: registers `edit_persona` (a dsh-shipped definition keeps the slot) and draws its pending-call card from lucky's render hints in `@lucky/tools` | registers on `ctx.tools` |
 
 -----

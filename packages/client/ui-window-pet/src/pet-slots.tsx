@@ -30,7 +30,7 @@ export function StageSlot(): React.JSX.Element {
           <div style={{ fontWeight: 500 }}>初始化失败</div>
           <div style={{ maxWidth: 260, whiteSpace: 'pre-wrap' }}>{view.initError}</div>
           <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
-            Check ~/.lucky/characters/ and ~/.lucky/sessions/
+            Check ~/.lucky/characters/ and the session store in $DSH_HOME
           </div>
         </>
       ) : (

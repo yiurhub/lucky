@@ -9,7 +9,7 @@
 ```json
 {
   "plugins": [{ "id": "...", "version": "...", "spec": "...", "dir": "...", "file": "...", "hostEntry": "...", "bundlePatches": [], "enabled": true }],
-  "root": "C:/Users/.../.lucky/profiles/default"
+  "root": "C:/Users/.../.dsh/profiles/web"
 }
 ```
 

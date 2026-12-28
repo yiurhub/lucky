@@ -558,8 +558,8 @@ function sendBubbleAnchor(): void {
 
 // Re-bind a different sessionId to the pet window 鈥?settings follow, and the
 // renderer re-reads the persona triple off the broadcast below.
-function rebindSession(newSessionId: string): void {
-  settings = { ...settings, sessionId: newSessionId }
+function rebindSession(next: Settings): void {
+  settings = next
   saveSettings(settings)
   // The window's own state, not a file observation: the WebSocket carries
   // persona and config writes, but nothing announces "this window now follows
@@ -568,7 +568,7 @@ function rebindSession(newSessionId: string): void {
   for (const w of BrowserWindow.getAllWindows()) {
     if (w.isDestroyed()) continue
     w.webContents.send('settings:updated', settings)
-    if (w === mainWindow) w.webContents.send('session:switched', { sessionId: newSessionId })
+    if (w === mainWindow) w.webContents.send('session:switched', { sessionId: next.sessionId })
   }
 }
 
@@ -729,7 +729,7 @@ function registerIpc(): void {
     }
     const next: Settings = { ...settings, ...parsed.data }
     if (parsed.data.sessionId && parsed.data.sessionId !== settings.sessionId) {
-      rebindSession(parsed.data.sessionId)
+      rebindSession(next)
     } else {
       settings = next
       saveSettings(settings)
@@ -747,13 +747,12 @@ function registerIpc(): void {
     return settings
   })
 
-  // personas:current resolves the persona bound to the live-config
-  // session (`live2d-config.json.sessionId`, via sessionIdForSender's
-  // settings fallback 鈥?pet `?agent=` overrides still win per window).
-  // The backend session fold (`boundPersona`) is the only authority: its
-  // route 404s until the dsh phase materializes the session, and naming a
-  // default here would put an unrelated character on the stage that nothing
-  // later corrects. Null means "not resolvable yet" 鈥?callers re-pull.
+  // personas:current resolves the persona bound to the active session
+  // (`settings.sessionId`); the backend session fold (`boundPersona`) is the
+  // only authority: its route 404s until the agent phase materializes the
+  // session, and naming a default here would put an unrelated character on
+  // the stage that nothing later corrects. Null means "not resolvable yet" —
+  // callers re-pull.
 
   // Persist the persona's avatar image 鈥?the renderer's Live2D head
   // close-up, captured from the persona editor preview canvas.

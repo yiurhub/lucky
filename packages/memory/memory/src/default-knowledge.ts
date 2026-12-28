@@ -22,3 +22,4 @@ export const DEFAULT_FACTS: Record<string, string> = {
   memory:
     "Curated long-term memory — files under ~/.lucky/memory: USER.md is the profile every session shares, <sid>/MEMORY.md one session's own notes. Tool: memory (add / replace / remove, or one atomic batch via operations), targets memory (this session) and user (the shared profile). Entries are injected into every turn of their scope as a <notes> block, so keep them compact and high-signal.",
 }
+

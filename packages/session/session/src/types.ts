@@ -94,7 +94,7 @@ export interface SessionMessage {
   /** Internal reasoning tokens from `output_token_details` (OpenAI o-series /
    *  Anthropic extended thinking). Distinct from the `reasoning` TEXT field. */
   reasoningTokens?: number
-  /** Unix ms; falls back to checkpoint-read time when BaseMessage has none. */
+  /** Unix ms; falls back to the log event time when the message has none. */
   createdAt: number
   /** Model identifier from `response_metadata.model_name` (assistant only). */
   modelName?: string

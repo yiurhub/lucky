@@ -66,7 +66,7 @@ pnpm test                      # vitest run（packages/*/*/tests、plugins/*/tes
 
 ## 配置
 
-用户可见的一切都在 `~/.lucky/`：`config.json` 管模型、provider、TTS 与会话的 persona 绑定；`permissions.json` 管审批规则；`mcp.json` 管外部 MCP server；此外还有知识库、记忆笔记、技能与 agents。会话日志与 dsh 的存储域位于 `$DSH_HOME` 之下。
+Lucky 自己的用户可见状态在 `~/.lucky/`：`config.json` 管模型、provider、TTS 与会话的 persona 绑定；`permissions.json` 管审批规则；此外还有知识库、记忆笔记、技能与 agents。外部 MCP server 与 dsh 的 provider/会话状态位于 `$DSH_HOME` 下的 dsh profile 与存储域。
 
 ## 文档
 

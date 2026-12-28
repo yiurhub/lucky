@@ -28,12 +28,6 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 
 const log = logger('scheduler')
 
-/** Everything that must exist on a freshly booted dsh tree: the default
- *  "main" session, the provider store, the retired effort domain, the inbound
- *  gateway bridge, and the external MCP mount pool. Registered as the host's
- *  boot hook (`setDshBootHook`) rather than inlined in the dsh phase, so the
- *  host supervisor re-runs it after a restart — a rebooted tree ends up wired
- *  exactly like the first one. */
 /** Apply the launch's permission mode to every session this host serves.
  *
  *  `DSH_PERMISSION_MODE` is what dsh COMPOSES its sandbox and approval rows
@@ -63,13 +57,18 @@ function applyLaunchPermissionMode(ctx: AgentContext): void {
 }
 
 /** Lucky's post-boot wiring, handed to whichever agent adapter is configured;
- *  it reads only the contract tree. */
+ *  it reads only the contract tree. Everything that must exist on a freshly
+ *  booted dsh tree lives here — the default "main" session, the provider
+ *  store, the boot sweep and the skill catalog. Registered as the host's boot
+ *  hook (`setDshBootHook`) rather than inlined in the dsh phase, so the host
+ *  supervisor re-runs it after a restart — a rebooted tree ends up wired
+ *  exactly like the first one. */
 async function bootAgentRuntime(): Promise<void> {
   const { getAgentContext } = await import('@lucky/agent-runtime')
   const bridgeCtx = await getAgentContext()
   // Ensure the default "main" session exists in the dsh store so the
-  // session list has one immediately (idempotent — a legacy row or an
-  // existing log is left alone). Anchored to the configured default
+  // session list has one immediately (idempotent — an existing log is left
+  // alone). Anchored to the configured default
   // working directory, else the backend's cwd: the dsh sidebar groups
   // sessions by workspace, and a cwd-less session never appears in any
   // workspace list.

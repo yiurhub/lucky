@@ -420,7 +420,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       <GroupCard
         icon="nav-sessions"
         title="会话与思考"
-        hint="宠物聊天的 checkpoint 线程与推理力度。切换后实时生效, 旧会话历史保留。"
+        hint="宠物聊天的当前会话与推理力度。切换后实时生效, 旧会话历史保留。"
       >
         <GroupRow
           label="选择 session"

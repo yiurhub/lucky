@@ -6,7 +6,7 @@
  *
  *  Secrets never live here: an instance carries credential *references*, which
  *  the adapter resolves through the dsh credential store at connect. */
-import { readFile, writeFile, mkdir, access } from 'fs/promises'
+import { readFile, writeFile, mkdir, access, rename, rm } from 'fs/promises'
 import { join } from 'path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig, type VoiceMode } from './types.js'
@@ -136,11 +136,64 @@ export async function loadGatewayConfig(): Promise<GatewayConfig> {
   }
 }
 
-/** Persist the on-disk document verbatim. The disk dialect is snake_case;
- *  callers that hold a parsed `GatewayConfig` write its disk form instead. */
-export async function writeGatewayConfigDocument(doc: Record<string, unknown>): Promise<void> {
+/** Serialize document writes. Every mutator reads the file, edits and writes
+ *  it back asynchronously; without a queue two concurrent writers (the
+ *  first-message session bind beside the last-chat write) read the same old
+ *  bytes and the later write drops the other's field. */
+let writeTail: Promise<unknown> = Promise.resolve()
+
+/** Persist the on-disk document verbatim through the serialized queue. The
+ *  disk dialect is snake_case; callers that hold a parsed `GatewayConfig`
+ *  write its disk form instead. */
+export function writeGatewayConfigDocument(doc: Record<string, unknown>): Promise<void> {
+  const run = writeTail.then(() => writeGatewayConfigFile(doc))
+  writeTail = run.then(() => undefined, () => undefined)
+  return run
+}
+
+export interface GatewayConfigMutation<T> {
+  /** Next document to persist; omitted when the mutation only answered. */
+  doc?: Record<string, unknown>
+  value: T
+}
+
+/** One serialized read-modify-write transaction on the raw gateway document.
+ *  Returning the next document persists it (atomically); omitting it leaves
+ *  the file untouched. */
+export function mutateGatewayConfigDocument<T>(
+  mutate: (doc: Record<string, unknown>) => GatewayConfigMutation<T>,
+): Promise<T> {
+  const run = writeTail.then(async () => {
+    const doc = (await readGatewayConfigFile()) ?? {}
+    const result = mutate(doc)
+    if (result.doc !== undefined) await writeGatewayConfigFile(result.doc)
+    return result.value
+  })
+  writeTail = run.then(() => undefined, () => undefined)
+  return run
+}
+
+/** Atomic write (temp + rename, transient Windows lock retry): a crash or
+ *  concurrent read never sees a half-written document. */
+async function writeGatewayConfigFile(doc: Record<string, unknown>): Promise<void> {
   await mkdir(LUCKY_DIR, { recursive: true })
-  await writeFile(GATEWAY_CONFIG_FILE, JSON.stringify(doc, null, 2))
+  const tmp = `${GATEWAY_CONFIG_FILE}.tmp.${process.pid}`
+  try {
+    await writeFile(tmp, JSON.stringify(doc, null, 2))
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(tmp, GATEWAY_CONFIG_FILE)
+        break
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code ?? ''
+        if (attempt >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw e
+        await new Promise(resolve => setTimeout(resolve, 25 << attempt))
+      }
+    }
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => undefined)
+    throw e
+  }
   notifyGatewayActivity()
 }
 

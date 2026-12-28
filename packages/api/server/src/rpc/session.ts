@@ -19,7 +19,7 @@ import type { AgentListItem } from '@lucky/agent/registry.js'
 import { forgetSessionNotes } from '@lucky/memory'
 import * as persona from '@lucky/persona'
 import { getSessionPersona } from '@lucky/persona'
-import { writeAgent, deleteAgentFile, listAgentDefs } from '@lucky/bootstrap/agent-store.js'
+import { writeAgent, deleteAgentFile, listAgentDefs, isSafeAgentName } from '@lucky/bootstrap/agent-store.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { sessionConsole } from '@lucky/api-server/session-console.js'
@@ -149,7 +149,7 @@ const sessionMethods: Record<string, Handler> = {
     const id = str(input.id)
     const svc = await sessionConsole()
     if (!(await hasSession(svc, id))) throw new Error('Session not found')
-    // `limit` omitted → return the full list; the checkpoint is the natural bound.
+    // `limit` omitted → return the full list; the full transcript is the natural bound.
     const limit = input.limit !== undefined && input.limit !== null ? Number(input.limit) : undefined
     const [complete, views] = await Promise.all([
       svc.archivedMessages(id, { inflate: true }) as Promise<SessionMessage[]>,
@@ -470,6 +470,7 @@ const agentMethods: Record<string, Handler> = {
   async create(input) {
     const parsed = CreateBody.safeParse(input)
     if (!parsed.success) throw new Error('invalid body')
+    if (!isSafeAgentName(parsed.data.name)) throw new Error('invalid agent name')
     if (registry.getAgent(parsed.data.name)) throw new Error('name in use')
     // Resolve the session in priority order: explicit `sessionId`, then the
     // parent's session (sub-agent convention), else a fresh session.
@@ -517,6 +518,7 @@ const agentMethods: Record<string, Handler> = {
     const a = registry.getAgent(oldName)
     if (!a) throw new Error('not found')
     const nextName = parsed.data.name
+    if (!isSafeAgentName(nextName)) throw new Error('invalid agent name')
     const isMain = oldName === 'main'
     if (isMain && nextName === 'main' && parsed.data.customTitle !== undefined) {
       a.customTitle = parsed.data.customTitle || undefined
@@ -582,12 +584,17 @@ const agentMethods: Record<string, Handler> = {
     const shared = registry.listAgents().some(x => x.sessionId === sid)
     const removable = sid !== 'main' && !shared && getActiveSessionId() !== sid
     const wipe = removable ? svc.remove(sid, 'api:agent') : svc.reset(sid)
-    await wipe.catch((e: unknown) => {
-      agentLog.error({ err: errorMessage(e), sid }, removable ? 'session delete failed' : 'session reset failed')
-    })
-    // A session removed whole takes its own notes with it; a session reset in
-    // place keeps them, because it is still the same conversation.
-    if (removable) await forgetSessionNotes(sid)
+    const wiped = await wipe.then(
+      ok => ok,
+      (e: unknown) => {
+        agentLog.error({ err: errorMessage(e), sid }, removable ? 'session delete failed' : 'session reset failed')
+        return false
+      },
+    )
+    // A session removed whole takes its own notes with it — only once the
+    // remove landed; a reset in place (or a failed remove) keeps them, because
+    // the conversation is still there.
+    if (removable && wiped) await forgetSessionNotes(sid)
     return { ok: true }
   },
 }

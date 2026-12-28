@@ -275,7 +275,8 @@ export async function downloadVoiceModel(sink: VoiceSink, modelId: string): Prom
  *  间" affordance. The in-memory recognizer cache is invalidated so the next
  *  dictation re-loads from disk. */
 export async function removeVoiceModel(modelId: string): Promise<void> {
-  const spec = resolveVoiceModel(modelId)
+  const spec = VOICE_MODELS.find(model => model.id === modelId)
+  if (spec === undefined) throw new Error(`unknown voice model "${modelId}"`)
   await fs.rm(join(MODELS_DIR, spec.id), { recursive: true, force: true })
   recognizerCache.delete(spec.id)
 }

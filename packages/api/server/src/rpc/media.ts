@@ -173,12 +173,12 @@ const tts: Record<string, Handler> = {
     if (store?.models.some(m => m.id === modelId)) {
       throw new Error(`Model "${modelId}" already exists in provider "${providerId}"`)
     }
+    const { source: _source, ...storeFacts } = store ?? {}
     const providerPayload = {
+      ...storeFacts,
       baseUrl: store?.baseUrl ?? baseUrl,
       apiKey: store?.apiKey ?? apiKey ?? '',
       api: store?.api ?? api ?? 'openai_chat',
-      ...(store?.displayName ? { displayName: store.displayName } : {}),
-      ...(store?.icon ? { icon: store.icon } : {}),
       models: [...(store?.models ?? []), { id: modelId, name: displayName, input: ['tts'], url }],
     }
     try {
@@ -211,7 +211,8 @@ const tts: Record<string, Handler> = {
       const modelPatch: { name: string; url?: string } = { name: parsed.data.displayName }
       if (parsed.data.url !== undefined) modelPatch.url = parsed.data.url
       const nextModel = { ...provider.models[idx], ...modelPatch }
-      const updated = { ...provider, models: provider.models.map((m, i) => (i === idx ? nextModel : m)) }
+      const { source: _source, ...providerFacts } = provider
+      const updated = { ...providerFacts, models: provider.models.map((m, i) => (i === idx ? nextModel : m)) }
       try {
         await updateProvider(providerId, updated)
       } catch (e) {
@@ -260,7 +261,8 @@ const tts: Record<string, Handler> = {
     const engineId = `${providerId}/${modelId}`
     const cfg = loadConfig()
     const wasActive = cfg.defaults.tts.primary === engineId
-    const updated = { ...provider, models: provider.models.filter(m => m.id !== modelId) }
+    const { source: _source, ...providerFacts } = provider
+    const updated = { ...providerFacts, models: provider.models.filter(m => m.id !== modelId) }
     try {
       await updateProvider(providerId, updated)
     } catch (e) {

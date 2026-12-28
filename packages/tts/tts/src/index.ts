@@ -133,7 +133,7 @@ class GenericHttpTTSEngine implements TTSEngine {
     const provider = getEffectiveProvider(this.providerId)
     const apiKey = provider?.apiKey
     if (!apiKey || apiKey === 'your-api-key') {
-      throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`)
+      throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 Providers 设置中配置该提供商的 API Key)`)
     }
 
     // The engine's preset shapes the request when it has one: the template's

@@ -27,7 +27,7 @@ English | [中文](README.zh.md)
 
 ```ts
 import { useStores, useChatActions } from '@lucky/client-runtime/stores/index.js';
-import { streamChat, cancelActive } from '@lucky/client-runtime/apis/chat.js';
+import { streamChat } from '@lucky/client-runtime/apis/chat.js';
 import { bus } from '@lucky/client-runtime/events/event-bus.js';
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js';
 import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
@@ -54,11 +54,12 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 
 ### Lucky plugins
 
-A **Lucky plugin** is a package under `~/.lucky/plugins/<name>/` that declares
+A **Lucky plugin** is a package installed in the active dsh profile
+(`$DSH_HOME/profiles/web` or `$DSH_HOME/profiles/desktop`) that declares
 `"lucky": { "client": { "platform": "web" } }` and an `exports["./client"]`
-browser bundle. It is not a dsh plugin: dsh plugin packages live in the
-workspace `plugins/` directory and compose the dsh tree (`dsh.client` is their
-dsh browser half). `plugins/host.ts` loads every Lucky plugin bundle into the
+browser bundle. It is not a dsh plugin row: dsh plugin packages in the
+workspace `plugins/` directory compose the dsh tree (`dsh.client` is their dsh
+browser half). `plugins/host.ts` loads every Lucky plugin bundle into the
 console, the pet window and every plugin-declared window before render:
 
 ```js

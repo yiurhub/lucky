@@ -19,6 +19,7 @@ import type {
 } from './base-adapter.js'
 import {
   loadGatewayConfig,
+  mutateGatewayConfigDocument,
   readGatewayConfigFile,
   writeGatewayConfigDocument,
   secretRef,
@@ -126,19 +127,19 @@ async function writeSessionBinding(
   sessionId: string | null,
   onlyIfUnset = false,
 ): Promise<boolean> {
-  const doc = (await readGatewayConfigFile()) ?? {}
-  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
-  const entry = platforms[instanceId]
-  if (!entry || (onlyIfUnset && entry.session_id)) return false
-  if (sessionId) {
-    entry.session_id = sessionId
-    sessionInstances.set(sessionId, instanceId)
-  } else {
-    delete entry.session_id
-    for (const [sid, iid] of sessionInstances) if (iid === instanceId) sessionInstances.delete(sid)
-  }
-  await writeGatewayConfigDocument({ ...doc, platforms })
-  return true
+  return mutateGatewayConfigDocument((doc) => {
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
+    const entry = platforms[instanceId]
+    if (!entry || (onlyIfUnset && entry.session_id)) return { value: false }
+    if (sessionId) {
+      entry.session_id = sessionId
+      sessionInstances.set(sessionId, instanceId)
+    } else {
+      delete entry.session_id
+      for (const [sid, iid] of sessionInstances) if (iid === instanceId) sessionInstances.delete(sid)
+    }
+    return { doc, value: true }
+  })
 }
 
 /** The mode one chat's `/voice` last set, unset while it has none — the config
@@ -204,15 +205,15 @@ function isDuplicateVoiceTranscript(key: string, transcript: string): boolean {
  *  the session binding, so a command and a hand edit never clobber each
  *  other's key. False for an instance the file lacks. */
 async function writeVoiceMode(instanceId: string, chatId: string, mode: VoiceMode): Promise<boolean> {
-  const doc = (await readGatewayConfigFile()) ?? {}
-  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
-  const entry = platforms[instanceId]
-  if (!entry) return false
-  const modes = (entry.voice_modes ?? {}) as Record<string, VoiceMode>
-  modes[chatId] = mode
-  entry.voice_modes = modes
-  await writeGatewayConfigDocument({ ...doc, platforms })
-  return true
+  return mutateGatewayConfigDocument((doc) => {
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
+    const entry = platforms[instanceId]
+    if (!entry) return { value: false }
+    const modes = (entry.voice_modes ?? {}) as Record<string, VoiceMode>
+    modes[chatId] = mode
+    entry.voice_modes = modes
+    return { doc, value: true }
+  })
 }
 
 /** What the `/voice` command resolves about the turn it was typed in: the chat
@@ -852,12 +853,13 @@ export function lastChatOf(instanceId: string): string | undefined {
  *  than none, but a failed write must not cost the message that triggered it. */
 async function rememberChat(instanceId: string, chatId: string): Promise<void> {
   try {
-    const doc = (await readGatewayConfigFile()) ?? {}
-    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
-    const entry = platforms[instanceId]
-    if (!entry) return
-    entry.last_chat_id = chatId
-    await writeGatewayConfigDocument({ ...doc, platforms })
+    await mutateGatewayConfigDocument((doc) => {
+      const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
+      const entry = platforms[instanceId]
+      if (!entry) return { value: undefined }
+      entry.last_chat_id = chatId
+      return { doc, value: undefined }
+    })
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'last-chat write failed')
   }
@@ -1089,21 +1091,24 @@ class GatewayEngineImpl implements GatewayEngine {
    *  never orphaned. A slot the platform does not take stays undeclared, so a
    *  write cannot land under a name no adapter reads. */
   async credentialRef(instanceId: string, slot: string): Promise<string | null> {
-    const doc = (await readGatewayConfigFile()) ?? {}
-    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
-    const entry = platforms[instanceId]
-    if (!entry || typeof entry.platform !== 'string') return null
-    const refs = (entry.credential_refs ?? {}) as Record<string, string | undefined>
-    const existing = refs[slot]
-    if (existing) return existing
-    // A route-mounted type has no credential slots: each webhook route carries
-    // its own shared secret in `extra.routes`, so nothing would read a slot.
-    if (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot)) return null
-    const ref = secretRef(instanceId, slot)
-    entry.credential_refs = { ...refs, [slot]: ref }
-    await writeGatewayConfigDocument({ ...doc, platforms })
-    log.info({ instance: instanceId, slot }, 'credential slot declared')
-    return ref
+    const outcome = await mutateGatewayConfigDocument<{ ref: string | null; declared: boolean }>((doc) => {
+      const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
+      const entry = platforms[instanceId]
+      if (!entry || typeof entry.platform !== 'string') return { value: { ref: null, declared: false } }
+      const refs = (entry.credential_refs ?? {}) as Record<string, string | undefined>
+      const existing = refs[slot]
+      if (existing) return { value: { ref: existing, declared: false } }
+      // A route-mounted type has no credential slots: each webhook route carries
+      // its own shared secret in `extra.routes`, so nothing would read a slot.
+      if (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot)) {
+        return { value: { ref: null, declared: false } }
+      }
+      const next = secretRef(instanceId, slot)
+      entry.credential_refs = { ...refs, [slot]: next }
+      return { doc, value: { ref: next, declared: true } }
+    })
+    if (outcome.declared) log.info({ instance: instanceId, slot }, 'credential slot declared')
+    return outcome.ref
   }
 
   /** The value one instance's slot currently resolves to, so an operator can
