@@ -3,14 +3,6 @@
    token alias sheets on `body` (see dsh-theme.css); this file only holds
    lucky-window geometry and effect tokens dsh has no equivalent for. */
 
-/* Electron 44's Chromium supports corner-shape, so dsh's global sheet would
-   reshape every rounded corner into a superellipse; keep the token round so
-   every surface keeps circular corners like the pre-corner-shape build. */
-:root,
-body {
-  --dsw-corner-shape: round;
-}
-
 :root {
   --lucky-surface-blur: blur(16px) saturate(150%);
   --lucky-chart-bar-height: 72px;

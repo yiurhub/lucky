@@ -248,7 +248,6 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  corner-shape: round;
   flex-shrink: 0;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent);
 }
@@ -383,7 +382,6 @@
   width: 112px;
   height: 112px;
   border-radius: 50%;
-  corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -403,7 +401,6 @@
   z-index: 1;
   background: var(--lucky-static-neutral-00);
   border-radius: 50%;
-  corner-shape: round;
   padding: 2px;
   box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-static-neutral-1000) 18%, transparent);
 }

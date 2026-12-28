@@ -17,7 +17,6 @@
   border: 0;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border-radius: var(--r-pill);
-  corner-shape: round;
   padding: 0 14px;
   /* The card and its menu are ONE width — dsh's trigger menu is anchored edge
      to edge against the composer card, so a card narrower than the menu's rows
@@ -68,7 +67,6 @@
   width: 2px;
   height: 14px;
   border-radius: 1px;
-  corner-shape: round;
   background: var(--voice-accent);
   opacity: 0.75;
   transform: scaleY(0.15);

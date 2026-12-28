@@ -1,5 +1,4 @@
-// Stylesheet contract for the pet composer (dsh's corner-shape.css applies a
-// global superellipse, so full-round pills need their circular arc back).
+// Stylesheet contract for the pet composer geometry and centering.
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { test } from 'vitest'
@@ -28,7 +27,6 @@ const value = (selector: string, property: string): string | undefined =>
 test('pet input pill is centered by layout and keeps true-round corners', () => {
   const wrap = declarations('.wrap')
   assert.equal(wrap.get('border-radius'), 'var(--r-pill)')
-  assert.equal(wrap.get('corner-shape'), 'round')
   assert.equal(wrap.get('left'), '0')
   assert.equal(wrap.get('right'), '0')
   assert.equal(wrap.get('margin-inline'), 'auto')
@@ -57,7 +55,6 @@ test('stop button centers its icon and the pulse bars stay round', () => {
   assert.equal(stop.get('align-items'), 'center')
   assert.equal(stop.get('justify-content'), 'center')
   assert.equal(stop.get('line-height'), '1')
-  assert.equal(value('.pulse i', 'corner-shape'), 'round')
   assert.equal(value('.pulse i', 'border-radius'), '1px')
 })
 
