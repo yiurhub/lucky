@@ -8,7 +8,7 @@ import type { AgentContext } from '@lucky/agent-contract'
 import { initOnce } from './init.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
 import { initDefaultLive2DModel } from '@lucky/live2d'
-import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/memory'
+import { initKnowledge, pruneSessionNotes } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
 import { registerAgent } from '@lucky/agent/index.js'
 import { forgetMissingSessions, getActiveSessionId } from '@lucky/session'
@@ -94,15 +94,10 @@ async function bootAgentRuntime(): Promise<void> {
   ])
   // The inbound gateway bridge is the gateway plugin's own dsh-side service
   // (`provideGatewayBridge` in @lucky/dsh-core); this hook no longer carries it.
-  // A disposal is the only removal dsh announces: drop that session's own
-  // notes with it, or they outlive the session they belong to. Config
-  // bindings are NOT dropped here — a disposed session is not always a
-  // deleted one (a host restart disposes every session it held), so they go
-  // with lucky's own delete path, and the missing-session sweep collects
-  // whatever a removal from another surface left behind.
-  bridgeCtx.on('session/disposed', (session: { header: { id: unknown } }) => {
-    void forgetSessionNotes(String(session.header.id))
-  })
+  // Session notes follow their session's deletion, not live-store disposal:
+  // a host restart disposes every session it held, while the delete paths
+  // (@lucky/api-server) drop the notes of what they remove and the boot sweep
+  // above collects removals made from other surfaces.
   // Warm only the cheap header fold and the active session off the request
   // path: replaying every session log at boot saturated the loop right as the
   // windows opened (multi-second first responses). Other rows hydrate lazily.
