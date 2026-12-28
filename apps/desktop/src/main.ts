@@ -77,11 +77,18 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
-// ANGLE backend: this tree's hardware needs the WGL/GL path (D3D11's
-// DirectComposition path flashes white while resizing); LUCKY_ANGLE overrides.
+// Chromium chooses its default ANGLE backend (dsh desktop sets no GPU
+// switches). On Windows the D3D11 DirectComposition output surface flashes
+// white while resizing; disabling DirectComposition keeps the GPU path without
+// that surface. LUCKY_ANGLE remains an explicit opt-in backend override.
 ensureUtf8Console()
 
-app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'gl')
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-direct-composition')
+}
+if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
+  app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE)
+}
 
 // App identity for the Windows taskbar / Task Manager 鈥?without this the
 // running app shows as "Electron". Safe to call before ready; does not
