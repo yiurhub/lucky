@@ -77,14 +77,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
-// Chromium chooses its Windows GPU backend (dsh desktop sets no ANGLE
-// switches); LUCKY_ANGLE remains an explicit opt-in override for hardware
-// that needs a specific ANGLE backend.
+// ANGLE backend: this tree's hardware needs the WGL/GL path (D3D11's
+// DirectComposition path flashes white while resizing); LUCKY_ANGLE overrides.
 ensureUtf8Console()
 
-if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
-  app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE)
-}
+app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'gl')
 
 // App identity for the Windows taskbar / Task Manager 鈥?without this the
 // running app shows as "Electron". Safe to call before ready; does not

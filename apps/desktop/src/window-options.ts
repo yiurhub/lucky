@@ -239,9 +239,6 @@ export const WINDOW_PRESETS: Record<string, WindowPreset> = {
     title: '控制台',
     chrome: 'frameless',
     overrides: {
-      // Opaque: transparent resizable windows flash white on Windows with the
-      // D3D11/DirectComposition path while resizing.
-      transparent: false,
       resizable: true,
       minimizable: true,
       maximizable: true,
@@ -269,7 +266,6 @@ export const WINDOW_PRESETS: Record<string, WindowPreset> = {
     // titlebar (agents-dsh.ts), not a frame inside this window's document.
     chrome: 'frameless',
     overrides: {
-      transparent: false,
       resizable: true,
       minimizable: true,
       maximizable: true,
