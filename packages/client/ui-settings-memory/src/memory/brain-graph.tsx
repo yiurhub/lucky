@@ -175,7 +175,7 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
             value={query}
             placeholder="搜索记忆、场景或人物…"
             aria-label="搜索记忆节点"
-            onChange={(v) => { setQuery(v); setMatchIdx(0) }}
+            onValueChange={(v) => { setQuery(v); setMatchIdx(0) }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); stepMatch() }
               else if (e.key === 'Escape') { setQuery(''); setMatchIdx(0) }

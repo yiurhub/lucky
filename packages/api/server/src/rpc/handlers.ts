@@ -159,9 +159,9 @@ const skills: Record<string, Handler> = {
   },
   async search(input) {
     const q = str(input.q)
-    if (q.length === 0 || q.length > 100) return { results: [] }
+    if (q.length === 0 || q.length > 100) return { results: [], errors: [] }
     const { results, errors } = await registry.search('skill', q)
-    return { results, error: errors.length ? errors.join('; ') : undefined }
+    return { results, errors }
   },
   async sources() { return { sources: await registry.effectiveSources('skill') } },
   async preview(input) {
@@ -245,23 +245,30 @@ const mcp: Record<string, Handler> = {
   async listServers() { return { servers: await listAgentMcpServers() } },
   async refresh() { await restartAgentMcpServers(); return { servers: await listAgentMcpServers() } },
   async search(input) {
-    const q = str(input.q)
-    if (q.trim().length < 2) return { results: [] }
+    const q = str(input.q).trim()
+    if (q.length < 2 || q.length > 100) return { results: [], errors: [] }
     const { results, errors } = await registry.search('mcp', q)
-    return { results, error: errors.length ? errors.join('; ') : undefined }
+    return { results, errors }
   },
   async sources() { return { sources: await registry.effectiveSources('mcp') } },
   async preview(input) {
     const id = str(input.id)
     if (id.length === 0) throw new Error('Invalid request')
     const registryId = typeof input.registryId === 'string' ? input.registryId : undefined
-    const catalogHit = registry.mcpCatalogDetail(id)
-    if (registryId ? registryId === 'mcp-catalog' : !!catalogHit) {
-      if (!catalogHit) throw new Error('Not found')
-      return { preview: { kind: 'mcp', id, registryId: 'mcp-catalog', ...catalogHit } }
-    }
     const sources = await registry.effectiveSources('mcp')
-    const src = (registryId ? sources.find(s => s.id === registryId) : undefined) ?? sources.find(s => s.id === 'mcp-official') ?? sources.at(0)
+    const catalogHit = registry.mcpCatalogDetail(id)
+    const explicit = registryId ? sources.find(s => s.id === registryId) : undefined
+    const isCatalog =
+      registryId === 'mcp-catalog'
+      || explicit?.adapter === 'catalog'
+      || (!registryId && !!catalogHit)
+    if (isCatalog) {
+      if (!catalogHit) throw new Error('Not found')
+      return { preview: { kind: 'mcp', id, registryId: registryId ?? 'mcp-catalog', ...catalogHit } }
+    }
+    const src = explicit
+      ?? sources.find(s => s.id === 'mcp-official')
+      ?? sources.find(s => s.adapter !== 'catalog')
     if (!src) throw new Error('No MCP source available')
     const detail = await registry.mcpOfficialDetail(src, id)
     return { preview: { kind: 'mcp', id, registryId: src.id, ...detail } }
@@ -579,7 +586,7 @@ const providers: Record<string, Handler> = {
     if (q.trim().length < 2) return { results: [] }
     const { search } = await import('@lucky/registry')
     const { results, errors } = await search('provider', q)
-    return { results, error: errors.length ? errors.join('; ') : undefined }
+    return { results, error: errors.length ? errors.map(e => e.message).join('; ') : undefined }
   },
   async providerPresets() {
     const loaded = await Promise.all(registeredRegistryAdapters().map(async ([id, reg]) => {
@@ -712,7 +719,12 @@ const config: Record<string, Handler> = {
     let workspaces: Array<{ id: string; path: string; title: string }> | null = null
     if (isAgentRuntimeReady()) {
       try {
-        workspaces = (await agent()).workspaceRegistry.list().map(w => ({ id: w.id, path: w.path, title: w.title }))
+        const registry = (await agent()).workspaceRegistry
+        workspaces = registry.list().map(w => ({
+          id: w.id,
+          path: registry.environments.mainDirectory(w.defaultEnvironmentId),
+          title: w.title,
+        }))
       } catch { workspaces = null }
     }
     return { cwd: getDefaultCwd() ?? '', workspaces }

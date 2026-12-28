@@ -96,6 +96,9 @@ export interface DshTokenSheets {
 export interface LuckyTokenRow {
   token: `--lucky-${string}`
   dsh: `--dsw-${string}` | `--ds-${string}`
+  /** Lucky-owned default when the token pins the dsh side instead of aliasing
+   *  it; the alias sheet writes the lucky value and feeds the dsh token from it. */
+  value?: string
 }
 
 export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
@@ -233,18 +236,11 @@ export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
 
 /** The alias sheet emitted from {@link LUCKY_TOKEN_MAP} — one line per mapped
  *  token, so the contract is a readable table rather than a build-time scan. */
-/** Lucky-owned defaults that pin a dsh token to lucky's semantic value. */
-const LUCKY_PINNED_TOKENS: readonly { token: `--lucky-${string}`; dsh: `--dsw-${string}`; value: string }[] = [
-  // Electron 44 supports corner-shape, so dsh's global sheet would reshape
-  // every corner into a superellipse; lucky pins its corner token to the
-  // circular arc its surfaces were designed with.
-  { token: '--lucky-corner-shape', dsh: '--dsw-corner-shape', value: 'round' },
-]
-
 function tokenAliases(): string {
-  const pinned = LUCKY_PINNED_TOKENS.map(({ token, dsh, value }) => `  ${token}: ${value};\n  ${dsh}: var(${token});`)
-  const rows = LUCKY_TOKEN_MAP.map(({ token, dsh }) => `  ${token}: var(${dsh});`)
-  return `/* Lucky token vocabulary — the default dsh implementation. */\nbody {\n${[...pinned, ...rows].join('\n')}\n}\n`
+  const rows = LUCKY_TOKEN_MAP.map(({ token, dsh, value }) => value === undefined
+    ? `  ${token}: var(${dsh});`
+    : `  ${token}: ${value};\n  ${dsh}: var(${token});`)
+  return `/* Lucky token vocabulary — the default dsh implementation. */\nbody {\n${rows.join('\n')}\n}\n`
 }
 
 /** The sheet Lucky windows load: the default dsh provider plus Lucky's token

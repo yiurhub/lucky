@@ -75,6 +75,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
+ corner-shape: round;
   flex-shrink: 0;
   background: var(--lucky-static-neutral-400);
 }
@@ -161,6 +162,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
+ corner-shape: round;
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -551,6 +553,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+ corner-shape: round;
   flex-shrink: 0;
   align-self: center;
   background: var(--lucky-static-neutral-400);

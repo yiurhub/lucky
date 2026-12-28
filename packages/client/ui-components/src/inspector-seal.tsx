@@ -2,6 +2,7 @@
  *  Class-driven states (set via `.inspector-seal.is-{state}`) re-fire
  *  the stamp-in animation; consumers supply their own arc/stamp copy. */
 
+import { useId } from 'react'
 import type { InspectorSealState } from '@lucky/client-runtime/core/inspector-seal.js'
 
 export type { InspectorSealState }
@@ -31,6 +32,9 @@ export function InspectorSeal({
   const dispatched = state === 'dispatched'
   const declined = state === 'declined'
   const sealClass = declined ? 'invalid' : dispatched ? 'ready' : state
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const topArcId = `seal-top-arc-${uid}`
+  const botArcId = `seal-bot-arc-${uid}`
   return (
     <div className={`inspector-seal is-${sealClass}`} aria-live="polite">
       <svg
@@ -40,19 +44,19 @@ export function InspectorSeal({
         aria-hidden
       >
         <defs>
-          <path id="seal-top-arc" d="M 70,70 m -54,0 a 54,54 0 1,1 108,0" fill="none" />
-          <path id="seal-bot-arc" d="M 70,70 m -54,0 a 54,54 0 1,0 108,0" fill="none" />
+          <path id={topArcId} d="M 70,70 m -54,0 a 54,54 0 1,1 108,0" fill="none" />
+          <path id={botArcId} d="M 70,70 m -54,0 a 54,54 0 1,0 108,0" fill="none" />
         </defs>
         <circle cx="70" cy="70" r="64" className="seal-outer" />
         <circle cx="70" cy="70" r="58" className="seal-mid" />
         <circle cx="70" cy="70" r="46" className="seal-inner" />
         <text className="seal-arc">
-          <textPath href="#seal-top-arc" startOffset="50%" textAnchor="middle">
+          <textPath href={`#${topArcId}`} startOffset="50%" textAnchor="middle">
             {topArc}
           </textPath>
         </text>
         <text className="seal-arc">
-          <textPath href="#seal-bot-arc" startOffset="50%" textAnchor="middle">
+          <textPath href={`#${botArcId}`} startOffset="50%" textAnchor="middle">
             {bottomArc}
           </textPath>
         </text>

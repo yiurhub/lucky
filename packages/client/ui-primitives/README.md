@@ -26,10 +26,12 @@ English | [中文](README.zh.md)
 ## Use this package
 
 ```tsx
-import { Button, Section, Modal, Tabs, EmptyState, Icon } from '@lucky/ui-primitives';
+import { Button, Section, TextInput, SearchInput, Modal, Tabs, EmptyState, Icon } from '@lucky/ui-primitives';
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 
-<Section title="模型">
+<Section index={1} title="模型">
+  <TextInput defaultValue="default" clearable onValueChange={onName} />
+  <SearchInput placeholder="搜索模型" onValueChange={setQuery} />
   <Button variant="primary" onClick={save}>保存</Button>
 </Section>
 <Icon name="settings" size={16} />
@@ -43,13 +45,14 @@ Reach for the kit before writing any element that another window already renders
 
 ### What `@lucky/ui-primitives` gives you
 
-- **Controls** — `TextInput`, `TextArea`, `Toggle`, `Slider`, `Button`, `Link` (`controls.tsx`), plus `Dropdown`, `SearchableSelect` and `ChipInput` for choosing from a set.
-- **Layout** — `Section`/`Field` for a titled group, `Card`, `DataRow`, `ChannelStrip`, `NavTabs`/`Tabs`, `AdaptiveGridSkeleton` with its `useAdaptiveCount` hook.
-- **Overlays** — `Modal`, `ModalShell` and `useModalPresence` for the enter/exit transition.
+- **Controls** — `TextInput`, `TextArea`, `Toggle`, `Slider`, `Button`, `Link` (`controls.tsx`), plus `Dropdown`, `SearchableSelect`, `ChipInput` and `SearchInput` for choosing/searching. Every form control supports controlled (`value`/`checked`/`values`/`open`) and uncontrolled (`defaultValue`/`defaultChecked`/`defaultValues`/`defaultOpen`) usage through the exported `useControllableState` cell; value edits report through `onValueChange` (strings, numbers, ids, arrays), `Toggle` through `onCheckedChange`, and all native inputs forward their ref, accept `id`/`name`/`required`/`disabled`/`readOnly`, and expose `size` (`sm`/`md`) plus `invalid` where meaningful. `TextInput` clear/reveal affordances hide when disabled or read-only. Prop types (`ButtonProps`, `TextInputProps`, `SearchInputProps`, …) are exported from the barrel.
+- **Layout** — `Section`/`Field` for a titled group, `Card`, `DataRow`, `ChannelStrip`, `NavTabs`/`Tabs` with controlled/uncontrolled selection (`value`/`defaultValue`/`onValueChange`) and Left/Right/Home/End navigation, plus `AdaptiveGridSkeleton` (with `renderItem`/`label` for custom adaptive grids) and its `useAdaptiveCount` hook. `Field` wires `htmlFor` to a single child control's `id`/`aria-describedby`/`aria-invalid`/`aria-required`, and renders validation messages with `role="alert"`.
+- **Overlays** — `Modal`, `ModalShell` and `useModalPresence` for the enter/exit transition. `Modal`/`ModalShell` support `open`/`defaultOpen`/`onOpenChange`, trap Tab focus inside the top dialog, restore focus to the opener on close, lock body scroll while mounted, name the dialog through `aria-labelledby`/`aria-label`, render an optional `description`, expose `confirmLoading`/`confirmDisabled`, and ignore handled/IME keystrokes so nested comboboxes and editors keep their own Enter/Escape.
+- **Comboboxes and search** — `Dropdown` (single/multi, searchable, custom values, portal positioning with viewport flip, hidden inputs for form submission) and `SearchableSelect` support controlled/uncontrolled selection and open state, wire `aria-expanded`/`aria-controls`/`aria-activedescendant` to their listbox, handle Arrow/Enter/Escape navigation (skipping disabled options), close on outside click and scroll the highlighted option into view. `SearchInput` is the shared search box (leading icon, clear button, optional loading glyph and trailing `actions`, `aria-busy`, `sm`/`md` sizes).
 - **Window chrome** — `Titlebar` and `WindowControls` (the frameless-window buttons, over `shell.window.windowControls`), `useDragWindow` for the drag-to-move region, and `TITLEBAR_HEIGHT_VAR` — the `--ui-titlebar-h` custom property a mounted titlebar publishes its measured height under, for anything that has to sit clear of the chrome rather than assume an offset.
-- **State placeholders** — `EmptyState`, `Skeleton`, `AsyncContent` (loading/error/empty in one wrapper), `Badge`.
+- **State placeholders** — `EmptyState`, `Skeleton`, `AsyncContent` (loading/error/empty in one wrapper), `Badge`. Error placeholders announce as `role="alert"`; loading placeholders set `aria-busy`.
 - **The icon set** — `Icon` and the `IconName` union, over the inline `paths` map in `icon.tsx`.
-- **`code-editor.js`** — the CodeMirror editor, by subpath only.
+- **`code-editor.js`** — the CodeMirror editor, by subpath only; supports controlled `value` / uncontrolled `defaultValue` and reports edits through `onValueChange`.
 
 ### Observable success and failures
 

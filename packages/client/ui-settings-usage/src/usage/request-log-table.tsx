@@ -6,7 +6,7 @@
 // single-channel ledger can actually state. Cost uses the backend's stored
 // totalCostUsd; cache read/write shown as a sub-line under the fresh-input cell.
 import { useMemo, useState } from 'react'
-import { Dropdown, Skeleton } from '@lucky/ui-primitives'
+import { Dropdown, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useRequestLogs } from './query'
@@ -29,10 +29,11 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
   const [status, setStatus] = useState<number | undefined>(undefined)
   const [page, setPage] = useState(0)
   const [pageInput, setPageInput] = useState('')
-  const { data, isLoading } = useRequestLogs(range, page, PAGE_SIZE, status, session)
+  const { data, isLoading, error, refetch } = useRequestLogs(range, page, PAGE_SIZE, status, session)
   const logs = data?.data ?? []
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const loadError = error ? error.message : null
 
   // cc-switch page windowing: ≤9 all pages; else first 3, last 3, and
   // page±1, inserting an ellipsis where consecutive pages jump.
@@ -54,9 +55,9 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
     <div className={m('usage-table-card')}>
       <div className={m('usage-table-toolbar')}>
         <Dropdown
-          field
+          variant="field"
           value={status?.toString() ?? 'all'}
-          onChange={(v) => {
+          onValueChange={(v) => {
             setStatus(v === 'all' ? undefined : Number(v))
             setPage(0)
           }}
@@ -66,7 +67,14 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
           ]}
         />
       </div>
-      {isLoading ? (
+      {loadError ? (
+        <EmptyState
+          variant="error"
+          title="加载失败"
+          hint={loadError}
+          action={{ label: '重试', onClick: () => { void refetch() } }}
+        />
+      ) : isLoading ? (
         <div className={m('usage-table-loading')}>
           <Skeleton style={{ width: '100%', height: '100%' }} />
         </div>
@@ -140,7 +148,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
         </div>
       )}
       <div className={m('usage-table-pager')}>
-        <span>{total} records total</span>
+        <span>共 {total} 条</span>
         <div className={m('usage-pager-nav')}>
           <button
             type="button"
@@ -157,6 +165,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
               <button
                 type="button"
                 className={m(`usage-pager-btn is-num${n === page ? ' active' : ''}`)}
+                aria-current={n === page ? 'page' : undefined}
                 onClick={() => { setPage(n) }}
               >
                 {n + 1}
@@ -186,7 +195,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
               aria-label="跳转到页"
             />
             <button type="button" className={m('usage-pager-btn')} onClick={goToPage}>
-              Go
+              跳转
             </button>
           </div>
         </div>

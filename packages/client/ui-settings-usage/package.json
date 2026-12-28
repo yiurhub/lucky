@@ -13,6 +13,14 @@
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
     },
+    "./usage/model-stats-table.js": {
+      "types": "./src/usage/model-stats-table.tsx",
+      "default": "./src/usage/model-stats-table.tsx"
+    },
+    "./usage/provider-stats-table.js": {
+      "types": "./src/usage/provider-stats-table.tsx",
+      "default": "./src/usage/provider-stats-table.tsx"
+    },
     "./*.css": "./src/*.css"
   },
   "lucky": {

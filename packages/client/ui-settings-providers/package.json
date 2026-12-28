@@ -13,6 +13,10 @@
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
     },
+    "./providers/provider-preset-selector.js": {
+      "types": "./src/providers/provider-preset-selector.tsx",
+      "default": "./src/providers/provider-preset-selector.tsx"
+    },
     "./providers-panel.js": {
       "types": "./src/providers-panel.tsx",
       "default": "./src/providers-panel.tsx"

@@ -113,7 +113,7 @@ export function AboutPanel(): React.JSX.Element {
           <div className="ui-group">
             <DataRow
               label="重置所有设置"
-              hint="删除 ~/.lucky/live2d-config.json，下次启动恢复 Zod 默认值"
+              hint="恢复客户端偏好（语音输入、TTS、输入框等）为默认值；角色与对话不受影响"
               trailing={
                 <Button variant="danger" onClick={() => { setConfirmOpen(true) }}>
                   <Icon name="reset" size={14} /> 重置
@@ -130,10 +130,10 @@ export function AboutPanel(): React.JSX.Element {
         confirmLabel="重置"
         confirmVariant="danger"
         onConfirm={() => void doReset()}
-        onClose={() => { setConfirmOpen(false) }}
+        onOpenChange={() => { setConfirmOpen(false) }}
       >
         <p>
-          这会覆盖 <code>~/.lucky/live2d-config.json</code> 的所有字段，下次启动恢复 Zod 默认值。
+          这会将客户端偏好（语音输入、TTS、输入框、窗口行为等）恢复为默认值。
         </p>
         <p>当前 persona 和对话历史不受影响。</p>
       </Modal>

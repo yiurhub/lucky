@@ -110,7 +110,7 @@ export function UsagePanel(): React.JSX.Element {
             ))}
           </div>
           <div className={m('usage-session-drop')}>
-            <Dropdown value={scope} onChange={setScope} items={sessionOptions} align="end" />
+            <Dropdown value={scope} onValueChange={setScope} items={sessionOptions} align="end" />
           </div>
         </div>
       </div>

@@ -61,12 +61,12 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 - **来源解析**—— `effectiveSources(kind)`（搜索实际会查询哪些来源）、`sourceBaseUrl(registryId?)`（某个 hub id 解析出的 base URL，默认取第一个内置来源），以及 `resolveSkillAdapter(src)`（自定义来源所选的技能适配器）。
 - **来源管理**—— 供设置窗口使用的 `listManageableSources()` 与 `setManageableSources(rows)`。
 - **目录**—— `BUILTIN_SOURCES`（七个技能来源、两个 MCP 来源与一个 provider 来源）、`BUILTIN_MCP_ENTRIES`（随包内置的精选 MCP server），以及 `ADAPTER_CATALOG`——UI 渲染适配器选择器所用的静态目录，使前端清单不会与代码实际支持的能力脱节。
-- **契约**—— `RegistrySource`、`RegistryHit`、`AdapterMeta`、`McpServerDetail`、`SearchOutcome`、`RegistryKind`、`McpAdapter`、`AnyAdapter` 与 `TRUST_RANK`。
+- **契约**—— `RegistrySource`、`RegistryHit`、`AdapterMeta`、`McpServerDetail`、`SearchOutcome`、`SearchSourceError`、`RegistryKind`、`McpAdapter`、`AnyAdapter` 与 `TRUST_RANK`。
 - **MCP 详情**—— `mcpOfficialDetail(src, id)` 与 `mcpCatalogDetail(id)` 把 server 映射为预览界面；安装经 MCP 路由写入 agent 层，不写 lucky 自己的配置。
 
 ### 可观察的成功与失败
 
-没有启用任何来源时，搜索返回空结果集且无错误。抛错的来源不贡献任何结果，并向 `errors` 追加一行 `<来源名>: <消息>`；超过 15 秒预算的来源被放弃，静默地不贡献任何结果。`identifier` 相同的两个命中合并为信任度更高的那个——`builtin` 高于 `trusted`，`trusted` 高于 `community`。每个解析出连接 spec 的 MCP 命中都携带该 spec（`spec` 加 `transport` 标签）并可安装；无法解析出远程端点或 stdio 包的命中不带 spec 到达，UI 据此隐藏其安装按钮。
+没有启用任何来源时，搜索返回空结果集且无错误。抛错的来源不贡献任何结果，并向 `errors` 追加一条 `{ registryId, source, message }`；超过 15 秒预算的来源会被中止，并追加带 `timeout: true` 的同形条目，调用方因此能展示按来源的部分失败而不丢弃其他来源的命中。MCP 结果会跨来源统一过滤与排序：每个查询词都必须出现在命中的 name/id 中，或出现在描述中（短词必须匹配词前缀）；名称精确/前缀匹配高于名称子串匹配，名称匹配高于仅描述匹配，信任度用于同分决胜。`identifier` 相同的两个命中合并为信任度更高的那个——`builtin` 高于 `trusted`，`trusted` 高于 `community`。每个解析出连接 spec 的 MCP 命中都携带该 spec（`spec` 加 `transport` 标签）并可安装；无法解析出远程端点或 stdio 包的命中不带 spec 到达，UI 据此隐藏其安装按钮。
 
 -----
 
@@ -93,13 +93,13 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 ### 搜索
 
-`search` 载入该类别下的有效来源，把每个映射到它的适配器，再用 `Promise.allSettled` 配合每来源的超时竞速运行，因此某个缓慢或损坏的来源无法拖住整次调用。结果合并进以 `identifier` 为键的映射，只有严格更高的信任度才会替换，最后连同收集到的错误字符串一并返回。
+`search` 载入该类别下的有效来源，把每个映射到它的适配器，再用 `Promise.allSettled` 配合每来源的超时竞速运行（超时会中止内置 HTTP 适配器），因此某个缓慢或损坏的来源无法拖住整次调用。结果合并进以 `identifier` 为键的映射，只有严格更高的信任度才会替换，最后连同收集到的按来源错误条目一并返回。MCP 结果返回前还会经过本地相关性过滤与排序。
 
 | 适配器 | 类别 | 查询位置 |
 |---|---|---|
 | `github`、`skillsh`、`claude-marketplace`、`clawhub`、`lobehub`、`well-known`、`url` | skill | 实现位于 `@lucky/skill`，动态 import |
-| `official` | mcp | `{baseUrl}/v0/servers`——分页，保留 `isLatest`，最多四页、每页五十条 |
-| `catalog` | mcp | 对 `BUILTIN_MCP_ENTRIES` 的内存过滤 |
+| `official` | mcp | `{baseUrl}/v0/servers`——`version=latest`，按 server 名称子串搜索（至少 3 个字符，发送查询中最长的词），再用所有词在 name/id/description 上本地过滤，最多三页、每页一百条 |
+| `catalog` | mcp | 对 `BUILTIN_MCP_ENTRIES` 的内存打分过滤（name/id 加描述；忽略来源 URL） |
 | `presets` | provider | 对已注册 provider 来源插件发布的预置（名称 + baseUrl + 模型）的内存搜索；核心不内置回退表 |
 | `openai`、`anthropic` | provider | 仅供目录使用的 `/v1/models` 适配器：`providers.providerCatalog` RPC 方法用 `fetchCatalogCached` 抓取并用 `searchCatalog` 本地过滤；除非插件经 `registerRegistryAdapter` 注册，否则 `search('provider', …)` 会拒绝它们 |
 
@@ -133,8 +133,8 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 
 - **provider 搜索与模型目录仍是两条路径**—— `search('provider', …)` 由 `presets` 适配器（插件注册的数据，不内置回退表）加插件注册的适配器回答；自定义 `openai` / `anthropic` 来源自身没有可搜索索引，由 `providers.providerCatalog` RPC 方法用 `fetchCatalogCached` 与 `searchCatalog` 读取。未来的 provider 来源通过 `registerRegistryAdapter` 扩展搜索，而不是修改本包的来源表。
 - **没有结果缓存**——每次调用都以 15 秒的每来源预算重新查询所有启用来源；缓慢或受限的来源每次搜索都要重新付出代价，也没有可回退的最近可用清单。
-- **失败只报告、不重试**——出错或超时的来源要么贡献一条错误字符串、要么什么都不贡献；调用方得到的是部分清单，没有任何按来源的完整性信号。
-- **查重只看信任度**——同为相同信任度的重复项中，最先落定的结果胜出，因此一个命中的产出方可能在不同调用之间变化。
+- **失败只报告、不重试**——出错或超时的来源贡献一条按来源的 `SearchSourceError`（超时带 `timeout: true`），调用方仍能得到其他来源的命中；不做自动重试。
+- **查重只看信任度**——同为相同信任度的重复项中，按配置顺序靠前的来源胜出；MCP 相关性排序只作用于去重后的集合。
 - **自定义来源在写入时不校验**—— `setManageableSources` 会丢弃缺少 `id` 或 `baseUrl` 的自定义条目并强制 `builtin: false`，但无意义的 `adapter` 或不可达的 `baseUrl` 会被接受，只在之后的搜索错误中暴露。
 - **技能安装不在这里**——本包只解析命中项及其适配器；写入技能文件与记录安装属于技能模块，三类之间没有共享的安装路径。
 

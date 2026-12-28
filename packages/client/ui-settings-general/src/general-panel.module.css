@@ -59,6 +59,7 @@
   height: 18px;
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-bg-layer-1);
   padding: 0;
   color: var(--lucky-alias-label-secondary);
@@ -133,6 +134,7 @@
   height: 4px;
   margin: -2px 0 0 -2px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-label-tertiary);
   z-index: 5;
   pointer-events: none;
@@ -154,7 +156,7 @@
 .command-row-pill-dot[data-health]{
   animation: none;
 }
-:global(.settings-panel-scroll).is-cached .command-card{
+:global(.settings-panel-scroll.is-cached) .command-card{
   animation: none;
 }
 .command-card {
@@ -229,6 +231,7 @@
   color: var(--lucky-alias-label-tertiary);
   padding: 2px 9px;
   border-radius: 999px;
+ corner-shape: round;
   border: 1px solid var(--lucky-alias-border-l1);
   background: var(--lucky-alias-button-elevated-fill);
   font-variant-numeric: tabular-nums;
@@ -248,6 +251,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+ corner-shape: round;
   flex-shrink: 0;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-static-neutral-00) 60%, transparent);
 }
@@ -271,6 +275,7 @@
   display: inline-block;
   padding: 2px 7px;
   border-radius: 999px;
+ corner-shape: round;
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
   color: var(--lucky-alias-state-business-primary);
   font-family: var(--lucky-font-family-code);
@@ -382,6 +387,7 @@
   width: 112px;
   height: 112px;
   border-radius: 50%;
+ corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -401,6 +407,7 @@
   z-index: 1;
   background: var(--lucky-static-neutral-00);
   border-radius: 50%;
+ corner-shape: round;
   padding: 2px;
   box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-static-neutral-1000) 18%, transparent);
 }
@@ -431,6 +438,7 @@
   width: 15px;
   height: 15px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
   color: var(--lucky-alias-label-primary-foreground);
   font-size: 10px;
@@ -470,6 +478,7 @@
   color: var(--lucky-alias-label-secondary);
   padding: 4px 9px;
   border-radius: 999px;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-tertiary);
   border: 1px solid transparent;
   letter-spacing: 0.02em;
@@ -484,6 +493,7 @@
   color: var(--lucky-alias-label-tertiary);
   padding: 2px 8px;
   border-radius: 999px;
+ corner-shape: round;
   background: var(--lucky-alias-bg-skeleton);
   border: 1px solid var(--lucky-alias-border-l1);
   overflow: hidden;

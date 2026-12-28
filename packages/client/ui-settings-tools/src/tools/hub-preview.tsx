@@ -223,7 +223,7 @@ export function PreviewModal({
       size="lg"
       hideConfirm
       onConfirm={onClose}
-      onClose={onClose}
+      onOpenChange={onClose}
       title={
         <span className="shell-header">
           <span className="shell-header-eyebrow">

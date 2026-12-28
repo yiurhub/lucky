@@ -294,10 +294,19 @@ export function Settings(): React.JSX.Element {
             <button
               type="button"
               className="settings-id"
-              onClick={() => { setPage(HOME_PAGE) }}
+              onClick={() => {
+                // Collapsed + revealed expand affordance: this click expands
+                // instead of navigating (matches the label/title).
+                if (collapsed && expandHint) {
+                  setExpandHint(false)
+                  setCollapsed(false)
+                  return
+                }
+                setPage(HOME_PAGE)
+              }}
               onMouseEnter={() => { prefetchPanel(HOME_PAGE) }}
-              aria-label={collapsed ? '展开侧边栏' : '通用'}
-              title={collapsed ? '展开侧边栏' : homeTitle}
+              aria-label={collapsed ? (expandHint ? '展开侧边栏' : '通用') : '通用'}
+              title={collapsed ? (expandHint ? '展开侧边栏' : homeTitle) : homeTitle}
               aria-pressed={active === HOME_PAGE}
             >
               <span className="settings-id-avatar" aria-hidden>
@@ -310,7 +319,8 @@ export function Settings(): React.JSX.Element {
               </span>
               <span
                 className="settings-id-expand"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation()
                   setExpandHint(false)
                   if (collapsed) setCollapsed(false)
                 }}

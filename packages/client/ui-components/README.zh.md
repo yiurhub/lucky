@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，它读 chat store 拿到被操作的消息、读 stage 拿到模型动作；`provider-icon.tsx` 与 `icon-picker.tsx` 渲染来自已注册 provider 来源的图标；本包不内置图标资源。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
+`@lucky/ui-components` 比 `@lucky/ui-primitives` 高一层：套件是按钮与字段，这里是窗口把它们组装成的组件。`form-modal/` 是每个编辑对话框都用的模态外壳，带保存阶段的外观；`toast.tsx` 是瞬时通知栈；`action-panel.tsx` 是宠物窗口的右键菜单，列出共享运行时注册表中由插件贡献的宠物动作；`provider-icon.tsx` 与 `icon-picker.tsx` 渲染来自已注册 provider 来源的图标；本包不内置图标资源。本包只做呈现（唯一例外是动作面板的动作经 `@lucky/client-runtime`），不持有状态。
 
 ## Table of Contents
 
@@ -31,8 +31,8 @@ import { ToastItem } from '@lucky/ui-components/toast.js';
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js';
 import { parseDiff } from '@lucky/ui-components/diff.js';
 
-<FormModal title="新建角色" phase={phase} onSubmit={save}>…</FormModal>;
-<ProviderIcon provider={p} size={20} />;
+<FormModal open={open} title="新建角色" phase={phase} onConfirm={() => void submit()} onOpenChange={setOpen}>…</FormModal>;
+<ProviderIcon name={p.displayName} icon={p.icon} iconUrl={p.iconUrl} size={20} />;
 ```
 
 每个 specifier 指向一个文件；本包不声明 barrel，因为这里的 barrel 会把全部组件拖进只需要一个 toast 的窗口。
@@ -43,18 +43,18 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 
 ### What `@lucky/ui-components` gives you
 
-- **`form-modal/`** —— `FormModal` 与 `Field`，以及再导出的 `useSaveAction`：带 idle/saving/success/error 外观的模态外壳，与让快速保存仍可感知的最短保持时长。
+- **`form-modal/`** —— `FormModal` 与 `Field`，以及再导出的 `useSaveAction`：带 idle/saving/success/error 外观的模态外壳，与让快速保存仍可感知的最短保持时长。`FormModal` 通过 `onOpenChange` 支持受控 `open` 与非受控 `defaultOpen`、可选 `description`，通过 `aria-labelledby` 命名对话框，在 `saving` 阶段忽略 Enter，并在保存期间阻止 Escape/遮罩/关闭按钮取消。`Field` 会把 `htmlFor` 与单个子控件关联，并用 `role="alert"` 的 `error` 取代 hint。
 - **`toast.tsx`** —— `ToastItem`：单条瞬时通知，进出场有动效且尊重 reduced-motion。
-- **`action-panel.tsx`** —— 宠物的右键菜单：复制、重新生成、朗读、播放动作 —— 这些动作读 chat store 与活的 stage。
+- **`action-panel.tsx`** —— 宠物的右键菜单：每行都是 `ctx.petActions` 的贡献项；条目支持键盘导航（`menuitem` + ArrowUp/ArrowDown/Home/End），Escape 与点击外部关闭。
 - **`bubble-overlay.tsx`** —— 气泡栈的动画呈现层。
-- **`provider-icon.tsx` / `icon-picker.tsx`** —— 从精选索引取出 provider 图标，配一个可搜索的选择器。
+- **`provider-icon.tsx` / `icon-picker.tsx`** —— 从本机来源目录取出 provider 图标，配一个基于 `SearchInput` 的可搜索选择器；`IconPicker` 支持受控 `value` 与非受控 `defaultValue`，通过 `onValueChange(icon, iconUrl)` 回传，加载本机图标目录时显示自适应中性骨架网格；字母徽章回退会大写化单词名，图片加载失败时回退徽章。
 - **`inspector-seal.tsx`** —— manifest 模态使用的蜡封母题，及其 `InspectorSealState` 词汇（状态联合本身住在 `@lucky/client-runtime`，因此保存阶段机与蜡封不会漂移）。
 - **`diff.ts`** —— `parseDiff`，approval 窗口文件头背后的 unified diff 解析器：一个文件的文件名、路径与增删行数。
 - **Provider 图标** —— `ProviderIcon` 渲染服务端下发的 `iconUrl`（或自定义图片源），无图时回退字母徽章；`IconPicker` 过滤调用方传入的本机来源图标目录。
 
 ### Observable success and failures
 
-`FormModal` 是带真实契约的组件：它驱动 `useSaveAction` 的阶段机，因此不抛错地完成动作的调用方落到 `success`，抛错的落到 `error` 并带上所抛消息。toast 栈相反 —— 通知是即发即忘，在突发中丢掉一条是被接受的，而不是排队。
+`FormModal` 是带真实契约的组件：调用方持有 `useSaveAction` 并把 `phase` 传下来，因此不抛错地完成动作的调用方落到 `success`，抛错的落到 `error` 并带上所抛消息；模态在状态行与确认按钮上呈现该阶段。toast 栈相反 —— 通知是即发即忘，在突发中丢掉一条是被接受的，而不是排队。
 
 -----
 

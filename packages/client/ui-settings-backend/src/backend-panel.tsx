@@ -1,11 +1,8 @@
-// Config (配置) panel — read-only viewer for BOTH:
-//   - the frontend `~/.lucky/live2d-config.json` (the renderer's own
-//     settings, exposed via `getSettings()`), and
-//   - the backend `~/.lucky/config.json` (the agent's live config, via
-//     `exportConfig()`).
+// Config (配置) panel — the frontend `~/.lucky/live2d-config.json` (the
+// renderer's own settings, exposed via `getSettings()`, edited through the
+// host settings store) and the backend `~/.lucky/config.json` (the agent's
+// live config, via `exportConfig()`, read-only here).
 //
-// Both are read-only here; editing happens by hand-editing the files
-// (the mtime watcher reloads the frontend; the backend reloads on save).
 // A segmented switch at the top flips between the two sources so both
 // live in one panel without doubling the chrome. Each source runs its
 // own load state machine — the backend binds its port after init, so a
@@ -154,12 +151,17 @@ export function BackendPanel(): React.JSX.Element {
     a.href = url
     a.download = fileForDownload
     a.click()
-    URL.revokeObjectURL(url)
+    // Revoke after the click has handed the blob to the download manager.
+    window.setTimeout(() => { URL.revokeObjectURL(url) }, 0)
   }
 
-  function copyPath(): void {
-    void navigator.clipboard.writeText(meta.path)
-    toast('已复制路径')
+  async function copyPath(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(meta.path)
+      toast('已复制路径')
+    } catch (e) {
+      toast(`复制失败：${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   /** Manual retry — re-runs the active source's load from scratch. */
@@ -228,7 +230,7 @@ export function BackendPanel(): React.JSX.Element {
             className={m('backend-file-copy')}
             aria-label="复制路径"
             title="复制路径"
-            onClick={copyPath}
+            onClick={() => { void copyPath() }}
           >
             <Icon name="copy" size={12} />
           </button>

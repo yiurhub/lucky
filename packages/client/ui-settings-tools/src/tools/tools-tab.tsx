@@ -4,11 +4,18 @@ import { EmptyState, AdaptiveGridSkeleton, TextInput } from '@lucky/ui-primitive
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listTools, toggleTool } from '@lucky/client-runtime/apis/tools.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 
 const m = makeScoped(css)
+
+/** Action failures stay on a toast — a rejected toggle must not replace the
+ *  whole list with an error page. */
+function toastError(text: string): void {
+  bus.emit('ui:toast', { text, durationMs: 4000 })
+}
 
 type ToolSource = 'builtin' | 'skill' | 'agent' | 'mcp' | 'live2d'
 interface ToolEntry {
@@ -135,7 +142,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           }
           : prev,
       )
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(`切换失败：${e instanceof Error ? errorMessage(e) : String(e)}`)
     } finally {
       window.setTimeout(() => {
         setToggling((prev) => {
@@ -174,7 +181,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             className={m('skills-filter')}
             clearable
             value={filter}
-            onChange={setFilter}
+            onValueChange={setFilter}
             placeholder="筛选 tool…"
           />
         </div>

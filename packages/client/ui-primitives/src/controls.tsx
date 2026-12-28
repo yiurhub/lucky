@@ -1,7 +1,8 @@
 // Form controls (text, textarea, toggle, slider, button, link).
-// Every control exposes a string/boolean/number `onChange` (not a
-// synthetic event). The native `<select>` has been replaced by the
-// shared `Dropdown` popover (see dropdown.tsx).
+// Every control supports controlled (`value`/`checked`) and uncontrolled
+// (`defaultValue`/`defaultChecked`) usage through the shared
+// useControllableState cell. Value controls report through `onValueChange`,
+// Toggle through `onCheckedChange` — never a synthetic DOM event.
 //
 // Visual engine is the published dsh primitives: Button delegates to
 // @deepseek-ai/dsh-client-ui-primitives (its module CSS carries the
@@ -17,49 +18,99 @@
 // button. Button therefore renders through a lazy dsh module with a
 // plain-button fallback for the first frames.
 
-import { Suspense, lazy, useState } from 'react'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
+import { Suspense, forwardRef, lazy } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  TextareaHTMLAttributes,
+} from 'react'
 import { Icon } from './icon'
+import { useControllableState } from './use-controllable-state'
 
-type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
-  onChange?: (v: string) => void
+const LOADING_GLYPH = '✶'
+
+export interface TextInputProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'defaultValue' | 'onChange' | 'size'
+> {
+  value?: string | number
+  defaultValue?: string | number
+  onValueChange?: (v: string) => void
   /** Show a trailing clear button when the field has a value. */
   clearable?: boolean
+  /** Field density; `md` is the 32px dsh field (default), `sm` the 28px variant. */
+  size?: 'sm' | 'md'
+  /** Marks the field invalid (aria-invalid + error border) without replacing native aria-invalid. */
+  invalid?: boolean
 }
 
-/** Text input with the shared focus ring. `onChange` receives the
- *  current value as a string. A `type="password"` field carries a
+/** Text input with the shared focus ring. A `type="password"` field carries a
  *  trailing eye toggle that flips it to plain text; no caller prop. */
-export function TextInput({ onChange, className, type, clearable = false, value, ...rest }: InputProps): React.JSX.Element {
-  const [revealed, setRevealed] = useState(false)
+export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
+  {
+    value,
+    defaultValue,
+    onValueChange,
+    className,
+    type,
+    clearable = false,
+    size = 'md',
+    invalid = false,
+    disabled,
+    readOnly,
+    ...rest
+  },
+  ref,
+) {
+  const [current, setValue] = useControllableState<string>({
+    value: value === undefined ? undefined : String(value),
+    defaultValue: defaultValue === undefined ? '' : String(defaultValue),
+    onChange: onValueChange,
+  })
+  const [revealed, setRevealed] = useControllableState<boolean>({ defaultValue: false })
+  const showPasswordReveal = type === 'password' && revealed
+  const hasValue = current !== ''
+  const canClear = clearable && hasValue && !disabled && !readOnly
+  const canReveal = type === 'password' && !disabled && !readOnly
   const needsWrap = type === 'password' || clearable
-  const hasValue = value !== undefined && String(value) !== ''
+  const ariaInvalid = invalid || rest['aria-invalid'] || undefined
   const field = (
     <input
       {...rest}
-      value={value}
-      type={type === 'password' && revealed ? 'text' : type}
-      className={`dsh-field${needsWrap ? ' dsh-field--reveal' : ''}${className ? ` ${className}` : ''}`}
-      onChange={onChange ? (e) => { onChange(e.currentTarget.value) } : undefined}
+      ref={ref}
+      value={current}
+      disabled={disabled}
+      readOnly={readOnly}
+      aria-invalid={ariaInvalid}
+      type={type === 'password' && showPasswordReveal ? 'text' : type}
+      className={[
+        'dsh-field',
+        size === 'sm' ? 'dsh-field--sm' : '',
+        invalid ? 'is-invalid' : '',
+        needsWrap ? 'dsh-field--reveal' : '',
+        className ?? '',
+      ].filter(Boolean).join(' ')}
+      onChange={(e) => { setValue(e.currentTarget.value) }}
     />
   )
   if (!needsWrap) return field
   return (
     <span className="dsh-field-wrap">
       {field}
-      {clearable && hasValue ? (
+      {canClear ? (
         <button
           type="button"
           className="dsh-field-eye"
           aria-label="清空"
           title="清空"
           onMouseDown={(e) => { e.preventDefault() }}
-          onClick={() => { onChange?.('') }}
+          onClick={() => { setValue('') }}
         >
           <Icon name="close" size={14} />
         </button>
       ) : null}
-      {type === 'password' ? (
+      {canReveal ? (
         <button
           type="button"
           className="dsh-field-eye"
@@ -73,93 +124,176 @@ export function TextInput({ onChange, className, type, clearable = false, value,
       ) : null}
     </span>
   )
-}
+})
 
-type TextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange'> & {
-  onChange?: (v: string) => void
+export interface TextAreaProps extends Omit<
+  TextareaHTMLAttributes<HTMLTextAreaElement>,
+  'value' | 'defaultValue' | 'onChange'
+> {
+  value?: string
+  defaultValue?: string
+  onValueChange?: (v: string) => void
+  size?: 'sm' | 'md'
+  invalid?: boolean
 }
 
 /** Multi-line text input with the shared focus ring. */
-export function TextArea({ onChange, className, ...rest }: TextAreaProps): React.JSX.Element {
+export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea(
+  { value, defaultValue, onValueChange, className, size = 'md', invalid = false, ...rest },
+  ref,
+) {
+  const [current, setValue] = useControllableState<string>({
+    value,
+    defaultValue: defaultValue ?? '',
+    onChange: onValueChange,
+  })
   return (
     <textarea
       {...rest}
-      className={`dsh-field dsh-field--area${className ? ` ${className}` : ''}`}
-      onChange={onChange ? (e) => { onChange(e.currentTarget.value) } : undefined}
+      ref={ref}
+      value={current}
+      aria-invalid={invalid || rest['aria-invalid'] || undefined}
+      className={[
+        'dsh-field',
+        'dsh-field--area',
+        size === 'sm' ? 'dsh-field--sm' : '',
+        invalid ? 'is-invalid' : '',
+        className ?? '',
+      ].filter(Boolean).join(' ')}
+      onChange={(e) => { setValue(e.currentTarget.value) }}
     />
   )
-}
+})
 
-interface ToggleProps {
-  checked: boolean
-  onChange: (v: boolean) => void
-  label: ReactNode
-  disabled?: boolean
+export interface ToggleProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'checked' | 'defaultChecked' | 'onChange' | 'children' | 'size'
+> {
+  checked?: boolean
+  defaultChecked?: boolean
+  onCheckedChange?: (checked: boolean) => void
+  label?: ReactNode
+  size?: 'sm' | 'md'
 }
 
 /**
- * Pill-shaped checkbox. The hidden native input keeps keyboard /
+ * Pill-shaped switch. The hidden native input keeps keyboard /
  * screen-reader semantics; the visible surface is a pill that slides
  * a knob. Business primary when on, border-l2 track when off.
  */
-export function Toggle({ checked, onChange, label, disabled }: ToggleProps): React.JSX.Element {
+export const Toggle = forwardRef<HTMLInputElement, ToggleProps>(function Toggle(
+  {
+    checked,
+    defaultChecked,
+    onCheckedChange,
+    label,
+    disabled,
+    size = 'md',
+    className,
+    ...rest
+  },
+  ref,
+) {
+  const [current, setChecked] = useControllableState<boolean>({
+    value: checked,
+    defaultValue: defaultChecked ?? false,
+    onChange: onCheckedChange,
+  })
   return (
-    <label className={`ui-toggle${checked ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
+    <label
+      className={[
+        'ui-toggle',
+        current ? 'on' : '',
+        disabled ? 'disabled' : '',
+        size === 'sm' ? 'is-sm' : '',
+        className ?? '',
+      ].filter(Boolean).join(' ')}
+    >
       <input
+        {...rest}
+        ref={ref}
         type="checkbox"
-        checked={checked}
+        role="switch"
+        checked={current}
+        aria-checked={current}
         disabled={disabled}
-        onChange={(e) => { onChange(e.currentTarget.checked) }}
+        onChange={(e) => { setChecked(e.currentTarget.checked) }}
       />
       <span className="ui-toggle-track" aria-hidden="true">
         <span className="ui-toggle-knob" />
       </span>
-      <span className="ui-toggle-label">{label}</span>
+      {label != null ? <span className="ui-toggle-label">{label}</span> : null}
     </label>
   )
-}
+})
 
-interface SliderProps {
-  value: number
-  min: number
-  max: number
-  step: number
-  onChange: (v: number) => void
-  /** Format function for the right-hand value display. */
+export interface SliderProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'value' | 'defaultValue' | 'min' | 'max' | 'step' | 'onChange'
+> {
+  value?: number
+  defaultValue?: number
+  min?: number
+  max?: number
+  step?: number
+  onValueChange?: (v: number) => void
+  /** Format function for the right-hand value display (and aria-valuetext). */
   format?: (v: number) => string
 }
 
 /**
  * Range input with a tabular-numeral value display on the right.
- * `onChange` receives the parsed number; `format` lets callers show
+ * `onValueChange` receives the parsed number; `format` lets callers show
  * the value with units / rounding.
  */
-export function Slider({ value, min, max, step, onChange, format }: SliderProps): React.JSX.Element {
+export const Slider = forwardRef<HTMLInputElement, SliderProps>(function Slider(
+  {
+    value,
+    defaultValue,
+    min = 0,
+    max = 100,
+    step = 1,
+    onValueChange,
+    format,
+    ...rest
+  },
+  ref,
+) {
+  const [current, setValue] = useControllableState<number>({
+    value,
+    defaultValue: defaultValue ?? min,
+    onChange: onValueChange,
+  })
+  const formatted = format ? format(current) : undefined
   return (
     <div className="ui-slider">
       <input
+        {...rest}
+        ref={ref}
         type="range"
         min={min}
         max={max}
         step={step}
-        value={value}
-        onChange={(e) => { onChange(Number(e.currentTarget.value)) }}
+        value={current}
+        aria-valuetext={rest['aria-valuetext'] ?? formatted}
+        onChange={(e) => { setValue(Number(e.currentTarget.value)) }}
       />
-      <span className="ui-slider-val">{format ? format(value) : value}</span>
+      <span className="ui-slider-val" aria-hidden="true">{formatted ?? current}</span>
     </div>
   )
-}
+})
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
+export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'danger'
 
-type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'variant'> & {
+export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   variant?: ButtonVariant
-  /** dsh capsule height — 'sm' 28px (settings default) / 'md' 36px
-   *  (strong-CTA surfaces). Defaults to sm; callers rarely pass this. */
-  size?: 'md' | 'sm'
+  /** Capsule height — `sm` 28px (settings default) / `md` 36px (strong-CTA surfaces). */
+  size?: 'sm' | 'md'
   /** Square icon-only button — pads evenly so the icon reads centered
    *  and the hit area is big enough for a row-trailing button. */
   iconOnly?: boolean
+  /** Busy state: disables the button, sets aria-busy and shows the shared loading glyph. */
+  loading?: boolean
   children: ReactNode
 }
 
@@ -167,71 +301,90 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'v
  *  so the barrel's static graph stays dsh-free (see file header). */
 const DshButtonLazy = lazy(() => import('./button-dsh').then(m => ({ default: m.DshButton })))
 
-function DshButtonFallback({
-  variant,
-  iconOnly,
-  compact,
-  className,
-  children,
-  ...rest
-}: Omit<ButtonProps, 'variant'> & { variant: 'primary' | 'ghost' | 'outline'; compact?: boolean }): React.JSX.Element {
+type FallbackButtonProps = Omit<ButtonProps, 'variant'> & {
+  variant: 'primary' | 'ghost' | 'outline' | 'danger'
+}
+
+const DshButtonFallback = forwardRef<HTMLButtonElement, FallbackButtonProps>(function DshButtonFallback(
+  { variant, size, iconOnly, className, children, ...rest },
+  ref,
+) {
+  const sm = (size ?? 'sm') === 'sm'
   return (
     <button
+      ref={ref}
       type="button"
       {...rest}
-      className={`ui-btn ${variant}${iconOnly ? ' icon-only' : ''}${compact ? '' : ' lg'}${className ? ` ${className}` : ''}`}
+      className={`ui-btn ${variant}${sm ? '' : ' lg'}${iconOnly ? ' icon-only' : ''}${className ? ` ${className}` : ''}`}
     >
       {children}
     </button>
   )
-}
+})
 
-/** Map the legacy variant names onto the dsh Button visual families:
- *  secondary → outline (border-l2 hairline), ghost stays ghost. Danger
- *  has no dsh family — it keeps a local error-token class. The
- *  `ui-btn` class rides along on both paths as a state-hook for the
- *  phase-morph rules (cron/persona save phases recolor the confirm
- *  button); geometry lives in the dsh module CSS + the fallback rules
- *  in style-console.css.
- *
- *  Size follows the upstream settings-page rhythm (ui-settings-general):
- *  every form-row / header button renders the compact sm capsule
- *  (28px, 12/18 type); strong-CTA surfaces pass size="md". */
-export function Button({
-  variant = 'secondary',
-  size,
-  iconOnly,
-  className,
-  children,
-  ...rest
-}: ButtonProps): React.JSX.Element {
-  const sm = (size ?? 'sm') === 'sm'
+/** Map the kit's variant names onto the dsh Button visual families:
+ *  outline/ghost/primary delegate, danger keeps a local error-token class.
+ *  The `ui-btn` class rides along on both paths as a state-hook for the
+ *  phase-morph rules; geometry lives in the dsh module CSS + fallback rules
+ *  in style-console.css. */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'outline', size = 'sm', iconOnly, loading = false, disabled, className, children, ...rest },
+  ref,
+) {
+  const isDisabled = disabled === true || loading
+  const content = (
+    <>
+      {loading ? <span className="ui-loading-glyph" aria-hidden="true">{LOADING_GLYPH}</span> : null}
+      {children}
+    </>
+  )
   if (variant === 'danger') {
+    const sm = size === 'sm'
     return (
       <button
+        ref={ref}
         type="button"
         {...rest}
+        disabled={isDisabled}
+        aria-busy={loading || undefined}
         className={`ui-btn danger${sm ? '' : ' lg'}${iconOnly ? ' icon-only' : ''}${className ? ` ${className}` : ''}`}
       >
-        {children}
+        {content}
       </button>
     )
   }
-  const dshVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : 'outline'
   return (
     <Suspense
       fallback={
-        <DshButtonFallback variant={dshVariant} iconOnly={iconOnly} compact={sm} className={className} {...rest}>
-          {children}
+        <DshButtonFallback
+          ref={ref}
+          variant={variant}
+          size={size}
+          iconOnly={iconOnly}
+          disabled={isDisabled}
+          aria-busy={loading || undefined}
+          className={className}
+          {...rest}
+        >
+          {content}
         </DshButtonFallback>
       }
     >
-      <LazyDshButton variant={dshVariant} size={size ?? 'sm'} iconOnly={iconOnly} className={className} {...rest}>
-        {children}
+      <LazyDshButton
+        ref={ref}
+        variant={variant}
+        size={size}
+        iconOnly={iconOnly}
+        disabled={isDisabled}
+        aria-busy={loading || undefined}
+        className={className}
+        {...rest}
+      >
+        {content}
       </LazyDshButton>
     </Suspense>
   )
-}
+})
 
 interface LazyDshButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'variant'> {
   variant: 'primary' | 'ghost' | 'outline'
@@ -241,20 +394,14 @@ interface LazyDshButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   children?: ReactNode
 }
 
-/** Renders nothing until the dsh module resolves, then swaps to the real
- *  capsule — the Suspense fallback above paints the same shape meanwhile.
- *  (A second component layer so the lazy boundary never remounts when the
- *  caller re-renders.) */
-function LazyDshButton({
-  variant,
-  size,
-  iconOnly,
-  className,
-  children,
-  ...rest
-}: LazyDshButtonProps): React.JSX.Element {
+/** Second layer so the lazy boundary never remounts when the caller re-renders. */
+const LazyDshButton = forwardRef<HTMLButtonElement, LazyDshButtonProps>(function LazyDshButton(
+  { variant, size, iconOnly, className, children, ...rest },
+  ref,
+) {
   return (
     <DshButtonLazy
+      ref={ref}
       {...rest}
       variant={variant}
       size={size}
@@ -263,18 +410,25 @@ function LazyDshButton({
       {children}
     </DshButtonLazy>
   )
-}
+})
 
-interface LinkProps {
-  onClick: () => void
+export interface LinkProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {
   children: ReactNode
 }
 
 /** Inline link — for "reset to default" and similar affordances. */
-export function Link({ onClick, children }: LinkProps): React.JSX.Element {
+export const Link = forwardRef<HTMLButtonElement, LinkProps>(function Link(
+  { className, children, ...rest },
+  ref,
+) {
   return (
-    <button type="button" className="ui-link" onClick={onClick}>
+    <button
+      ref={ref}
+      type="button"
+      {...rest}
+      className={`ui-link${className ? ` ${className}` : ''}`}
+    >
       {children}
     </button>
   )
-}
+})

@@ -8,7 +8,7 @@
  * for the tokened URL, dsh's already-registered `webserver/request` token
  * exchange to mint the signed session cookie (forwarded over loopback with
  * the caller's own Host header so the cookie is bound to lucky's authority),
- * and dsh's `connection.authentication` verifier for cookie checks. Another
+ * and dsh's `connection:authentication` verifier for cookie checks. Another
  * agent adapter can publish the same service with whatever token scheme it
  * uses.
  */
@@ -29,7 +29,7 @@ export const name = '@lucky/dsh-remote-url'
 
 /** dsh's web server owns the entry-url contribution point; connection carries
  *  the browser-session verifier the token provider registers into. */
-export const inject = ['webServer', 'connection', 'connection.authentication'] as const
+export const inject = ['webServer', 'connection', 'connection:authentication'] as const
 
 interface ConnectionAuthLike {
   authenticate(request: { headers: AgentAuthRequest['headers']; signal?: AbortSignal }): { peer?: unknown } | { rejection: number }
@@ -126,7 +126,7 @@ class DshRemoteUrl extends Service implements AgentRemoteUrlService {
       get?: (name: string) => unknown
       connection?: { authentication?: unknown }
     }
-    return (ctx.get?.('connection.authentication') ?? ctx.connection?.authentication) as ConnectionAuthLike | undefined
+    return (ctx.get?.('connection:authentication') ?? ctx.connection?.authentication) as ConnectionAuthLike | undefined
   }
 
   private logger(): { warn: (...args: unknown[]) => void } {

@@ -51,7 +51,7 @@ export function InputSlot(): React.JSX.Element {
 }
 
 export function ActionsSlot(): React.JSX.Element {
-  return <ActionPanel anchor={usePetView().anchor} />
+  return <ActionPanel />
 }
 
 export function ToastsSlot(): React.JSX.Element {

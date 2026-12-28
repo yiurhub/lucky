@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render icons served by the registered provider sources; no icon assets are bundled here. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
+`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which lists the plugin-contributed pet actions from the shared runtime registry; `provider-icon.tsx` and `icon-picker.tsx` render icons served by the registered provider sources; no icon assets are bundled here. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
 
 ## Table of Contents
 
@@ -31,8 +31,8 @@ import { ToastItem } from '@lucky/ui-components/toast.js';
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js';
 import { parseDiff } from '@lucky/ui-components/diff.js';
 
-<FormModal title="新建角色" phase={phase} onSubmit={save}>…</FormModal>;
-<ProviderIcon provider={p} size={20} />;
+<FormModal open={open} title="新建角色" phase={phase} onConfirm={() => void submit()} onOpenChange={setOpen}>…</FormModal>;
+<ProviderIcon name={p.displayName} icon={p.icon} iconUrl={p.iconUrl} size={20} />;
 ```
 
 Every specifier names a file; the package declares no barrel, because a barrel here would pull every widget into a window that merely wants a toast.
@@ -43,18 +43,18 @@ Reach for it when a widget is wanted by more than one window or by a package tha
 
 ### What `@lucky/ui-components` gives you
 
-- **`form-modal/`** — `FormModal` and `Field`, plus `useSaveAction` re-exported: the modal shell with idle/saving/success/error chrome and the minimum-hold timing that keeps a fast save perceptible.
+- **`form-modal/`** — `FormModal` and `Field`, plus `useSaveAction` re-exported: the modal shell with idle/saving/success/error chrome and the minimum-hold timing that keeps a fast save perceptible. `FormModal` supports controlled `open` and uncontrolled `defaultOpen` via `onOpenChange`, optional `description`, names its dialog via `aria-labelledby`, ignores Enter while `saving`, and blocks Escape/backdrop/close dismissal for the duration of the save. `Field` wires `htmlFor` to a single child control and renders `error` as a `role="alert"` message in place of the hint.
 - **`toast.tsx`** — `ToastItem`: one transient notice, animated in and out with reduced-motion respected.
-- **`action-panel.tsx`** — the pet's context menu: copy, regenerate, speak, play a motion — the actions read the chat store and the live stage.
+- **`action-panel.tsx`** — the pet's context menu: each row is a `ctx.petActions` contribution; items are keyboard-navigable (`menuitem` + ArrowUp/ArrowDown/Home/End) and close on Escape/outside click.
 - **`bubble-overlay.tsx`** — the bubble stack's animated presentation layer.
-- **`provider-icon.tsx` / `icon-picker.tsx`** — provider art from the curated index, with a searchable picker.
+- **`provider-icon.tsx` / `icon-picker.tsx`** — provider art from the local source catalog, with a searchable picker built on `SearchInput`. `IconPicker` supports controlled `value` and uncontrolled `defaultValue`, reports through `onValueChange(icon, iconUrl)`, and shows an adaptive neutral skeleton grid while the local catalog loads. The monogram fallback uppercases single-word names; `ProviderIcon` falls back to it when an image fails to load.
 - **`inspector-seal.tsx`** — the wax-stamp motif the manifest modals use, with its `InspectorSealState` vocabulary (the state union itself lives in `@lucky/client-runtime`, so the save-phase machine and the stamp cannot drift).
 - **`diff.ts`** — `parseDiff`, the unified-diff parser behind the approval window's file header: one file's name, path and insertion/deletion counts.
 - **Provider icons** — `ProviderIcon` renders a server-served `iconUrl` (or custom image source) with a monogram fallback; `IconPicker` filters the local source icon catalog passed by its caller.
 
 ### Observable success and failures
 
-`FormModal` is the widget with a real contract: it drives `useSaveAction`'s phase machine, so a caller that resolves the action without throwing lands on `success` and one that throws lands on `error` with the thrown message. The toast stack is the opposite — a notice is fire-and-forget, and losing one under a burst is accepted rather than queued.
+`FormModal` is the widget with a real contract: the caller owns `useSaveAction` and passes its `phase` down, so an action that resolves without throwing lands on `success` and one that throws lands on `error` with the thrown message; the modal surfaces that phase in its status line and confirm button. The toast stack is the opposite — a notice is fire-and-forget, and losing one under a burst is accepted rather than queued.
 
 -----
 

@@ -1,8 +1,8 @@
 // Self-check for the dsh-web-client half that appends 「允许始终」 to dsh's
 // approval card.
 //
-// dsh 0.3 renders the approval actions inside a wrapper div, so the allow
-// button is no longer the action row's direct last child. This exercises the
+// dsh renders the approval actions inside a wrapper div, so the allow button
+// is not the action row's direct last child. This exercises the
 // real client.js against that DOM shape: the button must copy dsh's own button
 // classes and wire its click to the actual allow button.
 import { test } from 'vitest'

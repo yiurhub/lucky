@@ -138,3 +138,21 @@ void test('a profile with no chat model is not written at all', () => {
   const nonChat = { ...provider, models: [{ id: 'tts-1', input: ['tts'], output: ['audio'] }] } as unknown as Provider
   assert.equal(desiredProfile('example', nonChat), undefined)
 })
+
+void test('dsh 0.4 compat fields survive an edit and pass dsh validation', () => {
+  const existing: PiAiProfile = {
+    models: [{
+      id: 'chat-1',
+      input: ['text'],
+      compat: { thinkingFormat: 'openai', thinkingConfig: 'level', requiresToolCallId: true },
+    }],
+  }
+  const profile = desiredProfile('example', provider, existing)
+  assert.ok(profile)
+  assert.deepEqual(profile.models?.[0]?.compat, {
+    thinkingFormat: 'openai',
+    thinkingConfig: 'level',
+    requiresToolCallId: true,
+  })
+  assert.doesNotThrow(() => Config({ providers: { example: profile } }))
+})

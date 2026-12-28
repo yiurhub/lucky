@@ -187,10 +187,15 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     if (!open) return
     // The engines the picker offers, and which one the global default holds
     // — the label its empty row names so the user sees what applies.
-    void ttsEngines().then((info) => {
-      setEngineList(Array.isArray(info.engines) ? info.engines : [])
-      setGlobalEngine(info.active)
-    })
+    void ttsEngines()
+      .then((info) => {
+        setEngineList(Array.isArray(info.engines) ? info.engines : [])
+        setGlobalEngine(info.active)
+      })
+      .catch(() => {
+        setEngineList([])
+        setGlobalEngine('')
+      })
   }, [open])
 
   // The voices the picker offers: the ones the engine this character speaks
@@ -204,9 +209,13 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       return
     }
     let live = true
-    void ttsVoices().then((all) => {
-      if (live) setVoiceList(all[voiceProviderId] ?? [])
-    })
+    void ttsVoices()
+      .then((all) => {
+        if (live) setVoiceList(all[voiceProviderId] ?? [])
+      })
+      .catch(() => {
+        if (live) setVoiceList([])
+      })
     return () => {
       live = false
     }
@@ -244,9 +253,13 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     // rejects the invoke — surface it instead of failing silently.
     // A missing bridge (stale preload) yields undefined, hence the optional return.
     const resolveNow = (): void => {
-      void live2dModel(v).then((m) => {
-        if (!cancelled) setModelUrl(m?.url ?? null)
-      })
+      void live2dModel(v)
+        .then((m) => {
+          if (!cancelled) setModelUrl(m?.url ?? null)
+        })
+        .catch(() => {
+          if (!cancelled) setModelUrl(null)
+        })
     }
     // A picked model resolves on the spot; an id being typed settles first, so
     // the preview isn't rebuilt once per keystroke.
@@ -330,10 +343,10 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     <FormModal
       open={open}
       size="lg"
-      onClose={onClose}
+      onOpenChange={onClose}
       phase={phase}
       error={error}
-      submit={() => void submit()}
+      onConfirm={() => void submit()}
       onPrev={currentStepIdx > 0 ? goPrev : undefined}
       onNext={!isLast ? goNext : undefined}
       isLastStep={isLast}
@@ -413,7 +426,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             </div>
             <div className={sc('psn-grid is-cols-2')}>
               <FormField label="名字" required hint="对外显示的称呼。中英文皆可。" valid={name.trim().length > 0}>
-                <TextInput value={name} placeholder="例: Mioi" autoFocus onChange={(v) => { setName(v) }} />
+                <TextInput value={name} placeholder="例: Mioi" autoFocus onValueChange={(v) => { setName(v) }} />
               </FormField>
               <FormField
                 label="ID"
@@ -427,7 +440,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                   value={id}
                   placeholder="不指定自动派生"
                   disabled={isEdit}
-                  onChange={(v) => {
+                  onValueChange={(v) => {
                     setId(asciiKebab(v))
                     setIdDirty(true)
                   }}
@@ -441,7 +454,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               <Dropdown
                 items={live2dItems}
                 value={live2d}
-                onChange={setLive2d}
+                onValueChange={setLive2d}
                 block
                 searchable
                 searchPlaceholder="搜索或输入路径…"
@@ -464,7 +477,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             >
               <CodeEditor
                 value={character}
-                onChange={setCharacter}
+                onValueChange={setCharacter}
                 language="markdown"
                 height="180px"
                 placeholder="例：十八岁的开朗女孩子，喜欢画画、玩拼图……"
@@ -472,14 +485,14 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             </FormField>
             <div className={sc('psn-grid is-cols-2')}>
               <FormField label="特征" hint="回车或逗号分隔, 点击 × 删除。">
-                <ChipInput values={traits} onChange={setTraits} placeholder="活泼, 好奇, 热情" />
+                <ChipInput values={traits} onValueChange={setTraits} placeholder="活泼, 好奇, 热情" />
               </FormField>
               <FormField label="说话风格" hint="写进角色卡给模型读的文风描述——不是 TTS 音色，发声的音色在下面选。">
                 <div className={sc('psn-voice')}>
                   <span className={sc('psn-voice-mark')} aria-hidden>
                     「
                   </span>
-                  <TextInput value={voice} placeholder="例: 甜美童声, 带一点俏皮" onChange={setVoice} />
+                  <TextInput value={voice} placeholder="例: 甜美童声, 带一点俏皮" onValueChange={setVoice} />
                   <span className={sc('psn-voice-mark')} aria-hidden>
                     」
                   </span>
@@ -491,13 +504,13 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 label="TTS 引擎"
                 hint="这个角色用哪个引擎说话。留空跟随全局默认——换引擎时音色要一起重选。"
               >
-                <Dropdown block value={ttsEngine} onChange={setTtsEngine} items={engineItems} />
+                <Dropdown block value={ttsEngine} onValueChange={setTtsEngine} items={engineItems} />
               </FormField>
               <FormField
                 label="TTS 音色"
                 hint={`来自 ${voiceProviderId || '—'} 的音色库。留空跟随引擎自己的音色。`}
               >
-                <Dropdown block value={ttsVoice} onChange={setTtsVoice} items={voiceItems} />
+                <Dropdown block value={ttsVoice} onValueChange={setTtsVoice} items={voiceItems} />
               </FormField>
             </div>
           </div>
@@ -519,7 +532,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             </FormField>
 
             <FormField label="情绪标签" hint="LLM 可能在回复里使用这些括号标签, 如 (laughs)、(sighs)。">
-              <ChipInput values={emotionVector} onChange={setEmotionVector} placeholder="(laughs), (sighs), (gasps)" />
+              <ChipInput values={emotionVector} onValueChange={setEmotionVector} placeholder="(laughs), (sighs), (gasps)" />
             </FormField>
 
             <FormField label="闲置动作组" hint="定时器会从这些 motion group 里随机抽一个播放。">
@@ -680,11 +693,11 @@ function ExpressionPicker({
               <Dropdown
                 value=""
                 items={addItems(used)}
-                onChange={(v) => { addTo(cat, v) }}
+                onValueChange={(v) => { addTo(cat, v) }}
                 placeholder="+"
                 searchable
                 searchPlaceholder="搜索或新增…"
-                compact
+                size="sm"
                 disabled={allKnown.length === 0}
               />
             </div>
@@ -698,7 +711,7 @@ function ExpressionPicker({
             value={newCatName}
             placeholder="分类名称"
             autoFocus
-            onChange={setNewCatName}
+            onValueChange={setNewCatName}
             onKeyDown={(e) => {
               if (e.key === 'Enter') addCategory()
               if (e.key === 'Escape') {
@@ -814,7 +827,7 @@ function ClickActionsEditor({
         <Dropdown
           value=""
           items={partItems}
-          onChange={addPart}
+          onValueChange={addPart}
           placeholder="添加身体部位反应…"
           searchable
           searchPlaceholder="搜索部位…"
@@ -846,17 +859,11 @@ function ClickActionsEditor({
           <div className={sc('psn-click-field')}>
             <span className={sc('psn-click-field-label')}>表情</span>
             <Dropdown
-              value=""
               items={exprItems}
-              onChange={() => {}}
               multi
               values={action.expressions ?? []}
-              onToggle={(name) => {
-                const cur = action.expressions ?? []
-                updatePart(partId, {
-                  ...action,
-                  expressions: cur.includes(name) ? cur.filter(n => n !== name) : [...cur, name],
-                })
+              onValuesChange={(next) => {
+                updatePart(partId, { ...action, expressions: next })
               }}
               placeholder="选择表情…"
               searchable
@@ -871,7 +878,7 @@ function ClickActionsEditor({
             <div className={sc('psn-click-blip')}>
               <ChipInput
                 values={action.params ?? []}
-                onChange={(list) => { updatePart(partId, { ...action, params: list }) }}
+                onValueChange={(list) => { updatePart(partId, { ...action, params: list }) }}
                 placeholder="ParamAngleX, ParamAngleY"
               />
               <div className={sc('psn-click-blip-row')}>
@@ -965,18 +972,12 @@ function IdleMotionGroupsPicker({
 
   const items = allGroups.map(group => ({ value: group, label: group || '默认动作组' }))
 
-  function toggle(group: string): void {
-    onChange(selected.includes(group) ? selected.filter(g => g !== group) : [...selected, group])
-  }
-
   return (
     <Dropdown
-      value=""
       items={items}
-      onChange={() => {}}
       multi
       values={selected}
-      onToggle={toggle}
+      onValuesChange={onChange}
       placeholder="选择或输入动作组…"
       searchable
       searchPlaceholder="搜索 / 输入自定义…"
@@ -1243,7 +1244,18 @@ function ModelPreview({
       onMouseDown={(e) => {
         if (e.button === 1) e.preventDefault()
       }}
+      onKeyDown={
+        onClick
+          ? (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onClick()
+            }
+          }
+          : undefined
+      }
       role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
       aria-label={onClick ? '查看全屏模型预览' : undefined}
       title={onClick ? '点击查看全屏预览' : undefined}
     >

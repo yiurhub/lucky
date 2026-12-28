@@ -1,6 +1,6 @@
 // MCP API — the connected agent's MCP servers, their live state, and CRUD,
 // straight over dsh's Remote gateway (the mcp service on the host tree).
-import type { BackendEnvelope, McpPreview, RegistryHit, RegistrySource } from '@lucky/contracts/types.js'
+import type { BackendEnvelope, McpPreview, RegistryHit, RegistrySource, SearchSourceError } from '@lucky/contracts/types.js'
 import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** One MCP server row. */
@@ -77,7 +77,7 @@ export function authenticateMcpServer(id: string) {
   }>('mcp.authorizeServer', { id })
 }
 
-export async function searchMcp(q: string): Promise<{ results: RegistryHit[]; error?: string } | null> {
+export async function searchMcp(q: string): Promise<{ results: RegistryHit[]; errors?: SearchSourceError[] } | null> {
   return invokeOrNull('mcp.search', { q })
 }
 

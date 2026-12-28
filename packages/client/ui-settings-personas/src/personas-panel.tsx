@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { animate } from 'animejs'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { Persona } from '@lucky/contracts/types.js'
@@ -128,6 +130,12 @@ export function PersonasPanel(): React.JSX.Element {
                 onActivate={() => {
                   if (currentView?.id === p.id) return
                   void bindSessionPersona(sessionId, p.id)
+                    .then((r) => {
+                      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+                    })
+                    .catch((e: unknown) => {
+                      bus.emit('ui:toast', { text: `切换角色失败：${errorMessage(e)}`, durationMs: 5000 })
+                    })
                 }}
               />
             ))}
@@ -219,9 +227,9 @@ function PersonaCard({
       data-stagger
       onClick={onEdit}
       onKeyDown={(e) => {
-        // Enter / Space → edit. The activate button handles its
-        // own keyboard activation so the card keypress always
-        // opens the modal.
+        // Enter / Space → edit only when the card itself owns focus; the
+        // nested activate button handles its own activation.
+        if (e.target !== e.currentTarget) return
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
           onEdit()

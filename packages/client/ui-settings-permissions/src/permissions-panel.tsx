@@ -37,8 +37,15 @@ import {
 import css from './permissions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
 
 const sc = makeScoped(css)
+
+/** Action failures stay on a toast — a rejected add/delete must not replace
+ *  the whole rules list with an error page. */
+function toastError(text: string): void {
+  bus.emit('ui:toast', { text, durationMs: 5000 })
+}
 
 // The rule groups the list always renders, in order — the skeleton mirrors
 // them so the placeholder and the list have the same shape.
@@ -223,7 +230,7 @@ export function PermissionsPanel(): React.JSX.Element {
       setSpec('')
       await reload()
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(`添加规则失败：${errorMessage(e)}`)
     } finally {
       setAdding(false)
     }
@@ -237,7 +244,7 @@ export function PermissionsPanel(): React.JSX.Element {
       await deletePermissionRule(rule, rule.layer)
       await reload()
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(`删除规则失败：${errorMessage(e)}`)
     } finally {
       setRemoving(null)
     }
@@ -249,7 +256,7 @@ export function PermissionsPanel(): React.JSX.Element {
     try {
       setPm(await setPermissionMode(next))
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(`切换 preset 失败：${errorMessage(e)}`)
     } finally {
       setModeBusy(false)
     }
@@ -279,7 +286,7 @@ export function PermissionsPanel(): React.JSX.Element {
             className={sc('perm-filter')}
             clearable
             value={filter}
-            onChange={setFilter}
+            onValueChange={setFilter}
             placeholder="筛选规则…"
             aria-label="筛选权限规则"
           />
@@ -303,8 +310,8 @@ export function PermissionsPanel(): React.JSX.Element {
         <Dropdown
           value={presetValue}
           items={presetItems}
-          onChange={v => void pinPreset(v)}
-          compact
+          onValueChange={v => void pinPreset(v)}
+          size="sm"
           disabled={modeBusy || presetItems.length === 0}
         />
         {bypass ? (
@@ -326,7 +333,7 @@ export function PermissionsPanel(): React.JSX.Element {
           className={sc('perm-add-pattern')}
           placeholder="bash  或  bash:git diff  或  write:/tmp/*"
           value={spec}
-          onChange={setSpec}
+          onValueChange={setSpec}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()
@@ -336,10 +343,10 @@ export function PermissionsPanel(): React.JSX.Element {
           aria-label="规则 toolName[:ruleContent]"
         />
         <div className={sc('perm-add-decision')}>
-          <Dropdown value={behavior} items={BEHAVIOR_ITEMS} onChange={(v) => { setBehavior(v) }} compact />
+          <Dropdown value={behavior} items={BEHAVIOR_ITEMS} onValueChange={(v) => { setBehavior(v) }} size="sm" />
         </div>
         <div className={sc('perm-add-layer')}>
-          <Dropdown value={layer} items={LAYER_ITEMS} onChange={(v) => { setLayer(v) }} compact />
+          <Dropdown value={layer} items={LAYER_ITEMS} onValueChange={(v) => { setLayer(v) }} size="sm" />
         </div>
         <Button
           variant={behavior === 'deny' ? 'danger' : 'primary'}

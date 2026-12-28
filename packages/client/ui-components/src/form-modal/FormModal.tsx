@@ -6,24 +6,29 @@
 //
 // The caller owns the phase machine (`useSaveAction`) and the body;
 // add/edit dual mode is just different labels, step flows ride
-// onPrev/onNext/isLastStep. Dismissal is the header close button, not a
-// footer button — a 取消 that only called onClose was a mislabelled close.
+// onPrev/onNext/isLastStep. Open state supports controlled (`open`) and
+// uncontrolled (`defaultOpen`) usage; while saving, close requests (header
+// button, Escape, backdrop) and Enter are ignored.
 
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Icon } from '@lucky/ui-primitives'
-import { Button, ModalShell } from '@lucky/ui-primitives'
+import { Button, ModalShell, useControllableState } from '@lucky/ui-primitives'
 import type { SavePhase } from '@lucky/client-runtime/hooks/use-save-action.js'
 
-interface FormModalProps {
-  open: boolean
-  onClose: () => void
+export interface FormModalProps {
+  /** Controlled open state. Omit for uncontrolled usage with `defaultOpen`. */
+  open?: boolean
+  defaultOpen?: boolean
+  onOpenChange?: (open: boolean) => void
   title: ReactNode
+  description?: ReactNode
   size?: 'sm' | 'md' | 'lg' | 'inspector'
   /** Live save phase driven by the caller's useSaveAction. */
   phase: SavePhase
   /** Error message for the inline line (phase === 'error'). */
   error?: string | null
-  submit: () => void
+  /** Confirm / Enter action. */
+  onConfirm: () => void
   /** Idle confirm label. Swap it for add/edit dual mode. */
   idleLabel?: ReactNode
   savingLabel?: ReactNode
@@ -42,17 +47,23 @@ interface FormModalProps {
   onPrev?: () => void
   onNext?: () => void
   isLastStep?: boolean
+  /** Extra class on the dialog element. */
+  className?: string
+  /** Accessible label of the header close button. */
+  closeLabel?: string
   children: ReactNode
 }
 
 export function FormModal({
   open,
-  onClose,
+  defaultOpen = false,
+  onOpenChange,
   title,
+  description,
   size = 'md',
   phase,
   error,
-  submit,
+  onConfirm,
   idleLabel = '保存',
   savingLabel,
   successLabel = '已保存',
@@ -64,35 +75,55 @@ export function FormModal({
   onPrev,
   onNext,
   isLastStep = true,
+  className,
+  closeLabel = '关闭',
   children,
 }: FormModalProps): React.JSX.Element | null {
+  const titleId = useId()
+  const [openState, setOpenState] = useControllableState<boolean>({
+    value: open,
+    defaultValue: defaultOpen,
+    onChange: onOpenChange,
+  })
   const busy = phase === 'saving'
   const saving = savingLabel ?? `${hint}中…`
   // String labels double as status-line copy so the header text and the
   // button always tell the same story (icon-node labels fall back).
   const success = typeof successLabel === 'string' ? successLabel : '已保存'
 
+  function handleOpenChange(next: boolean): void {
+    if (!next && busy) return
+    setOpenState(next)
+  }
+
+  function requestClose(): void {
+    handleOpenChange(false)
+  }
+
   // Enter advances a step flow instead of submitting mid-wizard.
   function confirm(): void {
+    if (busy) return
     if (!isLastStep) {
       onNext?.()
       return
     }
-    submit()
+    onConfirm()
   }
 
   return (
     <ModalShell
-      open={open}
+      open={openState}
+      onOpenChange={handleOpenChange}
       size={size}
-      onClose={onClose}
-      onConfirm={readOnly ? undefined : confirm}
+      onConfirm={readOnly || busy ? undefined : confirm}
       noEnterSubmit={noEnterSubmit}
+      labelledBy={titleId}
       error={phase === 'error'}
+      {...(className === undefined ? {} : { shellClassName: className })}
     >
       <header className="fm-head">
         <div className="fm-head-main">
-          <h2 className="fm-title">{title}</h2>
+          <h2 id={titleId} className="fm-title">{title}</h2>
           <span className={`fm-status is-${phase}`} key={phase}>
             {phase === 'saving'
               ? saving
@@ -105,10 +136,18 @@ export function FormModal({
                   : idleHint}
           </span>
         </div>
-        <button type="button" className="fm-close" onClick={onClose} disabled={busy} aria-label="关闭">
+        <button
+          type="button"
+          className="fm-close"
+          onClick={requestClose}
+          disabled={busy}
+          aria-label={closeLabel}
+        >
           <Icon name="close" size={16} />
         </button>
       </header>
+
+      {description != null ? <p className="fm-description">{description}</p> : null}
 
       <div className="fm-body">{children}</div>
 
@@ -120,7 +159,7 @@ export function FormModal({
 
       <footer className="fm-foot">
         {onPrev ? (
-          <Button variant="secondary" onClick={onPrev} disabled={busy}>
+          <Button variant="outline" onClick={onPrev} disabled={busy}>
             上一步
           </Button>
         ) : null}
@@ -129,7 +168,7 @@ export function FormModal({
             下一步
           </Button>
         ) : readOnly ? null : (
-          <Button variant="primary" onClick={submit} disabled={busy}>
+          <Button variant="primary" onClick={onConfirm} disabled={busy}>
             {phase === 'saving'
               ? saving
               : phase === 'success'

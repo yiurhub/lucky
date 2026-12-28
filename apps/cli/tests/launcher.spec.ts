@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appPackageJson } from '@lucky/util-core/app-paths.js'
-import { desktopDevScriptPath } from '../src/desktop.js'
+import { desktopDevScriptPath } from 'lucky/desktop.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 

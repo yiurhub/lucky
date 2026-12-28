@@ -12,7 +12,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { EmptyState, Button, AdaptiveGridSkeleton, Badge, Modal, TextInput } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, Badge, Modal, SearchInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { HubSearch, type CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
@@ -29,8 +29,15 @@ import {
   setDefaultProvider,
 } from '@lucky/client-runtime/apis/providers.js'
 import { ttsEngines, updateTtsEngine } from '@lucky/client-runtime/apis/tts.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
 
 const sc = makeScoped(css)
+
+/** List-action failures stay on a toast — a rejected rename/default must not
+ *  replace the whole provider list with an error page. */
+function toastError(text: string): void {
+  bus.emit('ui:toast', { text, durationMs: 5000 })
+}
 
 interface ProviderModel {
   id: string
@@ -148,10 +155,10 @@ export function ProvidersPanel(): React.JSX.Element {
     window.setTimeout(() => {
       void removeProvider(id)
         .then(async (r) => {
-          if (!r.ok && r.status === 0) setLoadError('后端不可达 — 检查 lucky 是否在运行')
+          if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
           await fetchRows()
         })
-        .catch((e: unknown) => { setLoadError(e instanceof Error ? errorMessage(e) : String(e)) })
+        .catch((e: unknown) => { toastError(`删除失败：${errorMessage(e)}`) })
         .finally(() => {
           setRemoving((prev) => {
             const next = new Set(prev)
@@ -165,26 +172,24 @@ export function ProvidersPanel(): React.JSX.Element {
   async function setDefault(providerId: string, modelId: string): Promise<void> {
     try {
       const r = await setDefaultProvider(providerId, modelId)
-      if (!r.ok) {
-        setLoadError(r.error ?? `HTTP ${r.status}`)
-        return
-      }
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       // The refreshed list carries the new default — no local write to mirror.
       await fetchRows()
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(`切换默认模型失败：${errorMessage(e)}`)
     }
   }
 
   /** Point the global speech engine at one of its provider's tts models —
    *  the call the TTS panel's own set-active makes. */
   async function setActiveEngine(providerId: string, modelId: string, name: string): Promise<void> {
-    const r = await updateTtsEngine(providerId, modelId, { displayName: name, setActive: true })
-    if (!r.ok) {
-      setLoadError(r.error ?? `HTTP ${r.status}`)
-      return
+    try {
+      const r = await updateTtsEngine(providerId, modelId, { displayName: name, setActive: true })
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+      await fetchRows()
+    } catch (e) {
+      toastError(`切换语音引擎失败：${errorMessage(e)}`)
     }
-    await fetchRows()
   }
 
   const existingNames = useMemo(() => (rows ?? []).map(r => r.id), [rows])
@@ -206,12 +211,12 @@ export function ProvidersPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="panel-page-actions">
-          <TextInput
+          <SearchInput
             className={sc('providers-filter')}
-            clearable
             value={filter}
-            onChange={setFilter}
+            onValueChange={setFilter}
             placeholder="筛选 provider…"
+            aria-label="筛选 provider"
           />
           <Button
             variant="ghost"
@@ -223,7 +228,7 @@ export function ProvidersPanel(): React.JSX.Element {
           >
             <Icon name="refresh" size={12} />
           </Button>
-          <Button variant="secondary" onClick={() => { setShowAdd(true) }}>
+          <Button variant="outline" onClick={() => { setShowAdd(true) }}>
             <Icon name="plus" size={12} /> 手动添加
           </Button>
           <Button variant="primary" onClick={() => { setCatalogOpen(true) }}>
@@ -253,9 +258,11 @@ export function ProvidersPanel(): React.JSX.Element {
         ) : firstLoad ? (
           <AdaptiveGridSkeleton
             variant="row"
+            className="hit-list is-providers"
             rowHeight={PROVIDER_ROW_PX}
             staggerMs={ROW_STAGGER_MS}
             min={2}
+            label="加载中"
             onSkip={() => { setRows([]) }}
             skipHint="点击跳过加载"
           />
@@ -265,9 +272,11 @@ export function ProvidersPanel(): React.JSX.Element {
             title="还没有 provider"
             hint="在上方浏览 catalog 一键添加，或点「手动添加」填一个"
           />
+        ) : visibleRows.length === 0 ? (
+          <EmptyState variant="empty" title="没有匹配的 provider" hint="清空筛选或换一个关键词" />
         ) : (
           <div className="hit-list is-providers">
-            {rows.map((r, i) => (
+            {visibleRows.map((r, i) => (
               <ProviderCard
                 key={r.id}
                 provider={r}
@@ -333,7 +342,7 @@ export function ProvidersPanel(): React.JSX.Element {
         size="lg"
         shellClassName={sc('catalog-modal')}
         hideConfirm
-        onClose={() => { setCatalogOpen(false) }}
+        onOpenChange={() => { setCatalogOpen(false) }}
         onConfirm={() => { setCatalogOpen(false) }}
       >
         <HubSearch

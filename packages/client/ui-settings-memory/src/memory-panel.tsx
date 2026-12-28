@@ -86,8 +86,8 @@ function MemorySummary({
       <NavTabs
         variant="cards"
         items={items}
-        active={focus === 'all' ? 'all' : `${focus}`}
-        onChange={(v) => { onFocus(v === 'all' ? 'all' : Number(v) as MemoryLayer) }}
+        value={focus === 'all' ? 'all' : `${focus}`}
+        onValueChange={(v) => { onFocus(v === 'all' ? 'all' : Number(v) as MemoryLayer) }}
       />
       <div className={m('memory-budget')}>
         <Budget label="MEMORY" target={payload.memory} />
@@ -255,7 +255,7 @@ export function MemoryPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="panel-page-actions">
-          <Button variant="secondary" disabled={distilling} onClick={() => void distill()}>
+          <Button variant="outline" disabled={distilling} onClick={() => void distill()}>
             {distilling ? '整理中…' : '整理记忆'}
           </Button>
         </div>

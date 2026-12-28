@@ -104,12 +104,12 @@ export function UsageScriptModal({
     return (
       <FormModal
         open={open}
-        onClose={onClose}
+        onOpenChange={onClose}
         title={provider ? `用量查询 - ${provider.displayName}` : '用量查询'}
         size="lg"
         phase="idle"
         error={null}
-        submit={() => {}}
+        onConfirm={() => {}}
         readOnly
         noEnterSubmit
       >
@@ -195,12 +195,12 @@ function UsageScriptForm({
   return (
     <FormModal
       open={open}
-      onClose={onClose}
+      onOpenChange={onClose}
       title={`${t('usageScript.title')} - ${provider?.displayName ?? ''}`}
       size="lg"
       phase={phase}
       error={error}
-      submit={() => void submit()}
+      onConfirm={() => void submit()}
       idleLabel={t('usageScript.saveConfig')}
       hint={t('usageScript.saveConfig')}
       idleHint=""
@@ -208,7 +208,11 @@ function UsageScriptForm({
     >
       <div className={sc('cp-card is-row')}>
         <span className={sc('cp-card-title')}>{t('usageScript.enableUsageQuery')}</span>
-        <Toggle checked={script.enabled} onChange={(on) => { patch({ enabled: on }) }} label="" />
+        <Toggle
+          checked={script.enabled}
+          onCheckedChange={(on) => { patch({ enabled: on }) }}
+          label={t('usageScript.enableUsageQuery')}
+        />
       </div>
 
       {script.enabled ? (
@@ -238,7 +242,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.apiKey ?? ''}
                     placeholder={t('usageScript.apiKeyPlaceholder')}
-                    onChange={(v) => { patch({ apiKey: v }) }}
+                    onValueChange={(v) => { patch({ apiKey: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -246,7 +250,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.baseUrl ?? ''}
                     placeholder={provider?.baseUrl ?? ''}
-                    onChange={(v) => { patch({ baseUrl: v }) }}
+                    onValueChange={(v) => { patch({ baseUrl: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -254,7 +258,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.accessToken ?? ''}
                     placeholder={t('usageScript.accessTokenPlaceholder')}
-                    onChange={(v) => { patch({ accessToken: v }) }}
+                    onValueChange={(v) => { patch({ accessToken: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -262,7 +266,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.userId ?? ''}
                     placeholder={t('usageScript.userIdPlaceholder')}
-                    onChange={(v) => { patch({ userId: v }) }}
+                    onValueChange={(v) => { patch({ userId: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -315,7 +319,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.baseUrl ?? ''}
                     placeholder={t('usageScript.baseUrlPlaceholder')}
-                    onChange={(v) => { patch({ baseUrl: v }) }}
+                    onValueChange={(v) => { patch({ baseUrl: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -324,7 +328,7 @@ function UsageScriptForm({
                     type="password"
                     value={script.apiKey ?? ''}
                     placeholder={t('usageScript.apiKeyPlaceholder')}
-                    onChange={(v) => { patch({ apiKey: v }) }}
+                    onValueChange={(v) => { patch({ apiKey: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -335,7 +339,7 @@ function UsageScriptForm({
                         type="password"
                         value={script.accessToken ?? ''}
                         placeholder={t('usageScript.accessTokenPlaceholder')}
-                        onChange={(v) => { patch({ accessToken: v }) }}
+                        onValueChange={(v) => { patch({ accessToken: v }) }}
                         className="is-mono"
                       />
                     </Field>
@@ -343,7 +347,7 @@ function UsageScriptForm({
                       <TextInput
                         value={script.userId ?? ''}
                         placeholder={t('usageScript.userIdPlaceholder')}
-                        onChange={(v) => { patch({ userId: v }) }}
+                        onValueChange={(v) => { patch({ userId: v }) }}
                         className="is-mono"
                       />
                     </Field>
@@ -361,7 +365,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.baseUrl ?? ''}
                     placeholder={t('usageScript.baseUrlPlaceholder')}
-                    onChange={(v) => { patch({ baseUrl: v }) }}
+                    onValueChange={(v) => { patch({ baseUrl: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -370,7 +374,7 @@ function UsageScriptForm({
                     type="password"
                     value={script.apiKey ?? ''}
                     placeholder={t('usageScript.apiKeyPlaceholder')}
-                    onChange={(v) => { patch({ apiKey: v }) }}
+                    onValueChange={(v) => { patch({ apiKey: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -386,7 +390,7 @@ function UsageScriptForm({
                 <Field label={t('usageScript.accessKeyId')}>
                   <TextInput
                     value={script.accessKeyId ?? ''}
-                    onChange={(v) => { patch({ accessKeyId: v }) }}
+                    onValueChange={(v) => { patch({ accessKeyId: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -394,7 +398,7 @@ function UsageScriptForm({
                   <TextInput
                     type="password"
                     value={script.secretAccessKey ?? ''}
-                    onChange={(v) => { patch({ secretAccessKey: v }) }}
+                    onValueChange={(v) => { patch({ secretAccessKey: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -411,7 +415,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.teamOrganizationId ?? ''}
                     placeholder={t('usageScript.organizationIdPlaceholder')}
-                    onChange={(v) => { patch({ teamOrganizationId: v }) }}
+                    onValueChange={(v) => { patch({ teamOrganizationId: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -419,7 +423,7 @@ function UsageScriptForm({
                   <TextInput
                     value={script.teamProjectId ?? ''}
                     placeholder={t('usageScript.projectIdPlaceholder')}
-                    onChange={(v) => { patch({ teamProjectId: v }) }}
+                    onValueChange={(v) => { patch({ teamProjectId: v }) }}
                     className="is-mono"
                   />
                 </Field>
@@ -433,14 +437,14 @@ function UsageScriptForm({
                 <TextInput
                   value={script.timeout != null ? String(script.timeout) : ''}
                   placeholder={defaultTimeout !== undefined ? String(defaultTimeout) : ''}
-                  onChange={(v) => { patch({ timeout: parseNumberField(v) }) }}
+                  onValueChange={(v) => { patch({ timeout: parseNumberField(v) }) }}
                 />
               </Field>
               <Field label={t('usageScript.autoQueryInterval')} hint={t('usageScript.autoQueryIntervalHint')}>
                 <TextInput
                   value={script.autoQueryInterval != null ? String(script.autoQueryInterval) : ''}
                   placeholder={defaultInterval !== undefined ? String(defaultInterval) : ''}
-                  onChange={(v) => { patch({ autoQueryInterval: parseNumberField(v) }) }}
+                  onValueChange={(v) => { patch({ autoQueryInterval: parseNumberField(v) }) }}
                 />
               </Field>
             </div>
@@ -453,7 +457,7 @@ function UsageScriptForm({
               <CodeEditor
                 id="usage-script-code"
                 value={script.code ?? ''}
-                onChange={(code) => { patch({ code }) }}
+                onValueChange={(code) => { patch({ code }) }}
                 language="javascript"
                 height="360px"
               />

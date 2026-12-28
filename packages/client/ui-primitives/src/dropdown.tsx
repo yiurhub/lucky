@@ -1,17 +1,20 @@
-// Popover-style dropdown: trigger button opens a floating list
-// panel portalled to `document.body` so it's never clipped by an
-// ancestor's overflow/transform or a low z-index. Position is
-// computed on open and re-tracked while open: the panel follows the
-// trigger on scroll/resize, and closes once the trigger scrolls
-// fully out of view.
+// Popover-style dropdown with controlled/uncontrolled value (single) or
+// values (multi) and controlled/uncontrolled open state. The floating list
+// panel is portalled to `document.body` so it's never clipped by an
+// ancestor's overflow/transform or a low z-index. Position is computed on
+// open and re-tracked while open; it closes once the trigger scrolls fully
+// out of view.
 //
-// `searchable` puts the filter input inside the trigger (tags + input
-// in multi mode, input-only in single mode). The panel is pure items.
+// `searchable` puts the filter input inside the trigger (tags + input in
+// multi mode, input-only in single mode). Keyboard navigation, outside
+// click, IME composition and ARIA combobox/listbox wiring are built in.
 
 import {
   cloneElement,
   isValidElement,
+  useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -19,6 +22,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useControllableState } from './use-controllable-state'
 
 export interface DropdownItem<V extends string = string> {
   value: V
@@ -30,26 +34,31 @@ export interface DropdownItem<V extends string = string> {
 }
 
 export interface DropdownProps<V extends string = string> {
-  value: V
-  items: DropdownItem<V>[]
-  onChange: (v: V) => void
+  items: readonly DropdownItem<V>[]
+  /** Controlled single value. Omit for uncontrolled usage with `defaultValue`. */
+  value?: V
+  defaultValue?: V
+  onValueChange?: (value: V) => void
+  /** Controlled multi values (when `multi`). */
+  values?: readonly string[]
+  defaultValues?: readonly string[]
+  onValuesChange?: (values: string[]) => void
+  /** Multi-select: tags in trigger + checkboxes in panel. */
+  multi?: boolean
   label?: string
   placeholder?: string
+  /** Placeholder for the filter input while the panel is open. */
+  searchPlaceholder?: string
   trailing?: ReactNode
-  compact?: boolean
+  /** Trigger density: `md` pill (default) or `sm` compact pill. */
+  size?: 'sm' | 'md'
   /** Form-field face (dsh field geometry: border-l2 hairline, r8, 32px)
-   *  instead of the borderless filter pill. The one place that face lives —
-   *  a panel never restyles the trigger itself. */
-  field?: boolean
+   *  instead of the borderless filter pill. */
+  variant?: 'pill' | 'field'
   block?: boolean
   disabled?: boolean
   /** Filter input inside the trigger. */
   searchable?: boolean
-  searchPlaceholder?: string
-  /** Multi-select: tags in trigger + checkboxes in panel. */
-  multi?: boolean
-  values?: string[]
-  onToggle?: (v: string) => void
   /** Max visible tags before collapsing into "+N". Default 3. */
   maxTags?: number
   /** In multi mode, allow Enter to add the typed text as a custom value
@@ -64,6 +73,17 @@ export interface DropdownProps<V extends string = string> {
    *  `bottom-end`). A panel that would overflow the viewport right edge
    *  flips to 'end' on its own. */
   align?: 'start' | 'end'
+  /** Controlled open state. Omit for uncontrolled usage with `defaultOpen`. */
+  open?: boolean
+  defaultOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Focusable trigger id (label htmlFor target / Field wiring). */
+  id?: string
+  /** Name of the hidden input(s) carrying the value for native form submission. */
+  name?: string
+  invalid?: boolean
+  required?: boolean
+  'aria-describedby'?: string
 }
 
 interface PanelPos {
@@ -77,36 +97,65 @@ interface PanelPos {
 }
 
 export function Dropdown<V extends string = string>({
-  value,
   items,
-  onChange,
+  value,
+  defaultValue,
+  onValueChange,
+  values,
+  defaultValues,
+  onValuesChange,
+  multi = false,
   label,
   placeholder,
+  searchPlaceholder = '搜索…',
   trailing,
-  compact,
-  field,
+  size = 'md',
+  variant = 'pill',
   block,
   disabled,
   searchable = false,
-  searchPlaceholder: _searchPlaceholder = '搜索…',
-  multi = false,
-  values,
-  onToggle,
   maxTags = 3,
   allowCustom = false,
   fitInputWidth = false,
   align = 'start',
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  id,
+  name,
+  invalid = false,
+  required = false,
+  'aria-describedby': ariaDescribedBy,
 }: DropdownProps<V>): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useControllableState<V>({
+    value,
+    defaultValue: defaultValue ?? ('' as V),
+    onChange: onValueChange,
+  })
+  const [selectedValues, setSelectedValues] = useControllableState<string[]>({
+    value: values === undefined ? undefined : [...values],
+    defaultValue: [...(defaultValues ?? [])],
+    onChange: onValuesChange,
+  })
+  const [open, setOpen] = useControllableState<boolean>({
+    value: openProp,
+    defaultValue: defaultOpen,
+    onChange: onOpenChange,
+  })
   const [filter, setFilter] = useState('')
   const [highlight, setHighlight] = useState(0)
-  const triggerRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const rafRef = useRef<number | null>(null)
   const [pos, setPos] = useState<PanelPos | null>(null)
-  const active = items.find(it => it.value === value)
-  const selectedSet = multi ? new Set(values ?? []) : null
+  const listId = useId()
+  const labelId = `${listId}-label`
+  const optionId = (i: number): string => `${listId}-opt-${i}`
+  const setTrigger = useCallback((el: HTMLElement | null) => { triggerRef.current = el }, [])
+
+  const active = multi ? undefined : items.find(it => it.value === selected)
+  const selectedSet = multi ? new Set(selectedValues) : null
 
   const filtered =
     searchable && filter.trim()
@@ -116,6 +165,8 @@ export function Dropdown<V extends string = string>({
             it.value.toLowerCase().includes(filter.toLowerCase()),
       )
       : items
+  const filteredCount = filtered.length
+  const clampedHighlight = Math.min(Math.max(highlight, 0), Math.max(filteredCount - 1, 0))
 
   function recompute(): void {
     const el = triggerRef.current
@@ -203,13 +254,33 @@ export function Dropdown<V extends string = string>({
     setHighlight(0)
   }, [filter])
 
+  // Clamp the highlight when the filtered list shrinks (or empties).
+  useEffect(() => {
+    setHighlight(h => Math.min(Math.max(h, 0), Math.max(filteredCount - 1, 0)))
+  }, [filteredCount])
+
+  // Reset the transient search text when the panel closes.
+  useEffect(() => {
+    if (open) return
+    setFilter('')
+    setHighlight(0)
+  }, [open])
+
   // Focus the trigger input when the panel opens.
   useEffect(() => {
-    if (open && searchable) {
-      requestAnimationFrame(() => inputRef.current?.focus())
-      setFilter('')
-    }
+    if (!open || !searchable) return
+    const id = requestAnimationFrame(() => inputRef.current?.focus())
+    return () => { cancelAnimationFrame(id) }
   }, [open, searchable])
+
+  // Keep the keyboard-highlighted option visible in a long list.
+  useEffect(() => {
+    if (!open) return
+    const panel = panelRef.current
+    if (!panel) return
+    const el = panel.querySelectorAll<HTMLElement>('[role="option"]').item(clampedHighlight) as HTMLElement | null
+    if (el) el.scrollIntoView({ block: 'nearest' })
+  }, [open, clampedHighlight, filteredCount])
 
   // Click-outside + Escape to close.
   useEffect(() => {
@@ -221,7 +292,11 @@ export function Dropdown<V extends string = string>({
       setOpen(false)
     }
     function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.defaultPrevented || e.isComposing) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setOpen(false)
+      }
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -231,44 +306,70 @@ export function Dropdown<V extends string = string>({
     }
   }, [open])
 
-  function openAndFocus(): void {
+  function openMenu(): void {
     if (disabled) return
+    if (!multi) {
+      const idx = items.findIndex(it => it.value === selected)
+      setHighlight(idx >= 0 ? idx : 0)
+    } else {
+      setHighlight(0)
+    }
     setOpen(true)
-    if (searchable) requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
+  function closePanel(refocus = false): void {
+    setOpen(false)
+    if (!refocus) return
+    requestAnimationFrame(() => {
+      if (searchable) inputRef.current?.focus()
+      else triggerRef.current?.focus()
+    })
+  }
+
+  function toggleValue(v: string): void {
+    setSelectedValues(prev => prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v])
   }
 
   function handleKeyDown(e: React.KeyboardEvent): void {
+    if (e.nativeEvent.isComposing) return
     if (!open) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter') {
+      if ((!searchable && e.key === ' ') || e.key === 'ArrowDown' || e.key === 'Enter') {
         e.preventDefault()
-        openAndFocus()
-        return
+        e.stopPropagation()
+        openMenu()
       }
       return
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setHighlight(h => Math.min(h + 1, filtered.length - 1))
+      e.stopPropagation()
+      setHighlight(Math.max(0, Math.min(clampedHighlight + 1, filteredCount - 1)))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setHighlight(h => Math.max(h - 1, 0))
+      e.stopPropagation()
+      setHighlight(Math.max(0, Math.min(clampedHighlight - 1, filteredCount - 1)))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      const pick = filtered.at(highlight)
+      e.stopPropagation()
+      const pick = filtered.at(clampedHighlight)
       if (pick) {
-        if (multi && onToggle) {
-          onToggle(pick.value)
+        if (multi) {
+          toggleValue(pick.value)
           setFilter('')
         } else {
-          onChange(pick.value)
-          setOpen(false)
+          setSelected(pick.value)
+          closePanel(true)
         }
-      } else if (multi && allowCustom && filter.trim() && onToggle) {
-        onToggle(filter.trim())
+      } else if (multi && allowCustom && filter.trim()) {
+        toggleValue(filter.trim())
         setFilter('')
       }
     } else if (e.key === 'Escape') {
-      setOpen(false)
+      e.preventDefault()
+      e.stopPropagation()
+      closePanel(true)
+    } else if (e.key === 'Tab') {
+      closePanel(false)
     }
   }
 
@@ -277,8 +378,11 @@ export function Dropdown<V extends string = string>({
       ? createPortal(
         <div
           ref={panelRef}
+          id={listId}
           className={`ui-dropdown-panel${pos.openUp ? ' is-open-up' : ''}`}
           role="listbox"
+          aria-multiselectable={multi || undefined}
+          aria-labelledby={label ? labelId : undefined}
           style={{
             ...(pos.openUp ? { bottom: window.innerHeight - pos.top } : { top: pos.top }),
             left: pos.left,
@@ -292,20 +396,21 @@ export function Dropdown<V extends string = string>({
             <div className="ui-dropdown-empty">{searchable && filter ? `没有匹配「${filter}」` : '无可选项'}</div>
           ) : (
             filtered.map((it, i) => {
-              const isActive = multi ? (selectedSet?.has(it.value) ?? false) : it.value === value
-              const isHL = i === highlight
+              const isActive = multi ? (selectedSet?.has(it.value) ?? false) : it.value === selected
+              const isHL = i === clampedHighlight
               return (
                 <button
                   key={it.value}
+                  id={optionId(i)}
                   type="button"
                   className={`ui-dropdown-item${isActive ? ' is-active' : ''}${isHL ? ' is-highlight' : ''}`}
                   onClick={() => {
-                    if (multi && onToggle) {
-                      onToggle(it.value)
+                    if (multi) {
+                      toggleValue(it.value)
                       setFilter('')
                     } else {
-                      onChange(it.value)
-                      setOpen(false)
+                      setSelected(it.value)
+                      closePanel(true)
                     }
                   }}
                   onMouseEnter={() => { setHighlight(i) }}
@@ -351,17 +456,24 @@ export function Dropdown<V extends string = string>({
 
   // ---- Trigger content ----
   const showInput = searchable
-  const tagList = multi && values ? values : []
+  const tagList = multi ? selectedValues : []
   const hasTags = tagList.length > 0
-  const showPlaceholder = !hasTags && !filter && !(multi ? false : !!active)
+  const showPlaceholder = !hasTags && !filter && (
+    open && searchable ? true : !(multi ? false : !!active)
+  )
+  const inputPlaceholder = showPlaceholder
+    ? (open && searchable ? searchPlaceholder : (placeholder ?? '—'))
+    : ''
   const visibleTags = tagList.slice(0, maxTags)
   const overflowCount = tagList.length - visibleTags.length
 
   // Backspace on empty input removes the last tag.
   function handleInputKeyDown(e: React.KeyboardEvent): void {
+    if (e.nativeEvent.isComposing) return
     if (e.key === 'Backspace' && filter === '' && tagList.length > 0) {
       e.preventDefault()
-      onToggle?.(tagList[tagList.length - 1])
+      toggleValue(tagList[tagList.length - 1])
+      return
     }
     handleKeyDown(e)
   }
@@ -371,19 +483,34 @@ export function Dropdown<V extends string = string>({
       <div className="ui-dropdown-tags">
         {visibleTags.map((v) => {
           const it = items.find(i => i.value === v)
+          const tagLabel = it?.label ?? v
           return (
             <span key={v} className="ui-dropdown-tag">
-              <span className="ui-dropdown-tag-label">{it?.label ?? v}</span>
-              <span
+              <span className="ui-dropdown-tag-label">{tagLabel}</span>
+              <button
+                type="button"
                 className="ui-dropdown-tag-x"
+                aria-label={`移除 ${tagLabel}`}
+                tabIndex={disabled ? -1 : 0}
+                disabled={disabled}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  onToggle?.(v)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    toggleValue(v)
+                  }
+                }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleValue(v)
                 }}
               >
                 ×
-              </span>
+              </button>
             </span>
           )
         })}
@@ -392,18 +519,29 @@ export function Dropdown<V extends string = string>({
       {showInput ? (
         <input
           ref={inputRef}
+          id={id}
           className="ui-dropdown-input"
           type="text"
-          value={open ? filter : multi ? '' : (active?.label ?? value)}
+          role="combobox"
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={open && filtered[clampedHighlight] ? optionId(clampedHighlight) : undefined}
+          aria-labelledby={label ? labelId : undefined}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={invalid || undefined}
+          aria-required={required || undefined}
+          value={open ? filter : multi ? '' : (active?.label ?? selected)}
           onChange={(e) => {
             setFilter(e.currentTarget.value)
-            if (!open) setOpen(true)
+            if (!open) openMenu()
           }}
           onFocus={() => {
-            if (!open) openAndFocus()
+            if (!open) openMenu()
           }}
           onKeyDown={handleInputKeyDown}
-          placeholder={showPlaceholder ? (placeholder ?? '—') : ''}
+          placeholder={inputPlaceholder}
           disabled={disabled}
         />
       ) : (
@@ -420,10 +558,10 @@ export function Dropdown<V extends string = string>({
               <span className="ui-dropdown-value-label">{active.label}</span>
               {active.sub ? <span className="ui-dropdown-value-sub">{active.sub}</span> : null}
             </>
-          ) : !multi && value ? (
-            <span className="ui-dropdown-value-label">{value}</span>
+          ) : !multi && selected ? (
+            <span className="ui-dropdown-value-label">{selected}</span>
           ) : showPlaceholder ? (
-            <span className="ui-dropdown-placeholder">{placeholder ?? '—'}</span>
+            <span className="ui-dropdown-placeholder">{inputPlaceholder}</span>
           ) : null}
         </span>
       )}
@@ -443,35 +581,71 @@ export function Dropdown<V extends string = string>({
     </>
   )
 
+  const triggerClass = `ui-dropdown-trigger${multi ? ' is-multi' : ''}${disabled ? ' is-disabled' : ''}${invalid ? ' is-invalid' : ''}`
+
   return (
     <div
-      className={`ui-dropdown${compact ? ' is-compact' : ''}${field ? ' is-field' : ''}${block ? ' is-block' : ''}${open ? ' is-open' : ''}${searchable ? ' is-searchable' : ''}`}
+      className={[
+        'ui-dropdown',
+        size === 'sm' ? 'is-compact' : '',
+        variant === 'field' ? 'is-field' : '',
+        block ? 'is-block' : '',
+        open ? 'is-open' : '',
+        searchable ? 'is-searchable' : '',
+      ].filter(Boolean).join(' ')}
     >
-      {label ? <span className="ui-dropdown-label">{label}</span> : null}
+      {label ? <span id={labelId} className="ui-dropdown-label">{label}</span> : null}
+      {name ? (
+        multi
+          ? selectedValues.map(v => <input key={v} type="hidden" name={name} value={v} />)
+          : <input type="hidden" name={name} value={selected} />
+      ) : null}
       {searchable ? (
         <div
-          ref={triggerRef}
-          className={`ui-dropdown-trigger${multi ? ' is-multi' : ''}`}
+          ref={setTrigger}
+          className={triggerClass}
           onClick={() => {
-            if (!disabled && !open) openAndFocus()
+            if (!disabled && !open) openMenu()
           }}
-          onKeyDown={!showInput ? handleKeyDown : undefined}
-          tabIndex={showInput ? undefined : 0}
+        >
+          {triggerInner}
+        </div>
+      ) : multi ? (
+        <div
+          ref={setTrigger}
+          id={id}
+          className={triggerClass}
           role="combobox"
+          tabIndex={disabled ? -1 : 0}
           aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={listId}
+          aria-disabled={disabled || undefined}
+          aria-labelledby={label ? labelId : undefined}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={invalid || undefined}
+          aria-required={required || undefined}
+          onClick={() => { if (!disabled) setOpen(o => !o) }}
+          onKeyDown={handleKeyDown}
         >
           {triggerInner}
         </div>
       ) : (
         <button
-          ref={triggerRef as React.RefObject<HTMLButtonElement>}
+          ref={setTrigger}
+          id={id}
           type="button"
-          className={`ui-dropdown-trigger${multi ? ' is-multi' : ''}`}
+          className={triggerClass}
           onClick={() => { if (!disabled) setOpen(o => !o) }}
           disabled={disabled}
           aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={listId}
+          aria-labelledby={label ? labelId : undefined}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={invalid || undefined}
+          aria-required={required || undefined}
+          onKeyDown={handleKeyDown}
         >
           {triggerInner}
         </button>

@@ -15,17 +15,16 @@
 // PreviewModal; the inline install/pick pills keep their direct action
 // via stopPropagation.
 
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
-import { Icon } from '@lucky/ui-primitives'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { EmptyState, AdaptiveGridSkeleton, Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
-import type { RegistryHit, RegistrySource, McpInstallSpec } from '@lucky/contracts/types.js'
+import type { RegistryHit, RegistrySource, McpInstallSpec, SearchSourceError } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { SourcesModal } from './sources-modal'
 import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview'
-import { rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { addMcpServer, searchMcp, mcpSources } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalog, providerSources } from '@lucky/client-runtime/apis/providers.js'
@@ -34,8 +33,6 @@ import type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 export type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 
 const m = makeScoped(css)
-
-// ── CatalogHit (provider mode) ──────────────────────────────────────
 
 // ── Props ───────────────────────────────────────────────────────────
 interface HubSearchProps {
@@ -58,9 +55,9 @@ interface HubSearchProps {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
-const DEBOUNCE_MS = 500
+const DEBOUNCE_MS = 300
+const MIN_QUERY_LEN = 2
 const PAGE_SIZE = 60
-const HIT_ROW_PX = 116
 /** Progressive-reveal chunk: results mount CHUNK cards per frame instead
  *  of one wall of 60 — the first paint stays small and cheap. */
 const REVEAL_CHUNK = 16
@@ -68,9 +65,8 @@ const REVEAL_CHUNK = 16
 const isProvider = (kind: string): boolean => kind === 'provider'
 const isSkill = (kind: string): boolean => kind === 'skill'
 
-function searchFn(kind: string, q: string, sourceId?: string) {
-  if (isProvider(kind)) return providerCatalog(q, sourceId, { limit: PAGE_SIZE, offset: 0 })
-  return isSkill(kind) ? searchSkills(q) : searchMcp(q)
+function searchHub(kind: 'skill' | 'mcp', q: string) {
+  return kind === 'skill' ? searchSkills(q) : searchMcp(q)
 }
 
 function mcpInstalled(hit: RegistryHit, installedLower: Set<string>): boolean {
@@ -120,21 +116,27 @@ export function HubSearch({
 
   // Search
   const [query, setQuery] = useState('')
-  const deferredQuery = useDeferredValue(query)
+  const trimmedQuery = query.trim()
   const [hits, setHits] = useState<RegistryHit[] | CatalogHit[] | null>(null)
   const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const [sourceErrors, setSourceErrors] = useState<SearchSourceError[]>([])
+  const [providerError, setProviderError] = useState<string | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
   // Progressive reveal — how many hits are currently mounted (see
   // REVEAL_CHUNK). Kept in a ref so the sentinel callback reads/writes
   // without racing React state.
   const [rendered, setRendered] = useState(0)
   const renderedRef = useRef(0)
+  const hitsLengthRef = useRef(0)
 
   // Provider-only: pagination + source tabs
   const [total, setTotal] = useState<number | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  const loadingMoreRef = useRef(false)
   const [sourceId, setSourceId] = useState('')
   const epochRef = useRef(0)
+  const seenRetryRef = useRef(0)
+  const pageRef = useRef({ query: '', sourceId: '' })
   const sentinelRef = useRef<HTMLDivElement | null>(null)
 
   // Skill/MCP-only: install flow
@@ -148,6 +150,8 @@ export function HubSearch({
   // the preview's 添加 hands the same CatalogHit to the existing onPick.
   const [previewHit, setPreviewHit] = useState<PreviewHit | null>(null)
   const openPreview = useCallback((hit: PreviewHit) => { setPreviewHit(hit) }, [])
+  const queryRef = useRef(query)
+  queryRef.current = query
 
   // Shared
   const [manageOpen, setManageOpen] = useState(false)
@@ -156,109 +160,184 @@ export function HubSearch({
   // enabled — the zone meta must not tell the user to go enable one while
   // the read is still in flight.
   const [sourcesLoaded, setSourcesLoaded] = useState(false)
+  const [sourcesError, setSourcesError] = useState<string | null>(null)
 
   // ── Sources fetch ─────────────────────────────────────────────────
+  const loadSources = useCallback(async (isCancelled?: () => boolean): Promise<RegistrySource[]> => {
+    try {
+      const s = provider ? await providerSources() : isSkill(kind) ? await skillSources() : await mcpSources()
+      if (isCancelled?.()) return []
+      const arr = Array.isArray(s) ? s : []
+      setSources(arr)
+      setSourcesError(null)
+      if (provider) {
+        setSourceId(prev => (arr.length > 0 && !arr.some(x => x.id === prev) ? arr[0].id : prev))
+      }
+      return arr
+    } catch (e) {
+      if (isCancelled?.()) return []
+      setSources([])
+      setSourcesError(e instanceof Error ? errorMessage(e) : String(e))
+      return []
+    } finally {
+      if (!isCancelled?.()) setSourcesLoaded(true)
+    }
+  }, [provider, kind])
+
   useEffect(() => {
     let cancelled = false
-    void (
-      provider
-        ? providerSources()
-        : isSkill(kind)
-          ? skillSources()
-          : mcpSources()
-    )
-      .then((s) => {
-        if (cancelled) return
-        const arr = Array.isArray(s) ? s : []
-        setSources(arr)
-        if (provider && arr.length > 0 && !arr.some((x: RegistrySource) => x.id === sourceId)) setSourceId(arr[0].id)
-      })
-      .catch(() => {
-        if (!cancelled) setSources([])
-      })
-      .finally(() => {
-        if (!cancelled) setSourcesLoaded(true)
-      })
+    setSourcesLoaded(false)
+    void loadSources(() => cancelled)
     return () => {
       cancelled = true
     }
-  }, [kind])
+  }, [loadSources])
 
   // ── Provider: fetch one page ──────────────────────────────────────
   const fetchPage = useCallback(async (offset: number, qText: string, srcId: string): Promise<void> => {
+    if (offset > 0) {
+      if (loadingMoreRef.current) return
+      loadingMoreRef.current = true
+      setLoadingMore(true)
+    } else {
+      setSearching(true)
+    }
     const epoch = epochRef.current
-    if (offset === 0) setSearching(true)
-    else setLoadingMore(true)
     try {
       const r = await providerCatalog(qText, srcId, { limit: PAGE_SIZE, offset })
       if (epoch !== epochRef.current) return
       if (!r) {
-        if (offset === 0) setHits([])
-        setSearchError('后端无响应')
+        if (offset === 0) {
+          setHits([])
+          hitsLengthRef.current = 0
+          setTotal(null)
+        }
+        setProviderError('后端无响应 — 检查 lucky 是否在运行')
         return
       }
       const page = Array.isArray(r.results) ? r.results : []
-      setHits(prev => (offset === 0 ? page : [...(prev as CatalogHit[]), ...page]))
-      setTotal(typeof r.total === 'number' ? r.total : page.length)
-      setSearchError(r.error ?? null)
+      if (offset === 0) {
+        pageRef.current = { query: qText, sourceId: srcId }
+        hitsLengthRef.current = page.length
+        setHits(page)
+        setTotal(typeof r.total === 'number' ? r.total : page.length)
+      } else {
+        if (pageRef.current.query !== qText || pageRef.current.sourceId !== srcId) return
+        hitsLengthRef.current += page.length
+        if (page.length === 0) {
+          // No more rows even if the earlier total promised some — stop the
+          // sentinel from re-fetching an empty tail forever.
+          setTotal(hitsLengthRef.current)
+        } else {
+          setHits(prev => [...((prev ?? []) as CatalogHit[]), ...page])
+          if (typeof r.total === 'number') setTotal(r.total)
+        }
+      }
+      setProviderError(r.error ?? null)
     } catch (e) {
       if (epoch !== epochRef.current) return
-      setSearchError(e instanceof Error ? errorMessage(e) : String(e))
+      const message = e instanceof Error ? errorMessage(e) : String(e)
+      setProviderError(message)
+      if (offset === 0) {
+        setHits([])
+        hitsLengthRef.current = 0
+        setTotal(null)
+      }
     } finally {
       if (epoch === epochRef.current) {
-        setSearching(false)
-        setLoadingMore(false)
+        if (offset === 0) setSearching(false)
+        else {
+          loadingMoreRef.current = false
+          setLoadingMore(false)
+        }
+      } else if (offset > 0) {
+        loadingMoreRef.current = false
       }
     }
   }, [])
 
   // ── Debounced search ──────────────────────────────────────────────
+  const directInstall = !provider && isSkill(kind) && /\//.test(trimmedQuery) && trimmedQuery.length > MIN_QUERY_LEN
+  const canSearch =
+    trimmedQuery.length >= MIN_QUERY_LEN
+    && !directInstall
+    && (!provider || sourceId !== '')
+
   useEffect(() => {
-    const q = deferredQuery.trim()
-    // Provider: needs sourceId; skill/mcp: needs query; direct-install skips search
-    const directInstall = isSkill(kind) && /\//.test(q) && q.length > 2
-    if (!q || (provider && !sourceId) || directInstall) {
+    const q = query.trim()
+    const direct = !provider && isSkill(kind) && /\//.test(q) && q.length > MIN_QUERY_LEN
+    const eligible = q.length >= MIN_QUERY_LEN && !direct && (!provider || sourceId !== '')
+    // Every effect run invalidates the previous request (stale responses are
+    // dropped by epoch) and clears any debounce / pagination timer state.
+    const epoch = ++epochRef.current
+    const immediate = retryTick !== seenRetryRef.current
+    seenRetryRef.current = retryTick
+    loadingMoreRef.current = false
+    setLoadingMore(false)
+    if (!eligible) {
+      hitsLengthRef.current = 0
       setHits(null)
       setSearching(false)
-      setSearchError(null)
-      if (provider) setTotal(null)
+      setSourceErrors([])
+      setProviderError(null)
+      if (provider) {
+        setTotal(null)
+        pageRef.current = { query: '', sourceId: '' }
+      }
       return
     }
-    epochRef.current++
-    if (provider) {
-      const t = window.setTimeout(() => {
+    // Keep the previous list mounted while the next query debounces/loads;
+    // only stale error state is cleared and the panel marked busy.
+    setSourceErrors([])
+    setProviderError(null)
+    setSearching(true)
+    if (provider) setTotal(null)
+    const delay = immediate ? 0 : DEBOUNCE_MS
+    const timer = window.setTimeout(() => {
+      if (epoch !== epochRef.current) return
+      if (provider) {
         void fetchPage(0, q, sourceId)
-      }, DEBOUNCE_MS)
-      return () => { window.clearTimeout(t) }
-    }
-    // Skill/MCP: simple debounce
-    let cancelled = false
-    const t = window.setTimeout(() => {
-      if (cancelled) return
-      setSearching(true)
-      void searchFn(kind, q)
-        .then((r) => {
-          if (cancelled) return
-          setSearching(false)
-          if (r?.error) {
-            setSearchError(r.error)
+        return
+      }
+      void (async () => {
+        try {
+          const r = await searchHub(kind as 'skill' | 'mcp', q)
+          if (epoch !== epochRef.current) return
+          if (!r) {
             setHits([])
+            hitsLengthRef.current = 0
+            setSourceErrors([{
+              registryId: 'backend',
+              source: '后端',
+              message: '搜索失败：后端无响应 — 检查 lucky 是否在运行',
+            }])
+            setSearching(false)
             return
           }
-          setHits(Array.isArray(r?.results) ? r.results : [])
-        })
-        .catch((e: unknown) => {
-          if (cancelled) return
+          const results = Array.isArray(r.results) ? r.results : []
+          const errors = Array.isArray(r.errors) ? r.errors : []
+          hitsLengthRef.current = results.length
+          setHits(results)
+          setSourceErrors(errors)
           setSearching(false)
-          setSearchError(e instanceof Error ? errorMessage(e) : String(e))
+        } catch (e) {
+          if (epoch !== epochRef.current) return
           setHits([])
-        })
-    }, DEBOUNCE_MS)
+          hitsLengthRef.current = 0
+          setSourceErrors([{
+            registryId: 'backend',
+            source: '后端',
+            message: `搜索失败：${e instanceof Error ? errorMessage(e) : String(e)}`,
+          }])
+          setSearching(false)
+        }
+      })()
+    }, delay)
     return () => {
-      cancelled = true
-      window.clearTimeout(t)
+      window.clearTimeout(timer)
+      if (epochRef.current === epoch) epochRef.current++
     }
-  }, [deferredQuery, kind, sourceId, fetchPage])
+  }, [query, kind, provider, sourceId, retryTick, fetchPage])
 
   // ── Progressive reveal ─────────────────────────────────────────────
   // While a new query debounces, previous results stay mounted (rendered
@@ -269,11 +348,11 @@ export function HubSearch({
   useEffect(() => {
     renderedRef.current = 0
     setRendered(0)
-  }, [deferredQuery, kind])
+  }, [trimmedQuery, kind])
 
   useEffect(() => {
-    const total = hits ? hits.length : 0
-    const next = Math.max(renderedRef.current, Math.min(REVEAL_CHUNK, total))
+    const totalHits = hits ? hits.length : 0
+    const next = Math.max(renderedRef.current, Math.min(REVEAL_CHUNK, totalHits))
     if (next !== renderedRef.current) {
       renderedRef.current = next
       setRendered(next)
@@ -286,13 +365,13 @@ export function HubSearch({
   const moreLocal = rendered > 0 && rendered < (hits?.length ?? 0)
   useEffect(() => {
     const el = sentinelRef.current
-    if (!el) return
+    if (!el || typeof IntersectionObserver === 'undefined') return
     const io = new IntersectionObserver(
       (entries) => {
         if (!entries[0]?.isIntersecting || searching) return
-        const total = hits ? hits.length : 0
-        if (renderedRef.current <= 0 || renderedRef.current >= total) return
-        renderedRef.current = Math.min(total, renderedRef.current + REVEAL_CHUNK)
+        const totalHits = hits ? hits.length : 0
+        if (renderedRef.current <= 0 || renderedRef.current >= totalHits) return
+        renderedRef.current = Math.min(totalHits, renderedRef.current + REVEAL_CHUNK)
         setRendered(renderedRef.current)
       },
       { rootMargin: '0px 0px 400px 0px' },
@@ -302,24 +381,33 @@ export function HubSearch({
   }, [hits, searching, provider])
 
   // ── Provider: infinite scroll ─────────────────────────────────────
-  const hasMore = provider && total !== null && hits !== null && hits.length < total
+  const hasMore =
+    provider
+    && !searching
+    && !providerError
+    && total !== null
+    && hits !== null
+    && hits.length < total
+    && pageRef.current.query === trimmedQuery
+    && pageRef.current.sourceId === sourceId
   useEffect(() => {
     if (!provider) return
     const el = sentinelRef.current
-    if (!el || !hasMore) return
-    const q = query.trim()
+    if (!el || !hasMore || typeof IntersectionObserver === 'undefined') return
+    const q = trimmedQuery
     if (!q || !sourceId) return
     const io = new IntersectionObserver(
       (entries) => {
         const e = entries.at(0)
-        if (!e?.isIntersecting || searching || loadingMore) return
+        if (!e?.isIntersecting || loadingMoreRef.current) return
+        if (pageRef.current.query !== q || pageRef.current.sourceId !== sourceId) return
         void fetchPage(hits.length, q, sourceId)
       },
       { rootMargin: '0px 0px 400px 0px' },
     )
     io.observe(el)
     return () => { io.disconnect() }
-  }, [provider, hasMore, hits, searching, loadingMore, query, sourceId, fetchPage])
+  }, [provider, hasMore, hits, searching, loadingMore, trimmedQuery, sourceId, fetchPage, providerError])
 
   // ── Skill/MCP: install ────────────────────────────────────────────
   // Stable identity (useCallback) so memoized cards skip re-renders on
@@ -367,28 +455,44 @@ export function HubSearch({
     [kind, installing, onInstalled, toast],
   )
 
+  const clearSearch = useCallback(() => {
+    epochRef.current++
+    loadingMoreRef.current = false
+    hitsLengthRef.current = 0
+    setQuery('')
+    setHits(null)
+    setSearching(false)
+    setSourceErrors([])
+    setProviderError(null)
+    setTotal(null)
+    setLoadingMore(false)
+  }, [])
+
+  const retry = useCallback(() => { setRetryTick(t => t + 1) }, [])
+
   async function installDirect(): Promise<void> {
     const source = query.trim()
-    if (!source || !onInstalled) return
+    if (!source || !onInstalled || installing) return
     setInstalling(source)
     try {
       await installSkill({ source })
-      setQuery('')
+      // Only reset if the user is still looking at the same direct-install
+      // query; a newer search typed meanwhile must not be wiped.
+      if (queryRef.current.trim() === source) clearSearch()
       toast(`「${source}」安装成功`, 2600, undefined, 'success')
       onInstalled()
-    } catch {
-      /* swallow */
+    } catch (e) {
+      toast(`安装失败：${e instanceof Error ? errorMessage(e) : String(e)}`, 4000)
     } finally {
       setInstalling(null)
     }
   }
 
   // ── Derived ───────────────────────────────────────────────────────
-  const directInstall = !provider && isSkill(kind) && /\//.test(query.trim()) && query.trim().length > 2
   const visibleHits = useMemo(
     () =>
       hits && kind === 'mcp'
-        ? [...new Map((hits as RegistryHit[]).map(h => [h.name.toLowerCase(), h])).values()]
+        ? [...new Map((hits as RegistryHit[]).map(h => [`${h.registryId}:${h.id}`, h])).values()]
         : hits,
     [hits, kind],
   )
@@ -399,8 +503,27 @@ export function HubSearch({
     [visibleHits, rendered],
   )
   const registryName = (id: string): string => sources.find(s => s.id === id)?.name ?? id
-  const hasQuery = !!query.trim()
+  const hasQuery = trimmedQuery.length > 0
+  const tooShort = hasQuery && trimmedQuery.length < MIN_QUERY_LEN
   const sourceName = sources.find(s => s.id === sourceId)?.name ?? ''
+  const resultsCount = visibleHits?.length ?? 0
+  const loading = searching || (canSearch && hits === null && sourceErrors.length === 0 && providerError === null)
+  const failedIds = useMemo(() => new Set(sourceErrors.map(e => e.registryId)), [sourceErrors])
+  const fatalError = sourceErrors.some(e => e.registryId === 'backend')
+  const allSourcesFailed =
+    sourceErrors.length > 0
+    && resultsCount === 0
+    && (fatalError || !sourcesLoaded || sources.length === 0 || sources.every(s => failedIds.has(s.id)))
+  const sourceErrorText = sourceErrors.map(e => e.message).join('；')
+
+  const providerCount =
+    hits && total !== null
+      ? hits.length < total
+        ? `${hits.length} / ${total} 个`
+        : `${total} 个`
+      : hits
+        ? `${hits.length} 个`
+        : ''
 
   // Preview install state mirrors the hit card's computation, so the
   // modal's button flips to 已安装 in step with the card behind it.
@@ -417,26 +540,38 @@ export function HubSearch({
   useEffect(() => {
     onActiveChange?.(hasQuery)
   }, [hasQuery, onActiveChange])
-  const metaCount = provider
-    ? hits && total !== null
-      ? hits.length < total
-        ? `${hits.length} / ${total} 个`
-        : `${total} 个`
-      : hits
-        ? `${hits.length} 个`
-        : ''
-    : searching
-      ? '搜索中…'
-      : searchError
-        ? null
-        : sources.length === 0
-          ? null
-          : visibleHits
-            ? `${visibleHits.length} 个匹配 · 来源 ${sources.length}`
-            : ''
+
+  const liveMessage = !hasQuery
+    ? ''
+    : tooShort
+      ? '输入至少 2 个字符'
+      : loading
+        ? '搜索中…'
+        : provider
+          ? providerError
+            ? `搜索失败：${providerError}`
+            : resultsCount > 0
+              ? `找到 ${resultsCount} 个结果`
+              : !sourcesLoaded
+                ? '正在加载来源'
+                : sources.length === 0
+                  ? '无可用来源'
+                  : '没有匹配结果'
+          : allSourcesFailed
+            ? `搜索失败：${sourceErrorText}`
+            : resultsCount > 0
+              ? `找到 ${resultsCount} 个结果${sourceErrors.length > 0 ? `，${sourceErrors.length} 个来源失败` : ''}`
+              : '没有匹配结果'
+
+  const retryButton = (
+    <button type="button" className={m('skills-search-retry')} onClick={retry}>
+      重试
+    </button>
+  )
 
   return (
-    <div className={m(`skills-search${hasQuery ? ' is-results' : ''}`)}>
+    <div className={m(`skills-search${hasQuery ? ' is-results' : ''}`)} aria-busy={loading}>
+      <span className={m('skills-search-live')} role="status" aria-live="polite">{liveMessage}</span>
       {/* Slot: source tabs (provider only) */}
       {provider && sources.length > 1 ? (
         <div className={m('skills-search-sources')} role="tablist">
@@ -465,6 +600,7 @@ export function HubSearch({
           type="text"
           className={m('skills-search-input')}
           placeholder={placeholder}
+          aria-label={placeholder}
           value={query}
           onChange={(e) => { setQuery(e.currentTarget.value) }}
           onKeyDown={
@@ -482,7 +618,7 @@ export function HubSearch({
             <button
               type="button"
               className={m('skills-search-clear')}
-              onClick={() => { setQuery('') }}
+              onClick={clearSearch}
               aria-label="清空搜索"
               title="清空"
             >
@@ -520,16 +656,16 @@ export function HubSearch({
             <span className="skills-zone-meta">检测到 hub id 格式 — 直接安装</span>
           </div>
           <div className="hit-list">
-            <div className={`hit-card${installing === query.trim() ? ' is-connecting' : ''}`}>
+            <div className={`hit-card${installing === trimmedQuery ? ' is-connecting' : ''}`}>
               <span className="hit-card-icon" aria-hidden>
-                {tileInitial(query.trim())}
+                {tileInitial(trimmedQuery)}
               </span>
               <div className="hit-card-info">
                 <div className="hit-card-name-line">
-                  <span className="hit-card-name">{query.trim()}</span>
+                  <span className="hit-card-name">{trimmedQuery}</span>
                   <span className="hit-card-byline">hub id · direct</span>
                 </div>
-                <div className="hit-card-desc hit-card-desc--id" title={query.trim()}>
+                <div className="hit-card-desc hit-card-desc--id" title={trimmedQuery}>
                   按 Enter 或点右侧按钮直接安装
                 </div>
               </div>
@@ -541,7 +677,7 @@ export function HubSearch({
                   onClick={() => void installDirect()}
                   disabled={installing !== null}
                 >
-                  {installing === query.trim() ? '…' : '+ 安装'}
+                  {installing === trimmedQuery ? '…' : '+ 安装'}
                 </button>
               </div>
             </div>
@@ -565,103 +701,147 @@ export function HubSearch({
             </span>
             {/* Slot: meta */}
             <span className="skills-zone-meta">
-              {provider ? (
-                searching ? (
-                  '搜索中…'
-                ) : searchError ? (
+              {tooShort ? null : loading ? (
+                resultsCount > 0 ? `${resultsCount} 个匹配 · 更新中…` : '搜索中…'
+              ) : provider ? (
+                providerError ? (
                   <span className={m('is-error')}>× 来源不可达</span>
+                ) : !sourcesLoaded ? (
+                  '加载中…'
+                ) : sources.length === 0 ? (
+                  <span className={m('is-error')}>{sourcesError ? '来源加载失败' : '无可用来源 · 点齿轮开启'}</span>
                 ) : (
-                  metaCount
+                  providerCount
                 )
-              ) : searching ? (
-                '搜索中…'
-              ) : searchError ? (
-                <span className={m('is-error')}>× 来源不可达</span>
+              ) : sourceErrors.length > 0 ? (
+                resultsCount > 0 ? (
+                  `${resultsCount} 个匹配 · ${sourceErrors.length} 个来源失败`
+                ) : (
+                  <span className={m('is-error')}>× 来源不可达</span>
+                )
               ) : !sourcesLoaded ? (
                 '加载中…'
               ) : sources.length === 0 ? (
-                <span className={m('is-error')}>无可用来源 · 点齿轮开启</span>
+                <span className={m('is-error')}>{sourcesError ? '来源加载失败' : '无可用来源 · 点齿轮开启'}</span>
               ) : visibleHits ? (
-                `${visibleHits.length} 个匹配 · 来源 ${sources.length}`
-              ) : (
-                ''
-              )}
+                `${resultsCount} 个匹配 · 来源 ${sources.length}`
+              ) : null}
             </span>
           </div>
 
-          {/* Error detail line — the envelope's per-source message, all kinds */}
-          {searchError && !searching ? (
-            <div className={m('skills-search-error')}>
-              <Icon name="alert-triangle" size={13} /> {searchError}
-              {provider ? '（仍可手动添加）' : null}
+          {/* Partial-source warning — keep the usable hits, flag the failed source */}
+          {!loading && sourceErrors.length > 0 && !allSourcesFailed ? (
+            <div className={m('skills-search-error')} role="alert">
+              <Icon name="alert-triangle" size={13} />
+              <span className={m('skills-search-error-text')}>{sourceErrorText}</span>
+              {retryButton}
+            </div>
+          ) : null}
+          {!loading && providerError && resultsCount > 0 ? (
+            <div className={m('skills-search-error')} role="alert">
+              <Icon name="alert-triangle" size={13} />
+              <span className={m('skills-search-error-text')}>{providerError}</span>
+              {retryButton}
             </div>
           ) : null}
 
-          {/* Slot: skeleton */}
-          {searching && (!hits || hits.length === 0) ? (
-            <AdaptiveGridSkeleton variant="row" rowHeight={HIT_ROW_PX} min={2} />
-          ) : /* Slot: empty state */ visibleHits && visibleHits.length === 0 ? (
-            provider ? (
-              <div className={m('skills-search-empty')}>没有匹配的 model</div>
-            ) : (
+          {/* Prompt: below the 2-char search minimum */}
+          {tooShort ? (
+            <EmptyState variant="empty" title="输入至少 2 个字符" hint="继续输入关键词以搜索来源" />
+          ) : /* Skeleton: debouncing/searching with no results to keep */
+            loading && resultsCount === 0 ? (
+              <AdaptiveGridSkeleton
+                variant="row"
+                rowHeight={CARD_ROW_PX}
+                staggerMs={ROW_STAGGER_MS}
+                min={2}
+              />
+            ) : allSourcesFailed ? (
+              <EmptyState
+                variant="error"
+                title={fatalError ? '搜索失败' : '来源不可达'}
+                hint={sourceErrorText}
+                action={{ label: '重试', onClick: retry }}
+              />
+            ) : provider && providerError && resultsCount === 0 ? (
+              <EmptyState
+                variant="error"
+                title="来源不可达"
+                hint={providerError}
+                action={{ label: '重试', onClick: retry }}
+              />
+            ) : resultsCount === 0 && !sourcesLoaded ? (
+              <EmptyState variant="empty" title="正在加载来源…" hint="稍候片刻" />
+            ) : resultsCount === 0 && sources.length === 0 ? (
               <EmptyState
                 variant="empty"
-                title={isSkill(kind) ? '没有匹配的 skill' : '没有匹配的 server'}
-                hint="换个关键词，或在齿轮里添加自定义来源"
+                title={sourcesError ? '来源加载失败' : '无可用来源'}
+                hint={sourcesError ?? '点右上角齿轮开启或添加来源'}
+                {...(sourcesError
+                  ? { action: { label: '重试', onClick: () => { setSourcesLoaded(false); void loadSources() } } }
+                  : {})}
               />
-            )
-          ) : /* Slot: hit list */ shownHits && shownHits.length > 0 ? (
-            <div className="hit-list">
-              {/* No per-query key — reused ids keep their DOM (no blink while
+            ) : resultsCount === 0 ? (
+              <EmptyState
+                variant="empty"
+                title="没有匹配结果"
+                hint={`没有匹配的 ${provider ? 'model' : isSkill(kind) ? 'skill' : 'server'}，换个关键词或检查来源设置`}
+              />
+            ) : shownHits && shownHits.length > 0 ? (
+              <div
+                className={`hit-list${loading ? ` ${m('skills-search-stale')}` : ''}`}
+                aria-busy={loading || undefined}
+              >
+                {/* No per-query key — reused ids keep their DOM (no blink while
                   the next query debounces); fresh cards mount with the
                   reg-card-in stagger for the "results arriving" feel. Delay
                   wraps per-chunk so late mounts never sit frozen at opacity 0
                   waiting out a stale stagger. */}
-              {provider
-                ? (shownHits as CatalogHit[]).map((hit, i) => (
-                  <ProviderHitCard
-                    key={`${hit.providerId}/${hit.model.id}`}
-                    hit={hit}
-                    active={openKey === hitKey(hit)}
-                    onOpen={openPreview}
-                    onPick={onPick}
-                    delay={i % REVEAL_CHUNK}
-                  />
-                ))
-                : (shownHits as RegistryHit[]).map((h, i) => (
-                  <HubHitCard
-                    key={`${h.registryId}:${h.id}`}
-                    hit={h}
-                    kind={kind as 'skill' | 'mcp'}
-                    registryName={registryName(h.registryId)}
-                    installed={
-                      (isSkill(kind) ? installedKeys?.has(h.id) : mcpInstalled(h, installedKeys ?? new Set())) ||
+                {provider
+                  ? (shownHits as CatalogHit[]).map((hit, i) => (
+                    <ProviderHitCard
+                      key={`${hit.providerId}/${hit.model.id}`}
+                      hit={hit}
+                      active={openKey === hitKey(hit)}
+                      onOpen={openPreview}
+                      onPick={onPick}
+                      delay={i % REVEAL_CHUNK}
+                    />
+                  ))
+                  : (shownHits as RegistryHit[]).map((h, i) => (
+                    <HubHitCard
+                      key={`${h.registryId}:${h.id}`}
+                      hit={h}
+                      kind={kind as 'skill' | 'mcp'}
+                      registryName={registryName(h.registryId)}
+                      installed={
+                        (isSkill(kind) ? installedKeys?.has(h.id) : mcpInstalled(h, installedKeys ?? new Set())) ||
                         installedLocal.has(h.id)
-                    }
-                    installing={installing === h.id}
-                    justInstalled={justInstalled === h.id}
-                    active={openKey === hitKey(h)}
-                    error={installError?.id === h.id ? installError.msg : undefined}
-                    onInstall={installHit}
-                    onOpen={openPreview}
-                    delay={i % REVEAL_CHUNK}
-                  />
-                ))}
-              {/* Reveal sentinel — local progressive mount for skill/mcp,
+                      }
+                      installing={installing === h.id}
+                      justInstalled={justInstalled === h.id}
+                      active={openKey === hitKey(h)}
+                      error={installError?.id === h.id ? installError.msg : undefined}
+                      onInstall={installHit}
+                      onOpen={openPreview}
+                      delay={i % REVEAL_CHUNK}
+                    />
+                  ))}
+                {/* Reveal sentinel — local progressive mount for skill/mcp,
                   page-2 fetch for provider (separate observer above). The
                   "已到底" note only appears once a list actually scrolled
                   (i.e. exceeded one chunk). */}
-              <div ref={sentinelRef} className={m('skills-search-sentinel')} aria-hidden>
-                {loadingMore ? (
-                  <span className={m('skills-search-pulse')} />
-                ) : moreLocal ? (
-                  <span className={m('skills-search-more')}>滚动加载更多…</span>
-                ) : provider && hasMore ? null : !searching && (hits?.length ?? 0) > REVEAL_CHUNK ? (
-                  <span className={m('skills-search-more')}>已到底</span>
-                ) : null}
+                <div ref={sentinelRef} className={m('skills-search-sentinel')} aria-hidden>
+                  {loadingMore ? (
+                    <span className={m('skills-search-more')} role="status">加载更多…</span>
+                  ) : moreLocal ? (
+                    <span className={m('skills-search-more')}>滚动加载更多…</span>
+                  ) : provider && hasMore ? null : !loading && (hits?.length ?? 0) > REVEAL_CHUNK ? (
+                    <span className={m('skills-search-more')}>已到底</span>
+                  ) : null}
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
         </div>
       ) : null}
 
@@ -670,9 +850,9 @@ export function HubSearch({
         open={manageOpen}
         onClose={() => {
           setManageOpen(false)
-          void (
-            provider ? providerSources() : isSkill(kind) ? skillSources() : mcpSources()
-          ).then((s) => { setSources(Array.isArray(s) ? s : []) })
+          // Reload sources after the manage modal closes; if the user changed
+          // the enabled set, re-run the live query against it.
+          void loadSources().then(() => { setRetryTick(t => t + 1) })
         }}
       />
 

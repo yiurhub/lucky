@@ -16,7 +16,7 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0"
+    "@deepseek-ai/cordis": "~4.3.0"
   },
   "dependencies": {
     "@lucky/agent-contract": "workspace:*",

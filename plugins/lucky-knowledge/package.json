@@ -16,8 +16,8 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.3"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-system-prompt": "0.4.0-rc.1"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",

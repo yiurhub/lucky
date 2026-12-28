@@ -59,7 +59,8 @@ export function hostOf(url: string): string {
 /** Frontmatter → single-line dl rows; nested values stringify with a trailing …. */
 export function frontmatterRows(props: Record<string, unknown>): Array<[string, string]> {
   return Object.entries(props).map(([k, v]) => {
-    const s = typeof v === 'string' ? v : JSON.stringify(v)
+    const stringify = JSON.stringify as (value: unknown) => string | undefined
+    const s = typeof v === 'string' ? v : (stringify(v) ?? String(v))
     return [k, s.length > 80 ? s.slice(0, 77) + '…' : s]
   })
 }

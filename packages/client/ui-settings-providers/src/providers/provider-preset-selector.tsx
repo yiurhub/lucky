@@ -8,9 +8,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ProviderPresetItem } from '@lucky/providers/presets.js'
-import { Icon } from '@lucky/ui-primitives'
+import { Icon, AdaptiveGridSkeleton, Skeleton, SearchInput } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
-import { Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { providerPresets } from '@lucky/client-runtime/apis/providers.js'
@@ -106,10 +105,6 @@ export function ProviderPresetSelector({
     return () => { globalThis.removeEventListener('keydown', handle, true) }
   }, [])
 
-  // Placeholder footprint: same fill rule as every other skeleton in the app,
-  // worn on the real grid's class so the track count comes from the grid itself.
-  const [skeletonCount, skeletonRef] = useAdaptiveCount({ rowHeight: PRESET_ROW_PX, min: 6 })
-
   const visible = useMemo(() => {
     if (!presets) return null
     const q = searchQuery.trim().toLowerCase()
@@ -126,12 +121,13 @@ export function ProviderPresetSelector({
       <div className={sc('provider-preset-head')}>
         <span className={sc('provider-preset-label')}>预设供应商</span>
         {searchOpen ? (
-          <TextInput
-            type="text"
+          <SearchInput
             className={sc('provider-preset-search-input')}
+            size="sm"
             placeholder="搜索服务商…"
+            aria-label="搜索服务商"
             value={searchQuery}
-            onChange={setSearchQuery}
+            onValueChange={setSearchQuery}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 setSearchQuery('')
@@ -167,14 +163,20 @@ export function ProviderPresetSelector({
       </div>
 
       {presets === null ? (
-        <div ref={skeletonRef} className={sc('provider-preset-grid')} role="status" aria-label="加载预设供应商">
-          {Array.from({ length: skeletonCount }, (_, i) => (
-            <div key={i} className={sc('provider-preset-btn')} aria-hidden>
+        <AdaptiveGridSkeleton
+          className={sc('provider-preset-grid')}
+          itemClassName={`${sc('provider-preset-btn')} is-skeleton`}
+          rowHeight={PRESET_ROW_PX}
+          min={6}
+          staggerMs={40}
+          label="加载预设供应商"
+          renderItem={i => (
+            <>
               <Skeleton variant="circle" height={26} delay={i * 40} />
               <Skeleton height={11} width="70%" delay={i * 40 + 30} />
-            </div>
-          ))}
-        </div>
+            </>
+          )}
+        />
       ) : (
         <div className={sc('provider-preset-grid')}>
           <button
@@ -186,9 +188,9 @@ export function ProviderPresetSelector({
             <span className={sc('provider-preset-btn-name')}>自定义</span>
           </button>
           {presets.length === 0 ? (
-            <span className={sc('provider-preset-empty')}>未检测到本机 cc-switch · 手动填写</span>
+            <span className={sc('provider-preset-empty')} role="status">未检测到本机 cc-switch · 手动填写</span>
           ) : visible && visible.length === 0 ? (
-            <span className={sc('provider-preset-empty')}>没有匹配的服务商</span>
+            <span className={sc('provider-preset-empty')} role="status">没有匹配的服务商</span>
           ) : null}
           {visible
             ? visible.map(p => (

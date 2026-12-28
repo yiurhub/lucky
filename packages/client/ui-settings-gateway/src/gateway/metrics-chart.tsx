@@ -3,6 +3,7 @@
 // keyed by gateway instance id. Renders only when at least one instance has
 // traffic; colours are --lucky-* tokens.
 import { useEffect, useMemo, useRef } from 'react'
+import { useThemeRevision } from '@lucky/ui-settings/color.js'
 import * as echarts from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -17,10 +18,12 @@ interface Props {
   metrics: Record<string, GatewayPlatformMetrics | undefined>
 }
 
-/** Theme colours read once per mount — every hue is a dsw token. */
+/** Theme colours read per theme revision — every hue is a dsw token, which
+ *  the alias sheet defines on `body` (never `documentElement`). */
 function useChartColors(): Record<string, string> {
+  const revision = useThemeRevision()
   return useMemo(() => {
-    const s = getComputedStyle(document.documentElement)
+    const s = getComputedStyle(document.body)
     const v = (name: string, fb: string): string => s.getPropertyValue(name).trim() || fb
     return {
       accent: v('--lucky-alias-state-business-primary', '#2f6bff'),
@@ -30,7 +33,7 @@ function useChartColors(): Record<string, string> {
       split: v('--lucky-alias-border-l1', 'rgba(0,0,0,0.06)'),
       surface: v('--lucky-static-neutral-00', '#ffffff'),
     }
-  }, [])
+  }, [revision])
 }
 
 /** Traffic bars. Empty/zero metrics are the caller's empty state. */
@@ -72,11 +75,13 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
     }
   }, [])
 
+  const plotKey = `${signature}|${colors.accent}|${colors.ok}|${colors.danger}|${colors.label}|${colors.split}|${colors.surface}`
+
   useEffect(() => {
     const chart = chartRef.current
     if (!chart) return
-    if (signature === lastSignatureRef.current) return
-    lastSignatureRef.current = signature
+    if (plotKey === lastSignatureRef.current) return
+    lastSignatureRef.current = plotKey
     chart.setOption(
       {
         legend: {
@@ -135,7 +140,7 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
       },
       { notMerge: true },
     )
-  }, [signature, platforms, metrics, colors])
+  }, [plotKey, platforms, metrics, colors])
 
   return <div ref={hostRef} style={{ width: '100%', height: '100%', minHeight: 200 }} />
 }

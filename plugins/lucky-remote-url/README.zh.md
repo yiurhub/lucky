@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 摘要
 
-`@lucky/dsh-remote-url` 是 `AgentRemoteUrlService` 的 dsh 实现。接缝与所有消费方归 lucky —— host 状态、`dsh.info` RPC、桌面 agents 窗口、浏览器打开入口、lucky web 的认证门与远程地址登录都只负责调用和展示结果。dsh 适配器用 dsh 自己的 URL token 设计回答：触发 dsh 的 `webserver/entry-url` 贡献点（由 dsh 的 authentication-token 插件返回 `connection.authenticatedUrl(baseUrl)`），把 `?token=` → 签名 cookie 的交换经本地 webServer 交给 dsh 已注册的 `webserver/request` 处理器，并通过 dsh 的 `connection.authentication` 校验会话 cookie。其他 agent 适配器可用自己的 token 方案实现同一接口。
+`@lucky/dsh-remote-url` 是 `AgentRemoteUrlService` 的 dsh 实现。接缝与所有消费方归 lucky —— host 状态、`dsh.info` RPC、桌面 agents 窗口、浏览器打开入口、lucky web 的认证门与远程地址登录都只负责调用和展示结果。dsh 适配器用 dsh 自己的 URL token 设计回答：触发 dsh 的 `webserver/entry-url` 贡献点（由 dsh 的 authentication-token 插件返回 `connection.authenticatedUrl(baseUrl)`），把 `?token=` → 签名 cookie 的交换经本地 webServer 交给 dsh 已注册的 `webserver/request` 处理器，并通过 dsh 的 `connection:authentication` 校验会话 cookie。其他 agent 适配器可用自己的 token 方案实现同一接口。
 
 ## 目录
 
@@ -29,7 +29,7 @@ bundle patch 把它挂成 `lucky-remote-url` 行。它注入 dsh 的 `webServer`
 | `entryUrl(baseUrl?)` | 为 `baseUrl ?? webServer.getOrigin()` 触发 `webserver/entry-url`，返回 open 入口的带 token URL，没有则 null |
 | `authenticatedUrl(baseUrl)` | 当入口带 `token` 查询时返回 `entryUrl(baseUrl)` |
 | `authorizeIndex(request, response)` | 有效 `?token=` 转发给 dsh 自己的 `webserver/request` token 交换（保留 Host 头使 cookie 绑定 lucky 的 authority）；有效 cookie 返回 true；否则写 401/503 |
-| `isAuthenticated(request)` | 用请求头调用 `connection.authentication.authenticate` |
+| `isAuthenticated(request)` | 用请求头调用 `connection:authentication.authenticate` |
 
 ### 何时选用
 

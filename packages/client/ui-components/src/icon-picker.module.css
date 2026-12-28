@@ -1,0 +1,5 @@
+/* Loading placeholder cells keep the icon-cell footprint without pointer affordance. */
+.skeletonCell {
+  pointer-events: none;
+  cursor: default;
+}

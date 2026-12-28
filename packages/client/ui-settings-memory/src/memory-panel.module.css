@@ -112,6 +112,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+ corner-shape: round;
   background: currentColor;
 }
 .memory-graph-legend .is-l3 { color: var(--lucky-alias-state-business-primary); }
@@ -403,6 +404,7 @@
   padding: 3px 8px;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
+ corner-shape: round;
   color: var(--lucky-alias-label-secondary);
   font-size: 10px;
   white-space: nowrap;
@@ -414,6 +416,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+ corner-shape: round;
   background: currentColor;
 }
 .memory-side-title {

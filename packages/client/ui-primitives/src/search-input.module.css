@@ -1,0 +1,95 @@
+/* Shared search box — reuses the console's dsh-field vocabulary so search
+   boxes share the system input geometry, fill and single-border focus state
+   (no separate outline ring, no double border). This sheet only positions the
+   leading glyph and trailing controls over the field. */
+.field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.field .input {
+  width: 100%;
+  min-width: 0;
+  padding-left: 31px;
+}
+.field.sm .input {
+  padding-left: 27px;
+}
+.field.hasTrailing .input {
+  padding-right: 32px;
+}
+.field.hasTrailing.sm .input {
+  padding-right: 30px;
+}
+.icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  pointer-events: none;
+  color: var(--lucky-alias-label-tertiary);
+}
+.sm .icon {
+  left: 8px;
+}
+.actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.loading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--lucky-alias-label-tertiary);
+}
+.clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lucky-alias-label-tertiary);
+  cursor: pointer;
+  transition: color var(--lucky-transition-duration-fast) var(--lucky-ease-in-out);
+}
+.clear:hover:not(:disabled) {
+  color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-interactive-bg-hover);
+}
+.clear:focus-visible {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.clear:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.field.disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sm .clear {
+  width: 20px;
+  height: 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clear {
+    transition: none;
+  }
+}

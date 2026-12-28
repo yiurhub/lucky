@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Provider } from '@lucky/client-runtime/apis/providers.js'
 import type { EnginesInfo } from '@lucky/client-runtime/apis/tts.js'
@@ -135,5 +135,48 @@ describe('ProvidersPanel', () => {
     expect(await screen.findByText('加载失败')).toBeTruthy()
     expect(screen.getByText('backend unreachable')).toBeTruthy()
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy()
+  })
+
+  it('filters the provider cards and shows an empty state when nothing matches', async () => {
+    api.providers.listProviders.mockResolvedValue({ providers: PROVIDERS, defaultModel: 'openai/gpt-4o' })
+    api.tts.ttsEngines.mockResolvedValue({ active: '', engines: [], providers: [] })
+    api.providers.providerUsageConfig.mockResolvedValue(null)
+    const { view } = renderPanel()
+
+    expect(await screen.findByText('OpenAI')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('筛选 provider'), { target: { value: 'deepseek' } })
+    await waitFor(() => {
+      expect(view.container.querySelectorAll('.hit-card.provider-card')).toHaveLength(1)
+    })
+    expect(screen.getByText('DeepSeek')).toBeTruthy()
+    expect(screen.queryByText('OpenAI')).toBeNull()
+    expect(screen.getByText('1/2 个')).toBeTruthy()
+
+    await waitFor(() => { expect(screen.getByLabelText('筛选 provider')).toHaveProperty('value', 'deepseek') })
+    fireEvent.change(screen.getByLabelText('筛选 provider'), { target: { value: 'missing-provider' } })
+    expect(await screen.findByText('没有匹配的 provider')).toBeTruthy()
+    expect(view.container.querySelectorAll('.hit-card.provider-card')).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '清空搜索' }))
+    await waitFor(() => { expect(view.container.querySelectorAll('.hit-card.provider-card')).toHaveLength(2) })
+  })
+
+  it('shows a provider-row adaptive skeleton inside the real list class while loading', async () => {
+    let resolveList: (value: { providers: Provider[]; defaultModel: string }) => void = () => {}
+    api.providers.listProviders.mockReturnValue(new Promise((resolve) => { resolveList = resolve }))
+    api.tts.ttsEngines.mockResolvedValue({ active: '', engines: [], providers: [] })
+    api.providers.providerUsageConfig.mockResolvedValue(null)
+    const { view } = renderPanel()
+
+    const status = screen.getByRole('status', { name: '加载中' })
+    expect(status.className).toBe('hit-list is-providers')
+    expect(status.getAttribute('aria-busy')).toBe('true')
+    const bones = status.querySelectorAll('.hit-card.is-skeleton')
+    expect(bones.length).toBeGreaterThan(0)
+    expect(bones[0].closest('.hit-list.is-providers')).toBe(status)
+
+    resolveList({ providers: PROVIDERS, defaultModel: 'openai/gpt-4o' })
+    expect(await screen.findByText('OpenAI')).toBeTruthy()
+    expect(view.container.querySelector('.hit-list.is-providers .hit-card.provider-card')).toBeTruthy()
   })
 })

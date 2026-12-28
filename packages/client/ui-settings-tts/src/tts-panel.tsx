@@ -209,8 +209,11 @@ export function TtsPanel(): React.JSX.Element {
   ): Promise<void> {
     const r = await write().catch((e: unknown) => ({ ok: false as const, error: errorMessage(e) }))
     if (!r.ok) {
-      bus.emit('ui:toast', { text: `音色写入失败: ${r.error}`, durationMs: 3000 })
-      return
+      const message = r.error ?? '未知错误'
+      bus.emit('ui:toast', { text: `音色写入失败: ${message}`, durationMs: 3000 })
+      // Let the add/edit modal see the rejection so it stays open with the
+      // inline error instead of closing on a false success.
+      throw new Error(message)
     }
     setVoices(v => ({ ...v, [providerId]: r.data.voices }))
   }
@@ -252,10 +255,10 @@ export function TtsPanel(): React.JSX.Element {
               hint={decoders.decoders.find(d => d.id === decoders.selected)?.detail}
               trailing={
                 <Dropdown
-                  compact
+                  size="sm"
                   value={decoders.selected}
                   items={decoderRows}
-                  onChange={(v) => { void pickDecoder(v) }}
+                  onValueChange={(v) => { void pickDecoder(v) }}
                 />
               }
             />

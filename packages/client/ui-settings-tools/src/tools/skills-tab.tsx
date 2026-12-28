@@ -128,7 +128,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
     } catch (e) {
       setSkills(prev => (prev ?? []).map(s => (s.name === name ? { ...s, enabled: !enabled } : s)))
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toast(`切换失败：${e instanceof Error ? errorMessage(e) : String(e)}`, 4000)
     } finally {
       // Animation duration — match the 220 ms CSS so the is-toggling
       // class outlives the visible transition.
@@ -186,7 +186,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             className={m('skills-filter')}
             clearable
             value={filter}
-            onChange={setFilter}
+            onValueChange={setFilter}
             placeholder="筛选已安装…"
           />
           <span className={m('skills-stat')}>
@@ -262,7 +262,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         size="lg"
         shellClassName={m('install-modal')}
         hideConfirm
-        onClose={() => { setInstallOpen(false) }}
+        onOpenChange={() => { setInstallOpen(false) }}
         onConfirm={() => { setInstallOpen(false) }}
       >
         <HubSearch

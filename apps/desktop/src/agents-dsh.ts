@@ -250,8 +250,10 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
       view.webContents.on('did-fail-load', (_e, code, description, url) => {
         log.warn(`agents view load failed ${code} ${description} ${url}`)
       })
-      view.webContents.on('console-message', (_e, level, message, line, source) => {
-        if (level >= 2) log.warn(`[agents view] ${message} (${source}:${String(line)})`)
+      view.webContents.on('console-message', (details) => {
+        if (details.level === 'warning' || details.level === 'error') {
+          log.warn(`[agents view] ${details.message} (${details.sourceId}:${String(details.lineNumber)})`)
+        }
       })
       void injectDshThemeSheets(view.webContents, () => port)
       startTokenBridge(view.webContents)
@@ -490,7 +492,8 @@ function startTokenBridge(appWc: WebContents): void {
       }
     }
   }
-  const onConsole = (_event: unknown, _level: number, message: string): void => {
+  const onConsole = (details: { message: string }): void => {
+    const message = details.message
     const at = message.indexOf(TOKEN_MARKER)
     if (at < 0) return
     try {

@@ -6,7 +6,7 @@ import {
   routeFactsFromAuth,
   routeFactsFromCandidate,
   type DeepSeekAuth,
-} from '../src/account-usage.js'
+} from '@lucky/dsh-providers/account-usage.js'
 
 describe('mapAccountBalance', () => {
   it('maps signed-out reads to a failure, never zero', () => {

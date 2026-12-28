@@ -3,6 +3,10 @@
  * session helpers.
  */
 
+// Load cordis before the dsh declarations: dsh augments cordis's re-exported
+// Context, and tsc drops those augmentations when a dsh module resolves
+// cordis before the package entry is bound.
+import type {} from '@deepseek-ai/cordis'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 

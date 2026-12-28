@@ -45,12 +45,18 @@ pnpm web             # web head：构建 apps/web，在 127.0.0.1:5173 提供应
 pnpm desktop         # 先完整构建各 lib 与 apps/web，再在运行外壳的同时监听两者
 pnpm typecheck       # 静态门禁之一
 pnpm lint            # 之二（根目录单一 .oxlintrc.json）
-pnpm check           # typecheck + lint
+pnpm check           # typecheck + lint + 版本检查
+pnpm check:versions  # 发布清单版本 + 默认 dsh agent 版本同步检查
+pnpm release:lucky <major|minor|patch|x.y.z>  # 统一提升 lucky 版本（根、packages、apps、plugins；--dry-run 只预览）
+pnpm release:dsh-agent <x.y.z>                # 更新默认 dsh agent 版本行及其所有镜像 pin（--dry-run 只预览）
+pnpm release:verify  # 版本基线 + 默认 dsh agent 同步 + 发布顺序
 pnpm build           # CLI 构建（tsc + tsdown → apps/cli/lib）+ 插件 lib + web dist + 桌面端外壳
 pnpm build:plugins   # 仅插件与共享包的 lib
 pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装包
 pnpm test                      # vitest run（packages/*/*/tests、plugins/*/tests、apps/*/tests、scripts/**/*.spec.ts）
 ```
+
+`pnpm release:lucky` 沿用 dsh 的发布族设计（`scripts/release/`）：根 `package.json`、`packages/*/package.json`、`packages/*/*/package.json`、`apps/*/package.json`、`plugins/*/package.json` 共享同一个版本，以 `lucky-v<version>` 标签发布。lucky 的默认 dsh agent 版本只在 `pnpm-workspace.yaml` 的 `catalog:` 中以 `@deepseek-ai/dsh` 声明一次；所有 `@deepseek-ai/dsh*` catalog 项、清单里的字面 pin 与插件的 dsh peer pin 都必须与之相等，`pnpm check:versions` 与 `pnpm release:verify` 都会强制校验。`pnpm release:dsh-agent <x.y.z>` 会把该行连同所有镜像 pin 一起更新并刷新 `pnpm-lock.yaml`（需要访问 registry）；两条 bump 命令都会提交改动并打印打标签/发布步骤。
 
 运行中的开发会话按 dsh 的方式自更新。`vite build --watch` 重写后端所提供的那份文档，后端的 stat 轮询随之宣告重建，于是每个窗口都重载到新 bundle。dsh 自己的 `hmr` 行 —— 由 bundle 补丁指向 `plugins/` 与 `packages/` —— 在监听构建重写出插件 lib 后，把它们重新载入运行中的 host，因此那里的改动无需重启即可生效。后端**进程**本身的代码两者都不是：改动 `apps/cli` 或 `packages/api` 仍需重启。
 

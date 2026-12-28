@@ -24,6 +24,9 @@ interface Props {
 export function ToastItem({ toast, fading, onFadeOut, onRemove }: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null)
   const barRef = useRef<HTMLDivElement | null>(null)
+  const onRemoveRef = useRef(onRemove)
+  onRemoveRef.current = onRemove
+  const fadeStartedRef = useRef(false)
   const [allowMotion] = useState(() => !prefersReducedMotion())
   const [expanded, setExpanded] = useState(false)
   const isCompactionProgress = toast.kind === 'compaction-progress'
@@ -57,9 +60,10 @@ export function ToastItem({ toast, fading, onFadeOut, onRemove }: Props): React.
 
   // Exit: play the out-animation, then drop.
   useEffect(() => {
-    if (!fading) return
-    animateOut(ref.current, { fromY: 10, durationMs: 180, onDone: () => { onRemove(toast.id) } })
-  }, [fading])
+    if (!fading || fadeStartedRef.current) return
+    fadeStartedRef.current = true
+    animateOut(ref.current, { fromY: 10, durationMs: 180, onDone: () => { onRemoveRef.current(toast.id) } })
+  }, [fading, toast.id])
 
   // Compaction / success variant CSS classes — drive the distinct card styles
   const cls =
@@ -87,6 +91,7 @@ export function ToastItem({ toast, fading, onFadeOut, onRemove }: Props): React.
             className="toast-expand"
             onClick={() => { setExpanded(v => !v) }}
             aria-label={expanded ? '收起' : '展开'}
+            aria-expanded={expanded}
           >
             {expanded ? '—' : '…'}
           </button>

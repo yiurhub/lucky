@@ -44,10 +44,14 @@ export function Skeleton({
   // with a single dimension (matches how dots/avatars are specced).
   const resolvedWidth = size(width, variant === 'circle' ? resolvedHeight : undefined)
   const resolvedRadius = size(radius, variant === 'circle' ? '50%' : undefined)
+  const fullRound = resolvedRadius !== undefined && (
+    resolvedRadius === '50%' || resolvedRadius === '100%'
+    || (resolvedRadius.endsWith('px') && Number.parseFloat(resolvedRadius) >= 99))
   const css = {
     width: resolvedWidth,
     height: resolvedHeight,
     borderRadius: resolvedRadius,
+    ...(fullRound ? { cornerShape: 'round' as const } : {}),
     ...style,
     // Custom prop the keyframes read for the staggered entrance.
     '--skel-delay': `${delay}ms`,

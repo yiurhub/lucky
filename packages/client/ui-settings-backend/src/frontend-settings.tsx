@@ -15,12 +15,12 @@ const m = makeScoped(css)
 export function FrontendSettings({ settings, onSaved }: { settings: Settings; onSaved: () => void }): React.JSX.Element {
   const { toast } = useUIActions()
   const vi: NonNullable<Settings['voiceInput']> = settings.voiceInput ?? { enabled: false, modelId: '', hotkey: '', autoSend: false }
-  const patch = (next: Partial<Settings>): (void) => {
+  const patch = (next: Partial<Settings>): void => {
     void updateSettings(next)
       .then(onSaved)
       .catch((e: unknown) => { toast(`保存失败：${String(e)}`) })
   }
-  const patchVoice = (next: Partial<NonNullable<Settings['voiceInput']>>): (void) => {
+  const patchVoice = (next: Partial<NonNullable<Settings['voiceInput']>>): void => {
     patch({ voiceInput: { ...vi, ...next } })
   }
 
@@ -28,16 +28,16 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
     <div className={m('config-form')}>
       <FormSection title="外观" hint="桌面窗口自身的行为">
         <FormRow label="窗口置顶" hint="始终显示在其它窗口之上">
-          <Toggle checked={settings.alwaysOnTop} onChange={(v) => { patch({ alwaysOnTop: v }) }} label="窗口置顶" />
+          <Toggle checked={settings.alwaysOnTop} onCheckedChange={(v) => { patch({ alwaysOnTop: v }) }} label="窗口置顶" />
         </FormRow>
       </FormSection>
 
       <FormSection title="语音合成" hint="回复转语音的播放参数">
         <FormRow label="启用 TTS">
-          <Toggle checked={settings.ttsEnabled} onChange={(v) => { patch({ ttsEnabled: v }) }} label="启用 TTS" />
+          <Toggle checked={settings.ttsEnabled} onCheckedChange={(v) => { patch({ ttsEnabled: v }) }} label="启用 TTS" />
         </FormRow>
         <FormRow label="自动播放" hint="回复到达后直接朗读">
-          <Toggle checked={settings.autoPlayTTS} onChange={(v) => { patch({ autoPlayTTS: v }) }} label="自动播放" />
+          <Toggle checked={settings.autoPlayTTS} onCheckedChange={(v) => { patch({ autoPlayTTS: v }) }} label="自动播放" />
         </FormRow>
         <FormRow label="语速" hint="0.5 – 2">
           <TextInput
@@ -69,10 +69,10 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
 
       <FormSection title="语音输入" hint="离线识别（sherpa-onnx）">
         <FormRow label="启用语音输入">
-          <Toggle checked={vi.enabled} onChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
+          <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
         </FormRow>
         <FormRow label="识别后自动发送">
-          <Toggle checked={vi.autoSend} onChange={(v) => { patchVoice({ autoSend: v }) }} label="识别后自动发送" />
+          <Toggle checked={vi.autoSend} onCheckedChange={(v) => { patchVoice({ autoSend: v }) }} label="识别后自动发送" />
         </FormRow>
         <FormRow label="快捷键" hint="在通用 → 语音输入中重新录制">
           <code className={m('config-form-code')}>{vi.hotkey}</code>

@@ -8,3 +8,15 @@
   width: 100%;
   margin: 0 auto;
 }
+
+/* dsh 0.4's PluginManagerPage CSS module dropped .pageIntro; lucky's summary
+   line keeps the original look locally. */
+.pageIntro {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--lucky-alias-label-secondary);
+}

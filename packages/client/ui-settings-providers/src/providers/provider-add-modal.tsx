@@ -10,7 +10,7 @@
 // single Provider can mix kinds.
 
 import { useEffect, useRef, useState } from 'react'
-import { Button, Field, TextInput, Dropdown, Toggle, ChannelStrip } from '@lucky/ui-primitives'
+import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
 import { Icon } from '@lucky/ui-primitives'
@@ -77,11 +77,6 @@ function toModalities(arr: readonly string[] | undefined, fallback: Modality[]):
   if (!arr || arr.length === 0) return fallback
   const valid = arr.filter((s): s is Modality => (ALL_MODALITIES as readonly string[]).includes(s))
   return valid.length > 0 ? valid : fallback
-}
-
-/** Toggle one modality in a list - the multi-select Dropdown's onToggle. */
-function toggleModality(arr: Modality[], v: Modality): Modality[] {
-  return arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v]
 }
 
 /** Best-effort: derive a ModelKind from the modalities reported by
@@ -837,11 +832,11 @@ export function ProviderAddModal({
       open
       size="inspector"
       noEnterSubmit
-      onClose={onClose}
+      onOpenChange={onClose}
       title={title}
       phase={phase}
       error={error}
-      submit={() => void submit()}
+      onConfirm={() => void submit()}
       idleLabel={idleLabel}
       hint={idleLabel}
       idleHint={`点击右下「${idleLabel}」以提交`}
@@ -855,7 +850,7 @@ export function ProviderAddModal({
                   <span className={sc('tce-icon-picker-eyebrow')}>ICON</span>
                   <h3 className={sc('tce-icon-picker-title')}>选择图标</h3>
                 </div>
-                <Button variant="secondary" onClick={() => { setIconPickerOpen(false) }}>
+                <Button variant="outline" onClick={() => { setIconPickerOpen(false) }}>
                   返回表单
                 </Button>
               </div>
@@ -866,11 +861,11 @@ export function ProviderAddModal({
                 <TextInput
                   value={isCustomIconSource(icon) ? icon : ''}
                   placeholder="图片 URL，或 data:image/…"
-                  onChange={(v) => { setIcon(v); setIconUrl('') }}
+                  onValueChange={(v) => { setIcon(v); setIconUrl('') }}
                   className="is-mono"
                 />
                 <div className={sc('tce-icon-custom-actions')}>
-                  <Button variant="secondary" onClick={() => { iconFileRef.current?.click() }}>
+                  <Button variant="outline" onClick={() => { iconFileRef.current?.click() }}>
                     上传图片
                   </Button>
                   <Button variant="ghost" onClick={() => { setIcon(''); setIconUrl('') }}>
@@ -891,7 +886,7 @@ export function ProviderAddModal({
               <IconPicker
                 icons={iconOptions ?? []}
                 loading={iconLoading}
-                value={icon.trim() || undefined}
+                value={icon.trim()}
                 onValueChange={(i, url) => {
                   setIcon(i)
                   setIconUrl(url ?? '')
@@ -919,7 +914,7 @@ export function ProviderAddModal({
                   <TextInput
                     value={name}
                     placeholder="anthropic"
-                    onChange={setName}
+                    onValueChange={setName}
                     className="is-mono"
                     disabled={!!editing}
                   />
@@ -931,7 +926,7 @@ export function ProviderAddModal({
                   hint="UI 上展示 · 留空使用 provider id"
                   status={displayName.trim() ? 'ok' : 'empty'}
                 >
-                  <TextInput value={displayName} placeholder="Anthropic" onChange={setDisplayName} />
+                  <TextInput value={displayName} placeholder="Anthropic" onValueChange={setDisplayName} />
                 </ChannelStrip>
 
                 <ChannelStrip
@@ -940,11 +935,11 @@ export function ProviderAddModal({
                   hint="服务商主页 · 可留空"
                   status={!websiteUrl.trim() ? 'empty' : websiteValid ? 'ok' : 'err'}
                 >
-                  <TextInput value={websiteUrl} placeholder="https://…" onChange={setWebsiteUrl} className="is-mono" />
+                  <TextInput value={websiteUrl} placeholder="https://…" onValueChange={setWebsiteUrl} className="is-mono" />
                 </ChannelStrip>
 
                 <ChannelStrip index="04" label="分类" hint={categoryHint(category)} status={category ? 'ok' : 'empty'}>
-                  <Dropdown block value={category || 'custom'} onChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
+                  <Dropdown block value={category || 'custom'} onValueChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
                 </ChannelStrip>
 
                 <ChannelStrip
@@ -956,7 +951,7 @@ export function ProviderAddModal({
                   <TextInput
                     value={baseUrl}
                     placeholder="https://api.anthropic.com"
-                    onChange={setBaseUrl}
+                    onValueChange={setBaseUrl}
                     className="is-mono"
                   />
                 </ChannelStrip>
@@ -970,7 +965,7 @@ export function ProviderAddModal({
                   <Dropdown
                     block
                     value={api}
-                    onChange={setApi}
+                    onValueChange={setApi}
                     items={API_OPTIONS}
                   />
                 </ChannelStrip>
@@ -987,7 +982,7 @@ export function ProviderAddModal({
                   }
                   status={apiKeyStatus}
                 >
-                  <TextInput type="password" value={apiKey} placeholder="sk-..." onChange={setApiKey} className="is-mono" />
+                  <TextInput type="password" value={apiKey} placeholder="sk-..." onValueChange={setApiKey} className="is-mono" />
                 </ChannelStrip>
 
                 {api === 'anthropic' ? (
@@ -997,7 +992,7 @@ export function ProviderAddModal({
                     hint="anthropic 协议下 API Key 认证槽 · cc-switch 双认证"
                     status="ok"
                   >
-                    <Dropdown block value={apiKeyField} onChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
+                    <Dropdown block value={apiKeyField} onValueChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
                   </ChannelStrip>
                 ) : null}
 
@@ -1010,14 +1005,14 @@ export function ProviderAddModal({
                       <span className="tce-strip-label">Models</span>
                       <span className={sc('tce-model-add-group')}>
                         <Button
-                          variant="secondary"
+                          variant="outline"
                           disabled={discovering || (!name.trim() && !baseUrl.trim())}
                           title={!name.trim() && !baseUrl.trim() ? '请先填写 API 地址，再获取可用模型' : undefined}
                           onClick={() => { void fetchAvailableModels() }}
                         >
                           {discovering ? '获取中…' : '获取可用模型'}
                         </Button>
-                        <Button variant="secondary" onClick={() => {
+                        <Button variant="outline" onClick={() => {
                           setModels([...models, { ...EMPTY_MODEL }])
                           setModelExpanded(models.length, true)
                         }}>
@@ -1029,8 +1024,23 @@ export function ProviderAddModal({
                         </span>
                       </span>
                     </div>
-                    {discoveredModels !== null ? (
-                      <div className={sc('tce-candidates')}>
+                    {discovering && discoveredModels === null ? (
+                      <div className={sc('tce-candidates')} role="status" aria-label="正在获取可用模型" aria-busy="true">
+                        <div className={sc('tce-candidates-head')}>
+                          <span className={sc('tce-candidates-title')}>可用模型</span>
+                          <span className={sc('tce-candidates-count')}>加载中…</span>
+                        </div>
+                        <div className={sc('tce-candidate-list')}>
+                          {Array.from({ length: 4 }, (_, i) => (
+                            <div key={i} className={sc('tce-candidate is-skeleton')} aria-hidden="true">
+                              <Skeleton variant="circle" height={14} delay={i * 35} />
+                              <Skeleton height={11} width={i % 2 === 0 ? '55%' : '40%'} delay={i * 35 + 20} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : discoveredModels !== null ? (
+                      <div className={sc('tce-candidates')} aria-busy={discovering || undefined}>
                         <div className={sc('tce-candidates-head')}>
                           <span className={sc('tce-candidates-title')}>可用模型</span>
                           <span className={sc('tce-candidates-count')}>{pickedModels.size} / {discoveredModels.length}</span>
@@ -1042,15 +1052,15 @@ export function ProviderAddModal({
                             {allVisiblePicked ? '取消全选' : '全选'}
                           </Button>
                         </div>
-                        <TextInput
+                        <SearchInput
                           value={discoverQuery}
-                          onChange={setDiscoverQuery}
+                          onValueChange={setDiscoverQuery}
                           placeholder="搜索模型"
-                          clearable
+                          aria-label="搜索可用模型"
                         />
                         <div className={sc('tce-candidate-list')}>
                           {visibleDiscovered.length === 0 ? (
-                            <p className={sc('tce-candidates-empty')}>没有匹配的模型。</p>
+                            <p className={sc('tce-candidates-empty')} role="status">没有匹配的模型。</p>
                           ) : visibleDiscovered.map(model => (
                             <label key={model.id} className={sc('tce-candidate')}>
                               <input
@@ -1066,7 +1076,7 @@ export function ProviderAddModal({
                           ))}
                         </div>
                         <div className={sc('tce-candidates-actions')}>
-                          <Button variant="secondary" onClick={resetDiscovery}>取消</Button>
+                          <Button variant="outline" onClick={resetDiscovery}>取消</Button>
                           <Button
                             variant="primary"
                             disabled={!canAdoptDiscovered}
@@ -1356,8 +1366,8 @@ function ModelEditor({
             <Dropdown
               block
               value={model.kind}
-              onChange={setChosenKind}
-              items={KIND_OPTIONS as unknown as Array<{ value: string; label: string; sub?: string }>}
+              onValueChange={setChosenKind}
+              items={KIND_OPTIONS}
             />
           )
         ) : (
@@ -1410,7 +1420,7 @@ function ModelEditor({
                   id={`tts-preset-${model.id || 'new'}`}
                   language="json"
                   value={model.preset}
-                  onChange={(v) => { onChange({ ...model, preset: v }) }}
+                  onValueChange={(v) => { onChange({ ...model, preset: v }) }}
                   height="320px"
                 />
               </Field>
@@ -1423,7 +1433,7 @@ function ModelEditor({
                 <TextInput
                   value={model.id}
                   placeholder={model.kind === 'tts' ? 'speech-02-hd' : 'claude-sonnet-4-6'}
-                  onChange={(v) => { onChange({ ...model, id: v }) }}
+                  onValueChange={(v) => { onChange({ ...model, id: v }) }}
                   className="is-mono"
                 />
               </Field>
@@ -1431,32 +1441,28 @@ function ModelEditor({
                 <TextInput
                   value={model.name}
                   placeholder={model.kind === 'tts' ? 'Speech 02 HD' : 'Claude Sonnet 4.6'}
-                  onChange={(v) => { onChange({ ...model, name: v }) }}
+                  onValueChange={(v) => { onChange({ ...model, name: v }) }}
                 />
               </Field>
             </div>
             <div className={sc('tce-model-row tce-model-io')}>
               <Field label="input">
                 <Dropdown
-                  value=""
                   items={MODALITY_ITEMS}
-                  onChange={() => {}}
                   multi
                   block
                   values={model.input}
-                  onToggle={(v) => { onChange({ ...model, input: toggleModality(model.input, v as Modality) }) }}
+                  onValuesChange={(next) => { onChange({ ...model, input: next as Modality[] }) }}
                   placeholder="input 模态"
                 />
               </Field>
               <Field label="output">
                 <Dropdown
-                  value=""
                   items={MODALITY_ITEMS}
-                  onChange={() => {}}
                   multi
                   block
                   values={model.output}
-                  onToggle={(v) => { onChange({ ...model, output: toggleModality(model.output, v as Modality) }) }}
+                  onValuesChange={(next) => { onChange({ ...model, output: next as Modality[] }) }}
                   placeholder="output 模态"
                 />
               </Field>
@@ -1468,7 +1474,7 @@ function ModelEditor({
                     <TextInput
                       value={model.contextWindow}
                       placeholder="200000"
-                      onChange={(v) => { onChange({ ...model, contextWindow: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, contextWindow: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1476,7 +1482,7 @@ function ModelEditor({
                     <TextInput
                       value={model.maxTokens}
                       placeholder="8192"
-                      onChange={(v) => { onChange({ ...model, maxTokens: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, maxTokens: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1484,7 +1490,7 @@ function ModelEditor({
                     <TextInput
                       value={model.costInput}
                       placeholder="3"
-                      onChange={(v) => { onChange({ ...model, costInput: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, costInput: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1492,7 +1498,7 @@ function ModelEditor({
                     <TextInput
                       value={model.costOutput}
                       placeholder="15"
-                      onChange={(v) => { onChange({ ...model, costOutput: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, costOutput: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1502,7 +1508,7 @@ function ModelEditor({
                     <TextInput
                       value={model.costCacheRead}
                       placeholder="0.3"
-                      onChange={(v) => { onChange({ ...model, costCacheRead: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, costCacheRead: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1510,7 +1516,7 @@ function ModelEditor({
                     <TextInput
                       value={model.costCacheWrite}
                       placeholder="3.75"
-                      onChange={(v) => { onChange({ ...model, costCacheWrite: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, costCacheWrite: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1522,7 +1528,7 @@ function ModelEditor({
                     </div>
                     <Toggle
                       checked={reasoningEnabled}
-                      onChange={toggleReasoning}
+                      onCheckedChange={toggleReasoning}
                       label={reasoningEnabled ? '已启用' : '关闭'}
                     />
                   </div>
@@ -1542,15 +1548,15 @@ function ModelEditor({
                         <div key={index} className={sc('tce-reasoning-row')}>
                           <Dropdown
                             block
-                            field
+                            variant="field"
                             value={entry.level}
                             items={choicesFor(entry.level).map(choice => ({ value: choice, label: choice }))}
-                            onChange={(next) => { changeReasoningLevel(index, entry, next) }}
+                            onValueChange={(next) => { changeReasoningLevel(index, entry, next) }}
                           />
                           <TextInput
                             value={entry.value}
                             placeholder={entry.level === 'off' ? '关闭思考' : entry.level}
-                            onChange={(next) => { editReasoningValue(index, next) }}
+                            onValueChange={(next) => { editReasoningValue(index, next) }}
                             disabled={entry.level === 'off' || reasoningSetup.levelsOnly}
                             className="is-mono"
                           />
@@ -1569,7 +1575,7 @@ function ModelEditor({
                       {effortError ? <p className={sc('tce-reasoning-error')}>{effortError}</p> : null}
                       <div className={sc('tce-reasoning-actions')}>
                         <Button
-                          variant="secondary"
+                          variant="outline"
                           disabled={reasoningSetup.levels.every(level => usedLevels.has(level))}
                           onClick={addReasoningLevel}
                         >
@@ -1587,7 +1593,7 @@ function ModelEditor({
                     <TextInput
                       value={model.url}
                       placeholder="https://api.example.com/v1/tts"
-                      onChange={(v) => { onChange({ ...model, url: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, url: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1602,14 +1608,14 @@ function ModelEditor({
                           block
                           value={model.stream}
                           items={[...STREAM_MODES]}
-                          onChange={(v) => { onChange({ ...model, stream: v }) }}
+                          onValueChange={(v) => { onChange({ ...model, stream: v }) }}
                         />
                       </Field>
                       <Field label="采样率（Hz）">
                         <TextInput
                           value={model.rate}
                           placeholder="24000"
-                          onChange={(v) => { onChange({ ...model, rate: v }) }}
+                          onValueChange={(v) => { onChange({ ...model, rate: v }) }}
                           className="is-mono"
                         />
                       </Field>
@@ -1619,7 +1625,7 @@ function ModelEditor({
                         <TextInput
                           value={model.channels}
                           placeholder="1"
-                          onChange={(v) => { onChange({ ...model, channels: v }) }}
+                          onValueChange={(v) => { onChange({ ...model, channels: v }) }}
                           className="is-mono"
                         />
                       </Field>
@@ -1628,7 +1634,7 @@ function ModelEditor({
                     <div className={sc('tce-model-row tce-preset-row')}>
                       <Field label="预设（JSON）">
                         <Button
-                          variant={presetFields < 0 ? 'danger' : 'secondary'}
+                          variant={presetFields < 0 ? 'danger' : 'outline'}
                           onClick={() => { setPresetOpen(true) }}
                         >
                           {presetFields < 0 ? '预设格式有误 · 修正' : '编辑预设（JSON）'}
@@ -1655,7 +1661,7 @@ function ModelEditor({
                     <TextInput
                       value={model.costInput}
                       placeholder="0.04"
-                      onChange={(v) => { onChange({ ...model, costInput: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, costInput: v }) }}
                       className="is-mono"
                     />
                   </Field>
@@ -1676,7 +1682,7 @@ function ModelEditor({
                     <TextInput
                       value={model.costOutput}
                       placeholder="0.04"
-                      onChange={(v) => { onChange({ ...model, costOutput: v }) }}
+                      onValueChange={(v) => { onChange({ ...model, costOutput: v }) }}
                       className="is-mono"
                     />
                   </Field>

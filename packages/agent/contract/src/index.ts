@@ -234,16 +234,17 @@ export interface AgentSessionControllerService {
 }
 
 export interface AgentWorkspaceRegistryService {
-  list(): Array<{ id: string; path: string; title: string; sessionIds: string[] }>
-  get(id: string): { id: string; path: string; title: string } | undefined
+  list(): Array<{ id: string; defaultEnvironmentId: string; title: string; sessionIds: string[] }>
+  get(id: string): { id: string; defaultEnvironmentId: string; title: string } | undefined
   create(path: string): Promise<{
     id: string
-    path: string
+    defaultEnvironmentId: string
     title: string
     attachSession(sessionId: unknown): Promise<void>
   }>
   attachSession(id: string): Promise<void>
   archiveSession(id: string): Promise<void>
+  readonly environments: { mainDirectory(id: string): string }
   readonly archivedSessionIds: readonly string[]
 }
 

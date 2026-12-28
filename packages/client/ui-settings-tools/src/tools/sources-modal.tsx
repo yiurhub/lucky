@@ -180,7 +180,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       confirmLabel="完成"
       confirmVariant="primary"
       onConfirm={onClose}
-      onClose={onClose}
+      onOpenChange={onClose}
     >
       <div className={m('sources-modal')}>
         <div className={m('sources-stats')}>
@@ -239,7 +239,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
               <div className={m('sources-issue-head')}>
                 <Icon name="plus" size={13} /> 添加自定义来源
                 <div className={m('sources-issue-actions')}>
-                  <Button variant="secondary" onClick={cancelForm}>
+                  <Button variant="outline" onClick={cancelForm}>
                     取消
                   </Button>
                   <Button variant="primary" disabled={!effectiveAdapter} onClick={addCustom}>
@@ -260,7 +260,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                     className={m('sources-field-input')}
                     placeholder="如 my-mirror"
                     value={draft.id}
-                    onChange={(v) => { setDraft({ ...draft, id: v }) }}
+                    onValueChange={(v) => { setDraft({ ...draft, id: v }) }}
                   />
                 </label>
                 <label className={m('sources-field')}>
@@ -269,7 +269,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                     className={m('sources-field-input')}
                     placeholder="如 我的镜像"
                     value={draft.name}
-                    onChange={(v) => { setDraft({ ...draft, name: v }) }}
+                    onValueChange={(v) => { setDraft({ ...draft, name: v }) }}
                   />
                 </label>
                 <label className={m('sources-field')}>
@@ -278,7 +278,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                     className={m('sources-field-input')}
                     placeholder={selected?.baseUrlPlaceholder ?? 'https://…'}
                     value={draft.baseUrl}
-                    onChange={(v) => { setDraft({ ...draft, baseUrl: v }) }}
+                    onValueChange={(v) => { setDraft({ ...draft, baseUrl: v }) }}
                   />
                 </label>
                 <label className={m('sources-field')}>
@@ -286,7 +286,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   <Dropdown
                     block
                     value={adapterValue}
-                    onChange={(v: string) => { setDraft({ ...draft, adapter: v }) }}
+                    onValueChange={(v: string) => { setDraft({ ...draft, adapter: v }) }}
                     items={[
                       ...kindAdapters.map(a => ({ value: a.id, label: a.label, sub: a.sub })),
                       { value: CUSTOM_ADAPTER, label: '自定义适配器 ID…', sub: '插件注册' },
@@ -300,7 +300,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                       className={m('sources-field-input')}
                       placeholder="插件注册的 adapter id"
                       value={customAdapter}
-                      onChange={setCustomAdapter}
+                      onValueChange={setCustomAdapter}
                     />
                   </label>
                 ) : null}
@@ -322,7 +322,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           ) : null}
         </section>
 
-        {error ? <p className={m('sources-error')}>{error}</p> : null}
+        {error ? <p className={m('sources-error')} role="alert">{error}</p> : null}
       </div>
     </Modal>
   )
@@ -377,7 +377,7 @@ function SourceRow({
         </span>
       </div>
       {onToggle ? (
-        <Toggle checked={src.enabled} onChange={onToggle} label="" />
+        <Toggle checked={src.enabled} onCheckedChange={onToggle} label={src.name} />
       ) : (
         <button
           type="button"

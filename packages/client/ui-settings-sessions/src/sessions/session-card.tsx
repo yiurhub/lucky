@@ -117,9 +117,9 @@ export function SessionCard({
               onClick={(e) => { e.stopPropagation() }}
             >
               <Dropdown
-                compact
+                size="sm"
                 value={s.boundPersona ?? s.persona}
-                onChange={onBindPersona}
+                onValueChange={onBindPersona}
                 items={personas.map(p => ({ value: p.id, label: p.name, sub: p.id }))}
               />
             </span>
@@ -132,10 +132,10 @@ export function SessionCard({
               onClick={(e) => { e.stopPropagation() }}
             >
               <Dropdown
-                compact
+                size="sm"
                 searchable
                 value={s.model}
-                onChange={onBindModel}
+                onValueChange={onBindModel}
                 items={modelItems}
                 placeholder={defaultModel ? `跟随全局 · ${defaultModel}` : '跟随全局默认'}
               />

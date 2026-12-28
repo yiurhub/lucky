@@ -248,21 +248,21 @@ function TtsFlyout(): React.JSX.Element {
             <FlyoutRow label="启用语音">
               <Toggle
                 checked={ttsEnabled}
-                onChange={(v) => {
+                onCheckedChange={(v) => {
                   setTtsEnabled(v)
                   void updateSettings({ ttsEnabled: v })
                 }}
-                label=""
+                label="启用语音"
               />
             </FlyoutRow>
             <FlyoutRow label="自动播放">
               <Toggle
                 checked={autoPlay}
-                onChange={(v) => {
+                onCheckedChange={(v) => {
                   setAutoPlay(v)
                   void updateSettings({ autoPlayTTS: v })
                 }}
-                label=""
+                label="自动播放"
               />
             </FlyoutRow>
             <FlyoutRow label="音量" value={`${Math.round(volume * 100)}%`}>
@@ -271,7 +271,7 @@ function TtsFlyout(): React.JSX.Element {
                 min={0}
                 max={1}
                 step={0.05}
-                onChange={(v) => {
+                onValueChange={(v) => {
                   setVolume(v)
                   void updateSettings({ ttsVolume: v })
                 }}
@@ -283,7 +283,7 @@ function TtsFlyout(): React.JSX.Element {
                 min={0.5}
                 max={2}
                 step={0.1}
-                onChange={(v) => {
+                onValueChange={(v) => {
                   setSpeed(v)
                   void updateSettings({ ttsSpeed: v })
                 }}

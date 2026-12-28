@@ -36,7 +36,7 @@ export function monogram(name: string): string {
     .filter(Boolean)
   if (words.length === 0) return '?'
   const first = words[0]
-  if (words.length === 1) return first.slice(0, 2)
+  if (words.length === 1) return first.slice(0, 2).toUpperCase()
   return (first[0] + words[1][0]).toUpperCase()
 }
 

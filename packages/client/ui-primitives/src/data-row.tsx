@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react'
 
-interface DataRowProps {
+export interface DataRowProps {
   label: ReactNode
   value?: ReactNode
   trailing?: ReactNode
@@ -11,13 +11,14 @@ interface DataRowProps {
   onClick?: () => void
   active?: boolean
   disabled?: boolean
+  className?: string
 }
 
-export function DataRow({ label, value, trailing, hint, onClick, active, disabled }: DataRowProps): React.JSX.Element {
+export function DataRow({ label, value, trailing, hint, onClick, active, disabled, className }: DataRowProps): React.JSX.Element {
   const interactive = !!onClick && !disabled
   return (
     <div
-      className={`ui-data-row${interactive ? ' clickable' : ''}${active ? ' active' : ''}${disabled ? ' disabled' : ''}`}
+      className={`ui-data-row${interactive ? ' clickable' : ''}${active ? ' active' : ''}${disabled ? ' disabled' : ''}${className ? ` ${className}` : ''}`}
       onClick={interactive ? onClick : undefined}
       role={interactive ? 'button' : undefined}
       tabIndex={interactive ? 0 : undefined}

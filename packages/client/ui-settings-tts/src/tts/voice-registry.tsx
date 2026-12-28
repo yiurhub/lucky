@@ -198,7 +198,8 @@ export function VoiceRegistryCard({
                       title="删除"
                       onClick={(e) => {
                         e.stopPropagation()
-                        void onRemove(activeProvider, v.id)
+                        // writeVoice already surfaced the failure as a toast.
+                        void onRemove(activeProvider, v.id).catch(() => undefined)
                       }}
                     >
                       <Icon name="trash" size={12} />
@@ -324,7 +325,7 @@ export function AddVoiceModal({
         onConfirm={() => {
           void submit()
         }}
-        onClose={onClose}
+        onOpenChange={onClose}
       >
         <div className="add-voice">
           <section className="add-voice-strip" aria-hidden>
@@ -373,17 +374,17 @@ export function AddVoiceModal({
                 hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
                 htmlFor="voice-add-id"
               >
-                <TextInput id="voice-add-id" value={id} placeholder="female-shaonv" onChange={setId} />
+                <TextInput id="voice-add-id" value={id} placeholder="female-shaonv" onValueChange={setId} />
               </Field>
               <Field label="显示名称" hint="音色库里看到的标签" htmlFor="voice-add-name">
-                <TextInput id="voice-add-name" value={name} placeholder="少女音" onChange={setName} />
+                <TextInput id="voice-add-name" value={name} placeholder="少女音" onValueChange={setName} />
               </Field>
               <Field
                 label="描述"
                 hint="这个音色听起来什么样 —— 选择器里的第二行，选填"
                 htmlFor="voice-add-desc"
               >
-                <TextInput id="voice-add-desc" value={description} placeholder="温柔、偏慢的年轻女声" onChange={setDescription} />
+                <TextInput id="voice-add-desc" value={description} placeholder="温柔、偏慢的年轻女声" onValueChange={setDescription} />
               </Field>
 
               {/* The preview IS the list's card — same markup, same hue
@@ -492,7 +493,7 @@ export function EditVoiceModal({
         onConfirm={() => {
           void submit()
         }}
-        onClose={onClose}
+        onOpenChange={onClose}
       >
         <div className="add-voice">
           <section className="add-voice-strip" aria-hidden>
@@ -510,10 +511,10 @@ export function EditVoiceModal({
               hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
               htmlFor="voice-edit-id"
             >
-              <TextInput id="voice-edit-id" value={id} placeholder="female-shaonv" onChange={setId} />
+              <TextInput id="voice-edit-id" value={id} placeholder="female-shaonv" onValueChange={setId} />
             </Field>
             <Field label="显示名称" hint="音色库里看到的标签" htmlFor="voice-edit-name">
-              <TextInput id="voice-edit-name" value={name} placeholder="少女音" onChange={setName} />
+              <TextInput id="voice-edit-name" value={name} placeholder="少女音" onValueChange={setName} />
             </Field>
             <Field
               label="描述"
@@ -524,7 +525,7 @@ export function EditVoiceModal({
                 id="voice-edit-desc"
                 value={description}
                 placeholder="温柔、偏慢的年轻女声"
-                onChange={setDescription}
+                onValueChange={setDescription}
               />
             </Field>
 

@@ -430,6 +430,9 @@ export function mcpCatalogDetail(id: string): McpServerDetail | undefined {
   const hit = BUILTIN_MCP_ENTRIES.find(e => e.id === id)
   if (!hit) return undefined
   const auth = hit.spec && 'auth' in hit.spec ? hit.spec.auth : undefined
+  const installCommand = hit.spec
+    ? ('command' in hit.spec ? [hit.spec.command, ...(hit.spec.args ?? [])].join(' ') : hit.spec.url)
+    : undefined
   return {
     name: hit.name,
     ...(hit.description ? { description: hit.description } : {}),
@@ -437,6 +440,7 @@ export function mcpCatalogDetail(id: string): McpServerDetail | undefined {
     ...(hit.spec ? { spec: hit.spec } : {}),
     ...(hit.transport ? { transport: hit.transport } : {}),
     ...(auth ? { auth } : {}),
+    ...(installCommand ? { installCommand } : {}),
   }
 }
 
@@ -513,9 +517,15 @@ export async function sourceBaseUrl(registryId?: string): Promise<string> {
   return found?.baseUrl ?? BUILTIN_SOURCES[0].baseUrl
 }
 
-// HTTP helper with timeout — aborts the request when TIMEOUT_MS elapses.
-async function httpGet<T>(url: string): Promise<T> {
+// HTTP helper with timeout — aborts the request when TIMEOUT_MS elapses, or
+// when the caller's own deadline signal aborts first.
+async function httpGet<T>(url: string, signal?: AbortSignal): Promise<T> {
   const c = new AbortController()
+  const onAbort = (): void => { c.abort() }
+  if (signal) {
+    if (signal.aborted) c.abort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
   const t = setTimeout(() => { c.abort() }, TIMEOUT_MS)
   try {
     const res = await fetch(url, { signal: c.signal })
@@ -523,6 +533,7 @@ async function httpGet<T>(url: string): Promise<T> {
     return (await res.json()) as T
   } finally {
     clearTimeout(t)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -560,7 +571,7 @@ interface OfficialServer {
     remotes?: OfficialRemote[]
     packages?: OfficialPackage[]
   }
-  _meta?: Record<string, { isLatest?: boolean }>
+  _meta?: Record<string, { isLatest?: boolean; status?: string }>
 }
 interface OfficialResp {
   servers?: OfficialServer[]
@@ -568,10 +579,57 @@ interface OfficialResp {
 }
 
 // Page size + cap for a single search. The registry exposes a server-side
-// `search` (substring on name) but the cursor may still spill to multiple
-// pages — bounded so a wildcard-y query can't crawl forever.
-const MCP_PAGE_LIMIT = 50
-const MCP_MAX_PAGES = 4
+// `search` (substring on name, minimum 3 chars) and `version=latest` (without
+// it pages mix every version of every server); the cursor may still spill to
+// multiple pages — bounded so a broad query can't crawl forever.
+const MCP_PAGE_LIMIT = 100
+const MCP_MAX_PAGES = 3
+
+function searchTokens(q: string): string[] {
+  return q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+}
+
+function normalizedSearchText(s: string): string {
+  return s.toLowerCase().replace(/[\s/_-]+/g, ' ').trim()
+}
+
+function nameScore(raw: string, queryLower: string, queryNorm: string): number {
+  const lower = raw.toLowerCase()
+  const tail = lower.split('/').pop() ?? lower
+  const norm = normalizedSearchText(lower)
+  const tailNorm = normalizedSearchText(tail)
+  if (lower === queryLower || norm === queryNorm || tail === queryLower || tailNorm === queryNorm) return 100
+  if (norm.startsWith(queryNorm) || tailNorm.startsWith(queryNorm)) return 80
+  if (norm.split(' ').includes(queryNorm) || tailNorm.split(' ').includes(queryNorm)) return 70
+  if (norm.includes(queryNorm) || tailNorm.includes(queryNorm)) return 60
+  return 0
+}
+
+/** Relevance score for one registry hit: null when any query token is absent
+ *  from name/id or from the description. Exact matches outrank prefixes, name
+ *  matches beat description-only hits. Short (< 3 chars) tokens only match a
+ *  description word prefix, so "li" cannot hit "public". */
+function mcpMatchScore(
+  hit: Pick<RegistryHit, 'name' | 'id' | 'description'>,
+  query: string,
+  tokens: string[],
+): number | null {
+  const names = [hit.name, hit.id].filter(Boolean)
+  const nameTexts = names.flatMap(n => [n.toLowerCase(), normalizedSearchText(n)])
+  const desc = (hit.description ?? '').toLowerCase()
+  const descWords = desc.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const matches = (token: string): boolean =>
+    nameTexts.some(text => text.includes(token))
+    || (token.length < 3 ? descWords.some(word => word.startsWith(token)) : desc.includes(token))
+  if (!tokens.every(matches)) return null
+  const queryLower = query.trim().toLowerCase()
+  const queryNorm = normalizedSearchText(query)
+  let best = 0
+  for (const raw of names) best = Math.max(best, nameScore(raw, queryLower, queryNorm))
+  if (best > 0) return best
+  if (tokens.every(t => nameTexts.some(text => text.includes(t)))) return 45
+  return 20
+}
 
 // registryType → default runner. The registry's stdio packages carry the
 // package name + host but NOT a pre-resolved command, so the command is
@@ -649,33 +707,43 @@ export async function mcpOfficialDetail(src: RegistrySource, id: string): Promis
   }
 }
 
-async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<RegistryHit[]> {
-  const k = q.trim()
-  if (k.length < 2) return []
-  // Dedupe by server.name, keeping the isLatest version (the registry
-  // lists every version).
+async function mcpOfficialSearch(src: RegistrySource, q: string, signal?: AbortSignal): Promise<RegistryHit[]> {
+  const query = q.trim()
+  const tokens = searchTokens(query)
+  // The registry rejects non-empty searches under 3 chars and matches by
+  // server-name substring only: query with the longest searchable token and
+  // enforce every token locally across name/id/description.
+  const term = tokens.filter(t => t.length >= 3).sort((a, b) => b.length - a.length)[0]
+  if (!term) return []
+  // Dedupe by server.name, keeping the isLatest version (version=latest
+  // should make every row latest, but older registries may ignore it).
   const byName = new Map<string, OfficialServer>()
   let cursor: string | undefined
   for (let page = 0; page < MCP_MAX_PAGES; page++) {
-    const params = new URLSearchParams({ limit: String(MCP_PAGE_LIMIT), search: k })
+    const params = new URLSearchParams({
+      limit: String(MCP_PAGE_LIMIT),
+      search: term,
+      version: 'latest',
+    })
     if (cursor) params.set('cursor', cursor)
-    const j = await httpGet<OfficialResp>(`${src.baseUrl}/v0/servers?${params.toString()}`)
+    const j = await httpGet<OfficialResp>(`${src.baseUrl}/v0/servers?${params.toString()}`, signal)
     for (const e of j.servers ?? []) {
       const n = e.server.name
       if (!n) continue
+      const meta = e._meta?.['io.modelcontextprotocol.registry/official']
+      if (meta?.status === 'deleted') continue
       const cur = byName.get(n)
       const curLatest = cur?._meta?.['io.modelcontextprotocol.registry/official']?.isLatest
-      const eLatest = e._meta?.['io.modelcontextprotocol.registry/official']?.isLatest
-      if (!cur || (!curLatest && eLatest)) byName.set(n, e)
+      if (!cur || (!curLatest && meta?.isLatest)) byName.set(n, e)
     }
     cursor = j.metadata?.nextCursor
     if (!cursor) break
   }
-  const hits: RegistryHit[] = []
+  const scored: Array<{ hit: RegistryHit; score: number }> = []
   for (const e of byName.values()) {
     const s = e.server
     const resolved = specFromOfficial(s)
-    hits.push({
+    const hit: RegistryHit = {
       id: s.name,
       identifier: s.name,
       registryId: src.id,
@@ -684,46 +752,66 @@ async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<Regist
       source: s.name,
       trust: 'community' as const,
       ...(resolved ? { spec: resolved.spec, transport: resolved.transport } : {}),
-    })
+    }
+    const score = mcpMatchScore(hit, query, tokens)
+    if (score === null) continue
+    scored.push({ hit, score })
   }
-  return hits.slice(0, 50)
+  return scored
+    .sort((a, b) => b.score - a.score || a.hit.name.localeCompare(b.hit.name) || a.hit.id.localeCompare(b.hit.id))
+    .slice(0, 50)
+    .map(row => row.hit)
 }
 
 // MCP catalog adapter — in-memory filter over BUILTIN_MCP_ENTRIES.
-// No external I/O; the entries are shipped inline in this module.
+// No external I/O; the entries are shipped inline in this module. Matching
+// ignores source URLs (they caused false positives) and ranks name hits
+// above description-only matches.
 function catalogMcpSearch(q: string): RegistryHit[] {
-  const query = q.trim().toLowerCase()
-  if (query.length < 2) return [...BUILTIN_MCP_ENTRIES]
-  return BUILTIN_MCP_ENTRIES.filter((e) => {
-    const text = `${e.name} ${e.description} ${e.source}`.toLowerCase()
-    return text.includes(query)
-  })
+  const query = q.trim()
+  if (!query) return [...BUILTIN_MCP_ENTRIES]
+  const tokens = searchTokens(query)
+  return BUILTIN_MCP_ENTRIES
+    .map(entry => ({ entry, score: mcpMatchScore(entry, query, tokens) }))
+    .filter((row): row is { entry: RegistryHit; score: number } => row.score !== null)
+    .sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name))
+    .map(row => row.entry)
 }
 
 // Aggregate search across all enabled sources of a kind.
+export interface SearchSourceError {
+  /** RegistrySource.id of the failed source. */
+  registryId: string
+  /** Display name of the failed source. */
+  source: string
+  /** Ready-to-display message (`<source name>: <cause>`). */
+  message: string
+  /** True when the source hit the per-source deadline. */
+  timeout?: boolean
+}
+
 export interface SearchOutcome {
   results: RegistryHit[]
-  errors: string[]
+  errors: SearchSourceError[]
 }
 
 /** Parallel fan-out with overall deadline (hermes `unified_search`,
  *  `skills_hub.py:4196`).  Each source runs via its adapter; stragglers past
- *  the deadline are abandoned (never block the caller).  Results are
- *  deduplicated by `identifier`, preferring higher trust rank. */
+ *  the deadline are aborted and reported as a timeout error.  Results are
+ *  deduplicated by `identifier`, preferring higher trust rank; MCP hits are
+ *  also filtered/ranked by relevance across every source. */
 export async function search(kind: RegistryKind, q: string): Promise<SearchOutcome> {
   const sources = await effectiveSources(kind)
   if (sources.length === 0) return { results: [], errors: [] }
 
   const results: RegistryHit[] = []
-  const errors: string[] = []
-
-  // Per-source timeout: each adapter gets SEARCH_TIMEOUT_MS; if it's not
-  // done by then, its promise resolves to [].  `Promise.allSettled` then
-  // returns as soon as every job finishes (fast or timed-out), never blocking
-  // forever on a single slow source.
+  const errors: SearchSourceError[] = []
   const SEARCH_TIMEOUT_MS = 15_000
+  const TIMEOUT = Symbol('timeout')
 
-  const jobs = sources.map(async (src): Promise<RegistryHit[]> => {
+  const jobs = sources.map(async (src): Promise<{ hits: RegistryHit[]; error?: SearchSourceError }> => {
+    const controller = new AbortController()
+    let timeout: ReturnType<typeof setTimeout> | undefined
     try {
       const adapter = src.adapter ?? (src.kind === 'skill' ? 'skillsh' : src.kind === 'mcp' ? 'official' : '')
       let searchP: Promise<RegistryHit[]>
@@ -740,46 +828,87 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
         if (adapter !== 'catalog' && adapter !== 'official') {
           throw new Error(`未注册的 MCP 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
         }
-        searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q)
+        searchP = adapter === 'catalog'
+          ? Promise.resolve(catalogMcpSearch(q))
+          : mcpOfficialSearch(src, q, controller.signal)
       } else {
         // Provider sources are plugin-defined adapters (registered above via
         // registerRegistryAdapter) — core ships no provider search source.
         throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
       }
-      // Race the adapter against the per-source timeout, clearing the timer
-      // when the adapter settles first.
-      let timeout: ReturnType<typeof setTimeout> | undefined
-      try {
-        return await Promise.race([
-          searchP,
-          new Promise<[]>((resolve) => { timeout = setTimeout(() => { resolve([]) }, SEARCH_TIMEOUT_MS) }),
-        ])
-      } finally {
-        if (timeout !== undefined) clearTimeout(timeout)
+      const outcome = await Promise.race([
+        searchP,
+        new Promise<typeof TIMEOUT>((resolve) => {
+          timeout = setTimeout(() => {
+            // Settle the race first so the abort's rejection cannot win it.
+            resolve(TIMEOUT)
+            controller.abort()
+          }, SEARCH_TIMEOUT_MS)
+        }),
+      ])
+      if (outcome === TIMEOUT) {
+        const reason = `请求超时（${SEARCH_TIMEOUT_MS / 1000} 秒）`
+        log.warn({ src: src.id, timeout: SEARCH_TIMEOUT_MS }, 'registry search timed out')
+        return {
+          hits: [],
+          error: { registryId: src.id, source: src.name, message: `${src.name}: ${reason}`, timeout: true },
+        }
       }
+      return { hits: outcome }
     } catch (e) {
-      const msg = `${src.name}: ${errorMessage(e)}`
-      errors.push(msg)
       log.warn({ src: src.id, err: errorMessage(e) }, 'registry search failed')
-      return []
+      return {
+        hits: [],
+        error: { registryId: src.id, source: src.name, message: `${src.name}: ${errorMessage(e)}` },
+      }
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout)
     }
   })
 
   // `Promise.allSettled` never rejects and returns once every job settles
-  // (either the adapter resolved or the per-source timeout fired).
+  // (either the adapter resolved, errored or the per-source timeout fired).
   const settled = await Promise.allSettled(jobs)
-  for (const s of settled) {
-    if (s.status === 'fulfilled') results.push(...s.value)
-  }
+  settled.forEach((s, i) => {
+    if (s.status === 'fulfilled') {
+      results.push(...s.value.hits)
+      if (s.value.error) errors.push(s.value.error)
+    } else {
+      const src = sources[i]
+      errors.push({
+        registryId: src.id,
+        source: src.name,
+        message: `${src.name}: ${errorMessage(s.reason)}`,
+      })
+    }
+  })
 
   // Unified merge: dedupe by identifier, prefer higher trust rank
   // (hermes _TRUST_RANK: builtin=2, trusted=1, community=0).
   const seen = new Map<string, RegistryHit>()
   for (const r of results) {
-    const cur = seen.get(r.identifier)
-    if (!cur || (TRUST_RANK[r.trust] ?? 0) > (TRUST_RANK[cur.trust] ?? 0)) seen.set(r.identifier, r)
+    const key = r.identifier.toLowerCase()
+    const cur = seen.get(key)
+    if (!cur || (TRUST_RANK[r.trust] ?? 0) > (TRUST_RANK[cur.trust] ?? 0)) seen.set(key, r)
   }
-  return { results: [...seen.values()], errors }
+  let merged = [...seen.values()]
+  if (kind === 'mcp') {
+    const tokens = searchTokens(q)
+    if (tokens.length > 0) {
+      const scored: Array<{ hit: RegistryHit; score: number }> = []
+      for (const hit of merged) {
+        const score = mcpMatchScore(hit, q, tokens)
+        if (score !== null) scored.push({ hit, score })
+      }
+      scored.sort((a, b) =>
+        b.score - a.score
+        || (TRUST_RANK[b.hit.trust] ?? 0) - (TRUST_RANK[a.hit.trust] ?? 0)
+        || a.hit.name.localeCompare(b.hit.name)
+        || a.hit.id.localeCompare(b.hit.id))
+      merged = scored.map(row => row.hit)
+    }
+  }
+  return { results: merged, errors }
 }
 
 /** Resolve the skill adapter a source selected (install/preview dispatch).

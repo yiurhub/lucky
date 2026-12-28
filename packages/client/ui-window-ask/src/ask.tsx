@@ -165,8 +165,8 @@ function MultiQuestionView({
     <div className="ask-mq">
       <Tabs
         items={tabItems}
-        active={isSubmitTab ? 'submit' : String(idx)}
-        onChange={(v) => { setIdx(v === 'submit' ? questions.length : Number(v)) }}
+        value={isSubmitTab ? 'submit' : String(idx)}
+        onValueChange={(v) => { setIdx(v === 'submit' ? questions.length : Number(v)) }}
       />
       {!isSubmitTab ? (
         <div className="ask-mq-question">
@@ -223,6 +223,7 @@ function MultiQuestionView({
                   type="text"
                   className={`ask-other-field${currentDraft.custom.trim() ? ' is-checked' : ''}`}
                   placeholder={currentQuestion.multiSelect ? 'Type something' : 'Type something.'}
+                  aria-label={currentQuestion.multiSelect ? '自定义回答（可多选）' : '自定义回答'}
                   disabled={disabled}
                   value={currentDraft.custom}
                   onChange={(e) => {

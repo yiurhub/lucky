@@ -1,4 +1,5 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 // Sessions — top-level nav tab. Lists every session from
 // `sessions:list`, opens the dsh agents window on row click.
 // Sub-components live in `./sessions/`; this file is the orchestrator.
@@ -326,7 +327,7 @@ export function SessionsPanel(): React.JSX.Element {
     if (!activeSessionId || !activeInList) return
     requestAnimationFrame(() => {
       const el = cardRefs.current[activeSessionId]
-      el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      el?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' })
     })
   }, [activeSessionId, activeInList])
 
@@ -359,23 +360,38 @@ export function SessionsPanel(): React.JSX.Element {
     // One write: the backend's active-session flag is the only place this
     // lives, and every window resolves it from there. The dsh window's own
     // navigation is its own — this never moves it.
-    await bindSession(id)
-    await refresh(true)
+    try {
+      const r = await bindSession(id)
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+      await refresh(true)
+    } catch (e) {
+      bus.emit('ui:toast', { text: `切换会话失败：${errorMessage(e)}`, durationMs: 5000 })
+    }
   }
 
   /** Rebind one session's persona without touching the active session —
    *  the session's own card row in config.json's personas map is the only
    *  thing that moves. */
   async function bindSessionPersona(id: string, personaId: string): Promise<void> {
-    await bindSessionPersonaApi(id, personaId)
-    await refresh(true)
+    try {
+      const r = await bindSessionPersonaApi(id, personaId)
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+      await refresh(true)
+    } catch (e) {
+      bus.emit('ui:toast', { text: `切换角色失败：${errorMessage(e)}`, durationMs: 5000 })
+    }
   }
 
   /** Rebind one session's model — dsh's own selection, so dsh's picker and
    *  the session's next request follow. */
   async function bindSessionModel(id: string, modelId: string): Promise<void> {
-    await setSessionModel(id, modelId)
-    await refresh(true)
+    try {
+      const ok = await setSessionModel(id, modelId)
+      if (!ok) throw new Error('后端拒绝切换模型')
+      await refresh(true)
+    } catch (e) {
+      bus.emit('ui:toast', { text: `切换模型失败：${errorMessage(e)}`, durationMs: 5000 })
+    }
   }
 
   function remove(id: string): void {
@@ -526,7 +542,7 @@ export function SessionsPanel(): React.JSX.Element {
         // rhythm they make together.
         shellClassName={m('new-session-modal')}
         onConfirm={() => void createSession()}
-        onClose={() => { setShowNew(false) }}
+        onOpenChange={() => { setShowNew(false) }}
       >
         <NewSessionForm
           newId={newId}
@@ -556,7 +572,7 @@ export function SessionsPanel(): React.JSX.Element {
         // The shell bounds the height and the body scrolls.
         shellClassName={m('delete-session-modal')}
         onConfirm={confirmDelete}
-        onClose={() => { setPendingDelete(null) }}
+        onOpenChange={() => { setPendingDelete(null) }}
       >
         {pendingDelete ? <DeleteSessionBody session={pendingDelete} /> : null}
       </Modal>
@@ -609,7 +625,7 @@ function NewSessionForm({
             id="new-session-id"
             value={newId}
             placeholder="例如 work / journal / research"
-            onChange={setNewId}
+            onValueChange={setNewId}
           />
         </label>
 
@@ -617,9 +633,9 @@ function NewSessionForm({
           <span className={m('new-session-field-label')}>Persona</span>
           <Dropdown
             block
-            field
+            variant="field"
             value={newPersona}
-            onChange={setNewPersona}
+            onValueChange={setNewPersona}
             disabled={personas.length === 0}
             placeholder={personas.length === 0 ? '（后端暂无 persona）' : '不绑定 persona'}
             items={personas.map(p => ({ value: p.id, label: p.name, sub: p.id }))}

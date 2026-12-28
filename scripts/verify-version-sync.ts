@@ -3,15 +3,16 @@
  * them together, so a mismatch means a merge combined two version lines: a pull request that bumps
  * versions merged onto a master that added a package, for instance.
  *
- * The released manifests are the ones the release tooling rewrites, `packages/<group>/<package>`
- * and `apps/<application>`. Reading them needs no installed dependency, so the check runs before an
- * install.
+ * The released manifests are the ones the release tooling rewrites: `packages/<group>/<package>`,
+ * flat `packages/<package>`, `plugins/<plugin>` and `apps/<application>`. Reading them needs no
+ * installed dependency, so the check runs before an install.
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { checkDshAgentVersion } from './release/dsh-agent-version.js'
 
 /** One manifest's version, with `undefined` when the file does not declare one. */
 export interface ManifestVersion {
@@ -32,7 +33,7 @@ export interface VersionReport {
   readonly manifests: ManifestVersion[]
 }
 
-/** Where released manifests live: the package groups, the applications and the dsh plugins. */
+/** Where released manifests live: packages (grouped or flat), apps, and plugins. */
 const PACKAGE_ROOT = 'packages'
 const APPLICATION_ROOT = 'apps'
 const PLUGIN_ROOT = 'plugins'
@@ -116,7 +117,8 @@ function versionOf(path: string): string | undefined {
 
 /**
  * Collect the manifests the release tooling rewrites: `packages/<group>/<package>/package.json`,
- * `plugins/<plugin>/package.json` and `apps/<application>/package.json`. A directory that cannot be read, and a walk that finds
+ * flat `packages/<package>/package.json`, `plugins/<plugin>/package.json` and
+ * `apps/<application>/package.json`. A directory that cannot be read, and a walk that finds
  * nothing, are errors rather than a clean tree, so a narrowed corpus cannot pass the check.
  * @param root - Repository root.
  * @returns Manifest paths relative to the root, sorted.
@@ -124,6 +126,8 @@ function versionOf(path: string): string | undefined {
 export function releasedManifests(root: string): string[] {
   const paths: string[] = []
   for (const group of entries(join(root, PACKAGE_ROOT), `${PACKAGE_ROOT}/`)) {
+    const flatPath = `${PACKAGE_ROOT}/${group}/package.json`
+    if (isFile(join(root, flatPath))) paths.push(flatPath)
     if (!isDirectory(join(root, PACKAGE_ROOT, group))) continue
     for (const entry of entries(join(root, PACKAGE_ROOT, group), `${PACKAGE_ROOT}/${group}/`)) {
       const path = `${PACKAGE_ROOT}/${group}/${entry}/package.json`
@@ -200,14 +204,16 @@ export function runVersionCheck(root: string): VersionOutcome {
   return { ok: versionsSynchronized(report), lines: describeVersions(report) }
 }
 
-const invokedPath = process.argv[1] as string | undefined
+const invokedPath = process.argv.at(1)
 const isMain = invokedPath !== undefined && import.meta.url === pathToFileURL(resolve(invokedPath)).href
 if (isMain) {
   const root = process.argv[2] ?? resolve(import.meta.dirname, '..')
   try {
     const { ok, lines } = runVersionCheck(resolve(root))
     for (const line of lines) (ok ? console.log : console.error)(`verify-version-sync: ${line}`)
-    if (!ok) process.exitCode = 1
+    const dshAgent = checkDshAgentVersion(resolve(root))
+    for (const line of dshAgent.lines) (dshAgent.ok ? console.log : console.error)(`verify-version-sync: ${line}`)
+    if (!ok || !dshAgent.ok) process.exitCode = 1
   } catch (error) {
     console.error(`verify-version-sync: ${messageOf(error)}`)
     process.exitCode = 1

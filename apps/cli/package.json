@@ -92,6 +92,10 @@
     "typescript": "^6.0.3"
   },
   "exports": {
+    "./desktop.js": {
+      "types": "./src/desktop.ts",
+      "default": "./lib/desktop.js"
+    },
     "./lib/*": "./lib/*",
     "./package.json": "./package.json"
   },

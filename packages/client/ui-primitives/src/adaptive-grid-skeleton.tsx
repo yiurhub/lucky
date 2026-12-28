@@ -5,7 +5,7 @@
 // causes a layout jump. Only full rows are rendered, so a lone orphan
 // skeleton never bleeds into a second partial row.
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
 interface Options {
   /** Pixel height of one real row (card height + grid gap) — the pitch used
@@ -164,6 +164,11 @@ interface Props {
   onSkip?: () => void
   /** Hover tooltip when onSkip is set; e.g. "点击跳过加载". */
   skipHint?: string
+  /** Accessible name announced for the loading region. */
+  label?: string
+  /** Custom item content (e.g. a preset/icon cell) while keeping the adaptive
+   *  grid measurement, neutral skeleton wrapper and stagger. */
+  renderItem?: (index: number) => ReactNode
 }
 
 /** Loading surface that mirrors the real list's footprint. Pass the real
@@ -183,6 +188,8 @@ export function AdaptiveGridSkeleton({
   share,
   onSkip,
   skipHint,
+  label = '加载中',
+  renderItem,
 }: Props): React.JSX.Element {
   const row = variant === 'row'
   // This skeleton renders the cells itself, so their stride is the honest
@@ -200,7 +207,8 @@ export function AdaptiveGridSkeleton({
       ref={containerRef}
       className={className ?? (row ? 'hit-list' : 'skills-grid')}
       role="status"
-      aria-label="加载中"
+      aria-label={label}
+      aria-busy="true"
     >
       {Array.from({ length: n }, (_, i) => (
         <div
@@ -229,7 +237,7 @@ export function AdaptiveGridSkeleton({
             }
             : {})}
         >
-          {row ? (
+          {renderItem ? renderItem(i) : row ? (
             <>
               <span className="sk-tile" aria-hidden />
               <span className="sk-lines">

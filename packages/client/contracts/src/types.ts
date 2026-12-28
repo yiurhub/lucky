@@ -1,6 +1,6 @@
 // Types shared between Main, Preload, and Renderer
 
-import type { AdapterMeta, ProviderIconItem, RegistryHit, RegistrySource } from '@lucky/registry'
+import type { AdapterMeta, ProviderIconItem, RegistryHit, RegistrySource, SearchSourceError } from '@lucky/registry'
 import type { ClickAction, Live2DConfig, McpServerSpec as McpInstallSpec } from '@lucky/settings'
 import type { MessagePage, SessionMessage } from '@lucky/session'
 
@@ -50,7 +50,7 @@ export type { SessionListItem, SessionStats, TrajectoryKind } from '@lucky/sessi
 /** The registry contract — source rows, search hits, the adapter catalog and
  *  the MCP install spec — is the backend's own declaration, taken by import
  *  rather than mirrored here. */
-export type { AdapterMeta, McpInstallSpec, ProviderIconItem, RegistryHit, RegistrySource }
+export type { AdapterMeta, McpInstallSpec, ProviderIconItem, RegistryHit, RegistrySource, SearchSourceError }
 
 /** A RegistrySource plus its current on/off state — what the manage-sources
  *  modal reads and writes back. */

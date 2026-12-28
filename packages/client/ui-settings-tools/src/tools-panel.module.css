@@ -39,6 +39,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
   box-shadow: 0 0 6px var(--lucky-alias-state-business-tertiary);
   align-self: center;
@@ -111,7 +112,7 @@
 }
 .skills-search-input::placeholder {
   color: var(--lucky-alias-label-secondary);
-  opacity: 0.7;
+  opacity: 1;
 }
 .skills-search-clear {
   display: inline-flex;
@@ -124,6 +125,7 @@
   color: var(--lucky-alias-label-secondary);
   cursor: pointer;
   border-radius: 50%;
+ corner-shape: round;
   padding: 0;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring);
 }
@@ -138,35 +140,25 @@
   background: transparent;
   color: var(--lucky-alias-label-secondary);
   border-radius: 50%;
+ corner-shape: round;
   cursor: pointer;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring);
 }
 .skills-search-gear:hover { background: var(--lucky-alias-state-business-tertiary); color: var(--lucky-alias-state-business-primary); }
 .skills-search-gear svg { transition: transform var(--lucky-transition-duration) var(--ease-spring); }
 .skills-search-gear:hover svg { transform: rotate(45deg); }
-.skills-search-pulse {
-  position: relative;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--lucky-alias-state-business-primary);
-  animation: skills-search-dots 1.2s ease-in-out infinite;
-}
-.skills-search-pulse::before,
-.skills-search-pulse::after {
-  content: '';
+.skills-search-live {
   position: absolute;
-  top: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  animation: skills-search-dots 1.2s ease-in-out infinite;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.skills-search-pulse::before { left: -10px; background: color-mix(in srgb, var(--lucky-static-red-400) 80%, transparent); animation-delay: -0.4s; }
-.skills-search-pulse::after  { right: -10px; background: var(--lucky-static-blue-300); animation-delay: -0.8s; }
-@keyframes skills-search-dots {
-  0%, 100% { transform: translateY(0);    opacity: 0.65; }
-  40%      { transform: translateY(-3px); opacity: 1; }
+.skills-search-stale {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .skills-search-prompts {
   display: flex;
@@ -184,6 +176,7 @@
   letter-spacing: .02em;
   padding: 3px 10px;
   border-radius: 999px;
+ corner-shape: round;
   background: transparent;
   border: 1px solid var(--lucky-alias-border-l1);
   color: var(--lucky-alias-label-secondary);
@@ -195,19 +188,37 @@
   border-color: transparent;
   color: var(--lucky-alias-state-business-primary);
 }
-.skills-search-error,
-.skills-search-empty {
+.skills-search-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 8%, transparent);
+  font: 400 11px/1.5 var(--lucky-font-family);
+  color: var(--lucky-alias-state-error-primary);
+}
+.skills-search-error > svg { flex-shrink: 0; margin-top: 2px; }
+.skills-search-error-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.skills-search-retry {
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-error-primary) 40%, transparent);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+ corner-shape: round;
+  padding: 2px 10px;
+  font: 500 11px/1.5 var(--lucky-font-family);
+  cursor: pointer;
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.skills-search-retry:hover { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent); }
+.skills-search-retry:focus-visible { outline: 2px solid var(--lucky-alias-state-business-primary); outline-offset: 2px; }
+.skills-search-more {
   font: 400 11px/1.4 var(--lucky-font-family);
   font-style: italic;
   color: var(--lucky-alias-label-secondary);
-  padding: 8px 2px 4px;
-  display: flex; align-items: center; gap: 6px;
-}
-.skills-search-error { color: var(--lucky-alias-state-error-primary); }
-.skills-search-more {
-  font: 400 10px/1.4 var(--lucky-font-family);
-  font-style: italic;
-  color: var(--lucky-alias-label-tertiary);
   padding: 6px 4px 2px;
 }
 .skills-search-sentinel {
@@ -219,6 +230,7 @@
   background: transparent;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
+ corner-shape: round;
   padding: 2px 9px;
   font: inherit;
   font-family: var(--lucky-font-family-code);
@@ -310,7 +322,16 @@
   border-radius: var(--r-sm);
   transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.sources-row.is-off { opacity: 0.5; }
+.sources-row.is-off { opacity: 0.7; }
+/* Row name is the visible label; the Toggle's label span is for AT only. */
+.sources-row :global(.ui-toggle-label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .sources-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sources-row-name {
   display: flex; align-items: center; gap: 8px;
@@ -322,6 +343,7 @@
   font-size: 8.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--lucky-alias-label-primary-foreground); background: var(--lucky-alias-state-business-primary);
   padding: 1px 6px; border-radius: var(--r-pill);
+ corner-shape: round;
 }
 .sources-row-tag.is-custom { background: var(--lucky-static-deepseek-500); }
 .sources-row-url {
@@ -350,6 +372,7 @@
   background: transparent;
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: var(--r-pill);
+ corner-shape: round;
   cursor: pointer;
   transition:
     border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
@@ -388,8 +411,8 @@
 .sources-adapter-note {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px;
   padding-top: 8px; border-top: 1px dashed var(--lucky-alias-border-l1);
-  font-family: var(--lucky-font-family); font-size: 10.5px; line-height: 1.5;
-  color: var(--lucky-alias-label-tertiary);
+  font-family: var(--lucky-font-family); font-size: 11px; line-height: 1.5;
+  color: var(--lucky-alias-label-secondary);
 }
 .sources-adapter-link {
   border: 0; background: transparent; padding: 0; font: inherit;
@@ -400,9 +423,8 @@
   margin: 0; font-family: var(--lucky-font-family); font-size: 12px; color: var(--lucky-alias-state-error-primary);
 }
 @media (prefers-reduced-motion: reduce) {
-.skills-search-pulse,
-  .skills-search-pulse::before,
-  .skills-search-pulse::after,
+  .skills-search-stale { transition: none; }
+  .skills-search-retry { transition: none; }
   :global(.toast--success) :global(.toast-icon) { animation: none; }
 }
 /* OAuth entry point — same mini-button shell, its own loading language.
@@ -415,6 +437,7 @@
   position: absolute;
   inset: 3px;
   border-radius: 50%;
+ corner-shape: round;
   border: 1.5px dashed color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
   border-top-color: var(--lucky-alias-state-business-primary);
   animation: mcp-auth-orbit 2.2s linear infinite;
@@ -450,6 +473,7 @@
   gap: 8px;
   padding: 10px 18px;
   border-radius: 999px;
+ corner-shape: round;
   background: var(--lucky-alias-bg-layer-1);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--lucky-static-neutral-1000) 14%, transparent);
   font-family: var(--lucky-font-family);
@@ -480,6 +504,7 @@
 .hit-card-install-btn {
   border: 0;
   border-radius: 999px;
+ corner-shape: round;
   padding: 6px 18px;
   background: var(--lucky-alias-label-primary);
   color: var(--lucky-alias-label-primary-foreground);
@@ -627,6 +652,7 @@ aside.manifest-aside {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
   animation: telemetry-blink 1.4s ease-in-out infinite;
 }
@@ -693,6 +719,7 @@ aside.manifest-aside {
   height: 4px;
   margin: -2px 0 0 -2px;
   border-radius: 50%;
+ corner-shape: round;
   pointer-events: none;
   background: var(--lucky-alias-state-success-primary);
   animation: manifest-burst 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -716,6 +743,7 @@ aside.manifest-aside {
   width: 4px;
   height: 4px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-success-primary);
   box-shadow: 0 0 6px color-mix(in srgb, var(--lucky-alias-state-success-primary) 70%, transparent);
   animation: manifest-sparkle 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) var(--d, 0s) both;

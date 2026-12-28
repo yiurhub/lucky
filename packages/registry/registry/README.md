@@ -61,12 +61,12 @@ Built-in definitions are never persisted, so a source shipped in code always kee
 - **Source resolution** — `effectiveSources(kind)` (what a search will actually query), `sourceBaseUrl(registryId?)` (the base URL a hub id resolves to, defaulting to the first built-in), and `resolveSkillAdapter(src)` (the skill adapter a custom source selected).
 - **Source management** — `listManageableSources()` and `setManageableSources(rows)` for the settings window.
 - **The catalogs** — `BUILTIN_SOURCES` (seven skill, two MCP and one provider source), `BUILTIN_MCP_ENTRIES` (the curated MCP servers shipped inline), and `ADAPTER_CATALOG`, the static adapter directory the UI renders its adapter picker from so the frontend list cannot drift from what the code supports.
-- **The contracts** — `RegistrySource`, `RegistryHit`, `AdapterMeta`, `McpServerDetail`, `SearchOutcome`, `RegistryKind`, `McpAdapter`, `AnyAdapter`, and `TRUST_RANK`.
+- **The contracts** — `RegistrySource`, `RegistryHit`, `AdapterMeta`, `McpServerDetail`, `SearchOutcome`, `SearchSourceError`, `RegistryKind`, `McpAdapter`, `AnyAdapter`, and `TRUST_RANK`.
 - **MCP detail** — `mcpOfficialDetail(src, id)` and `mcpCatalogDetail(id)` map a server onto the preview face; install writes through the MCP route into the agent layer, never into lucky's own config.
 
 ### Observable success and failures
 
-A search with no enabled source returns an empty result set and no errors. A source that throws contributes nothing and adds a `<source name>: <message>` line to `errors`; a source that stalls past its 15-second budget is abandoned and contributes nothing, quietly. Two hits with the same `identifier` collapse into the higher-trust one — `builtin` beats `trusted`, `trusted` beats `community`. Each MCP hit that resolved a connection spec carries it (`spec` + a `transport` label) and is installable; a hit with no resolvable remote or stdio package arrives without a spec, which is how the UI knows to hide its install button.
+A search with no enabled source returns an empty result set and no errors. A source that throws contributes nothing and appends a `{ registryId, source, message }` entry to `errors`; a source that stalls past its 15-second budget is aborted and appends the same entry with `timeout: true`, so callers can show per-source partial failures without dropping the other sources' hits. MCP results are filtered and ranked across sources: every query token must appear in the hit's name/id or in the description (short tokens must match a word prefix), exact and prefix name matches outrank name substrings, name matches outrank description-only hits, and higher trust breaks ties. Two hits with the same `identifier` collapse into the higher-trust one — `builtin` beats `trusted`, `trusted` beats `community`. Each MCP hit that resolved a connection spec carries it (`spec` + a `transport` label) and is installable; a hit with no resolvable remote or stdio package arrives without a spec, which is how the UI knows to hide its install button.
 
 -----
 
@@ -93,13 +93,13 @@ The default adapter per kind is applied at query time (`skillsh` for skills, `of
 
 ### Search
 
-`search` loads the effective sources for the kind, maps each to its adapter, and runs them via `Promise.allSettled` with a per-source timeout race, so one slow or broken source cannot hold the call. Results are merged into a map keyed by `identifier`, replaced only by a strictly higher trust rank, and returned with the collected error strings.
+`search` loads the effective sources for the kind, maps each to its adapter, and runs them via `Promise.allSettled` with a per-source timeout race that aborts the built-in HTTP adapters, so one slow or broken source cannot hold the call. Results are merged into a map keyed by `identifier`, replaced only by a strictly higher trust rank, and returned with the collected per-source error entries. MCP results also pass through the local relevance filter/ranker before being returned.
 
 | Adapter | Kind | Where it queries |
 |---|---|---|
 | `github`, `skillsh`, `claude-marketplace`, `clawhub`, `lobehub`, `well-known`, `url` | skill | Implementations in `@lucky/skill`, imported dynamically |
-| `official` | mcp | `{baseUrl}/v0/servers` — paged, `isLatest` kept, capped at four pages of fifty |
-| `catalog` | mcp | In-memory filter over `BUILTIN_MCP_ENTRIES` |
+| `official` | mcp | `{baseUrl}/v0/servers` — `version=latest`, server-name substring search (at least 3 chars, sends the longest query token), filtered locally by every token across name/id/description, capped at three pages of 100 |
+| `catalog` | mcp | In-memory scored filter over `BUILTIN_MCP_ENTRIES` (name/id plus description; source URLs are ignored) |
 | `presets` | provider | In-memory search over the presets published by the registered provider source plugin (name + baseUrl + models); no fallback table ships in the core |
 | `openai`, `anthropic` | provider | Catalog-only `/v1/models` adapters: the `providers.providerCatalog` RPC method fetches them with `fetchCatalogCached` and filters locally with `searchCatalog`; `search('provider', …)` rejects them unless a plugin registers an adapter through `registerRegistryAdapter` |
 
@@ -133,8 +133,8 @@ These limits define when the router is a poor fit or needs operational care. The
 
 - **Provider search and the model catalog remain two paths** — `search('provider', …)` answers from the `presets` adapter (plugin-registered data, built-in fallback) plus plugin-registered adapters; a custom `openai` / `anthropic` source has no searchable index and is read by the `providers.providerCatalog` RPC method with `fetchCatalogCached` and `searchCatalog` instead. Future provider sources extend search through `registerRegistryAdapter`, not this package's source table.
 - **No result cache** — every call re-queries every enabled source with a 15-second per-source budget; a slow or rate-limited source is paid for on each search, and there is no last-good list to fall back on.
-- **Failures are reported, not retried** — a source that errors or times out contributes an error string or nothing at all; the caller gets a partial list and no per-source completeness signal.
-- **Trust is the only dedupe criterion** — among equal-trust duplicates the first settled result wins, so which source produced a hit can change between calls.
+- **Failures are reported, not retried** — a source that errors or times out contributes a per-source `SearchSourceError` (`timeout: true` on the deadline) and the caller still receives the other sources' hits; there is no automatic retry.
+- **Trust is the only dedupe criterion** — among equal-trust duplicates the first source in configured order wins, and MCP relevance only ranks the already-deduplicated set.
 - **Custom sources are unvalidated at write time** — `setManageableSources` drops a custom entry missing an `id` or `baseUrl` and forces `builtin: false`, but a nonsense `adapter` or an unreachable `baseUrl` is accepted and only shows up as a search error later.
 - **Skill install is not here** — this package resolves a hit and its adapter; writing skill files and recording the install belongs to the skill module, and there is no shared install path for the three kinds.
 

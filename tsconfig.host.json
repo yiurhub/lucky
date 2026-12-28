@@ -61,7 +61,10 @@
     "plugins/lucky-permissions/src/**/*",
     "plugins/lucky-persona/src/**/*",
     "plugins/lucky-providers/src/**/*",
+    "plugins/lucky-remote-url/src/**/*",
+    "plugins/lucky-sessions/src/**/*",
     "plugins/lucky-skill/src/**/*",
+    "plugins/lucky-theme/src/**/*",
     "plugins/lucky-tools/src/**/*",
     "scripts/**/*.ts"
   ],

@@ -31,7 +31,7 @@ export function ToolsPanel(): React.JSX.Element {
     // The strip and the page share the panel's height: the strip keeps its
     // row, the page fills the rest and scrolls its own list.
     <div className={m('tools-panel')}>
-      <NavTabs variant="cards" items={TOOL_TABS} active={tab} onChange={select} />
+      <NavTabs variant="cards" items={TOOL_TABS} value={tab} onValueChange={select} />
       {mounted.has('skills') && <SkillsTab hidden={tab !== 'skills'} />}
       {mounted.has('mcp') && <McpTab hidden={tab !== 'mcp'} />}
       {mounted.has('tools') && <ToolsTab hidden={tab !== 'tools'} />}

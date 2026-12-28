@@ -5,6 +5,7 @@
 // returned object, so switching accent re-themes the charts in place.
 
 import { useMemo } from 'react'
+import { useThemeRevision } from '@lucky/ui-settings/color.js'
 
 export interface ChartTheme {
   /** Primary data hue — the user's theme accent (tokens line, heatmap ramp). */
@@ -25,11 +26,12 @@ export interface ChartTheme {
   surface: string
 }
 
-/** Read the theme tokens once per accent change. Memoized on the accent
- *  preset so chart options can depend on the result without re-reading
- *  computed styles on every render. Every colour below is a lucky theme
- *  token — no invented hexes. */
+/** Read the theme tokens once per theme revision. Memoized so chart options
+ *  can depend on the result without re-reading computed styles on every
+ *  render; the revision re-reads on light/dark or token-layer changes. Every
+ *  colour below is a lucky theme token — no invented hexes. */
 export function useChartTheme(): ChartTheme {
+  const revision = useThemeRevision()
   return useMemo(
     () => {
       const s = getComputedStyle(document.body)
@@ -45,6 +47,6 @@ export function useChartTheme(): ChartTheme {
         surface: v('--lucky-alias-bg-layer-1', '#ffffff'),
       }
     },
-    [/* No deps — re-computed on render, cheap */],
+    [revision],
   )
 }

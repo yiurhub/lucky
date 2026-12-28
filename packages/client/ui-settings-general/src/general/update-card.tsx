@@ -78,7 +78,7 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
         <Dropdown
           block
           value={channel}
-          onChange={(value) => {
+          onValueChange={(value) => {
             const next: DesktopUpdateChannel = value === 'stable' ? 'stable' : 'nightly'
             setChannel(next)
             run(() => updates.channel.set(next))

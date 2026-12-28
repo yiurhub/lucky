@@ -1,6 +1,6 @@
 // Skills API — the installed catalog, hub search/install, and per-skill detail
 // straight over dsh's Remote gateway (the skillStore service on the host tree).
-import type { BackendEnvelope, RegistryHit, RegistrySource, SkillPreview } from '@lucky/contracts/types.js'
+import type { BackendEnvelope, RegistryHit, RegistrySource, SearchSourceError, SkillPreview } from '@lucky/contracts/types.js'
 import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** One installed skill row. `enabled` is absent on a dsh-native row — the panel
@@ -31,7 +31,7 @@ export async function listSkills(): Promise<Skill[]> {
 }
 
 /** Aggregated search across every enabled skills.sh-compatible source. */
-export async function searchSkills(q: string): Promise<{ results: RegistryHit[]; error?: string } | null> {
+export async function searchSkills(q: string): Promise<{ results: RegistryHit[]; errors?: SearchSourceError[] } | null> {
   return invokeOrNull('skillStore.search', { q })
 }
 

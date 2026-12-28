@@ -50,6 +50,11 @@ export function luckySourcePlugin(): Plugin {
     name: 'lucky-source',
     enforce: 'pre',
     resolveId(source) {
+      if (source.startsWith('lucky/')) {
+        const sub = source.slice('lucky/'.length)
+        if (sub === 'package.json') return
+        return sourceFile(join(root, 'apps', 'cli', 'src', sub.replace(/\.js$/, '')))
+      }
       if (!source.startsWith('@lucky/')) return
       const rest = source.slice('@lucky/'.length)
       const slash = rest.indexOf('/')

@@ -87,7 +87,7 @@ export const WindowControls: React.FC = () => {
         type="button"
         className="app-window-controls__button"
         onClick={() => void controls.minimize()}
-        aria-label="Minimize"
+        aria-label="最小化"
       >
         <WindowMinimizeIcon size={14} />
       </button>
@@ -95,7 +95,7 @@ export const WindowControls: React.FC = () => {
         type="button"
         className="app-window-controls__button"
         onClick={() => void (isMaximized ? controls.unmaximize() : controls.maximize())}
-        aria-label={isMaximized ? 'Restore' : 'Maximize'}
+        aria-label={isMaximized ? '还原' : '最大化'}
       >
         {isMaximized ? <WindowRestoreIcon size={14} /> : <WindowMaximizeIcon size={14} />}
       </button>
@@ -103,7 +103,7 @@ export const WindowControls: React.FC = () => {
         type="button"
         className="app-window-controls__button app-window-controls__button--close"
         onClick={() => void controls.close()}
-        aria-label="Close"
+        aria-label="关闭"
       >
         <WindowCloseIcon size={14} />
       </button>

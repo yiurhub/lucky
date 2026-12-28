@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, Button, AdaptiveGridSkeleton, Modal, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { McpAddModal, type McpAddPayload } from './mcp-add'
@@ -19,6 +20,12 @@ import {
 } from '@lucky/client-runtime/apis/mcp.js'
 
 const m = makeScoped(css)
+
+/** Action failures stay on a toast — a rejected toggle/remove/authorize must
+ *  not replace the whole list with an error page. */
+function toastError(text: string): void {
+  bus.emit('ui:toast', { text, durationMs: 5000 })
+}
 
 // `source` discriminates entries configured through this tab (toggleable,
 // removable) from servers an installed agent plugin registered. Plugin rows
@@ -46,12 +53,6 @@ interface McpServer {
 }
 interface McpTestFlash {
   ok: boolean
-  /** The endpoint answered 401/403 — alive but unauthenticated. Rendered
-   *  as 需要认证 instead of the blanket 无法连接. */
-  needsAuth?: boolean
-  /** Fetch-layer failure — lucky's backend itself was unreachable, which
-   *  says nothing about the MCP endpoint. Rendered as 后端不可达. */
-  backendDown?: boolean
   at: number
 }
 // Single discriminated union covers all three modal states — closed / add /
@@ -193,7 +194,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     } catch (e) {
       // Toggle threw after the optimistic flip — revert.
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled: !enabled } : s)))
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(`切换失败：${e instanceof Error ? errorMessage(e) : String(e)}`)
     } finally {
       window.setTimeout(() => {
         setToggling((prev) => {
@@ -263,7 +264,11 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     setRemoving(prev => new Set(prev).add(id))
     window.setTimeout(() => {
       void removeMcpServer(id)
-        .then(() => fetchFresh())
+        .then(async (r) => {
+          if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+          await fetchFresh()
+        })
+        .catch((e: unknown) => { toastError(`删除失败：${e instanceof Error ? errorMessage(e) : String(e)}`) })
         .finally(() => {
           setRemoving((prev) => {
             const next = new Set(prev)
@@ -286,12 +291,12 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       const r = await authenticateMcpServer(id)
       if (!r.ok && r.status === 0) {
         markAuthorizing(id, false)
-        setLoadError('后端不可达 — 检查 lucky 是否在运行')
+        toastError('后端不可达 — 检查 lucky 是否在运行')
         return
       }
       if (!r.ok) {
         markAuthorizing(id, false)
-        setLoadError(r.error ?? '授权未能启动')
+        toastError(r.error ?? '授权未能启动')
         return
       }
       // The backend opens the authorization page on the host as soon as the
@@ -300,7 +305,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       void fetchFast()
     } catch (e) {
       markAuthorizing(id, false)
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(e instanceof Error ? errorMessage(e) : String(e))
     }
   }
 
@@ -335,7 +340,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         <div className="panel-page-title">
           <h3>MCP Servers</h3>
           <span className="panel-page-sub">
-            {refreshing ? '正在重启每个 server…' : '搜索官方 MCP Registry · 一键安装 · 或手动添加'}
+            {refreshing ? '正在重启每个 server…' : '搜索官方 MCP Registry / 内置精选 · 一键安装 · 或手动添加'}
           </span>
         </div>
         <div className="panel-page-actions">
@@ -343,7 +348,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             className={m('skills-filter')}
             clearable
             value={filter}
-            onChange={setFilter}
+            onValueChange={setFilter}
             placeholder="筛选 server…"
           />
           <Button
@@ -356,7 +361,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           >
             <Icon name="refresh" size={12} />
           </Button>
-          <Button variant="secondary" onClick={() => { setMode({ kind: 'add' }) }}>
+          <Button variant="outline" onClick={() => { setMode({ kind: 'add' }) }}>
             <Icon name="plus" size={12} /> 手动添加
           </Button>
           <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
@@ -391,7 +396,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           <EmptyState
             variant="empty"
             title="还没有 MCP server"
-            hint="在上方搜索官方 Registry 一键安装，或点「手动添加」填 manifest"
+            hint="在上方搜索 MCP Registry 或内置精选一键安装，或点「手动添加」填 manifest"
           />
         ) : visibleServers.length === 0 ? (
           <EmptyState variant="empty" title="没有匹配的 server" hint="清空筛选或换一个关键词" />
@@ -433,7 +438,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         size="lg"
         shellClassName={m('install-modal')}
         hideConfirm
-        onClose={() => { setInstallOpen(false) }}
+        onOpenChange={() => { setInstallOpen(false) }}
         onConfirm={() => { setInstallOpen(false) }}
       >
         <HubSearch
@@ -443,7 +448,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             void fetchFast()
             setInstallOpen(false)
           }}
-          placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
+          placeholder="搜索 MCP Registry / 内置目录 — github, filesystem, slack, sqlite…"
         />
       </Modal>
       <McpAddModal
@@ -606,10 +611,8 @@ function McpCard({
       </div>
       <div className="hit-card-actions">
         <span className="hit-card-source">{server.url ? 'remote' : 'stdio'}</span>
-        {/* Test button — backend /test accepts BOTH sources and BOTH
-            transports (stdio spawn / remote initialize probe), so every
-            card keeps the affordance. Remove + toggle stay locked to
-            IPC-managed entries. */}
+        {/* Authorize (OAuth park) + remove — remove stays locked to
+            IPC-managed entries; plugin-registered rows are read-only. */}
         {server.command || server.url || !readOnly ? (
           <span className="hit-card-mini-actions">
             {/* Authorization entry point — the flash pill is a transient
@@ -649,6 +652,7 @@ function McpCard({
                   onRemove()
                 }}
                 title="删除"
+                aria-label={`删除 ${server.name}`}
               >
                 <Icon name="trash" size={11} />
               </button>
@@ -661,7 +665,7 @@ function McpCard({
           <span className={m('reg-card-flash-pill')}>
             <Icon name={flash.ok ? 'check' : 'alert-triangle'} size={16} />
             <span>
-              {flash.ok ? '可连接' : flash.needsAuth ? '需要认证' : flash.backendDown ? '后端不可达' : '无法连接'}
+              {flash.ok ? '授权成功' : '授权未完成'}
             </span>
           </span>
         </div>

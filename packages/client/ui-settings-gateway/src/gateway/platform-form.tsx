@@ -174,7 +174,7 @@ function JsonField({
       <TextArea
         value={current}
         rows={5}
-        onChange={(v) => {
+        onValueChange={(v) => {
           setText(v)
           try {
             const parsed = JSON.parse(v) as unknown
@@ -449,9 +449,9 @@ export function PlatformForm({
         <div className={m('gw-config-add')}>
           <Dropdown
             value=""
-            compact
+            size="sm"
             items={Object.keys(PLATFORM_SPECS).map(p => ({ value: p, label: platformMeta(p).label }))}
-            onChange={addPlatform}
+            onValueChange={addPlatform}
             placeholder="＋ 添加平台"
           />
         </div>
@@ -460,8 +460,8 @@ export function PlatformForm({
           <Dropdown
             value={draft.sessionReset.mode}
             items={RESET_MODE_ITEMS}
-            onChange={(v) => { patchReset({ mode: v as GatewayConfig['sessionReset']['mode'] }) }}
-            compact
+            onValueChange={(v) => { patchReset({ mode: v as GatewayConfig['sessionReset']['mode'] }) }}
+            size="sm"
           />
           {draft.sessionReset.mode !== 'none' && (
             <>
@@ -473,7 +473,7 @@ export function PlatformForm({
                     min={0}
                     max={23}
                     value={String(draft.sessionReset.atHour)}
-                    onChange={(v) => { patchReset({ atHour: Math.min(23, Math.max(0, Number(v) || 0)) }) }}
+                    onValueChange={(v) => { patchReset({ atHour: Math.min(23, Math.max(0, Number(v) || 0)) }) }}
                   />
                 </label>
               )}
@@ -484,13 +484,13 @@ export function PlatformForm({
                     type="number"
                     min={1}
                     value={String(draft.sessionReset.idleMinutes)}
-                    onChange={(v) => { patchReset({ idleMinutes: Math.max(1, Number(v) || 1) }) }}
+                    onValueChange={(v) => { patchReset({ idleMinutes: Math.max(1, Number(v) || 1) }) }}
                   />
                 </label>
               )}
               <Toggle
                 checked={draft.sessionReset.notify}
-                onChange={(v) => { patchReset({ notify: v }) }}
+                onCheckedChange={(v) => { patchReset({ notify: v }) }}
                 label="重置后通知"
               />
             </>
@@ -508,16 +508,16 @@ export function PlatformForm({
             <StateBadge state={st?.state} />
             {missingCredential && <Badge variant="warn">凭据未设置</Badge>}
             <div className={m('gw-editor-actions')}>
-              <Toggle checked={current.enabled} onChange={(v) => { patchCurrent({ enabled: v }) }} label="启用实例" />
+              <Toggle checked={current.enabled} onCheckedChange={(v) => { patchCurrent({ enabled: v }) }} label="启用实例" />
               <Button
-                variant="secondary"
+                variant="outline"
                 disabled={busy !== null}
                 onClick={() => void run(selected, 'reconnect', () => reconnectGatewayInstance(selected))}
               >
                 <IconRefreshOutlineRegular size={14} />{' '}
                 {busy?.id === selected && busy.action === 'reconnect' ? '重连中…' : '重连'}
               </Button>
-              <Button variant="secondary" disabled={busy !== null} onClick={() => { setConfirmReset(true) }}>
+              <Button variant="outline" disabled={busy !== null} onClick={() => { setConfirmReset(true) }}>
                 <IconNewChatOutlineRegular size={14} /> 重置会话
               </Button>
               <Button variant="danger" disabled={busy !== null} onClick={() => { setConfirmRemove(selected) }}>
@@ -532,7 +532,7 @@ export function PlatformForm({
             <TextInput
               value={idText ?? selected}
               placeholder="实例标识"
-              onChange={(raw) => {
+              onValueChange={(raw) => {
                 const next = raw.replace(ID_PATTERN, '-')
                 // An empty or taken id stays in the buffer until it types out
                 // valid — the draft key never lands on a collision.
@@ -552,14 +552,14 @@ export function PlatformForm({
               <Dropdown
                 value={current.sessionId ?? ''}
                 items={sessionItems}
-                onChange={v =>
+                onValueChange={v =>
                   void run(selected, 'bind', async () => {
                     const result = await setGatewaySession(selected, v || null)
                     if (result.ok) patchSessionId(v || undefined)
                     return result
                   })
                 }
-                compact
+                size="sm"
                 searchable
                 searchPlaceholder="按会话 ID 搜索"
                 disabled={busy !== null}
@@ -596,7 +596,7 @@ export function PlatformForm({
                     <TextInput
                       autoComplete="off"
                       value={typeof current.extra[f.key] === 'string' ? (current.extra[f.key] as string) : ''}
-                      onChange={(v) => { patchExtra(f.key, v || undefined) }}
+                      onValueChange={(v) => { patchExtra(f.key, v || undefined) }}
                     />
                     {f.hint && <span className={m('gw-field-hint')}>{f.hint}</span>}
                   </label>
@@ -610,10 +610,10 @@ export function PlatformForm({
                       aria-label={`${f.label} 密钥值`}
                       value={secrets[secretKey(selected, f.key)] ?? ''}
                       placeholder="密钥值"
-                      onChange={(v) => { setSecrets(prev => ({ ...prev, [secretKey(selected, f.key)]: v })) }}
+                      onValueChange={(v) => { setSecrets(prev => ({ ...prev, [secretKey(selected, f.key)]: v })) }}
                     />
                     <Button
-                      variant="secondary"
+                      variant="outline"
                       disabled={busy !== null || !secrets[secretKey(selected, f.key)]}
                       onClick={() => void run(selected, 'secret', () => saveSecret(selected, f.key))}
                     >
@@ -633,7 +633,7 @@ export function PlatformForm({
                 autoComplete="off"
                 value={allowFrom}
                 placeholder="用户 ID，多个用逗号分隔"
-                onChange={(v) => { patchExtra('allow_from', v || undefined) }}
+                onValueChange={(v) => { patchExtra('allow_from', v || undefined) }}
               />
               <span className={m('gw-field-hint')}>
                 留空 = 不限制，谁能给它发消息谁就能驱动它；填上用户 ID 则只回这些人。
@@ -647,8 +647,8 @@ export function PlatformForm({
               <Dropdown
                 value={current.replyToMode}
                 items={REPLY_TO_ITEMS}
-                onChange={(v) => { patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] }) }}
-                compact
+                onValueChange={(v) => { patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] }) }}
+                size="sm"
               />
             </label>
           )}
@@ -659,14 +659,14 @@ export function PlatformForm({
                 <span className={m('gw-field-label')}>主频道 chatId（可选）</span>
                 <TextInput
                   value={current.homeChannel?.chatId ?? ''}
-                  onChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } }) }}
+                  onValueChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } }) }}
                 />
               </label>
               <label className={m('gw-field')}>
                 <span className={m('gw-field-label')}>主频道名称（可选）</span>
                 <TextInput
                   value={current.homeChannel?.name ?? ''}
-                  onChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } }) }}
+                  onValueChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } }) }}
                 />
               </label>
             </div>
@@ -685,7 +685,7 @@ export function PlatformForm({
                 </span>
                 <Toggle
                   checked={current.typingIndicator}
-                  onChange={(v) => { patchCurrent({ typingIndicator: v }) }}
+                  onCheckedChange={(v) => { patchCurrent({ typingIndicator: v }) }}
                   label="输入中指示器"
                 />
               </div>
@@ -701,7 +701,7 @@ export function PlatformForm({
                   </span>
                   <Toggle
                     checked={current.autoTts}
-                    onChange={(v) => { patchCurrent({ autoTts: v }) }}
+                    onCheckedChange={(v) => { patchCurrent({ autoTts: v }) }}
                     label="语音回复语音"
                   />
                 </div>
@@ -712,7 +712,7 @@ export function PlatformForm({
                   </span>
                   <Toggle
                     checked={current.sttEnabled}
-                    onChange={(v) => { patchCurrent({ sttEnabled: v }) }}
+                    onCheckedChange={(v) => { patchCurrent({ sttEnabled: v }) }}
                     label="转写语音消息"
                   />
                 </div>
@@ -725,7 +725,7 @@ export function PlatformForm({
                       </span>
                       <Toggle
                         checked={current.sttEchoTranscripts}
-                        onChange={(v) => { patchCurrent({ sttEchoTranscripts: v }) }}
+                        onCheckedChange={(v) => { patchCurrent({ sttEchoTranscripts: v }) }}
                         label="把转写结果回显到聊天里"
                       />
                     </div>
@@ -743,7 +743,7 @@ export function PlatformForm({
                 </span>
                 <Toggle
                   checked={current.gatewayRestartNotification}
-                  onChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
+                  onCheckedChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
                   label="网关重启通知"
                 />
               </div>
@@ -757,7 +757,7 @@ export function PlatformForm({
               min={1}
               value={current.parkTimeoutMinutes === undefined ? '' : String(current.parkTimeoutMinutes)}
               placeholder="10"
-              onChange={(raw) => {
+              onValueChange={(raw) => {
                 const n = Math.floor(Number(raw))
                 patchCurrent({ parkTimeoutMinutes: raw.trim() === '' || !Number.isFinite(n) || n <= 0 ? undefined : n })
               }}
@@ -780,7 +780,7 @@ export function PlatformForm({
               setConfirmReset(false)
               void run(selected, 'reset', () => resetGatewaySession(selected))
             }}
-            onClose={() => { setConfirmReset(false) }}
+            onOpenChange={() => { setConfirmReset(false) }}
           >
             <p className={m('gw-field-hint')}>会话绑定会清空，下一条消息起用新会话；当前会话不会被删除。</p>
           </Modal>
@@ -800,7 +800,7 @@ export function PlatformForm({
               setConfirmRemove(null)
               if (id) removePlatform(id)
             }}
-            onClose={() => { setConfirmRemove(null) }}
+            onOpenChange={() => { setConfirmRemove(null) }}
           >
             <p className={m('gw-field-hint')}>
               该实例会从配置里移除并断开，保存后生效；已写入的密钥仍留在 dsh 凭据存储里。

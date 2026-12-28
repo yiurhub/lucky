@@ -347,11 +347,12 @@ function createWindow(): void {
 
   // Pipe renderer console output into the main process log so we can see
   // it in the terminal (no DevTools needed).
-  mainWindow.webContents.on('console-message', (_e, level, message, line, source) => {
-    // Electron's console-message level is 0=verbose 1=info 2=warning 3=error.
-    const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log'
+  mainWindow.webContents.on('console-message', (details) => {
+    const tag = details.level === 'error' ? 'error'
+      : details.level === 'warning' ? 'warn'
+        : details.level === 'debug' ? 'verbose' : 'info'
     log[tag === 'error' ? 'error' : tag === 'warn' ? 'warn' : 'info'](
-      `[renderer ${tag}] ${message} (${source}:${String(line)})`,
+      `[renderer ${tag}] ${details.message} (${details.sourceId}:${String(details.lineNumber)})`,
     )
   })
 
@@ -517,10 +518,12 @@ function createBubbleOverlay(): void {
   // no DevTools shortcut, so without this a render error or a missed IPC
   // event here is completely invisible 鈥?which is why "bubbles don't show"
   // had no clue in the terminal.
-  bubbleOverlayWin.webContents.on('console-message', (_e, level, message, line, source) => {
-    const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log'
+  bubbleOverlayWin.webContents.on('console-message', (details) => {
+    const tag = details.level === 'error' ? 'error'
+      : details.level === 'warning' ? 'warn'
+        : details.level === 'debug' ? 'verbose' : 'info'
     log[tag === 'error' ? 'error' : tag === 'warn' ? 'warn' : 'info'](
-      `[bubble ${tag}] ${message} (${source}:${String(line)})`,
+      `[bubble ${tag}] ${details.message} (${details.sourceId}:${String(details.lineNumber)})`,
     )
   })
   void bubbleOverlayWin.loadURL(appUrl({ window: 'bubbles' }))

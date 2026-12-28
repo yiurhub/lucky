@@ -49,12 +49,18 @@ pnpm web             # the web head: build apps/web, serve the app + its API at 
 pnpm desktop         # builds every lib + apps/web once, then watches both beside the shell
 pnpm typecheck       # the static gates, part one
 pnpm lint            # part two (one root .oxlintrc.json)
-pnpm check           # typecheck + lint
+pnpm check           # typecheck + lint + version checks
+pnpm check:versions  # released manifest versions + default dsh agent version sync
+pnpm release:lucky <major|minor|patch|x.y.z>  # bump the shared lucky version across root, packages, apps and plugins (--dry-run plans)
+pnpm release:dsh-agent <x.y.z>                # bump the default dsh agent version line and its pins (--dry-run plans)
+pnpm release:verify  # version baseline + default dsh agent sync + publish order
 pnpm build           # CLI build (tsc + tsdown → apps/cli/lib) + plugin libs + web dist + desktop shell
 pnpm build:plugins   # plugin + shared package libs only
 pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows installer
 pnpm test                      # vitest run (packages/*/*/tests, plugins/*/tests, apps/*/tests, scripts/**/*.spec.ts)
 ```
+
+`pnpm release:lucky` uses dsh's release-family design (`scripts/release/`): all lucky manifests — root `package.json`, `packages/*/package.json`, `packages/*/*/package.json`, `apps/*/package.json`, `plugins/*/package.json` — share one version, released under `lucky-v<version>`. Lucky's default dsh agent version is declared once as the `@deepseek-ai/dsh` entry in `pnpm-workspace.yaml`'s `catalog:`; every `@deepseek-ai/dsh*` catalog entry, literal pin in a manifest and plugin dsh peer pin must equal it, which both `pnpm check:versions` and `pnpm release:verify` enforce. `pnpm release:dsh-agent <x.y.z>` updates that line together with the pins and refreshes `pnpm-lock.yaml` (needs registry access); both bump commands commit their changes and print the tag/rollout step.
 
 A running dev session reloads itself, the way dsh's does. `vite build --watch` rewrites the document the backend serves, and the backend's stat-poll announces the rebuild, so every window reloads onto the new bundle. dsh's own `hmr` row — pointed at `plugins/` and `packages/` by the bundle patch — reloads the plugin libs the host loads by name once the watch build rewrites them, so an edit there reaches the running host without a restart. Code of the backend *process* is neither: a change to `apps/cli` or `packages/api` needs a restart.
 

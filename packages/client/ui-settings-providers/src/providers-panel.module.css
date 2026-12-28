@@ -19,6 +19,7 @@
   padding: 4px 12px;
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 999px;
+ corner-shape: round;
   background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-label-secondary);
   font: 500 12px/1.4 var(--lucky-font-family);
@@ -136,12 +137,17 @@
 .provider-model.is-static:hover { border-color: var(--lucky-alias-border-l2); color: var(--lucky-alias-label-tertiary); }
 
 .provider-model-dot {
+  display: inline-block;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  min-width: 6px;
+  aspect-ratio: 1;
+  flex: 0 0 6px;
+  align-self: center;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--provider-hue);
   opacity: 0.55;
-  flex-shrink: 0;
   transition:
     opacity var(--lucky-transition-duration) var(--lucky-ease-in-out),
     background-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
@@ -190,14 +196,13 @@
   color: var(--lucky-alias-label-primary);
   margin-right: auto;
 }
-/* The header's controls are 28px; the shared field spec is 32px, so pin this
-   one to the toolbar height or the input sits 4px prouder than its buttons. */
+/* The header's controls are 28px; the shared SearchInput sm size matches. */
 .provider-preset-head .provider-preset-search-input {
   flex: 0 1 180px;
   min-width: 0;
+  max-width: 100%;
   height: 28px;
   max-height: 28px;
-  font-size: 12.5px;
 }
 .provider-preset-tool {
   display: inline-flex;
@@ -216,11 +221,15 @@
 .provider-preset-tool.is-on { background: var(--lucky-alias-state-business-tertiary); color: var(--lucky-alias-state-business-primary); }
 .provider-preset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
   gap: 6px;
   max-height: 184px;
   overflow-y: auto;
   padding-right: 2px;
+}
+.provider-preset-btn.is-skeleton {
+  cursor: default;
+  pointer-events: none;
 }
 .provider-preset-btn {
   display: inline-flex;
@@ -342,6 +351,7 @@
   padding: 3px 9px 3px 7px;
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 999px;
+ corner-shape: round;
   background: transparent;
   color: var(--lucky-alias-label-secondary);
   font: 500 12px/1.4 var(--lucky-font-family);
@@ -580,6 +590,15 @@
    as the rest of the settings surfaces. */
 .cp-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--lucky-alias-border-l1); border-radius: 12px; background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 60%, transparent); }
 .cp-card.is-row { flex-direction: row; align-items: center; justify-content: space-between; }
+/* The card title is the visible label; the Toggle's label span is for AT only. */
+.cp-card.is-row :global(.ui-toggle-label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .cp-card-title { font: 600 12.5px/1.4 var(--lucky-font-family); color: var(--lucky-alias-label-primary); }
 .cp-hint { font: 400 11px/1.6 var(--lucky-font-family); color: var(--lucky-alias-label-tertiary); }
 .cp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
@@ -622,8 +641,13 @@
   overflow-y: visible;
 }
 
-.providers-filter { width: 180px; }
+.providers-panel .providers-filter { width: 180px; max-width: 100%; }
 .providers-panel :global(.panel-page-head) { margin-bottom: 16px; }
+.providers-panel :global(.panel-page-actions) { flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .providers-panel :global(.panel-page-actions) { width: 100%; }
+  .providers-panel .providers-filter { flex: 1 1 160px; width: auto; min-width: 0; }
+}
 .providers-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
 .providers-panel :global(.skills-zone-eyebrow) {
   font-size: 12px;
@@ -688,6 +712,7 @@ span.tce-model-summary:hover {
   padding: 2px 7px;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
+ corner-shape: round;
   color: var(--lucky-alias-label-tertiary);
   font: 500 10px/1.4 var(--lucky-font-family-code);
 }
@@ -816,6 +841,14 @@ span.tce-model-summary:hover {
 }
 .tce-candidate:hover {
   background: var(--lucky-alias-interactive-bg-hover);
+}
+.tce-candidate.is-skeleton {
+  min-height: 26px;
+  cursor: default;
+  pointer-events: none;
+}
+.tce-candidate.is-skeleton:hover {
+  background: transparent;
 }
 .tce-candidate input[type='checkbox'] {
   flex: none;

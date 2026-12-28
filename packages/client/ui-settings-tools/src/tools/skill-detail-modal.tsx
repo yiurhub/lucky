@@ -70,7 +70,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
       }
       hideConfirm
       onConfirm={onClose}
-      onClose={onClose}
+      onOpenChange={onClose}
     >
       <AsyncContent
         data={data}

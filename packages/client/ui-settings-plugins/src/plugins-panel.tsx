@@ -495,7 +495,7 @@ export function PluginsPanel(): React.JSX.Element {
       <header className={dshCss.pageHead} data-window-drag>
         <div className={dshCss.pageHeading}>
           <h1 className={dshCss.pageTitle}>插件</h1>
-          <div className={dshCss.pageIntro}>
+          <div className={css.pageIntro}>
             <span>{plugins.length} 个已安装 · {builtinRows.length} 个内置 · 安装位置 {root || '—'}</span>
           </div>
         </div>

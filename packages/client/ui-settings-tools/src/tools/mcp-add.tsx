@@ -185,14 +185,16 @@ function HeaderRows({
           <TextInput
             value={row.key}
             placeholder="Authorization"
+            aria-label={`Header ${i + 1} 名称`}
             disabled={disabled}
-            onChange={(v) => { patchAt(i, { key: v }) }}
+            onValueChange={(v) => { patchAt(i, { key: v }) }}
           />
           <TextInput
             value={row.value}
             placeholder="Bearer <api_key>"
+            aria-label={`Header ${i + 1} 值`}
             disabled={disabled}
-            onChange={(v) => { patchAt(i, { value: v }) }}
+            onValueChange={(v) => { patchAt(i, { value: v }) }}
           />
           {!disabled ? (
             <button
@@ -335,7 +337,7 @@ export function McpAddModal({
       onConfirm={() => {
         void submit()
       }}
-      onClose={onClose}
+      onOpenChange={onClose}
       title={
         <div className={sc('shell-header-wrap')}>
           <span className="shell-header">
@@ -414,8 +416,8 @@ export function McpAddModal({
                   { value: 'stdio', label: '本地进程 (stdio)' },
                   { value: 'url', label: '远程服务 (HTTP)' },
                 ]}
-                active={state.transport}
-                onChange={(transport) => { patch({ transport }) }}
+                value={state.transport}
+                onValueChange={(transport) => { patch({ transport }) }}
               />
             </div>
           )}
@@ -431,7 +433,7 @@ export function McpAddModal({
               value={state.name}
               placeholder={remote ? 'linear' : 'github-mcp'}
               disabled={readOnly}
-              onChange={(v) => { patch({ name: v }) }}
+              onValueChange={(v) => { patch({ name: v }) }}
             />
           </Row>
           {remote ? (
@@ -448,7 +450,7 @@ export function McpAddModal({
                   value={state.url}
                   placeholder="https://mcp.example.com/mcp"
                   disabled={readOnly}
-                  onChange={(v) => { patch({ url: v }) }}
+                  onValueChange={(v) => { patch({ url: v }) }}
                 />
               </Row>
               <Row
@@ -476,8 +478,8 @@ export function McpAddModal({
                       { value: 'header', label: '静态 Header' },
                       { value: 'oauth', label: 'OAuth 授权' },
                     ]}
-                    active={state.oauth ? 'oauth' : 'header'}
-                    onChange={(v) => { patch({ oauth: v === 'oauth' }) }}
+                    value={state.oauth ? 'oauth' : 'header'}
+                    onValueChange={(v) => { patch({ oauth: v === 'oauth' }) }}
                   />
                 )}
               </Row>
@@ -496,7 +498,7 @@ export function McpAddModal({
                   value={state.command}
                   placeholder="/usr/local/bin/github-mcp"
                   disabled={readOnly}
-                  onChange={(v) => { patch({ command: v }) }}
+                  onValueChange={(v) => { patch({ command: v }) }}
                 />
               </Row>
               <Row
@@ -508,7 +510,7 @@ export function McpAddModal({
                 <ChipInput
                   readOnly={readOnly}
                   values={state.args}
-                  onChange={(v) => { patch({ args: v }) }}
+                  onValueChange={(v) => { patch({ args: v }) }}
                   placeholder="-y @modelcontextprotocol/server-github"
                   hint="add another"
                 />
@@ -523,7 +525,7 @@ export function McpAddModal({
                 <ChipInput
                   readOnly={readOnly}
                   values={state.env}
-                  onChange={(v) => { patch({ env: v }) }}
+                  onValueChange={(v) => { patch({ env: v }) }}
                   placeholder="GITHUB_TOKEN=ghp_xxx"
                   hint="add another"
                 />

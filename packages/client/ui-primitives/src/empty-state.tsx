@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 
 type Variant = 'loading' | 'empty' | 'error'
 
-interface EmptyStateProps {
+export interface EmptyStateProps {
   variant: Variant
   title: ReactNode
   hint?: ReactNode
@@ -15,7 +15,11 @@ interface EmptyStateProps {
 
 export function EmptyState({ variant, title, hint, action }: EmptyStateProps): React.JSX.Element {
   return (
-    <div className={`ui-empty ui-empty-${variant}`} role="status">
+    <div
+      className={`ui-empty ui-empty-${variant}`}
+      role={variant === 'error' ? 'alert' : 'status'}
+      aria-busy={variant === 'loading' || undefined}
+    >
       <div className="ui-empty-icon" aria-hidden="true">
         {variant === 'loading' ? <LoadingGlyph /> : variant === 'empty' ? <EmptyGlyph /> : <ErrorGlyph />}
       </div>

@@ -63,16 +63,18 @@ export function useRequestLogs(range: TrendRange, page: number, pageSize = 20, s
     queryKey: usageKeys.requestLogs(range, page, pageSize, statusCode, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
-      return (
-        (await usageRequestLogs({
-          page,
-          pageSize,
-          startDate,
-          endDate,
-          statusCode,
-          session: session || undefined,
-        })) ?? { data: [], total: 0, page: 0, pageSize }
-      )
+      const body = await usageRequestLogs({
+        page,
+        pageSize,
+        startDate,
+        endDate,
+        statusCode,
+        session: session || undefined,
+      })
+      // Null is the IPC's backend-failure signal — a dead backend must read as
+      // an error, not as "暂无数据".
+      if (!body) throw new Error('后端不可达')
+      return body
     },
   })
 }
@@ -83,7 +85,9 @@ export function useProviderStats(range: TrendRange, session?: string) {
     queryKey: usageKeys.providerStats(range, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
-      return (await usageProviderStats({ startDate, endDate, session: session || undefined })) ?? []
+      const rows = await usageProviderStats({ startDate, endDate, session: session || undefined })
+      if (!rows) throw new Error('后端不可达')
+      return rows
     },
   })
 }
@@ -94,7 +98,9 @@ export function useModelStats(range: TrendRange, session?: string) {
     queryKey: usageKeys.modelStats(range, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
-      return (await usageModelStats({ startDate, endDate, session: session || undefined })) ?? []
+      const rows = await usageModelStats({ startDate, endDate, session: session || undefined })
+      if (!rows) throw new Error('后端不可达')
+      return rows
     },
   })
 }

@@ -4,7 +4,7 @@
 // approval entries) stays dsh-free.
 
 import { Button as DshButtonBase } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { installIconSprite } from './icon-sprite.js'
 
 // The sprite is dsh artwork, so it rides with the first dsh component this
@@ -20,6 +20,6 @@ type DshButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'variant'> &
 }
 
 /** Re-export under a stable name for the lazy() boundary. */
-export function DshButton(props: DshButtonProps): React.JSX.Element {
-  return <DshButtonBase {...props} />
-}
+export const DshButton = forwardRef<HTMLButtonElement, DshButtonProps>(function DshButton(props, ref) {
+  return <DshButtonBase ref={ref} {...props} />
+})

@@ -367,7 +367,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // failed, and the host that owns the list is not up yet.
   const cwdPill = cwdRowStatus(cwdLoaded, cwdError, workspaces)
   let cwdControl: ReactNode = (
-    <Dropdown block value={defaultCwd} onChange={saveDefaultCwd} items={cwdItems} placeholder="未设置" />
+    <Dropdown block value={defaultCwd} onValueChange={saveDefaultCwd} items={cwdItems} placeholder="未设置" />
   )
   if (!cwdLoaded) {
     cwdControl = <Skeleton height={36} width="100%" />
@@ -375,7 +375,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     // Nothing to offer. An empty dropdown here would read as "there are no
     // directories", which is the one thing we do not know.
     cwdControl = (
-      <Button variant="secondary" onClick={loadCwd}>
+      <Button variant="outline" onClick={loadCwd}>
         重试
       </Button>
     )
@@ -431,7 +431,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           <Dropdown
             block
             value={s?.sessionId ?? ''}
-            onChange={onSessionChange}
+            onValueChange={onSessionChange}
             placeholder="(后端暂无 session)"
             disabled={sessionIds.length === 0}
             items={sessionIds.map(id => ({ value: id, label: id }))}
@@ -477,7 +477,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           <Dropdown
             block
             value={navMode}
-            onChange={(v) => { setNavMode(v) }}
+            onValueChange={(v) => { setNavMode(v) }}
             items={[
               { value: 'top', label: '顶部胶囊' },
               { value: 'side', label: '侧边栏' },
@@ -545,13 +545,13 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         hint="按热键说话，离线 Whisper 多语种模型转写文本填入输入框；首次使用自动下载小模型（仅需一次），此后完全离线。"
       >
         <GroupRow label="启用语音输入" hint="关闭后热键不再触发。">
-          <Toggle checked={vi.enabled} onChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
+          <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
         </GroupRow>
         <GroupRow
           label="识别后自动发送"
           hint="开启则说话结束立即发送；关闭则转写文本留在输入框，可编辑后按 Enter 手动发送。"
         >
-          <Toggle checked={vi.autoSend} onChange={(v) => { patchVoice({ autoSend: v }) }} label="识别后自动发送" />
+          <Toggle checked={vi.autoSend} onCheckedChange={(v) => { patchVoice({ autoSend: v }) }} label="识别后自动发送" />
         </GroupRow>
         <GroupRow
           label="热键"
@@ -571,14 +571,15 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
               setHotkeyPreview('')
             }}
             onKeyDown={(e) => {
-              e.preventDefault()
               if (e.key === 'Escape') {
+                e.preventDefault()
                 e.currentTarget.blur()
                 return
               }
               // Tab is allowed to fall through so the user can leave
               // the field without committing anything.
               if (e.key === 'Tab') return
+              e.preventDefault()
               const stored = serializeFromEvent(e)
               if (stored === null) {
                 // Pure modifier / rejected key — surface the held
@@ -670,10 +671,10 @@ function SystemPromptCard({
       <FormModal
         open={open}
         size="lg"
-        onClose={() => { setOpen(false) }}
+        onOpenChange={() => { setOpen(false) }}
         phase={phase}
         error={error}
-        submit={() => void submit()}
+        onConfirm={() => void submit()}
         hint="保存"
         title="系统提示词"
         noEnterSubmit
@@ -683,7 +684,7 @@ function SystemPromptCard({
           language="markdown"
           height="380px"
           value={draft}
-          onChange={setDraft}
+          onValueChange={setDraft}
           placeholder={'写给所有会话的指令（原样注入，不做变量插值）。人物卡由插件单独渲染，表情与情绪标签始终跟在卡后。'}
         />
       </FormModal>

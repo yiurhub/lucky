@@ -6,7 +6,7 @@ import { test } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { AgentProviderUsageRequest, AgentProvidersService } from '@lucky/agent-contract'
 import * as plugin from '@lucky/dsh-providers'
-import type { AccountBalanceOutcome } from '../src/account-usage.js'
+import type { AccountBalanceOutcome } from '@lucky/dsh-providers/account-usage.js'
 
 interface SettingsDescriptor {
   ns: string

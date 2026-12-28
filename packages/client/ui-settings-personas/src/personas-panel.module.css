@@ -38,6 +38,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
+ corner-shape: round;
   background: radial-gradient(circle at 30% 30%, var(--lucky-alias-bg-layer-1), var(--lucky-alias-bg-module-platform));
   box-shadow: 0 3px 10px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--lucky-alias-label-primary) 10%, transparent);
 }
@@ -45,6 +46,7 @@
   position: absolute;
   inset: -2px;
   border-radius: 50%;
+ corner-shape: round;
   background:
     radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--lucky-alias-state-business-primary) 35%, transparent), transparent 70%),
     conic-gradient(from 0deg, var(--lucky-alias-state-business-primary), color-mix(in srgb, var(--lucky-alias-state-business-primary) 20%, transparent), var(--lucky-alias-state-business-primary));
@@ -121,6 +123,7 @@
   height: 32px;
   border: 1px solid color-mix(in srgb, var(--lucky-static-neutral-00) 25%, transparent);
   border-radius: 999px;
+ corner-shape: round;
   background: color-mix(in srgb, var(--lucky-static-neutral-00) 12%, transparent);
   color: var(--lucky-static-neutral-00);
   cursor: pointer;
@@ -161,6 +164,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
+ corner-shape: round;
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
   color: var(--lucky-alias-state-business-primary);
   font-family: var(--lucky-font-family-code);
@@ -276,6 +280,10 @@
 }
 .psn-grid.is-cols-1 { grid-template-columns: 1fr; }
 .psn-grid.is-cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 640px) {
+  .psn-grid.is-cols-2 { grid-template-columns: 1fr; }
+  .psn-rail { grid-template-columns: 1fr; }
+}
 .psn-voice {
   display: flex;
   align-items: center;
@@ -485,10 +493,10 @@
 .psn-click-blip-cell :global(.ui-chip-input-field) {
   width: 80px;
 }
-:global(.settings-panel-scroll).is-cached .persona-card{
+:global(.settings-panel-scroll.is-cached) .persona-card{
   animation: none;
 }
-:global(.settings-panel-scroll).is-cached .personas-library{
+:global(.settings-panel-scroll.is-cached) .personas-library{
   animation: none;
 }
 .personas-panel {
@@ -536,6 +544,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
   box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
   animation: command-row-blink 1.8s ease-in-out infinite;
@@ -551,6 +560,7 @@
   width: 96px;
   height: 96px;
   border-radius: 50%;
+ corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -593,6 +603,7 @@
   gap: 6px;
   padding: 3px 9px;
   border-radius: 999px;
+ corner-shape: round;
   border: 1px solid color-mix(in srgb, var(--lucky-alias-state-success-primary) 30%, transparent);
   background: color-mix(in srgb, var(--lucky-alias-state-success-primary) 9%, transparent);
   color: var(--lucky-alias-state-success-primary);
@@ -606,6 +617,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+ corner-shape: round;
   background: currentColor;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-success-primary) 18%, transparent);
 }
@@ -636,6 +648,7 @@
   padding: 3px 9px;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
+ corner-shape: round;
   background: color-mix(in srgb, var(--lucky-alias-bg-module-platform) 60%, transparent);
 }
 .persona-hero-meta-item svg { color: var(--lucky-alias-label-tertiary); }
@@ -748,6 +761,7 @@
   width: 56px;
   height: 56px;
   border-radius: 50%;
+ corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -781,6 +795,7 @@
   color: var(--lucky-alias-state-business-primary);
   padding: 2px 8px 2px 7px;
   border-radius: 999px;
+ corner-shape: round;
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, transparent);
   letter-spacing: 0.08em;
@@ -790,6 +805,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
 }
 .persona-card-cta {
@@ -861,6 +877,7 @@
   color: var(--lucky-alias-label-secondary);
   padding: 2px 8px;
   border-radius: 999px;
+ corner-shape: round;
   background: var(--lucky-alias-button-elevated-fill);
   border: 1px solid var(--lucky-alias-border-l1);
   letter-spacing: 0.02em;
@@ -885,6 +902,7 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
+ corner-shape: round;
   display: flex;
   align-items: center;
   justify-content: center;

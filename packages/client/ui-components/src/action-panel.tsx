@@ -5,16 +5,12 @@ import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { petActions, type PetActionContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 
-interface Props {
-  anchor: { x: number; y: number } | null
-}
-
 /**
  * Right-click action toolbar. It owns no menu functions: every row is a
  * `ctx.petActions` contribution from its own Cordis plugin, and the panel
  * only resolves order/label/icon/visibility against the live store snapshot.
  */
-function ActionPanelInner(_props: Props): React.JSX.Element | null {
+function ActionPanelInner(): React.JSX.Element | null {
   const [uiState, dispatchUI] = useUI()
   const [personasState] = usePersonas()
   const ttsEnabled = useChatSelector(s => s.ttsEnabled)
@@ -56,7 +52,26 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
   }
 
   return (
-    <div ref={panelRef} className="action-panel" role="menu" onClick={(e) => { e.stopPropagation() }}>
+    <div
+      ref={panelRef}
+      className="action-panel"
+      role="menu"
+      onClick={(e) => { e.stopPropagation() }}
+      onKeyDown={(e) => {
+        const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('.action-icon') ?? [])
+        if (items.length === 0) return
+        const index = items.indexOf(document.activeElement as HTMLButtonElement)
+        let next = -1
+        if (e.key === 'ArrowDown') next = (index + 1) % items.length
+        else if (e.key === 'ArrowUp') next = (index - 1 + items.length) % items.length
+        else if (e.key === 'Home') next = 0
+        else if (e.key === 'End') next = items.length - 1
+        if (next < 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        items[next]?.focus()
+      }}
+    >
       {actions
         .filter(entry => entry.value.visible?.(context) !== false)
         .map((entry) => {
@@ -67,6 +82,7 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
             <div key={entry.id} className="action-slot">
               <button
                 type="button"
+                role="menuitem"
                 className="action-icon"
                 title={label}
                 aria-label={label}

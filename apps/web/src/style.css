@@ -451,6 +451,7 @@ html[data-window='ask'] {
   width: 5px;
   height: 5px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-label-secondary);
   opacity: 0.5;
   flex-shrink: 0;
@@ -558,6 +559,16 @@ html[data-window='ask'] {
 }
 .flyout-row-control .ui-slider { width: 100px; gap: 0; }
 .flyout-row-control .ui-slider-val { display: none; }
+/* The row's visible label is the accessible name; keep the Toggle's own
+   label span for screen readers without painting a second label. */
+.flyout-row .ui-toggle-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* ============================================================================
    Window shell (shared chrome for every secondary OS window)
@@ -747,6 +758,7 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-warn-primary);
   color: transparent;
   flex-shrink: 0;
@@ -938,6 +950,7 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 34px;
   height: 21px;
   border-radius: 999px;
+ corner-shape: round;
   background: var(--lucky-alias-bg-overlay);
   transition: background 120ms ease;
   flex-shrink: 0;
@@ -950,6 +963,7 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 17px;
   height: 17px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-static-neutral-00);
   box-shadow: 0 1px 2px var(--lucky-alias-bg-mask-2);
   transition: transform 120ms var(--ease-spring);
@@ -1226,6 +1240,7 @@ html[data-window='approval'] .approval-root.is-closing {
   color: var(--lucky-alias-label-primary);
   padding: 3px 12px;
   border-radius: var(--r-pill);
+ corner-shape: round;
   font: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -1277,7 +1292,7 @@ html[data-window='approval'] .approval-root.is-closing {
 .toast-progress-fill--compaction {
   height: 100%;
   border-radius: 3px;
-  background: linear-gradient(90deg, var(--port-cyan), color-mix(in srgb, var(--port-cyan) 60%, white), var(--port-cyan));
+  background: linear-gradient(90deg, var(--port-cyan), color-mix(in srgb, var(--port-cyan) 60%, var(--lucky-static-neutral-00)), var(--port-cyan));
   background-size: 200% 100%;
   animation: toast-progress-shimmer 1.4s linear infinite;
 }
@@ -1287,7 +1302,7 @@ html[data-window='approval'] .approval-root.is-closing {
   bottom: 0;
   left: 0;
   width: 30%;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lucky-static-neutral-00) 45%, transparent), transparent);
   animation: toast-shimmer-sweep 1.4s ease-in-out infinite;
 }
 @keyframes toast-shimmer-sweep {
@@ -1410,6 +1425,7 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+ corner-shape: round;
   background: var(--lucky-alias-state-business-primary);
   box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
   flex-shrink: 0;
@@ -1591,6 +1607,9 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-field-control { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .ui-field-control > .ui-code-editor { flex: 1 1 320px; align-self: stretch; }
 .ui-field-hint { font-size: 10.5px; color: var(--lucky-alias-label-tertiary); line-height: 1.4; margin: 0; }
+.ui-field-required { color: var(--lucky-alias-state-error-primary); }
+.ui-field-error { font-size: 10.5px; color: var(--lucky-alias-state-error-primary); line-height: 1.4; margin: 0; }
+.ui-field.is-invalid .ui-field-label { color: var(--lucky-alias-state-error-primary); }
 
 /* ---- Inputs (shared focus ring) ----
    Single-line controls share `--s-control` so `.ui-input` and
@@ -1626,11 +1645,8 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .ui-input:hover, .ui-textarea:hover, .ui-select:hover { border-color: var(--lucky-alias-border-l2); }
 .ui-input:focus, .ui-textarea:focus, .ui-select:focus {
+  outline: none;
   border-color: var(--lucky-alias-state-business-primary);
-}
-.ui-input:focus-visible, .ui-textarea:focus-visible, .ui-select:focus-visible {
-  outline: 2px solid var(--lucky-alias-state-business-primary);
-  outline-offset: 1px;
 }
 .ui-select {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23666' stroke-width='1.2' fill='none' stroke-linecap='round'/></svg>");
@@ -1658,6 +1674,7 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 31px;
   height: 18px;
   border-radius: 9px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--lucky-alias-label-primary) 20%, transparent);
   transition: background 0.18s ease-out;
   flex-shrink: 0;
@@ -1669,11 +1686,14 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 1px rgba(0, 0, 0, 0.06);
+ corner-shape: round;
+  background: var(--lucky-static-neutral-00);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 18%, transparent),
+    0 0 1px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
   transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.ui-toggle.on .ui-toggle-track { background: var(--macos-toggle-on, #34c759); }
+.ui-toggle.on .ui-toggle-track { background: var(--macos-toggle-on, var(--lucky-static-green-500)); }
 .ui-toggle-row {
   display: flex;
   align-items: center;
@@ -1689,6 +1709,10 @@ html[data-window='approval'] .approval-root.is-closing {
   cursor: pointer;
 }
 .ui-toggle.on .ui-toggle-knob { transform: translateX(12px); }
+/* Compact switch density (26×15 track, 12px knob). */
+.ui-toggle.is-sm .ui-toggle-track { width: 26px; height: 15px; border-radius: 8px; }
+.ui-toggle.is-sm .ui-toggle-knob { width: 12px; height: 12px; }
+.ui-toggle.is-sm.on .ui-toggle-knob { transform: translateX(11px); }
 .ui-toggle:has(input:focus-visible) .ui-toggle-track {
   outline: 2px solid var(--lucky-alias-state-business-primary);
   outline-offset: 2px;
@@ -1737,8 +1761,8 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
 .ui-btn.primary {
   background: var(--lucky-alias-state-business-primary);
-  color: #fff;
-  box-shadow: 0 1px 3px rgba(0, 113, 227, 0.25);
+  color: var(--lucky-alias-label-primary-foreground);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-alias-state-business-primary) 25%, transparent);
 }
 .ui-btn.primary:hover:not(:disabled) { filter: brightness(1.05); }
 .ui-btn.secondary {
@@ -1748,7 +1772,7 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .ui-btn.secondary:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 .ui-btn.secondary:active:not(:disabled) { background: var(--lucky-alias-state-business-tertiary); }
-.ui-btn.danger { background: var(--lucky-alias-state-error-primary); color: #fff; }
+.ui-btn.danger { background: var(--lucky-alias-state-error-primary); color: var(--lucky-static-neutral-00); }
 .ui-btn.ghost { background: transparent; color: var(--lucky-alias-label-secondary); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 /* Compact — fixed 28px height (macOS header-button size) so buttons
