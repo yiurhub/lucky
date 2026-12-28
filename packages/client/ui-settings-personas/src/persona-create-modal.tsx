@@ -1104,7 +1104,7 @@ function ModelPreview({
     onLevelChange?.(1)
     void (async () => {
       try {
-        const ctrl = await createStage(el)
+        const ctrl = await createStage(el, { preserveDrawingBuffer: true })
         ctrlRef.current = ctrl
         const m = await ctrl.loadModel(url)
         if (!isAlive()) {

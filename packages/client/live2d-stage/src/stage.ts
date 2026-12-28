@@ -9,6 +9,7 @@
 import { onShellEvent } from '@lucky/client-runtime/host.js'
 import { MODEL_FIT_SCALE } from '@lucky/client-runtime/core/config.js'
 import { attachStage } from '@lucky/live2d/tools.js'
+import { Application } from '@pixi/app'
 import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display/cubism4'
 import type { Point } from 'pixi.js'
 import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js'
@@ -37,25 +38,56 @@ let cubismReady: Promise<void> | null = null
  *  entry waits for the core (it checks `window.Live2DCubismCore` at module
  *  evaluation), but PIXI and the unsafe-eval shim overlap the persona fetch. */
 export function preloadStageRuntime(): void {
-  void Promise.all([import('@pixi/unsafe-eval'), import('pixi.js')])
+  void import('@pixi/unsafe-eval')
     .catch((e: unknown) => { log.warn(`stage runtime preload failed: ${String(e)}`) })
   void ensureCubismCore()
     .then(() => import('pixi-live2d-display/cubism4'))
     .catch((e: unknown) => { log.warn(`cubism4 preload failed: ${String(e)}`) })
 }
 
+interface CubismCoreModel {
+  drawables?: Record<string, unknown>
+  renderOrders?: unknown
+}
+interface CubismCore {
+  Model?: {
+    fromMoc?: (moc: unknown) => CubismCoreModel | null
+    __luckyCompat?: boolean
+  }
+}
+
+/** Core 6 moved drawable render orders from `drawables.renderOrders` to
+ *  `model.renderOrders`; pixi-live2d-display's Cubism 4 framework still reads
+ *  the old field each frame, so alias it onto the model's live array. */
+function patchCubismCoreCompat(core: CubismCore | undefined): void {
+  const Model = core?.Model
+  if (!Model?.fromMoc || Model.__luckyCompat) return
+  const fromMoc = Model.fromMoc
+  Model.fromMoc = (moc) => {
+    const model = fromMoc(moc)
+    const drawables = model?.drawables
+    if (drawables && !('renderOrders' in drawables)) {
+      Object.defineProperty(drawables, 'renderOrders', { get: () => model.renderOrders })
+    }
+    return model
+  }
+  Model.__luckyCompat = true
+}
+
 async function ensureCubismCore(): Promise<void> {
   if (cubismReady) return cubismReady
   cubismReady = (async () => {
-    const g = globalThis as unknown as { Live2DCubismCore?: unknown }
-    if (g.Live2DCubismCore) return
-    await new Promise<void>((resolve, reject) => {
-      const s = document.createElement('script')
-      s.src = 'live2dcubismcore.min.js'
-      s.onload = () => { resolve() }
-      s.onerror = () => { reject(new Error(`failed to load Cubism 4 Core: ${s.src}`)) }
-      document.head.appendChild(s)
-    })
+    const g = globalThis as unknown as { Live2DCubismCore?: CubismCore }
+    if (!g.Live2DCubismCore) {
+      await new Promise<void>((resolve, reject) => {
+        const s = document.createElement('script')
+        s.src = 'live2dcubismcore.min.js'
+        s.onload = () => { resolve() }
+        s.onerror = () => { reject(new Error(`failed to load Cubism 4 Core: ${s.src}`)) }
+        document.head.appendChild(s)
+      })
+    }
+    patchCubismCoreCompat(g.Live2DCubismCore)
   })()
   return cubismReady
 }
@@ -79,35 +111,27 @@ export function setActiveStage(s: StageController | null): void {
   attachStage(s)
 }
 
-export async function createStage(container: HTMLElement): Promise<StageController> {
+export async function createStage(
+  container: HTMLElement,
+  opts?: { preserveDrawingBuffer?: boolean },
+): Promise<StageController> {
   await ensureCubismCore()
   // Installs a `new Function`-free shader path on pixi's ShaderSystem prototype;
   // it must land before PIXI/SDK. The Cubism 4 entry is the only SDK imported.
   await import('@pixi/unsafe-eval')
-  const PIXI = await import('pixi.js')
   const { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager } =
     await import('pixi-live2d-display/cubism4')
-
-  // pixi-live2d-display v0.5 looks up a GLOBAL `window.PIXI` in several
-  // internal places (Automator's ticker fallback, loaders). We import PIXI
-  // as an ES module, so that global is never populated — assign it so those
-  // lookups resolve. Without this AND the `ticker` option below, the
-  // Automator gets no ticker, model.update() never runs, and the model
-  // renders completely static ("dead" — no blink/breath/physics).
-  ;(globalThis as unknown as { PIXI?: typeof import('pixi.js') }).PIXI = PIXI
 
   const w = Math.max(container.clientWidth, 1)
   const h = Math.max(container.clientHeight, 1)
 
-  const app = new PIXI.Application({
+  const app = new Application({
     backgroundAlpha: 0,
     width: w,
     height: h,
-    // Keep the drawing buffer after compositing so canvas.toDataURL()
-    // captures the current frame — the persona editor's avatar snapshot
-    // (Live2D head close-up) reads the canvas directly. Costs one extra
-    // backbuffer per stage; negligible for the few stages alive.
-    preserveDrawingBuffer: true,
+    // Only the persona editor's avatar snapshot reads the canvas back via
+    // toDataURL — keep the drawing buffer there; the pet skips the copy.
+    preserveDrawingBuffer: opts?.preserveDrawingBuffer ?? false,
     // MSAA off — Live2D edges are texture-driven (alpha borders), so the
     // coverage sampling buys little visible quality but a real chunk of GPU
     // bandwidth every frame. The model's own feathered mask keeps edges soft.

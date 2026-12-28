@@ -151,15 +151,14 @@ export function BubbleOverlay(): React.JSX.Element {
   // snapshot would be stale by the time the event fires.
   const bubblesRef = useRef(bubbles)
   bubblesRef.current = bubbles
-  // Fullscreen transparent WebGL surface pinned to the bottom of the window.
-  // On this machine the ANGLE backend is pinned to GL/WGL (the AMD iGPU's
-  // D3D11 path crashes); under WGL only windows that own a WebGL surface get
-  // composited by the DWM — the Live2D pet proves it (its stage canvas
-  // composites). A pure-DOM transparent overlay paints nothing. So the
-  // overlay hosts its own 1px-clear WebGL canvas, mimicking the pet's stage,
-  // purely to pull the window into the composited path. No visible output.
+  // Fullscreen transparent WebGL surface: the legacy WGL ANGLE backend only
+  // composites a pure-DOM transparent window when it owns a WebGL surface.
+  // Mount it only while bubbles are on screen — an idle overlay must not run
+  // a fullscreen WebGL loop.
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const hasBubbles = bubbles.length > 0
   useEffect(() => {
+    if (!hasBubbles) return
     const canvas = canvasRef.current
     if (!canvas) return
     const gl =
@@ -185,7 +184,7 @@ export function BubbleOverlay(): React.JSX.Element {
       cancelAnimationFrame(raf)
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
-  }, [])
+  }, [hasBubbles])
 
   useEffect(() => {
     const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('lucky:bubbles')
@@ -265,9 +264,6 @@ export function BubbleOverlay(): React.JSX.Element {
   // already holds the stack at the display cap, so this is the whole set.
   const ordered = [...bubbles].reverse()
 
-  // NOTE: no early return here — the WebGL canvas below must stay mounted
-  // even with zero bubbles so this window stays on the composited path.
-
   // Fallback anchor: the pet hasn't pushed one yet (still loading, no
   // model, or the poll gave up).
   const a = anchor ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.4 }
@@ -296,7 +292,7 @@ export function BubbleOverlay(): React.JSX.Element {
 
   return (
     <div className={overlayCss.overlayRoot}>
-      <canvas ref={canvasRef} className={overlayCss.overlayCanvas} aria-hidden="true" />
+      {hasBubbles && <canvas ref={canvasRef} className={overlayCss.overlayCanvas} aria-hidden="true" />}
       <div className={stackClass} style={stackStyle}>
         {ordered.map((m, i) => (
           <Bubble

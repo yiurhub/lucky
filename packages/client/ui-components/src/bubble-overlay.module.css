@@ -8,9 +8,8 @@
   pointer-events: none;
 }
 
-/* Fullscreen transparent WebGL surface (see bubble-overlay.tsx) — owns the
-   window's GPU context so the DWM keeps compositing this transparent window
-   under WGL. Sits below the bubble stack. */
+/* Fullscreen transparent WebGL surface (see bubble-overlay.tsx) — present
+   only while bubbles are mounted. Sits below the bubble stack. */
 .overlayCanvas {
   position: fixed;
   inset: 0;
