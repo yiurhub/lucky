@@ -257,12 +257,16 @@ export function TrayMenu<C = unknown>({
   }, [openTick, open])
 
   // Keyboard walks the menu from document focus (body when nothing focused)
-  // and moves into rows only when an arrow/home/end key asks for it.
+  // and moves into rows only when an arrow/home/end key asks for it. The
+  // listener stays bound for the whole open instead of rebinding per render.
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
+  keyHandlerRef.current = handleKeyDown
   useEffect(() => {
     if (!open) return
-    window.addEventListener('keydown', handleKeyDown)
-    return () => { window.removeEventListener('keydown', handleKeyDown) }
-  })
+    const listener = (event: KeyboardEvent): void => { keyHandlerRef.current(event) }
+    window.addEventListener('keydown', listener)
+    return () => { window.removeEventListener('keydown', listener) }
+  }, [open])
 
   const close = useCallback(() => { onClose() }, [onClose])
 
