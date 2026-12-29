@@ -537,7 +537,7 @@ export function ProviderAddModal({
     onError: (msg) => { bus.emit('ui:toast', { text: msg, durationMs: 5000 }) },
   })
 
-  // Saving locks only the left form column — the live preview stays live.
+  // Saving locks only the left edit column — the live preview stays live.
   const editRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (editRef.current !== null) editRef.current.inert = phase === 'saving'
