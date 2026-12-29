@@ -573,6 +573,12 @@
   user-select: none;
   transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
+/* Saving locks every other modal surface too — actions, header close and the
+   FormModal footer all stay non-interactive until the phase settles. */
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-actions,
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-head .ui-modal-close {
+  pointer-events: none;
+}
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
@@ -2502,11 +2508,16 @@ input[type='number'] { -moz-appearance: textfield; }
 
 /* Inline failure line — dsh form .error vocabulary. */
 .fm-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 12px 24px 0;
   font-size: 12px;
   line-height: 18px;
   color: var(--lucky-alias-state-error-primary);
 }
+.fm-error > svg { flex: none; }
+.ui-modal-body > .fm-error { margin: 0 0 12px; }
 
 /* Footer — dsh dialog footer: right-aligned single row, gap-8, 0 24
    gutters; the actions ride the md capsule (h36 r18, 14/22). */
@@ -3001,8 +3012,8 @@ input[type='number'] { -moz-appearance: textfield; }
    ----------------------------------------------------------------------------
    The two-column "Channel Strip + Live Preview" layout was first designed for
    the TTS engine create modal (`.tce-*`). The provider add modal reuses the
-   same ChannelStrip primitive + the same `.tce-strip` / `.tce-preview` /
-   `.tce-error` style family. The `.tce-model-*` rules
+   same ChannelStrip primitive + the same `.tce-strip` / `.tce-preview`
+   style family. The `.tce-model-*` rules
    below are provider-specific (the per-row LLM/TTS model editor).
 ============================================================================ */
 

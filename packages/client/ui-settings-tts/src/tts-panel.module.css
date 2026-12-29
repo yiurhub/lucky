@@ -1,25 +1,3 @@
-.tce-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px 10px 12px;
-  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-error-primary) 32%, transparent);
-  border-radius: var(--r-sm);
-  color: var(--lucky-alias-state-error-primary);
-  font-size: 12px;
-  font-family: var(--lucky-font-family);
-  font-style: italic;
-  position: relative;
-}
-.tce-error-bar {
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 3px;
-  background: var(--lucky-alias-state-error-primary);
-  border-radius: 2px 0 0 2px;
-}
-
 .tts-panel :global(.panel-page-head) { margin-bottom: 16px; }
 .tts-panel :global(.skills-zone-head) { margin-top: 4px; margin-bottom: 8px; }
 .tts-panel :global(.skills-zone-eyebrow) {

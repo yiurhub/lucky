@@ -14,7 +14,7 @@ type ToolTab = 'skills' | 'mcp' | 'tools'
 const TOOL_TABS: readonly NavItem<ToolTab>[] = [
   { value: 'skills', label: 'Skills', icon: 'nav-skills' },
   { value: 'mcp', label: 'MCP', icon: 'nav-mcp' },
-  { value: 'tools', label: 'Tools', icon: 'toolbox' },
+  { value: 'tools', label: 'Tools', icon: 'terminal' },
 ]
 
 export function ToolsPanel(): React.JSX.Element {

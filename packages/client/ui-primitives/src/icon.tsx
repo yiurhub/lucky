@@ -245,18 +245,23 @@ const paths = {
       <path d="M4 16l5-5 3.5 3 7-7" strokeWidth="1.4" />
     </>
   ),
-  // Tools page — a wrench (lucide "wrench" outline, ISC). The tools-tab
-  // icon is the toolbox below, so the page and its inner tab stay distinct.
+  // Tools page — dsh's own `checklist-outline` artwork (16px grid scaled to
+  // this file's 24px grid) so the nav glyph matches the dsh icon language.
   'nav-tools': (
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-  ),
-  // Tools tab — a toolbox: case, carry handle, seam and centre clasp.
-  toolbox: (
     <>
-      <rect x="3" y="7.5" width="18" height="12.5" rx="2" />
-      <path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5" />
-      <path d="M3 12.5h18" />
-      <path d="M10.5 11.5v2.8h3v-2.8" />
+      <circle cx="5.625" cy="6.75" r="2.625" />
+      <path d="M11.25 6.75h9" />
+      <circle cx="5.625" cy="17.25" r="2.625" />
+      <path d="M11.25 17.25h9" />
+    </>
+  ),
+  // Tools tab — dsh's `terminal-outline` artwork (same 16 → 24 scale), kept
+  // distinct from the page nav glyph above.
+  terminal: (
+    <>
+      <rect x="2.25" y="3.75" width="19.5" height="16.5" rx="3" />
+      <path d="M6.75 9l3.375 3-3.375 3" />
+      <path d="M12 15h4.875" />
     </>
   ),
   'nav-plugins': (

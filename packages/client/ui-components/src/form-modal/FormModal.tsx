@@ -161,7 +161,8 @@ export function FormModal({
 
       {phase === 'error' && error ? (
         <p className="fm-error" role="alert">
-          {error}
+          <Icon name="alert-triangle" size={13} />
+          <span>{error}</span>
         </p>
       ) : null}
 

@@ -11,11 +11,6 @@ import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } fro
 import { Icon } from '@lucky/ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import type { TtsEngine, TtsProviderInfo, TtsVoice, TtsVoices } from '@lucky/client-runtime/apis/tts.js'
-import css from '@lucky/ui-settings-tts/tts-panel.module.css'
-import { makeScoped } from '@lucky/ui-settings/scoped.js'
-
-const m = makeScoped(css)
-
 // Voice-card skeleton row pitch — the `.voice-card.is-skeleton` pill height
 // plus the grid gap, so the placeholder reserves the rows the real pills will
 // occupy.
@@ -320,6 +315,7 @@ export function AddVoiceModal({
         shellClassName="voice-modal"
         noEnterSubmit
         dataPhase={phase}
+        error={phase === 'error'}
         confirmLoading={phase === 'saving'}
         confirmDisabled={!canSubmit}
         title="01 — VOICE REGISTRY"
@@ -330,6 +326,12 @@ export function AddVoiceModal({
         }}
         onOpenChange={onClose}
       >
+        {phase === 'error' && error ? (
+          <p className="fm-error" role="alert">
+            <Icon name="alert-triangle" size={13} />
+            <span>{error}</span>
+          </p>
+        ) : null}
         <div className="add-voice">
           <section className="add-voice-strip" aria-hidden>
             {meterBars.map((h, i) => (
@@ -407,13 +409,6 @@ export function AddVoiceModal({
               </div>
             </div>
           </div>
-          {phase === 'error' && error ? (
-            <div className={m('tce-error')} role="alert">
-              <span className={m('tce-error-bar')} aria-hidden />
-              <Icon name="alert-triangle" size={13} />
-              <span>{error}</span>
-            </div>
-          ) : null}
         </div>
       </Modal>
     </>
@@ -490,6 +485,7 @@ export function EditVoiceModal({
         size="md"
         noEnterSubmit
         dataPhase={phase}
+        error={phase === 'error'}
         confirmLoading={phase === 'saving'}
         confirmDisabled={!canSubmit}
         title="编辑音色"
@@ -500,6 +496,12 @@ export function EditVoiceModal({
         }}
         onOpenChange={onClose}
       >
+        {phase === 'error' && error ? (
+          <p className="fm-error" role="alert">
+            <Icon name="alert-triangle" size={13} />
+            <span>{error}</span>
+          </p>
+        ) : null}
         <div className="add-voice">
           <section className="add-voice-strip" aria-hidden>
             {meterBars.map((h, i) => (
@@ -537,13 +539,6 @@ export function EditVoiceModal({
 
           </div>
         </div>
-        {phase === 'error' && error ? (
-          <div className={m('tce-error')} role="alert">
-            <span className={m('tce-error-bar')} aria-hidden />
-            <Icon name="alert-triangle" size={13} />
-            <span>{error}</span>
-          </div>
-        ) : null}
       </Modal>
     </>
   )
