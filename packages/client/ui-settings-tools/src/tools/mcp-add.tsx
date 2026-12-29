@@ -536,11 +536,6 @@ export function McpAddModal({
               </Row>
             </>
           )}
-          {error && !readOnly ? (
-            <p className={sc('manifest-error')} role="alert">
-              {error}
-            </p>
-          ) : null}
         </div>
 
         <aside className={sc('shell-aside manifest-aside')}>

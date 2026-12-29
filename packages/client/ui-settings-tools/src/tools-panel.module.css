@@ -761,18 +761,6 @@ aside.manifest-aside {
 .score-line :global(.fail)    { color: var(--lucky-alias-state-error-primary); }
 .score-line :global(.pending) { color: var(--lucky-alias-label-tertiary); }
 
-/* ── Rejection banner from the backend (inline, never a toast). */
-.manifest-error {
-  margin: 6px 0 0;
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 8%, transparent);
-  border-left: 3px solid var(--lucky-alias-state-error-primary);
-  border-radius: 0 var(--r-sm) var(--r-sm) 0;
-  font-family: var(--lucky-font-family);
-  font-style: italic;
-  font-size: 12px;
-  color: var(--lucky-alias-state-error-primary);
-}
 
 /* ── Remote transport: header pair editor ── */
 .header-rows {

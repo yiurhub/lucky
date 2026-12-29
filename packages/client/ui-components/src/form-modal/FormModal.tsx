@@ -136,7 +136,11 @@ export function FormModal({
       <header className="fm-head">
         <div className="fm-head-main">
           <h2 id={titleId} className="fm-title">{title}</h2>
-          <span className={`fm-status is-${phase}`} key={phase}>
+          <span
+            className={`fm-status is-${phase}`}
+            key={phase}
+            role={phase === 'error' ? 'alert' : undefined}
+          >
             {phase === 'saving'
               ? saving
               : phase === 'success'
@@ -162,13 +166,6 @@ export function FormModal({
       {description != null ? <p className="fm-description">{description}</p> : null}
 
       <div ref={bodyRef} className="fm-body" aria-busy={busy || undefined}>{children}</div>
-
-      {phase === 'error' && error ? (
-        <p className="fm-error" role="alert">
-          <Icon name="alert-triangle" size={13} />
-          <span>{error}</span>
-        </p>
-      ) : null}
 
       <footer className="fm-foot">
         {onPrev ? (
