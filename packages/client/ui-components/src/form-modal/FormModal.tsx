@@ -138,12 +138,12 @@ export function FormModal({
         </div>
         <button
           type="button"
-          className="fm-close"
+          className="ui-modal-close"
           onClick={requestClose}
           disabled={busy}
           aria-label={closeLabel}
         >
-          <Icon name="close" size={16} />
+          <Icon name="close" size={14} />
         </button>
       </header>
 

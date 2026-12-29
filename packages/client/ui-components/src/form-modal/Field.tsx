@@ -66,14 +66,14 @@ export function Field({
         {htmlFor ? (
           <label className="fm-field-label" htmlFor={htmlFor}>
             {required ? (
-              <span className="fm-field-required" aria-hidden="true">◆</span>
+              <span className="fm-field-required" aria-hidden="true">*</span>
             ) : null}
             {label}
           </label>
         ) : (
           <span className="fm-field-label">
             {required ? (
-              <span className="fm-field-required" aria-hidden="true">◆</span>
+              <span className="fm-field-required" aria-hidden="true">*</span>
             ) : null}
             {label}
           </span>
@@ -82,7 +82,7 @@ export function Field({
           {counter ? <span className={`fm-field-counter is-${counterTone ?? 'ok'}`}>{counter}</span> : null}
           {valid ? (
             <span className="fm-field-mark" aria-hidden="true">
-              <Icon name="check" size={11} />
+              <Icon name="check" size={12} />
             </span>
           ) : null}
         </span>

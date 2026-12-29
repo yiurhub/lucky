@@ -18,6 +18,28 @@ function rowIcon(row: TrayRow): TrayMenuIcon {
   return undefined
 }
 
+function sameVisible(a: Record<string, boolean>, b: Record<string, boolean>): boolean {
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every(key => a[key] === b[key])
+}
+
+function sameHostItems(a: readonly TrayMenuItem[], b: readonly TrayMenuItem[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((item, i) => {
+    const next = b.at(i)
+    return next !== undefined
+      && item.id === next.id
+      && item.label === next.label
+      && item.icon === next.icon
+      && item.group === next.group
+      && item.type === next.type
+      && item.order === next.order
+      && item.checked === next.checked
+      && item.enabled === next.enabled
+  })
+}
+
 export function TrayMenu(): React.JSX.Element {
   const clientItems = useRegistry(trayItems)
   const configEntries = useRegistry(trayMenuConfig)
@@ -40,7 +62,8 @@ export function TrayMenu(): React.JSX.Element {
   const refreshHost = useCallback(() => {
     void invoke<{ items?: TrayMenuItem[] }>('tray.menu', {})
       .then((body) => {
-        if (Array.isArray(body.items)) setHostItems(body.items)
+        if (!Array.isArray(body.items)) return
+        setHostItems(prev => (sameHostItems(prev, body.items as TrayMenuItem[]) ? prev : body.items as TrayMenuItem[]))
       })
       .catch(() => undefined)
   }, [])
@@ -49,12 +72,15 @@ export function TrayMenu(): React.JSX.Element {
     let alive = true
     const applyState = (next: { petVisible?: unknown; visible?: unknown }): void => {
       if (!alive) return
-      setVisibility({
-        petVisible: next.petVisible === true,
-        visible: typeof next.visible === 'object' && next.visible !== null
-          ? next.visible as Record<string, boolean>
-          : {},
-      })
+      const petVisible = next.petVisible === true
+      const visible = typeof next.visible === 'object' && next.visible !== null
+        ? next.visible as Record<string, boolean>
+        : {}
+      setVisibility(prev => (
+        prev.petVisible === petVisible && sameVisible(prev.visible, visible)
+          ? prev
+          : { petVisible, visible }
+      ))
     }
     const openMenu = (raw: unknown): void => {
       const next = (typeof raw === 'object' && raw !== null ? raw : {}) as { petVisible?: unknown; visible?: unknown }

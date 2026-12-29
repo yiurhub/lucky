@@ -58,15 +58,28 @@
   flex: none;
 }
 
-/* ── System tray right-click menu ───────────────────────────────────────── */
+/* ── System tray right-click menu ─────────────────────────────────────────
+   One 4px-grid spec for the whole popup, driven by --tray-scale:
+   card pad 4 · row gap 4 · panel gap 4 · row height 34 · row pad 6/8 ·
+   row type 13/20 · icon 14 · separator inline inset 8 (= row text gutter).
+   Radii stay concentric: outer 16 = pad 4 + inner 12. */
 .trayRoot {
   --tray-scale: 1;
+  --tray-pad: calc(4px * var(--tray-scale));
+  --tray-row-gap: calc(4px * var(--tray-scale));
+  --tray-panel-gap: calc(4px * var(--tray-scale));
+  --tray-icon: calc(14px * var(--tray-scale));
+  --tray-row-height: calc(34px * var(--tray-scale));
+  --tray-row-py: calc(6px * var(--tray-scale));
+  --tray-row-px: calc(8px * var(--tray-scale));
+  --tray-row-font: calc(13px * var(--tray-scale));
+  --tray-row-line: calc(20px * var(--tray-scale));
   position: fixed;
   top: 0;
   left: 0;
   display: flex;
   align-items: stretch;
-  gap: calc(6px * var(--tray-scale));
+  gap: var(--tray-panel-gap);
   padding: 0;
   width: max-content;
   height: max-content;
@@ -83,11 +96,11 @@
   width: max-content;
   min-width: 144px;
   max-width: 360px;
-  padding: 4px;
-  gap: 4px;
-  border-radius: var(--dsw-radius-lg, var(--r-lg, 16px));
+  padding: var(--tray-pad);
+  gap: var(--tray-row-gap);
+  border-radius: calc(var(--dsw-radius-lg, 16px) * var(--tray-scale));
   overflow: hidden;
-  --dsh-menu-row-height: calc(34px * var(--tray-scale));
+  --dsh-menu-row-height: var(--tray-row-height);
   transform-origin: bottom right;
   animation: tray-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -98,7 +111,7 @@
 }
 
 .trayPanel > .separator {
-  margin: 2px 6px;
+  margin: calc(2px * var(--tray-scale)) var(--tray-row-px);
 }
 
 .trayFixed {
@@ -107,17 +120,29 @@
   max-width: none;
 }
 
+/* Scale dsh's MenuRow geometry from the same variables. */
 .trayRoot :global(button[role="menuitem"]) {
-  font-size: calc(13px * var(--tray-scale));
+  font-size: var(--tray-row-font);
+  line-height: var(--tray-row-line);
+  padding: var(--tray-row-py) var(--tray-row-px);
+  gap: calc(6px * var(--tray-scale));
+  border-radius: calc(var(--dsw-radius-md, 12px) * var(--tray-scale));
 }
 
 .trayRoot :global(button[role="menuitem"]) :global(svg) {
-  width: calc(14px * var(--tray-scale));
-  height: calc(14px * var(--tray-scale));
+  width: var(--tray-icon);
+  height: var(--tray-icon);
+}
+
+/* The leading icon cell is dsh's fixed 14px box; scale it with the icon. */
+.trayRoot :global(button[role="menuitem"]) > :global(span:has(svg)) {
+  width: var(--tray-icon);
+  height: var(--tray-icon);
+  flex: none;
 }
 
 /* Active submenu parent keeps the hover fill while its panel is open. */
-.rowEntry:has(button[aria-haspopup="menu"][aria-expanded="true"]) > button {
+.rowEntry:has(button[aria-haspopup="menu"][aria-expanded="true"]) :global(button[role="menuitem"]) {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
@@ -147,7 +172,7 @@
 }
 
 .trayEmpty {
-  padding: calc(10px * var(--tray-scale)) calc(12px * var(--tray-scale));
+  padding: calc(12px * var(--tray-scale));
   font-size: calc(12.5px * var(--tray-scale));
   color: var(--lucky-alias-label-tertiary);
   text-align: center;

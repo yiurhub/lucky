@@ -374,9 +374,10 @@ function InstalledCard({
       <div className="hit-card-actions">
         <span className="hit-card-source">installed {dateStr}</span>
         {readOnly ? null : (
-          <button
-            type="button"
-            className="reg-card-mini-btn is-danger"
+          <Button
+            variant="ghost"
+            iconOnly
+            className="list-del"
             onClick={(e) => {
               e.stopPropagation()
               onUninstall()
@@ -384,8 +385,8 @@ function InstalledCard({
             title="卸载"
             aria-label={`卸载 ${skill.name}`}
           >
-            <Icon name="trash" size={11} />
-          </button>
+            <Icon name="trash" size={14} />
+          </Button>
         )}
       </div>
     </div>

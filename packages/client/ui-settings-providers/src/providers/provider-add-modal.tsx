@@ -1384,7 +1384,7 @@ function ModelEditor({
           <Button
             variant="ghost"
             iconOnly
-            className={sc('tce-model-remove')}
+            className="list-del"
             onClick={onRemove}
             title="移除模型"
             aria-label="移除模型"

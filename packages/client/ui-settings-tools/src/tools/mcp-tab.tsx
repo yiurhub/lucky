@@ -644,9 +644,10 @@ function McpCard({
               </button>
             ) : null}
             {server.source !== 'plugin' ? (
-              <button
-                type="button"
-                className="reg-card-mini-btn is-danger"
+              <Button
+                variant="ghost"
+                iconOnly
+                className="list-del"
                 onClick={(e) => {
                   e.stopPropagation()
                   onRemove()
@@ -654,8 +655,8 @@ function McpCard({
                 title="删除"
                 aria-label={`删除 ${server.name}`}
               >
-                <Icon name="trash" size={11} />
-              </button>
+                <Icon name="trash" size={14} />
+              </Button>
             ) : null}
           </span>
         ) : null}

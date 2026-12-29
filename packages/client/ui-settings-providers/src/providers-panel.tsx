@@ -676,12 +676,13 @@ function ProviderCard({
             title={usageTitle}
             aria-label={`${usageTitle} · ${provider.displayName}`}
           >
-            <Icon name="settings" size={12} />
+            <Icon name="settings" size={14} />
           </button>
           {isLocal ? (
-            <button
-              type="button"
-              className="reg-card-mini-btn is-danger"
+            <Button
+              variant="ghost"
+              iconOnly
+              className="list-del"
               onClick={(e) => {
                 e.stopPropagation()
                 onRemove()
@@ -689,8 +690,8 @@ function ProviderCard({
               title="删除"
               aria-label={`删除 ${provider.displayName}`}
             >
-              <Icon name="trash" size={12} />
-            </button>
+              <Icon name="trash" size={14} />
+            </Button>
           ) : null}
         </span>
       </div>

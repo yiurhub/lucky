@@ -350,37 +350,9 @@
   font-family: var(--lucky-font-family-code); font-size: 11px; color: var(--lucky-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sources-row-remove {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px;
-  border: 1px solid transparent; background: transparent;
-  color: var(--lucky-alias-label-secondary); border-radius: var(--r-sm); cursor: pointer;
-  transition:
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    background var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.sources-row-remove:hover {
-  border-color: var(--lucky-alias-state-error-primary); color: var(--lucky-alias-state-error-primary); background: var(--lucky-alias-state-error-secondary);
-}
-.sources-section-add {
-  margin-left: auto; align-self: center;
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 10px;
-  font-family: var(--lucky-font-family-code); font-size: 10px; letter-spacing: 0.06em;
-  color: var(--lucky-alias-state-business-primary);
-  background: transparent;
-  border: 1px solid var(--lucky-alias-border-l2);
-  border-radius: var(--r-pill);
- corner-shape: round;
-  cursor: pointer;
-  transition:
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    background var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.sources-section-add:hover {
-  border-color: var(--lucky-alias-state-business-primary);
-  background: var(--lucky-alias-interactive-bg-hover);
+.sources-section-head :global(.ui-btn).sources-section-add {
+  margin-left: auto;
+  align-self: center;
 }
 .sources-empty {
   margin: 4px 2px; font-family: var(--lucky-font-family); font-size: 12px;
@@ -558,16 +530,16 @@
   min-width: 0;
 }
 
-/* Transport switch rides above the logbook rows. */
+/* Transport switch rides above the logbook rows, on the paper gutter. */
 .manifest-transport {
-  padding: 2px 0 0;
+  padding: 0;
 }
 
 /* ── Stamp band ── */
 .manifest-header {
   position: relative;
-  margin: 0 0 2px;
-  padding: 10px 12px;
+  margin: 0;
+  padding: 12px;
   background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-label-primary);
   border: 1px solid var(--lucky-alias-border-l2);
@@ -577,13 +549,13 @@
 .manifest-header-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 .manifest-stamp {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 8px 10px;
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--lucky-alias-bg-layer-2) 55%, transparent);
@@ -591,13 +563,15 @@
 .manifest-stamp-label {
   font-family: var(--lucky-font-family-code);
   font-size: 9px;
+  line-height: 14px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--lucky-alias-label-tertiary);
 }
 .manifest-stamp-value {
   font-family: var(--lucky-font-family);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 20px;
   letter-spacing: 0.06em;
   color: var(--lucky-alias-label-primary);
   text-transform: uppercase;
@@ -612,8 +586,8 @@
 aside.manifest-aside {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 12px;
   background: var(--lucky-alias-bg-layer-2);
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: var(--r-md);
@@ -758,7 +732,7 @@ aside.manifest-aside {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
-  padding: 8px 2px 0;
+  padding: 8px 0 0;
   border-top: 1px dashed var(--lucky-alias-border-l2);
   font-variant-numeric: tabular-nums;
 }
@@ -793,7 +767,7 @@ aside.manifest-aside {
 }
 .header-rows-line {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 .header-rows-line > :first-child {
@@ -804,21 +778,8 @@ aside.manifest-aside {
   flex: 1;
   min-width: 0;
 }
-.header-rows-add {
+.header-rows :global(.ui-btn).header-rows-add {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  cursor: pointer;
-  font-family: var(--lucky-font-family);
-  font-size: 11.5px;
-  color: var(--lucky-alias-state-business-primary);
-}
-.header-rows-add:hover {
-  color: var(--lucky-alias-label-primary);
 }
 
 .skill-detail {

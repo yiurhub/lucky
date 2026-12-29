@@ -520,7 +520,7 @@
    same 24px optical gutter the body uses. */
 .ui-modal-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   padding: 22px 14px 0 24px;
@@ -549,13 +549,22 @@
   color: var(--lucky-alias-label-secondary);
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.ui-modal-close:hover { background: var(--lucky-alias-interactive-bg-hover); }
+.ui-modal-close:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
+.ui-modal-close:disabled { opacity: 0.4; cursor: not-allowed; }
 .ui-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary); }
 /* The console's list-row delete — the session cards' ghost icon button, one
    rule for every list that carries one: quiet until hovered, then the error
    hue. Lists pass this as the button's own className. */
-.list-del { color: var(--lucky-alias-label-tertiary); }
-.list-del:hover { color: var(--lucky-alias-state-error-primary); }
+.ui-btn.ghost.list-del { color: var(--lucky-alias-label-tertiary); }
+.ui-btn.ghost.list-del:hover:not(:disabled) {
+  color: var(--lucky-alias-state-error-primary);
+  background: var(--lucky-alias-interactive-bg-hover-danger);
+}
+.ui-btn.ghost.list-del:focus-visible {
+  outline: none;
+  color: var(--lucky-alias-state-error-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
+}
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
@@ -805,7 +814,7 @@
   height: 28px;
   border: none;
   background: transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--lucky-alias-label-tertiary);
   cursor: pointer;
   padding: 0;
@@ -816,7 +825,6 @@
 }
 .reg-card-mini-btn:hover { background: var(--lucky-alias-interactive-bg-hover); color: var(--lucky-alias-label-primary); }
 .reg-card-mini-btn:active:not(:disabled) { scale: 0.9; }
-.reg-card-mini-btn.is-danger:hover { color: var(--lucky-alias-state-error-primary); background: var(--lucky-alias-interactive-bg-hover-danger); }
 /* Usage query configured on this provider — the affordance reads as active. */
 .reg-card-mini-btn.is-on { color: var(--lucky-alias-state-business-primary); }
 
@@ -2484,25 +2492,6 @@ input[type='number'] { -moz-appearance: textfield; }
   font-weight: 500;
   color: var(--lucky-alias-label-primary);
 }
-/* dsh dialog close: 28×28 r8, interactive-bg hover. */
-.fm-close {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
-  color: var(--lucky-alias-label-secondary);
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.fm-close:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
-.fm-close:disabled { opacity: 0.4; cursor: not-allowed; }
-.fm-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lucky-alias-state-business-primary); }
-
 /* Phase status line under the title. */
 .fm-status {
   display: block;
@@ -2578,11 +2567,12 @@ input[type='number'] { -moz-appearance: textfield; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 18px;
   font-weight: 500;
   color: var(--lucky-alias-label-primary);
 }
-.fm-field-required { color: var(--lucky-alias-state-business-primary); font-size: 7px; }
+.fm-field-required { color: var(--lucky-alias-state-business-primary); font-size: 12px; line-height: 18px; font-weight: 600; }
 .fm-field-tail { display: inline-flex; align-items: center; gap: 6px; }
 .fm-field-counter {
   font-family: var(--lucky-font-family-code);
@@ -2598,9 +2588,9 @@ input[type='number'] { -moz-appearance: textfield; }
   min-width: 0;
 }
 .fm-field-hint {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--lucky-alias-label-tertiary);
-  line-height: 1.4;
+  line-height: 1.5;
   margin: 0;
 }
 /* Success mirrors the error tint on the same channel (the hint), without
@@ -2609,8 +2599,8 @@ input[type='number'] { -moz-appearance: textfield; }
 .fm-field.is-valid .fm-field-hint { color: var(--lucky-alias-state-success-primary); }
 .fm-field.is-invalid .fm-field-hint { color: var(--lucky-alias-state-error-primary); font-style: italic; }
 .fm-field-error {
-  font-size: 10.5px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.5;
   margin: 0;
   color: var(--lucky-alias-state-error-primary);
 }
@@ -3305,7 +3295,7 @@ input[type='number'] { -moz-appearance: textfield; }
 /* ---- Logbook field row ---------------------------------------------- */
 .manifest-row {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 22px minmax(0, 1fr);
   grid-template-areas:
     "marker label"
     "marker input"
@@ -3324,17 +3314,26 @@ input[type='number'] { -moz-appearance: textfield; }
 .manifest-row:hover {
   background: color-mix(in srgb, var(--lucky-alias-label-primary) 3%, transparent);
 }
-.manifest-row-marker { grid-area: marker; display: flex; align-items: flex-start; padding-top: 6px; }
+.manifest-row-marker { grid-area: marker; display: flex; align-items: flex-start; padding-top: 2px; }
 .manifest-row-tick {
-  font-family: var(--lucky-font-family-code);
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
   color: var(--lucky-alias-label-tertiary);
-  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--lucky-ease-in-out);
-  display: inline-block;
+  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.manifest-row-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+ corner-shape: round;
 }
 .manifest-row.is-complete .manifest-row-tick {
   color: var(--lucky-alias-state-success-primary);
-  transform: scale(1.12);
 }
 .manifest-row.is-invalid .manifest-row-tick {
   color: var(--lucky-alias-state-error-primary);
@@ -3344,22 +3343,25 @@ input[type='number'] { -moz-appearance: textfield; }
 .manifest-row-label {
   grid-area: label;
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
 }
 .manifest-row-ordinal {
   font-family: var(--lucky-font-family-code);
-  font-size: 10.5px;
-  letter-spacing: 0.18em;
+  font-size: 10px;
+  line-height: 20px;
+  letter-spacing: 0.14em;
   color: var(--lucky-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
   text-transform: uppercase;
 }
 .manifest-row-label strong {
   font-family: var(--lucky-font-family);
-  font-weight: 400;
-  font-size: 13px;
-  letter-spacing: 0.22em;
+  font-weight: 500;
+  font-size: 12.5px;
+  line-height: 20px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--lucky-alias-label-primary);
   transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out);
@@ -3371,10 +3373,10 @@ input[type='number'] { -moz-appearance: textfield; }
   grid-area: hint;
   font-family: var(--lucky-font-family);
   font-style: italic;
-  font-size: 11.5px;
+  font-size: 11px;
   letter-spacing: 0.01em;
   color: var(--lucky-alias-label-tertiary);
-  line-height: 1.35;
+  line-height: 1.5;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -3383,20 +3385,6 @@ input[type='number'] { -moz-appearance: textfield; }
   grid-area: input;
   position: relative;
 }
-/* Ledger line that slides in on focus — the column rule separating a
-   logbook entry from the previous one. */
-.manifest-row-input::before {
-  content: '';
-  position: absolute;
-  left: -10px; top: 4px; bottom: 4px;
-  width: 2px;
-  background: var(--lucky-alias-state-business-primary);
-  transform: scaleY(0);
-  transform-origin: center;
-  transition: transform var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.manifest-row-input:focus-within::before { transform: scaleY(1); }
-
 /* Field wells fill their logbook row. This row is a grid item, not a flex
    container, so the field's own `flex` is inert here and it would otherwise
    keep the browser's intrinsic input width. */
@@ -3525,15 +3513,12 @@ input[type='number'] { -moz-appearance: textfield; }
   animation: seal-shake 0.42s var(--lucky-ease-in-out);
 }
 
-/* Manifest form column — the logbook paper inside .shell-body. */
+/* Manifest form column — the logbook paper inside .shell-body.
+   Padding/radius come from .shell-paper so it tiles with the aside. */
 .manifest-form {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-left: 14px;
-  border-left: 1px solid var(--lucky-alias-border-l2);
-  margin-left: 2px;
-  position: relative;
 }
 
 /* Reduced-motion: drop the phase choreography, entrances and hover lifts
@@ -3555,7 +3540,6 @@ input[type='number'] { -moz-appearance: textfield; }
   .ui-modal-backdrop,
   .ui-dropdown-chevron,
   .fm-status,
-  .manifest-row-input::before,
   .inspector-seal-svg,
   .ui-modal-backdrop[data-phase] .shell-paper,
   .ui-modal-backdrop[data-phase="success"] .inspector-seal { transition: none; }

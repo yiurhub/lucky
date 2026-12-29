@@ -217,7 +217,13 @@ export function TrayMenu<C = unknown>({
   openTick = 0,
   emptyLabel = '菜单为空',
 }: TrayMenuProps<C>): React.JSX.Element {
-  const [activeId, setActiveId] = useState<string | null>(null)
+  // The active row is scoped to one openTick so a reopen never paints the
+  // previous open's submenu before the effect/state flush.
+  const [active, setActive] = useState<{ id: string; tick: number } | null>(null)
+  const activeId = active !== null && active.tick === openTick ? active.id : null
+  const setActiveId = useCallback((id: string | null): void => {
+    setActive(id === null ? null : { id, tick: openTick })
+  }, [openTick])
   const rootRef = useRef<HTMLDivElement | null>(null)
   const lastFit = useRef({ w: 0, h: 0, tick: -1 })
   const open = openTick > 0
@@ -226,7 +232,7 @@ export function TrayMenu<C = unknown>({
     if (activeId === null) return
     const exists = sections.some(section => section.rows.some(row => row.id === activeId && row.panel !== undefined))
     if (!exists) setActiveId(null)
-  }, [sections, activeId])
+  }, [sections, activeId, setActiveId])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -248,11 +254,6 @@ export function TrayMenu<C = unknown>({
       first?.focus()
     })
     return () => { window.cancelAnimationFrame(raf) }
-  }, [openTick, open])
-
-  useEffect(() => {
-    if (!open) return
-    setActiveId(null)
   }, [openTick, open])
 
   const close = useCallback(() => { onClose() }, [onClose])
@@ -280,8 +281,8 @@ export function TrayMenu<C = unknown>({
       void result
       return
     }
-    void Promise.resolve(result).finally(close)
-  }, [close])
+    void Promise.resolve(result).catch(() => undefined).finally(close)
+  }, [close, setActiveId])
 
   const focusSibling = (current: HTMLElement, direction: 1 | -1 | 'first' | 'last'): void => {
     const panel = current.closest('[role="menu"]')
@@ -312,7 +313,7 @@ export function TrayMenu<C = unknown>({
     }
     const target = event.target as HTMLElement
     const inSubmenu = target.closest('[data-submenu]') !== null
-    if (event.key === 'ArrowRight' && inSubmenu && activeRow !== null) {
+    if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && inSubmenu && activeRow !== null) {
       event.preventDefault()
       const parentId = activeRow.id
       setActiveId(null)
@@ -338,7 +339,8 @@ export function TrayMenu<C = unknown>({
         event.preventDefault()
         focusSibling(button, 'last')
         break
-      case 'ArrowLeft': {
+      case 'ArrowLeft':
+      case 'ArrowRight': {
         if (inSubmenu) break
         const id = button.dataset.rowId
         if (id === undefined) break

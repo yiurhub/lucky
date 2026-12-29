@@ -430,18 +430,7 @@ export function Dropdown<V extends string = string>({
                 >
                   {multi ? (
                     <span className={`ui-dropdown-check${isActive ? ' is-checked' : ''}`}>
-                      {isActive ? (
-                        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-                          <path
-                            d="M2.5 6.5 L5 9 L9.5 3.5"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      ) : null}
+                      {isActive ? <Icon name="check" size={12} /> : null}
                     </span>
                   ) : null}
                   {it.icon ? (
@@ -578,16 +567,7 @@ export function Dropdown<V extends string = string>({
       )}
       <span className="ui-dropdown-trailing">
         {trailing}
-        <svg className="ui-dropdown-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-          <path
-            d="M2 4 L5 7 L8 4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <Icon name="chevron-down" size={10} className="ui-dropdown-chevron" />
       </span>
     </>
   )

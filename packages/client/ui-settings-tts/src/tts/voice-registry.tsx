@@ -181,6 +181,7 @@ export function VoiceRegistryCard({
                       ) : (
                         <Button
                           variant="ghost"
+                          iconOnly
                           aria-label="切换"
                           title="设为当前音色"
                           onClick={(e) => {
@@ -188,12 +189,14 @@ export function VoiceRegistryCard({
                             void onSelect(v.id)
                           }}
                         >
-                          <Icon name="arrow-up-right" size={12} />
+                          <Icon name="arrow-up-right" size={14} />
                         </Button>
                       )
                     ) : null}
                     <Button
                       variant="ghost"
+                      iconOnly
+                      className="list-del"
                       aria-label="删除"
                       title="删除"
                       onClick={(e) => {
@@ -202,7 +205,7 @@ export function VoiceRegistryCard({
                         void onRemove(activeProvider, v.id).catch(() => undefined)
                       }}
                     >
-                      <Icon name="trash" size={12} />
+                      <Icon name="trash" size={14} />
                     </Button>
                   </div>
                 </div>

@@ -180,14 +180,14 @@ const paths = {
       <path d="M12 18.5v.5" />
     </>
   ),
+  // Lucide trash-2 outline (ISC), same 1.6px round family as the rest.
   trash: (
     <>
-      <path d="M3 6h18" strokeLinecap="square" />
-      <path d="M8 6V4h8v2" />
-      <path d="M5 6l1 14h12l1-14" strokeLinejoin="miter" />
-      <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14" />
-      <path d="M9 10l6 6" strokeLinecap="square" />
-      <path d="M15 10l-6 6" strokeLinecap="square" />
+      <path d="M4 7h16" />
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+      <path d="M6 7l.8 12.1a1 1 0 0 0 1 .9h8.4a1 1 0 0 0 1-.9L18 7" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
     </>
   ),
   folder: <path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />,

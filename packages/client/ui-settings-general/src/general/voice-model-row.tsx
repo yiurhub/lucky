@@ -148,6 +148,7 @@ export function VoiceModelRow({
         <Button
           variant="ghost"
           iconOnly
+          className="list-del"
           aria-label="删除"
           title="删除"
           onClick={(ev) => {

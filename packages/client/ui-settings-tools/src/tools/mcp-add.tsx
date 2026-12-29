@@ -211,13 +211,13 @@ function HeaderRows({
         </div>
       ))}
       {!disabled ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           className={sc('header-rows-add')}
           onClick={() => { onChange([...rows, { key: '', value: '' }]) }}
         >
           <Icon name="plus" size={12} /> 添加 header
-        </button>
+        </Button>
       ) : null}
     </div>
   )
@@ -646,7 +646,11 @@ function Row({
     >
       <div className="manifest-row-marker">
         <span className="manifest-row-tick" aria-hidden>
-          {complete ? '☑' : '☐'}
+          {invalid
+            ? <Icon name="alert-triangle" size={14} />
+            : complete
+              ? <Icon name="check" size={14} />
+              : <span className="manifest-row-dot" />}
         </span>
       </div>
       <div className="manifest-row-label">

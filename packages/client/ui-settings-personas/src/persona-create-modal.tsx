@@ -5,10 +5,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { TextInput, ChipInput, Dropdown } from '@lucky/ui-primitives'
+import { Button, TextInput, ChipInput, Dropdown, Icon } from '@lucky/ui-primitives'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
-import { Icon } from '@lucky/ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { createStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
@@ -409,7 +408,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               >
                 <span className={sc('psn-rail-step-num')}>0{i + 1}</span>
                 <span className={sc('psn-rail-step-icon')}>
-                  <Icon name={s.icon} size={13} />
+                  <Icon name={s.icon} size={14} />
                 </span>
                 <span className={sc('psn-rail-step-label')}>{s.label}</span>
                 <span className={sc('psn-rail-step-hint')}>{s.hint}</span>
@@ -537,13 +536,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             </FormField>
 
             <FormField label="闲置动作组" hint="定时器会从这些 motion group 里随机抽一个播放。">
-              <div className={sc('psn-idle-picker')}>
-                <IdleMotionGroupsPicker
-                  selected={idleMotionGroups}
-                  onChange={setIdleMotionGroups}
-                  personaId={editing?.id ?? id}
-                />
-              </div>
+              <IdleMotionGroupsPicker
+                selected={idleMotionGroups}
+                onChange={setIdleMotionGroups}
+                personaId={editing?.id ?? id}
+              />
             </FormField>
 
             <FormField label="点击身体部位的反应" hint="从下方选一个身体部位即可绑定反应。">
@@ -659,9 +656,10 @@ function ExpressionPicker({
             <div className={sc('psn-expr-cat-head')}>
               <span className={sc('psn-expr-cat-name')}>{cat}</span>
               <span className={sc('psn-expr-cat-count')}>{used.length}</span>
-              <button
-                type="button"
-                className={sc('psn-expr-cat-del')}
+              <Button
+                variant="ghost"
+                iconOnly
+                className="list-del"
                 onClick={() => {
                   const u = { ...categories }
                   Reflect.deleteProperty(u, cat)
@@ -671,7 +669,7 @@ function ExpressionPicker({
                 aria-label={`删除 ${cat}`}
               >
                 <Icon name="trash" size={14} />
-              </button>
+              </Button>
             </div>
             <div className={sc('psn-expr-chips')}>
               {used.map(name => (
@@ -720,29 +718,31 @@ function ExpressionPicker({
               }
             }}
           />
-          <button
-            type="button"
-            className={sc('psn-expr-add-cat-ok')}
+          <Button
+            variant="primary"
             onClick={addCategory}
             disabled={!newCatName.trim()}
           >
             确认
-          </button>
-          <button
-            type="button"
-            className={sc('psn-expr-add-cat-cancel')}
+          </Button>
+          <Button
+            variant="outline"
             onClick={() => {
               setAddingCat(false)
               setNewCatName('')
             }}
           >
             取消
-          </button>
+          </Button>
         </div>
       ) : (
-        <button type="button" className={sc('psn-expr-add-cat-btn')} onClick={() => { setAddingCat(true) }}>
+        <Button
+          variant="outline"
+          className={sc('psn-expr-add-cat-btn')}
+          onClick={() => { setAddingCat(true) }}
+        >
           <Icon name="plus" size={12} /> 添加分类
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -846,15 +846,16 @@ function ClickActionsEditor({
         <div key={partId} className={sc('psn-click-row')}>
           <div className={sc('psn-click-row-head')}>
             <span className={sc('psn-click-row-name')}>{partId}</span>
-            <button
-              type="button"
-              className={sc('psn-click-row-del')}
+            <Button
+              variant="ghost"
+              iconOnly
+              className="list-del"
               onClick={() => { updatePart(partId, null) }}
               title="删除"
               aria-label={`删除 ${partId}`}
             >
               <Icon name="trash" size={14} />
-            </button>
+            </Button>
           </div>
 
           <div className={sc('psn-click-field')}>
@@ -886,45 +887,41 @@ function ClickActionsEditor({
               <div className={sc('psn-click-blip-row')}>
                 <div className={sc('psn-click-blip-cell')}>
                   <span className={sc('psn-click-blip-tag')}>value</span>
-                  <div className="ui-chip-input">
-                    <input
-                      type="number"
-                      className="ui-chip-input-field"
-                      step={0.1}
-                      value={typeof action.value === 'number' ? String(action.value) : ''}
-                      placeholder="0.5"
-                      onChange={(e) => {
-                        const n = Number(e.currentTarget.value)
-                        updatePart(partId, {
-                          ...action,
-                          value: e.currentTarget.value === '' || !Number.isFinite(n) ? undefined : n,
-                        })
-                      }}
-                    />
-                  </div>
+                  <TextInput
+                    type="number"
+                    step={0.1}
+                    aria-label="value"
+                    value={typeof action.value === 'number' ? String(action.value) : ''}
+                    placeholder="0.5"
+                    onValueChange={(v) => {
+                      const n = Number(v)
+                      updatePart(partId, {
+                        ...action,
+                        value: v === '' || !Number.isFinite(n) ? undefined : n,
+                      })
+                    }}
+                  />
                 </div>
                 <div className={sc('psn-click-blip-cell')}>
                   <span className={sc('psn-click-blip-tag')}>duration</span>
-                  <div className="ui-chip-input">
-                    <input
-                      type="number"
-                      className="ui-chip-input-field"
-                      step={50}
-                      min={0}
-                      value={typeof action.durationMs === 'number' ? String(action.durationMs) : ''}
-                      placeholder="300"
-                      onChange={(e) => {
-                        const n = Number(e.currentTarget.value)
-                        updatePart(partId, {
-                          ...action,
-                          durationMs:
-                            e.currentTarget.value === '' || !Number.isFinite(n)
-                              ? undefined
-                              : Math.max(0, Math.floor(n)),
-                        })
-                      }}
-                    />
-                  </div>
+                  <TextInput
+                    type="number"
+                    step={50}
+                    min={0}
+                    aria-label="duration"
+                    value={typeof action.durationMs === 'number' ? String(action.durationMs) : ''}
+                    placeholder="300"
+                    onValueChange={(v) => {
+                      const n = Number(v)
+                      updatePart(partId, {
+                        ...action,
+                        durationMs:
+                          v === '' || !Number.isFinite(n)
+                            ? undefined
+                            : Math.max(0, Math.floor(n)),
+                      })
+                    }}
+                  />
                 </div>
               </div>
             </div>

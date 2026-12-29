@@ -28,6 +28,25 @@ describe('shared menu UI library', () => {
     expect(select).toHaveBeenCalledOnce()
   })
 
+  it('drops the previous open level-2 panel synchronously when the tray reopens', () => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 220 })
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 160 })
+    const Panel = ({ close }: { close: () => void }): React.JSX.Element => (
+      <MenuItem onSelect={close}>面板动作</MenuItem>
+    )
+    const sections = [{
+      id: 'main',
+      rows: [{ id: 'more', label: '更多', panel: Panel, enabled: true }],
+    }]
+    const { rerender } = render(
+      <TrayMenu openTick={1} context={null} onClose={vi.fn()} sections={sections} />,
+    )
+    fireEvent.click(screen.getByRole('menuitem', { name: '更多' }))
+    expect(screen.getAllByRole('menu')).toHaveLength(2)
+    rerender(<TrayMenu openTick={2} context={null} onClose={vi.fn()} sections={sections} />)
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+  })
+
   it('exposes the system tray menu as a distinct component with a left level-2 panel and fit reporting', async () => {
     expect(TrayMenu).not.toBe(Menu)
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 260 })

@@ -20,20 +20,20 @@
 .psn-hero {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 18px 20px;
+  gap: 16px;
+  padding: 16px 18px;
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent) 0%, color-mix(in srgb, var(--lucky-alias-state-business-primary) 2%, transparent) 100%),
     linear-gradient(180deg, var(--lucky-alias-bg-layer-1), var(--lucky-alias-bg-module-platform));
   border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 25%, transparent);
-  border-radius: 14px;
+  border-radius: var(--r-md, 12px);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--lucky-alias-label-primary) 6%, transparent) inset, 0 3px 14px color-mix(in srgb, var(--lucky-static-neutral-1000) 4%, transparent);
 }
 .psn-hero-avatar {
   position: relative;
-  width: 100px;
-  height: 100px;
-  flex: 0 0 100px;
+  width: 88px;
+  height: 88px;
+  flex: 0 0 88px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -54,7 +54,7 @@
 }
 .psn-hero-avatar-glyph {
   font-family: var(--lucky-font-family);
-  font-size: 36px;
+  font-size: 32px;
   font-style: italic;
   font-weight: 500;
   color: var(--lucky-alias-label-primary);
@@ -262,7 +262,8 @@
 .psn-pane-title {
   margin: 0;
   font-family: var(--lucky-font-family);
-  font-size: 14px;
+  font-size: 15px;
+  line-height: 22px;
   font-style: italic;
   font-weight: 500;
   color: var(--lucky-alias-label-primary);
@@ -287,9 +288,12 @@
 .psn-voice {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .psn-voice-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
   color: var(--lucky-alias-state-business-primary);
   font-family: var(--lucky-font-family);
   font-size: 16px;
@@ -313,7 +317,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
+  min-height: 28px;
   font-size: 12px;
   font-weight: 600;
   color: var(--lucky-alias-label-primary);
@@ -331,28 +335,6 @@
   font-weight: 500;
   line-height: 18px;
   text-align: center;
-}
-.psn-expr-cat-del,
-.psn-click-row-del {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--lucky-alias-label-tertiary);
-  cursor: pointer;
-  opacity: 0.55;
-  transition: opacity .12s ease, color .12s ease, background .12s ease;
-}
-.psn-expr-cat-del:hover,
-.psn-click-row-del:hover {
-  opacity: 1;
-  color: var(--lucky-alias-state-error-primary);
-  background: var(--lucky-alias-interactive-bg-hover-danger);
 }
 .psn-expr-chips {
   display: flex;
@@ -427,46 +409,26 @@
   gap: 8px;
 }
 .psn-expr-add-cat > :first-child { flex: 1; min-width: 0; }
-.psn-expr-add-cat-ok,
-.psn-expr-add-cat-cancel {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.psn-expr-add-cat button:global(.ui-btn) {
   flex: none;
   height: 32px;
-  min-width: 56px;
   padding: 0 12px;
-  border: 1px solid var(--lucky-alias-border-l2);
   border-radius: 8px;
-  background: transparent;
-  color: var(--lucky-alias-label-primary);
   font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background .12s ease, color .12s ease, border-color .12s ease;
+  line-height: 18px;
 }
-.psn-expr-add-cat-ok { border-color: var(--lucky-alias-state-business-primary); color: var(--lucky-alias-state-business-primary); }
-.psn-expr-add-cat-ok:hover { background: var(--lucky-alias-state-business-primary); color: var(--lucky-alias-label-primary-foreground); }
-.psn-expr-add-cat-ok:disabled { opacity: 0.4; cursor: default; }
-.psn-expr-add-cat-cancel:hover { background: var(--lucky-alias-interactive-bg-hover); }
-.psn-expr-add-cat-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+.psn-expr button:global(.ui-btn).psn-expr-add-cat-btn {
   align-self: flex-start;
   height: 32px;
   padding: 0 12px;
-  border: 1px dashed var(--lucky-alias-border-l2);
   border-radius: 8px;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
+  border-style: dashed;
   font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: color .15s ease, border-color .15s ease, background .15s ease;
+  line-height: 18px;
+  color: var(--lucky-alias-label-secondary);
+  background: transparent;
 }
-.psn-expr-add-cat-btn:hover {
+.psn-expr button:global(.ui-btn).psn-expr-add-cat-btn:hover:not(:disabled) {
   color: var(--lucky-alias-state-business-primary);
   border-color: var(--lucky-alias-state-business-primary);
   background: var(--lucky-alias-interactive-bg-hover);
@@ -495,7 +457,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 24px;
+  min-height: 28px;
 }
 .psn-click-row-name {
   font-size: 12.5px;
@@ -532,12 +494,11 @@
   color: var(--lucky-alias-label-tertiary);
   white-space: nowrap;
 }
-.psn-click-blip-cell :global(.ui-chip-input) {
-  min-width: 0;
-  flex: 1;
-}
-.psn-click-blip-cell :global(.ui-chip-input-field) {
+.psn-click-blip-cell :global(.dsh-field) {
+  flex: 0 0 80px;
   width: 80px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 :global(.settings-panel-scroll.is-cached) .persona-card{
   animation: none;
@@ -828,7 +789,7 @@
 @media (prefers-reduced-motion: reduce) {
   .persona-card { animation: none; transition: none; }
   .persona-card:hover, .psn-rail-step:hover:not(:disabled) { transform: none; }
-  .psn-rail-step, .psn-expr-add-cat-ok, .psn-expr-add-cat-cancel { transition: none; }
+  .psn-rail-step { transition: none; }
   .personas-current-eyebrow-dot { animation: none; }
 }
 .persona-card-active-pill {
