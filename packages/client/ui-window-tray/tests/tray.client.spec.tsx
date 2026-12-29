@@ -92,7 +92,7 @@ describe('TrayMenu', () => {
     await waitFor(() => { expect(mocks.shell.tray.fit).toHaveBeenCalledWith(240, 180) })
     await waitFor(() => { expect(screen.getByText('Hello')).toBeTruthy() })
     expect(screen.getByRole('menuitem', { name: '显示宠物' })).toBeTruthy()
-    expect(screen.getByTestId('pet-icon').getAttribute('data-size')).toBe('16')
+    expect(screen.getByTestId('pet-icon').getAttribute('data-size')).toBe('14')
     expect(screen.getByTestId('console-icon')).toBeTruthy()
     expect(screen.getAllByRole('separator').length).toBeGreaterThanOrEqual(1)
     expect(mocks.shell.tray.fit).toHaveBeenCalledWith(240, 180)

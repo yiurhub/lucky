@@ -2,12 +2,46 @@
 
 桌面托盘右键弹出一个由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单。菜单行有两个来源：
 
-- **窗口插件（client 插件）**：在 `tray` 文档里通过 `ctx.trayItems` 注册行（二级面板是插件渲染的组件），内置的 `显示宠物`、`控制台`、`智能体`、`退出` 就是 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 各自注册的。
-- **宿主插件（host 插件）**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。
+- **任意 client 插件**（不要求提供窗口）：tray 文档会加载全部内置 client 插件与已安装插件 bundle，`apply(ctx)` 里可直接调用 `ctx.trayItems` 注册行/二级面板组件（`ctx.windowName === 'tray'` 标识 tray 文档）。内置的 `显示宠物`、`控制台`、`智能体`、`退出` 由 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 注册；普通功能插件同样可以注册。
+- **任意 host 插件**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。双面孔插件可在 client 面孔注册组件行/面板，在 host 面孔处理点击。
 
-## 窗口插件注册（client）
+## client 插件注册（任何插件，不需要是窗口插件）
 
-在插件清单的 `lucky.client.windows` 里声明 `"tray"`，并在 `apply(ctx)` 里判断 `ctx.windowName === 'tray'`：
+已安装的 client 插件 bundle 在 tray 文档自动加载；内置 client 插件也全部进入 tray 文档（条目都很轻，面板函数保持懒加载，非 tray 分支直接 return）。在 `apply(ctx)` 里注册即可：
+
+```tsx
+// 例如 my-plugin/src/client.tsx —— 没有 OS 窗口也可以注册托盘菜单项
+import type { Context } from '@deepseek-ai/cordis'
+import '@lucky/client-runtime/plugins/host.js'
+import { MenuItem, MenuSeparator } from '@lucky/ui-primitives/menu.js'
+
+function MyIcon({ size }: { size?: number }) {
+  return <svg width={size ?? 16} height={size ?? 16} viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /></svg>
+}
+
+function MyPanel({ close, context }: TrayPanelProps) {
+  return (
+    <>
+      <MenuItem icon={<MyIcon />} onSelect={() => { /* 执行动作 */ close() }}>面板动作</MenuItem>
+      <MenuSeparator />
+      <MenuItem disabled onSelect={() => {}}>不可用项</MenuItem>
+    </>
+  )
+}
+
+export function apply(ctx: Context): void {
+  ctx.effect(() => ctx.trayItems.register('my-plugin:demo', {
+    label: '我的插件',
+    icon: MyIcon,
+    group: 'plugins',
+    order: 50,
+    panel: MyPanel,
+    run: () => { /* 执行动作 */ },
+  }))
+}
+```
+
+第三方插件 bundle 的冻结 `require` 表里也提供 `@lucky/ui-primitives/menu.js`（即下面的菜单 UI 组件库）。
 
 ```ts
 const MyIcon = ({ size }: { size?: number }) => <Icon name="sparkles" size={size} />
@@ -62,7 +96,7 @@ ctx.effect(() => ctx.trayItems.register('my-plugin:panel', {
 
 菜单尺寸由 `ctx.trayMenuConfig.register(id, { width?, scale? })` 控制：不设 `width` 时按内容自适应，设置后一级/二级面板固定宽度；`scale` 缩放字号、行高与内边距（默认 1，范围 0.75–1.75）。样式全部读取 `--lucky-alias-*` token，自动跟随全局亮/暗主题。
 
-## 宿主插件注册（host）
+## host 插件注册（任意 host 插件）
 
 ```ts
 ctx.effect(() => ctx.lucky.tray.register({
@@ -93,6 +127,29 @@ ctx.effect(() => ctx.lucky.tray.register({
 | `group` | 分组名；默认 `plugins` |
 
 宿主行经 JSON RPC 序列化，只支持一级菜单；二级面板由窗口插件的 `panel` 组件提供。
+
+## 菜单 UI 组件库
+
+`@lucky/ui-primitives/menu.js` 是统一菜单 UI 组件库，基于 dsh 的 `Menu` / `MenuSurface` / `MenuItemButton` / `MenuGroup` 原语与 token；面板组件直接用它渲染行，保证与托盘菜单一致的外观、焦点/禁用/危险态与图标：
+
+- **`TrayMenu`** — 系统托盘右键菜单组件（与通用下拉 `Menu` 区分）：独立窗口内的双面板布局、二级面板在左侧且与一级等高、`panel` 为渲染组件、内容自适应/`width`/`scale`、打开与二级展开动效。
+- **`MenuPanel` / `MenuItem` / `MenuSeparator`** — 面板卡片、行（图标组件/节点、勾选、`hasSubmenu`/`expanded`、`danger`、`disabled`/`disabledReason`、`shortcut`、`separatorBefore`）与分隔线。
+- **`Menu`**（dsh 通用锚定下拉菜单）、`MenuGroup`、`MenuSurface`、`MenuItemButton` 及对应类型。
+
+`TrayMenu` 预览：
+
+```tsx
+import { TrayMenu } from '@lucky/ui-primitives/menu.js'
+
+<TrayMenu
+  openTick={openTick}
+  context={{ petVisible }}
+  config={{ width: 240, scale: 1 }}
+  onFit={(w, h) => shell?.tray.fit(w, h)}
+  onClose={() => shell?.tray.close()}
+  sections={[{ id: 'windows', rows: [{ id: 'core:pet', label: '显示宠物', icon: PetIcon }] }]}
+/>
+```
 
 ## 行为
 

@@ -1,11 +1,14 @@
-// Dedicated lightweight entry for the tray popup. It boots the built-in
-// client plugins that declare the `tray` document (window plugins registering
-// tray rows + the theme kernel) plus installed bundles, against the shared
-// module table, and skips the heavy shared index entry.
+// Dedicated lightweight entry for the tray popup. It boots the theme kernel,
+// the tray window plugin, and every built-in client plugin (their entries are
+// thin and return unless they contribute to the tray document — so ANY client
+// plugin, not just window plugins, can register tray menu items), plus
+// installed plugin bundles. Only lightweight plugin entry chunks load; panels
+// stay lazy.
 import { bootClientPlugins } from '@lucky/client-runtime/plugins/host.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
+import * as uiPrimitivesMenu from '@lucky/ui-primitives/menu.js'
 import { pluginModules } from '@web/plugin-modules.js'
 import { BUILTIN_PLUGINS } from 'virtual:lucky-client-plugins'
 
@@ -15,11 +18,12 @@ document.documentElement.dataset.window = 'tray'
 applyDshTheme()
 connectDshThemeBridge()
 
-const plugins = BUILTIN_PLUGINS
-  .filter(row => row.windows.includes('tray') || row.windows.includes('*'))
-  .map(row => row.load())
+const plugins = BUILTIN_PLUGINS.map(row => row.load())
+// The shared menu UI library is part of the tray document's module table so
+// installed plugin bundles render panel rows with the same components.
+const trayModules = { ...pluginModules, '@lucky/ui-primitives/menu.js': uiPrimitivesMenu }
 
-void bootClientPlugins(pluginModules, 'tray', {
+void bootClientPlugins(trayModules, 'tray', {
   plugins,
   thirdParty: true,
 }).catch((error: unknown) => {

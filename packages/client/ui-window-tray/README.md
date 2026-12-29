@@ -9,9 +9,11 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Tray popup window, contributed as a client plugin. It renders the
-`ctx.trayItems` registry contributed by window plugins merged with host-plugin
-rows from the `tray.menu` RPC. Each row supports `{ icon (component or node),
+The Tray popup window, contributed as a client plugin. Any client plugin
+(not just window plugins) can register rows on `ctx.trayItems`; installed
+bundles and every built-in client plugin boot in the tray document, merged with
+host-plugin rows from the `tray.menu` RPC. Rendering goes through the shared
+`TrayMenu` component from `@lucky/ui-primitives/menu.js` (dsh menu primitives). Each row supports `{ icon (component or node),
 label, group, order, type, checked, enabled, visible, danger, panel, run,
 keepOpen }`; `panel` is a React component rendered as the level-2 panel to the
 left of the level-1 panel at the same height.

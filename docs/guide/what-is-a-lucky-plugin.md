@@ -47,7 +47,7 @@ client-only 插件不需要 bundle patch；**host 面孔必须声明 `dsh.bundle
 - 独立 OS 窗口：清单 `lucky.windows` + `ctx.windows.register`
 - Live2D / 宠物窗口：`ctx.petSurfaces`、`ctx.petActions`、`ctx.petTools`，以及新的 `ctx.slots`
 - 宿主服务：`ctx.lucky`（配置、事件、日志、agent、sessions、personas、tray）
-- 托盘右键菜单：`ctx.lucky.tray.register`
+- 托盘右键菜单：任意插件都可注册 —— client 插件用 `ctx.trayItems.register`（不要求提供窗口，`icon` 传组件、`panel` 传二级面板组件），host 插件用 `ctx.lucky.tray.register`；行/面板统一用 `@lucky/ui-primitives/menu.js` 菜单组件库
 - 主题：使用 dsh 令牌；`ctx.theme` 读写亮/暗/跟随系统
 
 ## 不能扩展什么（当前）

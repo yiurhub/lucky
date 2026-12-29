@@ -16,6 +16,10 @@
     "./icon-sprite.js": {
       "types": "./src/icon-sprite.ts",
       "default": "./src/icon-sprite.ts"
+    },
+    "./menu.js": {
+      "types": "./src/menu.tsx",
+      "default": "./src/menu.tsx"
     }
   },
   "files": [

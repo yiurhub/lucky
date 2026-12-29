@@ -52,6 +52,7 @@ Reach for the kit before writing any element that another window already renders
 - **Window chrome** — `Titlebar` and `WindowControls` (the frameless-window buttons, over `shell.window.windowControls`), `useDragWindow` for the drag-to-move region, and `TITLEBAR_HEIGHT_VAR` — the `--ui-titlebar-h` custom property a mounted titlebar publishes its measured height under, for anything that has to sit clear of the chrome rather than assume an offset.
 - **State placeholders** — `EmptyState`, `Skeleton`, `AsyncContent` (loading/error/empty in one wrapper), `Badge`. Error placeholders announce as `role="alert"`; loading placeholders set `aria-busy`.
 - **The icon set** — `Icon` and the `IconName` union, over the inline `paths` map in `icon.tsx`.
+- **`menu.js`** — the shared menu UI library, by subpath only (so dsh's menu graph never enters the barrel): `TrayMenu` (the distinct system tray right-click menu: level-1 panel + left level-2 panel component at the same height, adaptive/fixed width, scale, motion), `MenuPanel`, `MenuItem`, `MenuSeparator`, `MenuGroup`, plus dsh's anchored `Menu`, `MenuSurface`, `MenuItemButton` and types.
 - **`code-editor.js`** — the CodeMirror editor, by subpath only; supports controlled `value` / uncontrolled `defaultValue` and reports edits through `onValueChange`.
 
 ### Observable success and failures

@@ -152,7 +152,7 @@ interface TrayMenuConfig {
 }
 ```
 
-- 声明 `lucky.client.windows: ['tray']` 的窗口插件在 `ctx.windowName === 'tray'` 时注册；菜单整体文档见 [托盘菜单](/api/tray)。
+- 任意 client 插件都可以注册托盘菜单项（不要求提供窗口）：tray 文档加载全部内置 client 插件与已安装插件 bundle，`ctx.windowName === 'tray'` 即 tray 文档；菜单渲染组件统一使用 `@lucky/ui-primitives/menu.js`（`TrayMenu` 系统托盘菜单组件、`MenuItem`/`MenuSeparator`/`MenuPanel`、dsh 通用 `Menu` 等），详见 [托盘菜单](/api/tray)。
 - 每行支持 `{ icon, label, group, order, type, checked, enabled, visible, danger, panel, run, keepOpen }`；`icon` 传图标组件或 React 节点；`panel` 是二级面板组件，从一级菜单左侧弹出并与一级菜单等高。
 - `ctx.trayMenuConfig.register('id', { width, scale })` 调整菜单尺寸；样式读取共享 token，跟随全局主题。
 

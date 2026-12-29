@@ -1,0 +1,141 @@
+/* Shared menu panel/row chrome on dsh's menu tokens. Row look, hover/focus
+   fill, danger colors, disabled state, icon column, shortcut and submenu
+   chevron all come from dsh's MenuItemButton/Menu.module.css; this sheet only
+   supplies the list card box and the Lucky row extras (check, label row). */
+.panel {
+  box-sizing: border-box;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: min(144px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
+  --dsh-menu-row-height: 34px;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.compact {
+  --dsh-menu-row-height: 30px;
+  min-width: min(156px, calc(100vw - 24px));
+}
+
+.rowContent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.rowLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iconPlaceholder {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+}
+
+.check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.separator {
+  height: 0.5px;
+  margin: 3px 8px;
+  background: var(--dsw-alias-border-l2);
+  flex: none;
+}
+
+/* ── System tray right-click menu ───────────────────────────────────────── */
+.trayRoot {
+  --tray-scale: 1;
+  --tray-pad: 12px;
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: stretch;
+  gap: calc(6px * var(--tray-scale));
+  padding: var(--tray-pad);
+  width: max-content;
+  height: max-content;
+  font-family: var(--lucky-font-family);
+  color: var(--lucky-alias-label-primary);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.trayPanel {
+  --dsh-menu-row-height: calc(34px * var(--tray-scale));
+  transform-origin: bottom right;
+  animation: tray-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.trayPanel[data-submenu] {
+  transform-origin: right center;
+  animation-name: tray-submenu-in;
+}
+
+.trayFixed {
+  width: var(--tray-width);
+  min-width: 0;
+  max-width: none;
+}
+
+.trayRoot :global(button[role="menuitem"]) {
+  font-size: calc(13px * var(--tray-scale));
+}
+
+.trayRoot :global(button[role="menuitem"]) :global(svg) {
+  width: calc(14px * var(--tray-scale));
+  height: calc(14px * var(--tray-scale));
+}
+
+/* Active submenu parent keeps the hover fill while its panel is open. */
+.rowEntry:has(button[aria-haspopup="menu"][aria-expanded="true"]) > button {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.rowEntry {
+  animation: tray-row-in 0.2s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  animation-delay: calc(var(--i, 0) * 14ms);
+}
+
+@keyframes tray-panel-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes tray-submenu-in {
+  from { opacity: 0; transform: translateX(8px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes tray-row-in {
+  from { opacity: 0; translate: 0 4px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trayPanel,
+  .rowEntry { animation: none; }
+}
+
+.trayEmpty {
+  padding: calc(10px * var(--tray-scale)) calc(12px * var(--tray-scale));
+  font-size: calc(12.5px * var(--tray-scale));
+  color: var(--lucky-alias-label-tertiary);
+  text-align: center;
+}
