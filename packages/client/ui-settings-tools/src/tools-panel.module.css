@@ -675,6 +675,7 @@ aside.manifest-aside {
    the stamp's center via the stage's own 50% anchor. The stage owns the
    layout (no absolute collisions with the board or the score line). */
 .manifest-stamp-stage {
+  --seal-center: calc(8px + 48px);
   position: relative;
   display: flex;
   align-items: center;
@@ -684,7 +685,7 @@ aside.manifest-aside {
 }
 .manifest-burst {
   position: absolute;
-  top: 50%;
+  top: var(--seal-center);
   left: 50%;
   width: 4px;
   height: 4px;
@@ -703,7 +704,7 @@ aside.manifest-aside {
 }
 .manifest-sparkles {
   position: absolute;
-  top: 50%;
+  top: var(--seal-center);
   left: 50%;
   width: 0;
   height: 0;

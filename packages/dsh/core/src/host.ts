@@ -37,15 +37,11 @@ const log = logger('dsh')
  *  rides the same object for the same reason — a restart asked for through
  *  the dist copy must move the host the src copy booted. */
 const HOST_GLOBAL = Symbol.for('lucky.dshHost')
-/** dsh's own bounded process-shutdown controller, taken from runProfile. */
-type DshShutdown = Awaited<ReturnType<typeof runProfile>>['shutdown']
-
 interface DshRuntime {
   port: number
   version: string
   ctx: Context
   authUrl: string | null
-  shutdown: DshShutdown
 }
 interface DshHostState {
   ready: boolean
@@ -243,7 +239,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // dsh's shape for an application that owns its plugin set.
       const installAnchor = appPackageJson()
       const { name: profileName, profile } = resolveBootProfile(installAnchor)
-      const { ctx, shutdown } = await runProfile({
+      const { ctx } = await runProfile({
         environment: loadLayeredEnv('dsh'),
         profile: profileName,
         resolvedProfile: { profile, installAnchor },
@@ -325,7 +321,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // Published BEFORE the boot installs run: they resolve the host through
       // getDshContext(), which awaits this slot — a slot still holding this
       // very promise would deadlock the boot against itself.
-      const runtime: DshRuntime = { port, version, ctx, authUrl, shutdown }
+      const runtime: DshRuntime = { port, version, ctx, authUrl }
       hostGlobal.cachedHost = Promise.resolve(runtime)
       hostGlobal.runtime = runtime
       hostGlobal.up = true
@@ -362,17 +358,7 @@ function armWatchdog(): void {
   hostGlobal.watchdog ??= setInterval(() => void watchdogTick(), PROBE_INTERVAL_MS).unref()
 }
 
-/** Drop the cached tree after a stop attempt. */
-function clearHostGlobal(): void {
-  hostGlobal.cachedHost = undefined
-  hostGlobal.runtime = undefined
-  hostGlobal.up = false
-  hostGlobal.state = { ...hostGlobal.state, ready: false, port: null, version: null, authUrl: null }
-  bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
-}
-
-/** Stop the dsh host for an in-process reboot: dispose the cordis fiber but
- *  leave the process alive. */
+/** Stop the dsh host and dispose resources. Call on process shutdown. */
 export async function stopDshHost(): Promise<void> {
   // Never a supervisor target: an explicit shutdown is not a death to recover
   // from.
@@ -386,23 +372,11 @@ export async function stopDshHost(): Promise<void> {
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'dsh host stop failed')
   }
-  clearHostGlobal()
-}
-
-/** Process-shutdown stop: use dsh's own bounded shutdown controller (5s
- *  forced exit) instead of an unbounded fiber dispose, so a wedged plugin
- *  effect can never trap the backend exit. */
-export async function shutdownDshHost(): Promise<void> {
-  hostGlobal.armed = false
-  if (!hostGlobal.cachedHost) return
-  try {
-    const { shutdown } = await hostGlobal.cachedHost
-    await shutdown.shutdown(0)
-    log.info('dsh host stopped')
-  } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'dsh host stop failed')
-  }
-  clearHostGlobal()
+  hostGlobal.cachedHost = undefined
+  hostGlobal.runtime = undefined
+  hostGlobal.up = false
+  hostGlobal.state = { ...hostGlobal.state, ready: false, port: null, version: null, authUrl: null }
+  bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
 }
 
 /** Get the current host state without booting (for `dsh.info`). */

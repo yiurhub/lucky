@@ -16,8 +16,8 @@ import {
   getDshHostState,
   restartDshHost,
   setDshBootHook,
-  shutdownDshHost,
   startDshHost,
+  stopDshHost,
 } from './host.js'
 
 /** dsh's turn surface: the native agent driver, exposed through the contract. */
@@ -51,7 +51,7 @@ export function createProvider(): AgentRuntimeProvider {
       })
       await startDshHost()
     },
-    stop: () => shutdownDshHost(),
+    stop: () => stopDshHost(),
     restart: () => restartDshHost(),
     info() {
       const state = getDshHostState()
