@@ -23,7 +23,7 @@ export async function apply(ctx: Context): Promise<void> {
       order: 10,
       icon: PetIcon,
       // Action follows the Live2D window state: hide while shown, show while hidden.
-      label: context => context.petVisible ? '隐藏 Live2D 窗口' : '显示 Live2D 窗口',
+      label: context => context.petVisible ? '隐藏角色' : '显示角色',
       run: (context) => { void shell?.window.setPetVisible(!context.petVisible) },
     }))
     ctx.effect(() => ctx.trayItems.register('core:exit', {

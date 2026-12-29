@@ -4,7 +4,7 @@
  *  (`tray.menu` RPC). The popup measures itself; the shell anchors it to the
  *  tray icon and keeps the right/bottom edge fixed while submenus expand left.
  *  Left-click brings the pet back. */
-import { BrowserWindow, nativeImage, screen, Tray, type Rectangle } from 'electron'
+import { BrowserWindow, nativeImage, nativeTheme, screen, Tray, type Rectangle } from 'electron'
 import {
   placeTrayMenu,
   type TrayAnchor,
@@ -21,6 +21,14 @@ export interface TrayActions {
   showPet(): void
   /** Whether the Live2D pet window is currently on screen. */
   isPetVisible(): boolean
+}
+
+/** Opaque fill matching the dsh menu surface (light/dark) — the frame is a
+ *  native Win11 rounded frameless window, so its pixels fill the card. */
+const MENU_SURFACE_LIGHT = '#fcfdfe'
+const MENU_SURFACE_DARK = '#303136'
+function menuBackgroundColor(): string {
+  return nativeTheme.shouldUseDarkColors ? MENU_SURFACE_DARK : MENU_SURFACE_LIGHT
 }
 
 let tray: Tray | null = null
@@ -51,15 +59,15 @@ function createMenuWindow(): BrowserWindow {
     height: 420,
     show: false,
     frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
+    transparent: false,
+    backgroundColor: menuBackgroundColor(),
     roundedCorners: true,
     resizable: false,
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    hasShadow: false,
+    hasShadow: true,
     focusable: true,
     title: 'Lucky',
     webPreferences: {
@@ -77,7 +85,12 @@ function createMenuWindow(): BrowserWindow {
     if (Date.now() - shownAt < 250) return
     closeTrayMenu()
   })
+  const syncBackground = (): void => {
+    if (!win.isDestroyed()) win.setBackgroundColor(menuBackgroundColor())
+  }
+  nativeTheme.on('updated', syncBackground)
   win.on('closed', () => {
+    nativeTheme.off('updated', syncBackground)
     if (menuWin !== win) return
     menuWin = null
     menuOpen = false
