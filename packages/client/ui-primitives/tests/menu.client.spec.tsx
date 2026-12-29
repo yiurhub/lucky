@@ -47,7 +47,7 @@ describe('shared menu UI library', () => {
     expect(screen.getAllByRole('menu')).toHaveLength(1)
   })
 
-  it('focuses the tray popup itself on open and moves into rows only on arrow keys', async () => {
+  it('leaves no row focused on open and moves into rows only on arrow keys', () => {
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 200 })
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 120 })
     render(
@@ -58,11 +58,11 @@ describe('shared menu UI library', () => {
         sections={[{ id: 'main', rows: [{ id: 'a', label: '甲', enabled: true }, { id: 'b', label: '乙', enabled: true }] }]}
       />,
     )
-    const root = screen.getByRole('menu').parentElement as HTMLElement
-    await waitFor(() => { expect(document.activeElement).toBe(root) })
-    expect(document.activeElement).not.toBe(screen.getByRole('menuitem', { name: '甲' }))
-    fireEvent.keyDown(root, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '甲' }))
+    const first = screen.getByRole('menuitem', { name: '甲' })
+    expect(document.activeElement).not.toBe(first)
+    expect(first.className).not.toContain('selected')
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(first)
   })
 
   it('exposes the system tray menu as a distinct component with a left level-2 panel and fit reporting', async () => {

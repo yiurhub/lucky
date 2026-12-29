@@ -87,7 +87,6 @@
   color: var(--lucky-alias-label-primary);
   user-select: none;
   -webkit-font-smoothing: antialiased;
-  outline: none;
 }
 
 .trayPanel {
@@ -136,6 +135,16 @@
 }
 
 /* The leading icon cell is dsh's fixed 14px box; scale it with the icon. */
+/* A row holds no focus fill until keyboard navigation starts: a popup that
+   opens with document focus never paints its first row as selected. */
+.trayRoot :global(button[role="menuitem"]:focus-visible) {
+  background: transparent;
+}
+
+.trayRoot[data-keyboard="true"] :global(button[role="menuitem"]:focus-visible) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
 .trayRoot :global(button[role="menuitem"]) > :global(span:has(svg)) {
   width: var(--tray-icon);
   height: var(--tray-icon);

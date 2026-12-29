@@ -14,7 +14,6 @@ import {
   useState,
   type ComponentType,
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react'
 import {
@@ -220,6 +219,7 @@ export function TrayMenu<C = unknown>({
   // The active row is scoped to one openTick so a reopen never paints the
   // previous open's submenu before the effect/state flush.
   const [active, setActive] = useState<{ id: string; tick: number } | null>(null)
+  const [keyboardNav, setKeyboardNav] = useState(false)
   const activeId = active !== null && active.tick === openTick ? active.id : null
   const setActiveId = useCallback((id: string | null): void => {
     setActive(id === null ? null : { id, tick: openTick })
@@ -247,15 +247,22 @@ export function TrayMenu<C = unknown>({
     onFit?.(w, h)
   })
 
-  // A mouse-opened popup owns focus itself, never pre-highlights the first
-  // row; keyboard arrows move into the rows only when the user asks for them.
+  // A mouse-opened popup leaves no row focused (so nothing paints as
+  // selected); a stale focus from the previous open is dropped first.
+  useLayoutEffect(() => {
+    if (!open) return
+    setKeyboardNav(false)
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== document.body) active.blur()
+  }, [openTick, open])
+
+  // Keyboard walks the menu from document focus (body when nothing focused)
+  // and moves into rows only when an arrow/home/end key asks for it.
   useEffect(() => {
     if (!open) return
-    const raf = window.requestAnimationFrame(() => {
-      rootRef.current?.focus({ preventScroll: true })
-    })
-    return () => { window.cancelAnimationFrame(raf) }
-  }, [openTick, open])
+    window.addEventListener('keydown', handleKeyDown)
+    return () => { window.removeEventListener('keydown', handleKeyDown) }
+  })
 
   const close = useCallback(() => { onClose() }, [onClose])
 
@@ -305,14 +312,15 @@ export function TrayMenu<C = unknown>({
     })
   }
 
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+  function handleKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
       close()
       return
     }
-    const target = event.target as HTMLElement
+    const target = event.target instanceof Element ? event.target : document.body
+    if (target.closest('input, textarea, select, [contenteditable="true"]') !== null) return
     const inSubmenu = target.closest('[data-submenu]') !== null
     if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && inSubmenu && activeRow !== null) {
       event.preventDefault()
@@ -321,12 +329,16 @@ export function TrayMenu<C = unknown>({
       focusAfterFrame(trayRowAttr(parentId))
       return
     }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End'
+      || event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ') {
+      setKeyboardNav(true)
+    }
     const button = target.closest<HTMLButtonElement>(TRAY_ROW_SELECTOR)
     if (!button) {
-      if (target !== rootRef.current) return
+      if (target !== document.body && target !== rootRef.current) return
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
         event.preventDefault()
-        const panel = target.querySelector<HTMLElement>('[role="menu"]:not([data-submenu])')
+        const panel = rootRef.current?.querySelector<HTMLElement>('[role="menu"]:not([data-submenu])')
         if (!panel) return
         const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>(`${TRAY_ROW_SELECTOR}:not(:disabled)`))
         const next = event.key === 'ArrowUp' || event.key === 'End' ? buttons.at(-1) : buttons[0]
@@ -435,10 +447,10 @@ export function TrayMenu<C = unknown>({
     <div
       key={`open:${openTick}`}
       ref={rootRef}
-      tabIndex={-1}
       className={css.trayRoot}
       style={style}
-      onKeyDown={onKeyDown}
+      data-keyboard={keyboardNav ? 'true' : undefined}
+      onPointerDown={() => { if (keyboardNav) setKeyboardNav(false) }}
       onPointerLeave={() => { if (activeId !== null) setActiveId(null) }}
     >
       {PanelComponent !== undefined && activeRow !== null ? (
