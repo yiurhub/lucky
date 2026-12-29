@@ -619,9 +619,10 @@ function McpCard({
                 verdict (absolute, pointer-events:none), so the affordance
                 lives here, where the row's parking state is persistent. */}
             {server.needsAuth ? (
-              <button
-                type="button"
-                className={m(`reg-card-mini-btn mcp-auth-btn${authorizing ? ' is-running' : ''}`)}
+              <Button
+                variant="ghost"
+                iconOnly
+                className={m(`mcp-auth-btn${authorizing ? ' is-running' : ''}`)}
                 onClick={(e) => {
                   e.stopPropagation()
                   onAuthorize()
@@ -636,12 +637,12 @@ function McpCard({
                 {authorizing ? (
                   <>
                     <span className={m('mcp-auth-ring')} aria-hidden />
-                    <Icon name="close" size={10} />
+                    <Icon name="close" size={14} />
                   </>
                 ) : (
-                  <Icon name="globe" size={11} />
+                  <Icon name="globe" size={14} />
                 )}
-              </button>
+              </Button>
             ) : null}
             {server.source !== 'plugin' ? (
               <Button

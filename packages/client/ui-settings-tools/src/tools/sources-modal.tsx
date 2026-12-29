@@ -8,7 +8,7 @@
 // dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react'
-import { Modal, TextInput, Button, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
+import { Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -207,14 +207,14 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
             <span>安装来源</span>
             <span className={m('sources-section-sub')}>SOURCES</span>
             {formOpen ? null : (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 className={m('sources-section-add')}
                 onClick={() => { setFormOpen(true) }}
                 title="添加自定义来源"
               >
-                <Icon name="plus" size={11} /> 添加自定义来源
-              </button>
+                <Icon name="plus" size={12} /> 添加自定义来源
+              </Button>
             )}
           </header>
           {formOpen ? null : (
@@ -284,6 +284,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 <label className={m('sources-field')}>
                   <span className={m('sources-field-label')}>适配器</span>
                   <Dropdown
+                    variant="field"
                     block
                     value={adapterValue}
                     onValueChange={(v: string) => { setDraft({ ...draft, adapter: v }) }}
@@ -307,13 +308,9 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
               </form>
               <div className={m('sources-adapter-note')}>
                 <span>适配器是可执行代码，由插件注册；下拉项就是当前后端已注册的全部适配器。</span>
-                <button
-                  type="button"
-                  className={m('sources-adapter-link')}
-                  onClick={() => { onClose(); navigateTo('plugins') }}
-                >
+                <Link onClick={() => { onClose(); navigateTo('plugins') }}>
                   安装自定义适配器插件
-                </button>
+                </Link>
               </div>
               {selected && !selected.searchable ? (
                 <p className={m('sources-issue-hint')}>该适配器不支持关键词搜索，仅用于解析/直装</p>

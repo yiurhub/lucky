@@ -562,15 +562,16 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
 
       {fullscreen && modelUrl ? createPortal(
         <div className={sc('psn-preview-fullscreen')} role="dialog" aria-modal="true" aria-label="Live2D 模型全屏预览">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            iconOnly
             className={sc('psn-preview-close')}
             onClick={closeFullscreen}
             aria-label="关闭预览"
             title="关闭预览 (Esc)"
           >
             <Icon name="close" size={16} />
-          </button>
+          </Button>
           <ModelPreview url={modelUrl} role="fullscreen" level={fsLevel} onLevelChange={setFsLevel} />
         </div>,
         document.body,

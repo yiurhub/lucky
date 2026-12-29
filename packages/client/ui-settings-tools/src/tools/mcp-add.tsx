@@ -211,13 +211,13 @@ function HeaderRows({
         </div>
       ))}
       {!disabled ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           className={sc('header-rows-add')}
           onClick={() => { onChange([...rows, { key: '', value: '' }]) }}
         >
-          + 添加 header
-        </button>
+          <Icon name="plus" size={12} /> 添加 header
+        </Button>
       ) : null}
     </div>
   )

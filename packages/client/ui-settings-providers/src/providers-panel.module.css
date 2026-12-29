@@ -864,3 +864,9 @@ span.tce-model-summary:hover {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Usage-settings action: system ghost icon button; enabled state keeps the
+   original business-primary mark. */
+.provider-usage-btn:global(.ui-btn.ghost) { color: var(--lucky-alias-label-tertiary); }
+.provider-usage-btn:global(.ui-btn.ghost):hover:not(:disabled) { color: var(--lucky-alias-label-primary); background: var(--lucky-alias-interactive-bg-hover); }
+.provider-usage-btn:global(.ui-btn.ghost).is-on { color: var(--lucky-alias-state-business-primary); }

@@ -302,7 +302,10 @@ export function TrayMenu<C = unknown>({
       void result
       return
     }
-    void Promise.resolve(result).catch(() => undefined).finally(close)
+    // The popup dismisses immediately like a native menu; the action itself
+    // continues in the background.
+    close()
+    void Promise.resolve(result).catch(() => undefined)
   }, [close, setActiveId])
 
   const focusSibling = (current: HTMLElement, direction: 1 | -1 | 'first' | 'last'): void => {

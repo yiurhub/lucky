@@ -69,84 +69,31 @@
   flex: 1;
   min-height: 0;
 }
-.skills-search-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 10px;
-  padding: 0 7px 0 10px;
+/* Shared SearchInput wrapper: system dsh-field geometry, search glyph and
+   clear button come from the primitive; source management rides the actions
+   slot on the same muted/neutral palette as the old gear button. */
+.skills-search-wrap {
+  width: 100%;
+}
+.skills-search-wrap :global(.dsh-field) {
   height: 32px;
-  transition:
-    background-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.skills-search-bar:focus-within {
-  background: var(--lucky-specific-input-major);
-  border-color: var(--lucky-alias-state-business-primary);
-}
-.skills-search-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 4px;
-  flex-shrink: 0;
-}
-.skills-search-icon {
-  color: var(--lucky-alias-label-secondary);
-  display: inline-flex;
-  transition: transform var(--lucky-transition-duration) var(--ease-spring), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.skills-search-bar:focus-within .skills-search-icon { color: var(--lucky-alias-state-business-primary); transform: scale(1.1); }
-.skills-search-input {
-  flex: 1;
+  border-color: var(--lucky-alias-border-l1);
   background: transparent;
-  border: 0;
-  outline: 0;
-  padding: 6px 0;
-  font-family: var(--lucky-font-family);
   font-size: 12.5px;
+}
+.skills-search-wrap input:global(.dsh-field[class]) {
+  padding-right: 68px;
+}
+.skills-search-wrap :global(.dsh-field):focus {
+  background: var(--lucky-specific-input-major);
+}
+.skills-search-wrap :global(.ui-btn.ghost) {
+  color: var(--lucky-alias-label-secondary);
+}
+.skills-search-wrap :global(.ui-btn.ghost):hover:not(:disabled) {
   color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-interactive-bg-hover);
 }
-.skills-search-input::placeholder {
-  color: var(--lucky-alias-label-secondary);
-  opacity: 1;
-}
-.skills-search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
-  cursor: pointer;
-  border-radius: 50%;
- corner-shape: round;
-  padding: 0;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring);
-}
-.skills-search-clear:hover { background: var(--lucky-alias-interactive-bg-hover); color: var(--lucky-alias-label-primary); transform: rotate(90deg); }
-.skills-search-gear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
-  border-radius: 50%;
- corner-shape: round;
-  cursor: pointer;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring);
-}
-.skills-search-gear:hover { background: var(--lucky-alias-state-business-tertiary); color: var(--lucky-alias-state-business-primary); }
-.skills-search-gear svg { transition: transform var(--lucky-transition-duration) var(--ease-spring); }
-.skills-search-gear:hover svg { transform: rotate(45deg); }
 .skills-search-live {
   position: absolute;
   width: 1px;
@@ -350,24 +297,9 @@
   font-family: var(--lucky-font-family-code); font-size: 11px; color: var(--lucky-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sources-section-add {
-  margin-left: auto; align-self: center;
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 10px;
-  font-family: var(--lucky-font-family-code); font-size: 10px; letter-spacing: 0.06em;
-  color: var(--lucky-alias-state-business-primary);
-  background: transparent;
-  border: 1px solid var(--lucky-alias-border-l2);
-  border-radius: var(--r-pill);
- corner-shape: round;
-  cursor: pointer;
-  transition:
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    background var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.sources-section-add:hover {
-  border-color: var(--lucky-alias-state-business-primary);
-  background: var(--lucky-alias-interactive-bg-hover);
+.sources-section-head :global(.ui-btn).sources-section-add {
+  margin-left: auto;
+  align-self: center;
 }
 .sources-empty {
   margin: 4px 2px; font-family: var(--lucky-font-family); font-size: 12px;
@@ -401,11 +333,6 @@
   font-family: var(--lucky-font-family); font-size: 11px; line-height: 1.5;
   color: var(--lucky-alias-label-secondary);
 }
-.sources-adapter-link {
-  border: 0; background: transparent; padding: 0; font: inherit;
-  color: var(--lucky-alias-state-business-primary); cursor: pointer;
-}
-.sources-adapter-link:hover { text-decoration: underline; }
 .sources-error {
   margin: 0; font-family: var(--lucky-font-family); font-size: 12px; color: var(--lucky-alias-state-error-primary);
 }
@@ -419,7 +346,11 @@
    now"); this one waits on a browser tab the panel cannot see, so it reads
    as an orbit: an outlined button with a dashed ring around the glyph, and
    the glyph itself turns into the stop affordance. */
-.mcp-auth-btn { position: relative; }
+.mcp-auth-btn:global(.ui-btn.ghost) { position: relative; color: var(--lucky-alias-label-tertiary); }
+.mcp-auth-btn:global(.ui-btn.ghost):hover:not(:disabled) {
+  color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-interactive-bg-hover);
+}
 .mcp-auth-ring {
   position: absolute;
   inset: 3px;
@@ -431,7 +362,7 @@
   pointer-events: none;
 }
 @keyframes mcp-auth-orbit { to { transform: rotate(360deg); } }
-:global(.reg-card-mini-btn).mcp-auth-btn.is-running {
+.mcp-auth-btn:global(.ui-btn.ghost).is-running {
   color: var(--lucky-alias-state-business-primary);
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
 }
@@ -794,21 +725,8 @@ aside.manifest-aside {
   flex: 1;
   min-width: 0;
 }
-.header-rows-add {
+.header-rows :global(.ui-btn).header-rows-add {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  cursor: pointer;
-  font-family: var(--lucky-font-family);
-  font-size: 11.5px;
-  color: var(--lucky-alias-state-business-primary);
-}
-.header-rows-add:hover {
-  color: var(--lucky-alias-label-primary);
 }
 
 .skill-detail {
@@ -1030,7 +948,7 @@ aside.manifest-aside {
   overflow-y: auto;
 }
 /* Keep the search field and prompt chips in place while results scroll. */
-.install-modal :global(.skills-search-bar) {
+.install-modal .skills-search-wrap {
   max-width: 460px;
   position: sticky;
   top: 0;
