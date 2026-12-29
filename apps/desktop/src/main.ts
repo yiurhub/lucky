@@ -1071,11 +1071,7 @@ function registerIpc(): void {
   h('tray:state', () => trayWindowState())
   h('window:showPet', () => { showPet() })
   h('window:setPetVisible', (visible: boolean) => { setPetVisible(visible) })
-  h('app:quit', () => {
-    // Hide the popup now; quitting proceeds through the normal app.quit flow.
-    closeTrayMenu()
-    app.quit()
-  })
+  h('app:quit', () => { app.quit() })
 }
 
 if (process.env.ELECTRON_RENDERER_URL) {

@@ -346,23 +346,38 @@
    now"); this one waits on a browser tab the panel cannot see, so it reads
    as an orbit: an outlined button with a dashed ring around the glyph, and
    the glyph itself turns into the stop affordance. */
-.mcp-auth-btn:global(.ui-btn.ghost) { position: relative; color: var(--lucky-alias-label-tertiary); }
-.mcp-auth-btn:global(.ui-btn.ghost):hover:not(:disabled) {
+.mcp-auth-btn:global(.ui-btn.ghost.icon-only) {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  overflow: visible;
+  color: var(--lucky-alias-label-tertiary);
+  transition:
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.mcp-auth-btn:global(.ui-btn.ghost.icon-only):hover:not(:disabled) {
   color: var(--lucky-alias-label-primary);
   background: var(--lucky-alias-interactive-bg-hover);
 }
+.mcp-auth-btn:global(.ui-btn.ghost.icon-only) > :global(svg) {
+  position: relative;
+  z-index: 1;
+}
 .mcp-auth-ring {
   position: absolute;
-  inset: 3px;
+  inset: 2px;
   border-radius: 50%;
  corner-shape: round;
   border: 1.5px dashed color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
   border-top-color: var(--lucky-alias-state-business-primary);
   animation: mcp-auth-orbit 2.2s linear infinite;
   pointer-events: none;
+  z-index: 0;
 }
 @keyframes mcp-auth-orbit { to { transform: rotate(360deg); } }
-.mcp-auth-btn:global(.ui-btn.ghost).is-running {
+.mcp-auth-btn:global(.ui-btn.ghost.icon-only).is-running {
   color: var(--lucky-alias-state-business-primary);
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
 }

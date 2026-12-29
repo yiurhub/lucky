@@ -1058,11 +1058,11 @@ const HubHitCard = memo(function HubHitCard({
             {!skill && hit.transport ? <span className={m('hit-tag hit-tag--accent')}>{hit.transport}</span> : null}
             {hit.trust === 'trusted' ? (
               <span className="hit-tag" title="trusted source">
-                ✓ trusted
+                <Icon name="check" size={12} /> trusted
               </span>
             ) : hit.trust === 'builtin' ? (
               <span className="hit-tag" title="built-in source">
-                ★ builtin
+                <Icon name="sparkles" size={12} /> builtin
               </span>
             ) : null}
           </div>

@@ -869,4 +869,5 @@ span.tce-model-summary:hover {
    original business-primary mark. */
 .provider-usage-btn:global(.ui-btn.ghost) { color: var(--lucky-alias-label-tertiary); }
 .provider-usage-btn:global(.ui-btn.ghost):hover:not(:disabled) { color: var(--lucky-alias-label-primary); background: var(--lucky-alias-interactive-bg-hover); }
-.provider-usage-btn:global(.ui-btn.ghost).is-on { color: var(--lucky-alias-state-business-primary); }
+/* Active/usage-configured state is carried by the action itself, not by an
+   invented blue icon color. */

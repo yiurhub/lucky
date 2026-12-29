@@ -669,7 +669,7 @@ function ProviderCard({
           <Button
             variant="ghost"
             iconOnly
-            className={sc(`provider-usage-btn${provider.meta?.usage_script?.enabled ? ' is-on' : ''}`)}
+            className={sc('provider-usage-btn')}
             onClick={(e) => {
               e.stopPropagation()
               onConfigureUsage()
