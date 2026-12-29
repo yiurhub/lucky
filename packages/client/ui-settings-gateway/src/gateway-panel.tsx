@@ -16,6 +16,7 @@ import {
   saveGatewayConfig,
   type GatewayConfig,
   type GatewayPlatformStatus,
+  type PlatformConfig,
 } from '@lucky/client-runtime/apis/gateway.js'
 import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -69,6 +70,39 @@ const carryServerBindings = (draft: GatewayConfig, server: GatewayConfig): Gatew
     }]),
   ),
 })
+
+/** Canonical value for the save-button diff: drops the server-owned fields
+ *  (credential presence/refs and chat/session bindings persisted on their own)
+ *  so only user-editable config values decide whether the save button shows. */
+const editableConfigValue = (cfg: GatewayConfig): unknown => ({
+  platforms: Object.fromEntries(
+    Object.entries(cfg.platforms).map(([id, p]) => {
+      const copy: Partial<PlatformConfig> = { ...p }
+      delete copy.credentialConfigured
+      delete copy.credentialRefs
+      delete copy.sessionId
+      delete copy.lastChatId
+      return [id, copy]
+    }),
+  ),
+  sessionReset: cfg.sessionReset,
+})
+
+/** Structural equality ignoring undefined keys and object key order. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    return a.every((v, i) => sameValue(v, b[i]))
+  }
+  const ra = a as Record<string, unknown>
+  const rb = b as Record<string, unknown>
+  const ka = Object.keys(ra).filter(k => ra[k] !== undefined)
+  const kb = Object.keys(rb).filter(k => rb[k] !== undefined)
+  if (ka.length !== kb.length) return false
+  return ka.every(k => Object.hasOwn(rb, k) && sameValue(ra[k], rb[k]))
+}
 
 export function GatewayPanel(): React.JSX.Element {
   const queryClient = useQueryClient()
@@ -162,6 +196,8 @@ export function GatewayPanel(): React.JSX.Element {
     if (config && !dirty) setDraft(config)
   }, [config, dirty])
   const configLoadError = configError instanceof Error ? configError.message : null
+  const changed = draft !== null && config !== undefined
+    && !sameValue(editableConfigValue(draft), editableConfigValue(config))
 
   const save = useSaveAction({
     /** A save replaces the whole document, so a copy that moved on the server
@@ -348,11 +384,11 @@ export function GatewayPanel(): React.JSX.Element {
               </button>
             ))}
           </div>
-          {tab === 'config' && (dirty || save.phase !== 'idle') && (
+          {tab === 'config' && (changed || save.phase !== 'idle') && (
             <div className={m('gw-save')} data-phase={save.phase}>
               <Button
                 variant="primary"
-                disabled={save.phase === 'saving' || save.phase === 'success' || !draft || !dirty}
+                disabled={save.phase === 'saving' || save.phase === 'success' || !draft || !changed}
                 loading={save.phase === 'saving'}
                 onClick={() => {
                   if (draft) void save.submit()
