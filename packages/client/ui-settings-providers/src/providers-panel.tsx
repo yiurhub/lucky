@@ -676,7 +676,7 @@ function ProviderCard({
             title={usageTitle}
             aria-label={`${usageTitle} · ${provider.displayName}`}
           >
-            <Icon name="settings" size={14} />
+            <Icon name="settings" size={12} />
           </button>
           {isLocal ? (
             <Button

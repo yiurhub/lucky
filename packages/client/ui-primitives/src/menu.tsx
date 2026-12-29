@@ -234,18 +234,27 @@ export function TrayMenu<C = unknown>({
     if (!exists) setActiveId(null)
   }, [sections, activeId, setActiveId])
 
+  // Report the measured box on open and whenever content size changes (async
+  // plugin panels included); renders that don't resize never force a reflow.
   useLayoutEffect(() => {
     if (!open) return
     const el = rootRef.current
     if (!el) return
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-    if (w <= 0 || h <= 0) return
-    const last = lastFit.current
-    if (last.w === w && last.h === h && last.tick === openTick) return
-    lastFit.current = { w, h, tick: openTick }
-    onFit?.(w, h)
-  })
+    const report = (): void => {
+      const w = el.offsetWidth
+      const h = el.offsetHeight
+      if (w <= 0 || h <= 0) return
+      const last = lastFit.current
+      if (last.w === w && last.h === h && last.tick === openTick) return
+      lastFit.current = { w, h, tick: openTick }
+      onFit?.(w, h)
+    }
+    report()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(report)
+    observer.observe(el)
+    return () => { observer.disconnect() }
+  }, [open, openTick, onFit])
 
   // A mouse-opened popup leaves no row focused (so nothing paints as
   // selected); a stale focus from the previous open is dropped first.
@@ -414,6 +423,7 @@ export function TrayMenu<C = unknown>({
     }
     return icon
   }
+  const rowIconSize = Math.round(14 * (config?.scale ?? 1))
 
   const renderRow = (row: TrayMenuRow<C>, index: number, reserveIcon: boolean): React.JSX.Element => {
     if (row.kind === 'separator') return <MenuSeparator key={`sep:${row.id}`} />
@@ -430,7 +440,7 @@ export function TrayMenu<C = unknown>({
         }}
       >
         <MenuItem
-          icon={renderRowIcon(row.icon, 14)}
+          icon={renderRowIcon(row.icon, rowIconSize)}
           checked={row.kind === 'checkbox' ? row.checked === true : undefined}
           hasSubmenu={hasPanel}
           expanded={active}

@@ -10,6 +10,25 @@
   color: var(--lucky-alias-label-tertiary);
   white-space: nowrap;
 }
+.psn-modal-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.psn-modal-title-eyebrow {
+  font-family: var(--lucky-font-family-code);
+  font-size: 9.5px;
+  line-height: 14px;
+  letter-spacing: 0.22em;
+  color: var(--lucky-alias-state-business-primary);
+}
+.psn-modal-title-main {
+  font-family: var(--lucky-font-family);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--lucky-alias-label-primary);
+}
 .psn-body {
   display: flex;
   flex-direction: column;

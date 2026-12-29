@@ -181,7 +181,6 @@ export function VoiceRegistryCard({
                       ) : (
                         <Button
                           variant="ghost"
-                          iconOnly
                           aria-label="切换"
                           title="设为当前音色"
                           onClick={(e) => {
@@ -189,7 +188,7 @@ export function VoiceRegistryCard({
                             void onSelect(v.id)
                           }}
                         >
-                          <Icon name="arrow-up-right" size={14} />
+                          <Icon name="arrow-up-right" size={12} />
                         </Button>
                       )
                     ) : null}

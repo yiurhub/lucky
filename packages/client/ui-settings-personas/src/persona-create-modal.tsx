@@ -352,7 +352,12 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       idleLabel={verb}
       savingLabel={`${verb}中…`}
       hint={verb}
-      title={isEdit ? '编辑角色' : '新增角色'}
+      title={
+        <span className={sc('psn-modal-title')}>
+          <span className={sc('psn-modal-title-eyebrow')}>PERSONA · {isEdit ? 'EDIT' : 'CREATE'}</span>
+          <span className={sc('psn-modal-title-main')}>{isEdit ? '编辑角色' : '新增角色'}</span>
+        </span>
+      }
     >
       <div className={sc('psn-body')}>
         {/* Hero strip — avatar + name + tags, pinned to the top of the

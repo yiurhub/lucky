@@ -207,14 +207,14 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
             <span>安装来源</span>
             <span className={m('sources-section-sub')}>SOURCES</span>
             {formOpen ? null : (
-              <Button
-                variant="ghost"
+              <button
+                type="button"
                 className={m('sources-section-add')}
                 onClick={() => { setFormOpen(true) }}
                 title="添加自定义来源"
               >
-                <Icon name="plus" size={12} /> 添加自定义来源
-              </Button>
+                <Icon name="plus" size={11} /> 添加自定义来源
+              </button>
             )}
           </header>
           {formOpen ? null : (
@@ -284,7 +284,6 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 <label className={m('sources-field')}>
                   <span className={m('sources-field-label')}>适配器</span>
                   <Dropdown
-                    variant="field"
                     block
                     value={adapterValue}
                     onValueChange={(v: string) => { setDraft({ ...draft, adapter: v }) }}
