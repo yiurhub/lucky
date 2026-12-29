@@ -2,7 +2,7 @@
 
 桌面托盘右键弹出一个由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单。菜单行有两个来源：
 
-- **窗口插件（client 插件）**：在 `tray` 文档里通过 `ctx.trayItems` 注册行与二级行，内置的 `显示宠物`、`控制台`、`智能体`、`退出` 就是 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 各自注册的。
+- **窗口插件（client 插件）**：在 `tray` 文档里通过 `ctx.trayItems` 注册行（二级面板是插件渲染的组件），内置的 `显示宠物`、`控制台`、`智能体`、`退出` 就是 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 各自注册的。
 - **宿主插件（host 插件）**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。
 
 ## 窗口插件注册（client）
@@ -34,9 +34,29 @@ ctx.effect(() => ctx.trayItems.register('my-plugin:open', {
 | `checked` / `enabled` | 布尔值或 `(context) => boolean` |
 | `visible` | `(context) => boolean`；返回 false 时不渲染 |
 | `danger` | 危险项配色（错误色） |
-| `children` | 二级菜单行 `TrayChildItem[]`（`label/icon/order/type/checked/enabled/visible/danger/run`）；从一级菜单左侧弹出，高度与一级菜单一致 |
+| `panel` | 二级面板**组件** `ComponentType<TrayPanelProps>`；悬停/点击该行时渲染在一级菜单左侧，面板与一级菜单等高 |
 | `run` | 点击执行，可 async |
 | `keepOpen` | 执行后保持菜单打开 |
+
+二级面板是完整的 React 组件（不是配置数组），收到 `{ close, context }`，可以渲染任意 JSX（自己的列表、开关、按钮等）：
+
+```tsx
+function MyPanel({ close, context }: TrayPanelProps) {
+  return (
+    <div className="my-panel">
+      <button type="button" onClick={() => { /* ... */ close() }}>执行操作</button>
+      <span>{context.petVisible ? '角色显示中' : '角色已隐藏'}</span>
+    </div>
+  )
+}
+
+ctx.effect(() => ctx.trayItems.register('my-plugin:panel', {
+  label: '自定义面板',
+  icon: MyIcon,
+  panel: MyPanel,
+  order: 40,
+}))
+```
 
 `TrayMenuContext`：`{ petVisible: boolean; isVisible(name: string): boolean }`。`petVisible` 为 true 表示 Live2D 窗口正在显示（显示宠物项因此隐藏）；`isVisible('console' | 'agents' | …)` 读取已注册窗口的可见状态。
 
@@ -54,11 +74,8 @@ ctx.effect(() => ctx.lucky.tray.register({
   enabled: true,
   icon: 'sparkles',
   group: 'plugins',
-  children: [
-    { id: 'my-plugin:hello:a', label: '选项 A', order: 10 },
-  ],
-}, async (id) => {
-  // 点击时执行；id 为被点击的一级或二级行 id
+}, async () => {
+  // 点击时执行；可 async
 }))
 ```
 
@@ -74,14 +91,16 @@ ctx.effect(() => ctx.lucky.tray.register({
 | `enabled` | 是否可点 |
 | `icon` | 可选图标名（host 行经 RPC 序列化，仅传 `@lucky/ui-primitives` 的图标名） |
 | `group` | 分组名；默认 `plugins` |
-| `children` | 二级菜单行 `TrayMenuChild[]`（`id/label/order/type/checked/enabled/icon`） |
+
+宿主行经 JSON RPC 序列化，只支持一级菜单；二级面板由窗口插件的 `panel` 组件提供。
 
 ## 行为
 
 - 菜单每次右键打开时触发 `tray:open`，窗口插件行实时求值，宿主行请求 `tray.menu` RPC（`POST /api/tray/menu`）；`checked`/`enabled` 不需要推送。
-- 点击宿主行调用 `tray.click` RPC（`POST /api/tray/click`，`input: { "id": "..." }`），二级行也按自身 `id` 回传；由 host 树执行注册的 handler。
+- 点击宿主行调用 `tray.click` RPC（`POST /api/tray/click`，`input: { "id": "..." }`）；由 host 树执行注册的 handler。
 - 注册返回 disposer；必须放进 `ctx.effect`，否则插件 reload 后会残留。
 - 一级面板与二级面板等高，二级面板从一级面板左侧展开；窗口由桌面 shell 锚定在托盘图标右/下边缘，展开时一级面板位置不动。
+- 菜单打开、行入场、二级面板展开、图标/勾选切换都有过渡动效；`prefers-reduced-motion` 下关闭。
 - 点击菜单外区域、`Esc` 或执行完动作后菜单关闭；`keepOpen` 动作保持打开。
 
 ## 当前限制

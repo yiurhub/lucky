@@ -82,7 +82,7 @@ ctx.effect(() => ctx.lucky.tray.register({
 ```
 
 - 菜单每次右键打开时读取；`checked`/`enabled` 实时生效。
-- 支持 `icon`、`group` 与二级 `children`（点击按被点行的 `id` 回传 handler）；`type: 'separator'` 插入分隔线；`order` 越小越靠前，内置项占 0..99 和 1000。
+- 支持 `icon`、`group`；`type: 'separator'` 插入分隔线；`order` 越小越靠前，内置项占 0..99 和 1000。宿主行只支持一级菜单，二级面板由窗口插件通过 `ctx.trayItems` 的 `panel` 组件提供。
 - 点击从桌面经 `tray.click` RPC（`POST /api/tray/click`）回到该 handler。
 - **client** 窗口插件也可通过 `ctx.trayItems` 贡献托盘（见 [托盘菜单](/api/tray)）；内置的显示宠物/控制台/智能体/退出即由窗口插件注册。
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { TrayMenuItem } from '@lucky/contracts/tray.js'
-import type { TrayMenuContext } from '@lucky/client-runtime/plugins/host.js'
+import type { TrayMenuContext, TrayPanelProps } from '@lucky/client-runtime/plugins/host.js'
 
 const mocks = vi.hoisted(() => {
   const openListeners: Array<(payload: unknown) => void> = []
@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 describe('TrayMenu', () => {
-  it('renders window-plugin rows and host rows in groups, fits the shell and shows the pet row only when hidden', async () => {
+  it('renders icon components, fits the shell and shows the pet row only when hidden', async () => {
     const PetIcon = ({ size }: { size?: number }): React.JSX.Element => (
       <span data-testid="pet-icon" data-size={size} />
     )
@@ -77,7 +77,7 @@ describe('TrayMenu', () => {
     disposers.push(trayItems.register('core:console', {
       group: 'windows',
       order: 20,
-      icon: 'console',
+      icon: <span data-testid="console-icon" />,
       label: '控制台',
       run: vi.fn(),
     }))
@@ -89,10 +89,11 @@ describe('TrayMenu', () => {
     })
 
     render(<TrayMenu />)
+    await waitFor(() => { expect(mocks.shell.tray.fit).toHaveBeenCalledWith(240, 180) })
     await waitFor(() => { expect(screen.getByText('Hello')).toBeTruthy() })
     expect(screen.getByRole('menuitem', { name: '显示宠物' })).toBeTruthy()
     expect(screen.getByTestId('pet-icon').getAttribute('data-size')).toBe('16')
-    expect(screen.getByRole('menuitem', { name: '控制台' })).toBeTruthy()
+    expect(screen.getByTestId('console-icon')).toBeTruthy()
     expect(screen.getAllByRole('separator').length).toBeGreaterThanOrEqual(1)
     expect(mocks.shell.tray.fit).toHaveBeenCalledWith(240, 180)
 
@@ -108,58 +109,48 @@ describe('TrayMenu', () => {
     expect(mocks.shell.window.showPet).toHaveBeenCalledOnce()
   })
 
-  it('opens the level-2 submenu as a panel to the left of the level-1 panel and dispatches host child clicks', async () => {
-    const run = vi.fn()
+  it('renders a plugin level-2 panel component to the left of the level-1 panel', async () => {
+    const Panel = ({ close, context }: TrayPanelProps): React.JSX.Element => (
+      <div data-testid="custom-panel" data-pet={String(context.petVisible)}>
+        <button type="button" role="menuitem" onClick={() => { close() }}>自定义操作</button>
+      </div>
+    )
     disposers.push(trayItems.register('p:more', {
       group: 'plugins',
       order: 100,
       label: '更多',
-      children: [
-        { label: '动作 A', run },
-        { label: '动作 B', type: 'checkbox', checked: true },
-      ],
+      panel: Panel,
     }))
-    mocks.invoke.mockImplementation(async (endpoint: string, input: Record<string, unknown>) => {
-      if (endpoint === 'tray.menu') {
-        return {
-          items: [{
-            id: 'p:host',
-            label: 'Host',
-            children: [{ id: 'p:host:child', label: 'Host Child' }],
-          }],
-        }
-      }
-      if (endpoint === 'tray.click') return { ok: input.id === 'p:host:child' }
+    mocks.invoke.mockImplementation(async (endpoint: string) => {
+      if (endpoint === 'tray.menu') return { items: [{ id: 'p:host', label: 'Host' }] }
       return { ok: true }
     })
 
     render(<TrayMenu />)
-    const more = await screen.findByRole('menuitem', { name: '更多' })
+    await waitFor(() => { expect(mocks.shell.tray.fit).toHaveBeenCalled() })
     await waitFor(() => { expect(screen.getByText('Host')).toBeTruthy() })
-    fireEvent.click(more)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '更多' }))
 
     const panels = screen.getAllByRole('menu')
     expect(panels).toHaveLength(2)
     expect(panels[0]?.hasAttribute('data-submenu')).toBe(true)
-    expect(screen.getByRole('menuitem', { name: '动作 A' })).toBeTruthy()
-    expect(screen.getByRole('menuitemcheckbox', { name: '动作 B' })).toBeTruthy()
+    expect(screen.getByTestId('custom-panel').getAttribute('data-pet')).toBe('false')
 
-    fireEvent.click(screen.getByRole('menuitem', { name: '动作 A' }))
-    expect(run).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('menuitem', { name: '自定义操作' }))
     await waitFor(() => { expect(mocks.shell.tray.close).toHaveBeenCalled() })
 
-    // Re-open via the shell event then exercise a host level-2 click.
+    // Host level-1 row click round-trips by id.
     mocks.openListeners.forEach((cb) => { cb({ petVisible: true, visible: {} }) })
-    const host = await screen.findByRole('menuitem', { name: 'Host' })
-    fireEvent.click(host)
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Host Child' }))
-    await waitFor(() => { expect(mocks.invoke).toHaveBeenCalledWith('tray.click', { id: 'p:host:child' }) })
+    await waitFor(() => { expect(screen.queryByTestId('custom-panel')).toBeNull() })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Host' }))
+    await waitFor(() => { expect(mocks.invoke).toHaveBeenCalledWith('tray.click', { id: 'p:host' }) })
   })
 
   it('supports fixed width and scale config without changing the rendered rows', async () => {
     disposers.push(trayMenuConfig.register('test', { width: 260, scale: 1.1 }))
     disposers.push(trayItems.register('p:row', { label: 'Row' }))
     const { container } = render(<TrayMenu />)
+    await waitFor(() => { expect(mocks.shell.tray.fit).toHaveBeenCalled() })
     await screen.findByRole('menuitem', { name: 'Row' })
     const root = container.firstElementChild as HTMLElement
     expect(root.style.getPropertyValue('--tray-width')).toBe('260px')

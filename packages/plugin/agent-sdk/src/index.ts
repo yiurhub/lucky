@@ -39,7 +39,7 @@ export interface LuckyHost {
   }
   /** The desktop tray's right-click menu; rows are read on every open. */
   readonly tray: {
-    register(item: TrayMenuItem, click?: (id: string) => void | Promise<void>): () => void
+    register(item: TrayMenuItem, click?: () => void | Promise<void>): () => void
   }
 }
 
@@ -58,5 +58,5 @@ export interface PluginModule {
   inject?: string[]
 }
 
-export type { TrayMenuItem, TrayMenuChild } from '@lucky/contracts/tray.js'
+export type { TrayMenuItem } from '@lucky/contracts/tray.js'
 

@@ -37,7 +37,7 @@
   backdrop-filter: var(--lucky-surface-blur);
   -webkit-backdrop-filter: var(--lucky-surface-blur);
   transform-origin: bottom right;
-  animation: tray-panel-in 0.16s var(--ease-out) both;
+  animation: tray-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .panel[data-submenu] {
@@ -52,18 +52,32 @@
 }
 
 @keyframes tray-panel-in {
-  from { opacity: 0; transform: translateY(5px) scale(0.97); }
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
   to   { opacity: 1; transform: none; }
 }
 
 @keyframes tray-submenu-in {
-  from { opacity: 0; transform: translateX(6px); }
+  from { opacity: 0; transform: translateX(8px) scale(0.985); }
   to   { opacity: 1; transform: none; }
 }
 
+@keyframes tray-row-in {
+  from { opacity: 0; translate: 0 4px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+@keyframes tray-check-in {
+  from { opacity: 0; transform: scale(0.4); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .panel { animation: none; }
-  .row { transition: none; }
+  .panel,
+  .row,
+  .check { animation: none; }
+  .row,
+  .row .icon,
+  .row .trailing svg { transition: none; }
 }
 
 .row {
@@ -84,6 +98,8 @@
   white-space: nowrap;
   cursor: pointer;
   outline: none;
+  animation: tray-row-in 0.2s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 14ms);
   transition:
     background var(--t-instant) var(--ease-out),
     color var(--t-instant) var(--ease-out),
@@ -102,6 +118,14 @@
 
 .row:active:not(:disabled) {
   transform: scale(0.985);
+}
+
+.row:hover .icon {
+  transform: scale(1.06);
+}
+
+.row:active .icon {
+  transform: scale(0.92);
 }
 
 .danger {
@@ -127,6 +151,7 @@
   height: calc(16px * var(--tray-scale));
   flex: none;
   color: var(--lucky-alias-label-secondary);
+  transition: transform var(--t-fast) var(--ease-spring);
 }
 
 .danger .icon {
@@ -157,6 +182,22 @@
 
 .trailing svg {
   display: block;
+  transition:
+    transform var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+
+.active .trailing {
+  color: var(--lucky-alias-label-secondary);
+}
+
+.active .trailing svg {
+  transform: translateX(-2px);
+}
+
+.check {
+  display: inline-flex;
+  animation: tray-check-in var(--t-fast) var(--ease-spring) both;
 }
 
 .separator {

@@ -113,7 +113,7 @@ export function TrayMenu(): React.JSX.Element {
     if (activeId === null) return null
     for (const section of sections) {
       for (const row of section.rows) {
-        if (row.id === activeId && row.children.length > 0) return row
+        if (row.id === activeId && row.panel !== undefined) return row
       }
     }
     return null
@@ -151,7 +151,7 @@ export function TrayMenu(): React.JSX.Element {
 
   const runRow = useCallback((row: TrayRow): void => {
     if (!row.enabled) return
-    if (row.children.length > 0) {
+    if (row.panel !== undefined) {
       setActiveId(row.id)
       return
     }
@@ -179,7 +179,7 @@ export function TrayMenu(): React.JSX.Element {
   const focusAfterFrame = (selector: string, scope: '[data-submenu]' | null = null): void => {
     window.requestAnimationFrame(() => {
       const host = scope === null ? rootRef.current : rootRef.current?.querySelector(scope)
-      host?.querySelector<HTMLButtonElement>(selector)?.focus()
+      host?.querySelector<HTMLElement>(selector)?.focus()
     })
   }
 
@@ -190,9 +190,17 @@ export function TrayMenu(): React.JSX.Element {
       close()
       return
     }
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(ROW_SELECTOR)
+    const target = event.target as HTMLElement
+    const inSubmenu = target.closest('[data-submenu]') !== null
+    if (event.key === 'ArrowRight' && inSubmenu && activeRow !== null) {
+      event.preventDefault()
+      const parentId = activeRow.id
+      setActiveId(null)
+      focusAfterFrame(rowAttr(parentId))
+      return
+    }
+    const button = target.closest<HTMLButtonElement>(ROW_SELECTOR)
     if (!button) return
-    const inSubmenu = button.closest('[data-submenu]') !== null
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault()
@@ -215,18 +223,10 @@ export function TrayMenu(): React.JSX.Element {
         const id = button.dataset.rowId
         if (id === undefined) break
         const row = sections.flatMap(section => section.rows).find(candidate => candidate.id === id)
-        if (row === undefined || row.children.length === 0) break
+        if (row === undefined || row.panel === undefined) break
         event.preventDefault()
         setActiveId(row.id)
-        focusAfterFrame(`${ROW_SELECTOR}:not(:disabled)`, '[data-submenu]')
-        break
-      }
-      case 'ArrowRight': {
-        if (!inSubmenu || activeRow === null) break
-        event.preventDefault()
-        const parentId = activeRow.id
-        setActiveId(null)
-        focusAfterFrame(rowAttr(parentId))
+        focusAfterFrame('button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])', '[data-submenu]')
         break
       }
       default:
@@ -253,15 +253,15 @@ export function TrayMenu(): React.JSX.Element {
     return entries
   }, [sections])
 
-  const submenuEntries = activeRow?.children ?? []
+  const PanelComponent = activeRow?.panel
 
-  const renderRow = (row: TrayRow, submenu: boolean): React.JSX.Element => {
+  const renderRow = (row: TrayRow, index: number): React.JSX.Element => {
     if (row.kind === 'separator') {
       return <div key={`sep:${row.id}`} role="separator" className={css.separator} />
     }
     const isCheckbox = row.kind === 'checkbox'
-    const hasChildren = row.children.length > 0
-    const active = hasChildren && activeRow?.id === row.id
+    const hasPanel = row.panel !== undefined
+    const active = hasPanel && activeRow?.id === row.id
     const className = [
       css.row,
       row.danger ? css.danger : '',
@@ -270,19 +270,19 @@ export function TrayMenu(): React.JSX.Element {
     ].filter(Boolean).join(' ')
     return (
       <button
-        key={`${submenu ? 'sub' : 'main'}:${row.id}`}
+        key={`row:${row.id}`}
         type="button"
         role={isCheckbox ? 'menuitemcheckbox' : 'menuitem'}
         aria-checked={isCheckbox ? row.checked === true : undefined}
-        aria-haspopup={hasChildren ? 'menu' : undefined}
-        aria-expanded={hasChildren ? active : undefined}
+        aria-haspopup={hasPanel ? 'menu' : undefined}
+        aria-expanded={hasPanel ? active : undefined}
         disabled={!row.enabled}
         data-row-id={row.id}
         className={className}
+        style={{ ['--i' as string]: String(index) }}
         onClick={() => { runRow(row) }}
         onPointerEnter={() => {
-          if (submenu) return
-          if (hasChildren) setActiveId(row.id)
+          if (hasPanel) setActiveId(row.id)
           else if (activeId !== null) setActiveId(null)
         }}
       >
@@ -293,12 +293,14 @@ export function TrayMenu(): React.JSX.Element {
         {isCheckbox ? (
           <span className={css.trailing} aria-hidden="true">
             {row.checked === true ? (
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3.2 8.4l3.1 3.1 6.5-7" />
-              </svg>
+              <span className={css.check}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3.2 8.4l3.1 3.1 6.5-7" />
+                </svg>
+              </span>
             ) : null}
           </span>
-        ) : hasChildren ? (
+        ) : hasPanel ? (
           <span className={css.trailing} aria-hidden="true">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 3.5L5.5 8l4.5 4.5" />
@@ -311,24 +313,25 @@ export function TrayMenu(): React.JSX.Element {
 
   return (
     <div
+      key={`open:${openTick}`}
       ref={rootRef}
       className={css.root}
       style={style}
       onKeyDown={onKeyDown}
       onPointerLeave={() => { if (activeId !== null) setActiveId(null) }}
     >
-      {activeRow !== null ? (
-        <div className={panelClass} role="menu" aria-label={activeRow.label} data-submenu="">
-          {submenuEntries.map(row => renderRow(row, true))}
+      {PanelComponent !== undefined && activeRow !== null ? (
+        <div key={`panel:${activeRow.id}`} className={panelClass} role="menu" aria-label={activeRow.label} data-submenu="">
+          <PanelComponent context={context} close={close} />
         </div>
       ) : null}
       <div className={panelClass} role="menu" aria-label="Lucky">
         {mainEntries.length === 0 ? (
           <div className={css.empty}>菜单为空</div>
         ) : (
-          mainEntries.map(entry => (entry.kind === 'divider'
+          mainEntries.map((entry, index) => (entry.kind === 'divider'
             ? <div key={entry.key} role="separator" className={css.separator} />
-            : renderRow(entry.row, false)))
+            : renderRow(entry.row, index)))
         )}
       </div>
     </div>

@@ -43,7 +43,7 @@ import { Slot, registerSlot } from '@lucky/client-runtime/plugins/slots.js'
 | 子路径 | 类型 |
 |---|---|
 | `@lucky/contracts/client-plugins.js` | `ClientPluginManifest`、`ClientPluginManifestRow`、`ClientPluginWindowSpec` |
-| `@lucky/contracts/tray.js` | `TrayMenuItem`、`TrayMenuChild`、`placeTrayMenu` |
+| `@lucky/contracts/tray.js` | `TrayMenuItem`、`placeTrayMenu` |
 | `@lucky/contracts/types.js` | `Persona`、`Live2DConfig`、`Settings` 等 |
 | `@lucky/contracts/app-config.js` | 窗口/聊天/语音默认值 |
 

@@ -90,17 +90,12 @@ export interface TrayMenuContext {
   isVisible: (name: string) => boolean
 }
 
-/** One level-2 row (submenu) a window plugin contributes. */
-export interface TrayChildItem {
-  label: string | ((context: TrayMenuContext) => string)
-  icon?: TrayIcon
-  order?: number
-  type?: 'normal' | 'checkbox'
-  checked?: boolean | ((context: TrayMenuContext) => boolean)
-  enabled?: boolean | ((context: TrayMenuContext) => boolean)
-  visible?: (context: TrayMenuContext) => boolean
-  danger?: boolean
-  run?: (context: TrayMenuContext) => void | Promise<void>
+/** Props a level-2 panel component receives. */
+export interface TrayPanelProps {
+  /** Close the whole tray menu (call after an action). */
+  close: () => void
+  /** Live menu context (window visibility). */
+  context: TrayMenuContext
 }
 
 /** One tray right-click menu row a window plugin contributes. */
@@ -116,8 +111,9 @@ export interface TrayItem {
   enabled?: boolean | ((context: TrayMenuContext) => boolean)
   visible?: (context: TrayMenuContext) => boolean
   danger?: boolean
-  /** Level-2 rows; open to the left of the level-1 menu at the same height. */
-  children?: readonly TrayChildItem[]
+  /** Level-2 panel component; rendered to the left of the level-1 menu at the
+   * same height when the row is hovered or activated. */
+  panel?: ComponentType<TrayPanelProps>
   run?: (context: TrayMenuContext) => void | Promise<void>
   /** Keep the menu open after the action runs (toggles). */
   keepOpen?: boolean

@@ -126,22 +126,23 @@ interface TrayMenuContext {
 
 type TrayIcon = ComponentType<{ size?: number }> | ReactNode
 
-interface TrayChildItem {
+interface TrayPanelProps {
+  close: () => void
+  context: TrayMenuContext
+}
+
+interface TrayItem {
   label: string | ((context: TrayMenuContext) => string)
   icon?: TrayIcon
+  group?: string
   order?: number
-  type?: 'normal' | 'checkbox'
+  type?: 'normal' | 'checkbox' | 'separator'
   checked?: boolean | ((context: TrayMenuContext) => boolean)
   enabled?: boolean | ((context: TrayMenuContext) => boolean)
   visible?: (context: TrayMenuContext) => boolean
   danger?: boolean
+  panel?: ComponentType<TrayPanelProps>  // 二级面板组件
   run?: (context: TrayMenuContext) => void | Promise<void>
-}
-
-interface TrayItem extends TrayChildItem {
-  group?: string
-  type?: 'normal' | 'checkbox' | 'separator'
-  children?: readonly TrayChildItem[]
   keepOpen?: boolean
 }
 
@@ -152,7 +153,7 @@ interface TrayMenuConfig {
 ```
 
 - 声明 `lucky.client.windows: ['tray']` 的窗口插件在 `ctx.windowName === 'tray'` 时注册；菜单整体文档见 [托盘菜单](/api/tray)。
-- 每行支持 `{ icon, label, group, order, type, checked, enabled, visible, danger, run, keepOpen, children }`；`icon` 传图标组件或 React 节点；`children` 从一级菜单左侧弹出，与一级菜单等高。
+- 每行支持 `{ icon, label, group, order, type, checked, enabled, visible, danger, panel, run, keepOpen }`；`icon` 传图标组件或 React 节点；`panel` 是二级面板组件，从一级菜单左侧弹出并与一级菜单等高。
 - `ctx.trayMenuConfig.register('id', { width, scale })` 调整菜单尺寸；样式读取共享 token，跟随全局主题。
 
 ## Slots

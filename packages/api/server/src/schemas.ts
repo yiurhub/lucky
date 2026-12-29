@@ -103,12 +103,12 @@ export const CreateEngineSchema = z.object({
   /** A provider the store does not have yet: the engine is its first model, so
    *  the create carries what the provider row needs. Ignored for one that
    *  exists (its own row is kept). */
-  baseUrl: z.url().optional(),
+  baseUrl: z.string().url().optional(),
   apiKey: z.string().optional(),
   api: z.string().optional(),
   modelId: z.string().min(1),
   displayName: z.string().min(1),
-  url: z.url(),
+  url: z.string().url(),
   voice: z.string().optional(),
   /** The request body template this engine posts — `:text` / `:voice` /
    *  `:speed` / `:volume` / `:pitch` are substituted at synthesis time. */
@@ -119,7 +119,7 @@ export const CreateEngineSchema = z.object({
 
 export const UpdateEngineSchema = z.object({
   displayName: z.string().min(1),
-  url: z.url().optional(),
+  url: z.string().url().optional(),
   /** Omitted leaves the engine's template alone; an empty object clears it. */
   preset: z.record(z.string(), z.unknown()).optional(),
   /** The voice this engine speaks with. Empty clears it back to the

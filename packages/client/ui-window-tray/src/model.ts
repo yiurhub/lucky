@@ -2,13 +2,14 @@
  *  rows, evaluates visibility/state functions against the live context, and
  *  groups/sorts rows into sections. Kept free of React so it is unit-tested
  *  directly. */
+import type { ComponentType } from 'react'
 import type { TrayMenuItem } from '@lucky/contracts/tray.js'
 import type {
-  TrayChildItem,
   TrayIcon,
   TrayItem,
   TrayMenuConfig,
   TrayMenuContext,
+  TrayPanelProps,
 } from '@lucky/client-runtime/plugins/host.js'
 import type { RegisteredEntry } from '@lucky/client-runtime/plugins/registry.js'
 
@@ -26,8 +27,8 @@ export interface TrayRow {
   enabled: boolean
   danger: boolean
   keepOpen: boolean
-  /** Level-2 rows; rendered in the panel to the left at the same height. */
-  children: TrayRow[]
+  /** Level-2 panel component; rendered in the left panel when active. */
+  panel?: ComponentType<TrayPanelProps>
   run?: () => void | Promise<void>
 }
 
@@ -40,6 +41,7 @@ export interface TrayModelInput {
   clientItems: ReadonlyArray<RegisteredEntry<TrayItem>>
   hostItems: readonly TrayMenuItem[]
   context: TrayMenuContext
+  /** Dispatch a host row click back through the `tray.click` RPC. */
   hostClick?: (id: string) => void | Promise<void>
 }
 
@@ -54,39 +56,15 @@ function resolveBool(value: Resolvable<boolean> | undefined, context: TrayMenuCo
   return resolved === undefined ? fallback : resolved
 }
 
-function resolveChildren(
-  children: readonly TrayChildItem[] | undefined,
-  context: TrayMenuContext,
-): TrayRow[] {
-  if (children === undefined) return []
-  const ordered = children
-    .map((child, index) => ({ child, index }))
-    .sort((a, b) => (a.child.order ?? 100) - (b.child.order ?? 100) || a.index - b.index)
-  const rows: TrayRow[] = []
-  for (const { child, index } of ordered) {
-    if (child.visible?.(context) === false) continue
-    const kind: TrayRowKind = child.type === 'checkbox' ? 'checkbox' : 'item'
-    rows.push({
-      id: `child:${index}`,
-      label: resolve(child.label, context) ?? '',
-      ...(child.icon === undefined ? {} : { icon: child.icon }),
-      kind,
-      ...(kind === 'checkbox' ? { checked: resolveBool(child.checked, context, false) } : {}),
-      enabled: resolveBool(child.enabled, context, true),
-      danger: child.danger === true,
-      keepOpen: false,
-      children: [],
-      ...(child.run === undefined ? {} : { run: () => child.run?.(context) }),
-    })
-  }
-  return rows
-}
-
 interface PendingRow {
   group: string
   order: number
   seq: number
   row: TrayRow
+}
+
+function sep(id: string): TrayRow {
+  return { id, label: '', kind: 'separator', enabled: true, danger: false, keepOpen: false }
 }
 
 /** Collapse adjacent separators and trim leading/trailing ones within a group. */
@@ -114,15 +92,9 @@ export function buildTrayModel(input: TrayModelInput): TraySection[] {
     const group = item.group ?? 'plugins'
     const order = item.order ?? 100
     if (item.type === 'separator') {
-      pending.push({
-        group,
-        order,
-        seq: seq++,
-        row: sep(`separator:${entry.id}`),
-      })
+      pending.push({ group, order, seq: seq++, row: sep(`separator:${entry.id}`) })
       continue
     }
-    const children = resolveChildren(item.children, context)
     const kind: TrayRowKind = item.type === 'checkbox' ? 'checkbox' : 'item'
     pending.push({
       group,
@@ -137,7 +109,7 @@ export function buildTrayModel(input: TrayModelInput): TraySection[] {
         enabled: resolveBool(item.enabled, context, true),
         danger: item.danger === true,
         keepOpen: item.keepOpen === true,
-        children,
+        ...(item.panel === undefined ? {} : { panel: item.panel }),
         ...(item.run === undefined ? {} : { run: () => item.run?.(context) }),
       },
     })
@@ -150,24 +122,6 @@ export function buildTrayModel(input: TrayModelInput): TraySection[] {
       pending.push({ group, order, seq: seq++, row: sep(`host-sep:${item.id}:${seq}`) })
       continue
     }
-    const children: TrayRow[] = [...(item.children ?? [])]
-      .map((child, index) => ({ child, index }))
-      .sort((a, b) => (a.child.order ?? 100) - (b.child.order ?? 100) || a.index - b.index)
-      .map(({ child }) => {
-        const kind: TrayRowKind = child.type === 'checkbox' ? 'checkbox' : 'item'
-        return {
-          id: child.id,
-          label: child.label,
-          ...(child.icon === undefined ? {} : { iconName: child.icon }),
-          kind,
-          ...(kind === 'checkbox' ? { checked: child.checked === true } : {}),
-          enabled: child.enabled !== false,
-          danger: false,
-          keepOpen: false,
-          children: [],
-          ...(hostClick === undefined ? {} : { run: () => hostClick(child.id) }),
-        }
-      })
     const kind: TrayRowKind = item.type === 'checkbox' ? 'checkbox' : 'item'
     pending.push({
       group,
@@ -182,8 +136,7 @@ export function buildTrayModel(input: TrayModelInput): TraySection[] {
         enabled: item.enabled !== false,
         danger: false,
         keepOpen: false,
-        children,
-        ...(children.length > 0 || hostClick === undefined ? {} : { run: () => hostClick(item.id) }),
+        ...(hostClick === undefined ? {} : { run: () => hostClick(item.id) }),
       },
     })
   }
@@ -209,10 +162,6 @@ export function buildTrayModel(input: TrayModelInput): TraySection[] {
   }
   sections.sort((a, b) => a.order - b.order || a.seq - b.seq)
   return sections.map(({ id, rows }) => ({ id, rows }))
-}
-
-function sep(id: string): TrayRow {
-  return { id, label: '', kind: 'separator', enabled: true, danger: false, keepOpen: false, children: [] }
 }
 
 /** Fold plugin-contributed menu configs (in registry order; later wins). */

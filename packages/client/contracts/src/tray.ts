@@ -7,18 +7,6 @@
  *  the full shadow box. */
 export const TRAY_MENU_PADDING = 12
 
-/** One level-2 row (submenu) a host plugin contributes. */
-export interface TrayMenuChild {
-  /** Stable id, namespaced by the plugin. Clicks round-trip by this id. */
-  readonly id: string
-  readonly label: string
-  readonly order?: number
-  readonly type?: 'normal' | 'checkbox'
-  readonly checked?: boolean
-  readonly enabled?: boolean
-  readonly icon?: string
-}
-
 /** One row a host plugin contributes to the desktop tray's right-click menu.
  *  The tray window fetches these rows on every open; a click round-trips to
  *  the host plugin that registered the id. */
@@ -36,8 +24,6 @@ export interface TrayMenuItem {
   /** Rows sharing a group render together; groups appear in order of their
    *  lowest row. Omitted rows join the `plugins` group. */
   readonly group?: string
-  /** Level-2 rows; open to the left of the level-1 menu. */
-  readonly children?: readonly TrayMenuChild[]
 }
 
 /** Live window visibility the menu's `visible` predicates read. */
