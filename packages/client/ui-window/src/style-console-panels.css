@@ -573,6 +573,21 @@
   user-select: none;
   transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
+/* Split modals (MCP manifest): only the form column locks while saving —
+   the seal/preview aside stays bright and keeps animating. */
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-body:has(.shell-body) {
+  opacity: 1;
+  filter: none;
+  pointer-events: auto;
+  user-select: auto;
+}
+.ui-modal-backdrop[data-phase="saving"] .shell-body > .shell-paper {
+  opacity: 0.42;
+  filter: saturate(0.65);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
+}
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
@@ -2496,6 +2511,21 @@ input[type='number'] { -moz-appearance: textfield; }
 .ui-modal-backdrop[data-phase="saving"] .fm-foot .ui-btn.primary {
   cursor: progress;
   opacity: 0.92;
+}
+/* Split provider modal: only the left form column locks while saving — the
+   live-preview column stays crisp and live. */
+.ui-modal-backdrop[data-phase="saving"] .tce-provider-modal .fm-body {
+  opacity: 1;
+  filter: none;
+  pointer-events: auto;
+  user-select: auto;
+}
+.ui-modal-backdrop[data-phase="saving"] .tce-provider-modal .tce-edit {
+  opacity: 0.42;
+  filter: saturate(0.65);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
 /* Wide patch-bay layouts manage their own overflow + shadows. */
 .fm-body > .tce-layout { overflow: visible; }

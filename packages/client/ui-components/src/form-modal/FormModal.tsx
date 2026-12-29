@@ -45,6 +45,9 @@ export interface FormModalProps {
   readOnly?: boolean
   /** Enter must not submit (textareas / editors in the body). */
   noEnterSubmit?: boolean
+  /** Lock the whole body while saving. Split-panel modals pass false and
+   *  inert only their editable column, keeping the preview live. */
+  lockBody?: boolean
   /** Step flow: renders 上一步 / 下一步 until `isLastStep`. */
   onPrev?: () => void
   onNext?: () => void
@@ -75,6 +78,7 @@ export function FormModal({
   idleHint,
   readOnly = false,
   noEnterSubmit = false,
+  lockBody = true,
   onPrev,
   onNext,
   isLastStep = true,
@@ -91,8 +95,8 @@ export function FormModal({
   const busy = phase === 'saving'
   const bodyRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (bodyRef.current !== null) bodyRef.current.inert = busy
-  }, [busy])
+    if (bodyRef.current !== null) bodyRef.current.inert = busy && lockBody
+  }, [busy, lockBody])
   const saving = savingLabel ?? `${hint}中…`
   // String labels double as status-line copy so the header text and the
   // button always tell the same story (icon-node labels fall back).
