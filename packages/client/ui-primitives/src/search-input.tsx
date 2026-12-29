@@ -3,10 +3,21 @@
 // Token-styled from the same vocabulary as every other control so search boxes
 // across panels share one height, radius, padding and focus treatment.
 
-import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
-import { Icon } from './icon'
+import { forwardRef, useEffect, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useControllableState } from './use-controllable-state'
 import css from './search-input.module.css'
+
+/** dsh's own sprite glyphs (mounted lazily; same artwork as dsh SearchField). */
+const SYSTEM_SEARCH_ICON = 'dsw-icon-search-outline-regular'
+const SYSTEM_CLOSE_ICON = 'dsw-icon-close-fill-regular'
+
+function SystemIcon({ id, size }: { id: string; size: number }): React.JSX.Element {
+  return (
+    <svg width={size} height={size} data-icon={id} aria-hidden="true">
+      <use href={`#${id}`} />
+    </svg>
+  )
+}
 
 export interface SearchInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -54,6 +65,9 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     defaultValue: defaultValue ?? '',
     onChange: onValueChange,
   })
+  useEffect(() => {
+    void import('./icon-sprite.js').then(({ installIconSprite }) => { installIconSprite() })
+  }, [])
   const showClear = current !== '' && disabled !== true && readOnly !== true
   const hasTrailing = loading || actions !== undefined || showClear
   const rootClass = [
@@ -66,7 +80,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
   return (
     <div className={rootClass}>
       <span className={css.icon} aria-hidden="true">
-        <Icon name="search" size={size === 'sm' ? 13 : 15} />
+        <SystemIcon id={SYSTEM_SEARCH_ICON} size={size === 'sm' ? 14 : 16} />
       </span>
       <input
         {...rest}
@@ -110,7 +124,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
               onClear?.()
             }}
           >
-            <Icon name="close" size={14} />
+            <SystemIcon id={SYSTEM_CLOSE_ICON} size={size === 'sm' ? 12 : 14} />
           </button>
         ) : null}
       </span>

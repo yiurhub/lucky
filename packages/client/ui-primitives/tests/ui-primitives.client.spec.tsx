@@ -139,7 +139,7 @@ describe('SearchInput', () => {
     const onValueChange = vi.fn()
     const onClear = vi.fn()
     const ref = createRef<HTMLInputElement>()
-    const { rerender } = render(
+    const { container, rerender } = render(
       <SearchInput
         ref={ref}
         defaultValue="abc"
@@ -159,6 +159,8 @@ describe('SearchInput', () => {
     expect(input.getAttribute('aria-busy')).toBe('true')
     expect(input.closest('div')?.className).toMatch(/sm/)
     expect(screen.getByRole('button', { name: '管理' })).toBeTruthy()
+    expect(container.querySelector('[data-icon="dsw-icon-search-outline-regular"]')).toBeTruthy()
+    expect(container.querySelector('[data-icon="dsw-icon-close-fill-regular"]')).toBeTruthy()
 
     fireEvent.change(input, { target: { value: 'qwen' } })
     expect(input.value).toBe('qwen')
