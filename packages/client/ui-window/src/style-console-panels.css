@@ -2495,8 +2495,9 @@ input[type='number'] { -moz-appearance: textfield; }
   cursor: progress;
   opacity: 0.92;
 }
-/* Split provider modal — lock ONLY the left edit column while saving; the
-   right live-preview column stays crisp, pulsing READY and interactive. */
+/* Split provider modal — lock ONLY the left form column while saving, with
+   the same focus lock as the MCP manifest paper; the right live-preview
+   column stays crisp, pulsing READY and interactive. */
 .ui-modal-backdrop[data-phase="saving"] .tce-provider-modal .fm-body {
   opacity: 1;
   filter: none;
@@ -2505,12 +2506,27 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 .ui-modal-backdrop[data-phase="saving"] .tce-provider-modal .tce-edit {
   opacity: 0.42;
+  transform: scale(0.985);
   filter: saturate(0.65);
+  box-shadow:
+    0 0 0 1px var(--lucky-alias-state-business-primary),
+    0 0 36px -6px color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent),
+    0 12px 40px color-mix(in srgb, var(--lucky-static-neutral-1000) 14%, transparent);
+  transition:
+    opacity 0.32s var(--lucky-ease-in-out),
+    transform 0.32s var(--lucky-ease-in-out),
+    filter 0.32s var(--lucky-ease-in-out),
+    box-shadow 0.4s var(--lucky-ease-in-out);
   pointer-events: none;
   user-select: none;
 }
-.tce-edit {
-  transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
+.ui-modal-backdrop[data-phase="success"] .tce-provider-modal .tce-edit {
+  opacity: 1; transform: scale(1); filter: none;
+  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
+}
+.ui-modal-backdrop[data-phase="error"] .tce-provider-modal .tce-edit {
+  opacity: 1; transform: scale(1); filter: none;
+  transition: opacity 0.3s;
 }
 /* Wide patch-bay layouts manage their own overflow + shadows. */
 .fm-body > .tce-layout { overflow: visible; }
@@ -3582,6 +3598,7 @@ input[type='number'] { -moz-appearance: textfield; }
   .fm-status,
   .inspector-seal-svg,
   .ui-modal-backdrop[data-phase] .shell-paper,
+  .ui-modal-backdrop[data-phase] .tce-provider-modal .tce-edit,
   .ui-modal-backdrop[data-phase="success"] .inspector-seal { transition: none; }
   .ss-trigger, .ss-item { transition: none; }
 }
