@@ -16,7 +16,7 @@
 // via stopPropagation.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, AdaptiveGridSkeleton, Icon, SearchInput } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton, Icon } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import type { RegistryHit, RegistrySource, McpInstallSpec, SearchSourceError } from '@lucky/contracts/types.js'
@@ -591,14 +591,18 @@ export function HubSearch({
         </div>
       ) : null}
 
-      {/* Shared system search field; the source-management action rides its
-          trailing actions slot. */}
-      <div className={m('skills-search-wrap')}>
-        <SearchInput
-          value={query}
-          onValueChange={setQuery}
-          onClear={clearSearch}
+      {/* Shared: search bar */}
+      <div className={m('skills-search-bar')}>
+        <span className={m('skills-search-icon')} aria-hidden>
+          <Icon name="search" size={15} />
+        </span>
+        <input
+          type="text"
+          className={m('skills-search-input')}
           placeholder={placeholder}
+          aria-label={placeholder}
+          value={query}
+          onChange={(e) => { setQuery(e.currentTarget.value) }}
           onKeyDown={
             !provider && isSkill(kind)
               ? (e) => {
@@ -606,18 +610,31 @@ export function HubSearch({
               }
               : undefined
           }
-          actions={(
-            <Button
-              variant="ghost"
-              iconOnly
-              onClick={() => { setManageOpen(true) }}
-              title="来源管理"
-              aria-label="管理安装来源"
-            >
-              <Icon name="settings" size={14} />
-            </Button>
-          )}
+          autoComplete="off"
+          spellCheck={false}
         />
+        <span className={m('skills-search-actions')}>
+          {query ? (
+            <button
+              type="button"
+              className={m('skills-search-clear')}
+              onClick={clearSearch}
+              aria-label="清空搜索"
+              title="清空"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={m('skills-search-gear')}
+            onClick={() => { setManageOpen(true) }}
+            title="来源管理"
+            aria-label="管理安装来源"
+          >
+            <Icon name="settings" size={14} />
+          </button>
+        </span>
       </div>
 
       {/* Slot: prompt chips (skill only) */}
@@ -1059,11 +1076,11 @@ const HubHitCard = memo(function HubHitCard({
             {!skill && hit.transport ? <span className={m('hit-tag hit-tag--accent')}>{hit.transport}</span> : null}
             {hit.trust === 'trusted' ? (
               <span className="hit-tag" title="trusted source">
-                <Icon name="check" size={12} /> trusted
+                ✓ trusted
               </span>
             ) : hit.trust === 'builtin' ? (
               <span className="hit-tag" title="built-in source">
-                <Icon name="sparkles" size={12} /> builtin
+                ★ builtin
               </span>
             ) : null}
           </div>

@@ -78,7 +78,7 @@ describe('SkillsTab', () => {
     const beta = screen.getByRole('button', { name: '开启 beta（右键查看详情）' })
     expect(beta.className).toContain('is-off')
     expect(screen.getByText('2/2 个')).toBeTruthy()
-    expect(screen.getByText('启用')).toBeTruthy()
+    expect(screen.getByText('✓ 启用')).toBeTruthy()
     expect(screen.getByText('已关闭')).toBeTruthy()
 
     fireEvent.click(alpha)

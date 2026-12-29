@@ -112,22 +112,24 @@
   touch-action: none;
 }
 .psn-preview-fullscreen .psn-model-preview:active { cursor: grabbing; }
-.psn-preview-close:global(.ui-btn.icon-only) {
+.psn-preview-close {
   position: absolute;
   top: 18px;
   right: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 32px;
   height: 32px;
-  padding: 0;
   border: 1px solid color-mix(in srgb, var(--lucky-static-neutral-00) 25%, transparent);
   border-radius: 999px;
  corner-shape: round;
   background: color-mix(in srgb, var(--lucky-static-neutral-00) 12%, transparent);
   color: var(--lucky-static-neutral-00);
+  cursor: pointer;
+  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.psn-preview-close:global(.ui-btn.icon-only):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--lucky-static-neutral-00) 24%, transparent);
-}
+.psn-preview-close:hover { background: color-mix(in srgb, var(--lucky-static-neutral-00) 24%, transparent); }
 .psn-hero-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .psn-hero-eyebrow {
   font-family: var(--lucky-font-family-code);

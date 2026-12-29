@@ -159,13 +159,13 @@ export function PreviewModal({
     if (reg.trust === 'trusted') {
       badges.push(
         <span key="tr" className="hit-tag" title="trusted source">
-          <Icon name="check" size={12} /> trusted
+          ✓ trusted
         </span>,
       )
     } else if (reg.trust === 'builtin') {
       badges.push(
         <span key="tr" className="hit-tag" title="built-in source">
-          <Icon name="sparkles" size={12} /> builtin
+          ★ builtin
         </span>,
       )
     }

@@ -362,7 +362,7 @@ function InstalledCard({
         <div className="hit-card-desc">{skill.description || '（无描述）'}</div>
         <div className="hit-card-tags">
           <span className={`hit-tag hit-card-status${skill.enabled ? ' hit-tag--ok' : ''}`}>
-            {skill.enabled ? (<><Icon name="check" size={12} /> 启用</>) : '已关闭'}
+            {skill.enabled ? '✓ 启用' : '已关闭'}
           </span>
           {readOnly ? (
             <span className="hit-tag" title={`来源：${skill.provider ?? skill.source}（只读）`}>

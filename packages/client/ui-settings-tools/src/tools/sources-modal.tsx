@@ -8,7 +8,7 @@
 // dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react'
-import { Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
+import { Modal, TextInput, Button, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -308,9 +308,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
               </form>
               <div className={m('sources-adapter-note')}>
                 <span>适配器是可执行代码，由插件注册；下拉项就是当前后端已注册的全部适配器。</span>
-                <Link onClick={() => { onClose(); navigateTo('plugins') }}>
+                <button
+                  type="button"
+                  className={m('sources-adapter-link')}
+                  onClick={() => { onClose(); navigateTo('plugins') }}
+                >
                   安装自定义适配器插件
-                </Link>
+                </button>
               </div>
               {selected && !selected.searchable ? (
                 <p className={m('sources-issue-hint')}>该适配器不支持关键词搜索，仅用于解析/直装</p>

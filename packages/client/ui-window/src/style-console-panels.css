@@ -806,6 +806,28 @@
   .hit-card:hover .reg-card-right-hint > svg > path[data-flash] { animation: none; }
 }
 
+.reg-card-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--lucky-alias-label-tertiary);
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    scale var(--lucky-transition-duration) var(--ease-spring);
+}
+.reg-card-mini-btn:hover { background: var(--lucky-alias-interactive-bg-hover); color: var(--lucky-alias-label-primary); }
+.reg-card-mini-btn:active:not(:disabled) { scale: 0.9; }
+/* Usage query configured on this provider — the affordance reads as active. */
+.reg-card-mini-btn.is-on { color: var(--lucky-alias-state-business-primary); }
+
 /* Brand icon — inline SVG tinted via currentColor; fallback = initials chip. */
 .provider-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 /* A brand with no art still reads as a mark rather than an empty box: the
@@ -831,6 +853,8 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 34%, transparent);
 }
+.reg-card-mini-btn:disabled { cursor: progress; }
+
 /* Shared install-feedback keyframe — the aurora sweep that crosses a
    hit row while the backend connects (.hit-card.is-connecting). The
    completion is carried by the ✓ Installed badge pop alone; selection
@@ -981,10 +1005,6 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   font-size: 12px;
   -webkit-line-clamp: 1;
   color: var(--lucky-alias-label-tertiary);
-}
-.hit-card-desc--id :global(svg) {
-  vertical-align: -2px;
-  margin-right: 4px;
 }
 .hit-card-tags {
   display: flex;
@@ -1161,6 +1181,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
      dim and the status text, and the press still fires the click. */
   .hit-card.is-toggling,
   .hit-card.is-clickable:active,
+  .reg-card-mini-btn:active:not(:disabled) { scale: none; }
   .hit-card.is-clickable:active .hit-card-icon { transform: none; }
   .hit-card.is-connecting::after,
   .hit-card.is-just-installed,
