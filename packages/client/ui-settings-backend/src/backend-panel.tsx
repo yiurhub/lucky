@@ -217,7 +217,7 @@ export function BackendPanel(): React.JSX.Element {
         </div>
         <div className="panel-page-actions">
           <Button variant="ghost" onClick={downloadJson} disabled={state.phase !== 'ok'}>
-            ↗ 导出 JSON
+            <Icon name="arrow-up-right" size={12} /> 导出 JSON
           </Button>
         </div>
       </header>

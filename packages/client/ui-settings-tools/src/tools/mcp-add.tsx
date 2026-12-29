@@ -398,7 +398,9 @@ export function McpAddModal({
             {savingLabel}
           </span>
         ) : phase === 'success' ? (
-          <span className="manifest-confirm-content">{mode === 'amend' ? 'AMENDED ✓' : 'DISPATCHED ✓'}</span>
+          <span className="manifest-confirm-content">
+            <Icon name="check" size={14} /> {mode === 'amend' ? 'AMENDED' : 'DISPATCHED'}
+          </span>
         ) : phase === 'error' ? (
           'FIX MANIFEST'
         ) : (
@@ -795,10 +797,10 @@ function ScoreItem({
   state: 'ok' | 'fail' | 'pending'
   extra?: string
 }): React.JSX.Element {
-  const mark = state === 'ok' ? '✓' : state === 'fail' ? '✕' : '○'
+  const mark = state === 'ok' ? 'check' : state === 'fail' ? 'close' : 'minus'
   return (
     <span className={state}>
-      {mark} {label}
+      <Icon name={mark} size={12} /> {label}
       {extra ?? ''}
     </span>
   )

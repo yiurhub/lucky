@@ -666,9 +666,10 @@ function ProviderCard({
               <Icon name="check" size={13} /> 默认
             </span>
           ) : null}
-          <button
-            type="button"
-            className={sc(`reg-card-mini-btn${provider.meta?.usage_script?.enabled ? ' is-on' : ''}`)}
+          <Button
+            variant="ghost"
+            iconOnly
+            className={sc(`provider-usage-btn${provider.meta?.usage_script?.enabled ? ' is-on' : ''}`)}
             onClick={(e) => {
               e.stopPropagation()
               onConfigureUsage()
@@ -677,7 +678,7 @@ function ProviderCard({
             aria-label={`${usageTitle} · ${provider.displayName}`}
           >
             <Icon name="settings" size={14} />
-          </button>
+          </Button>
           {isLocal ? (
             <Button
               variant="ghost"

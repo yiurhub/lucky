@@ -115,7 +115,7 @@ async function advance(ms: number): Promise<void> {
 }
 
 function setQuery(value: string): void {
-  fireEvent.change(screen.getByRole('textbox'), { target: { value } })
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value } })
 }
 
 function ok(results: RegistryHit[], errors: SearchSourceError[] = []): SearchResponse {
@@ -300,7 +300,7 @@ describe('HubSearch', () => {
     expect(api.searchMcp).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole('button', { name: '清空搜索' }))
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
     await act(async () => {
       pending.resolve(ok([hit({ id: 'git', name: 'git-mcp' })]))
       await Promise.resolve()
