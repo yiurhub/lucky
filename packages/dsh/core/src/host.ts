@@ -37,13 +37,15 @@ const log = logger('dsh')
  *  rides the same object for the same reason — a restart asked for through
  *  the dist copy must move the host the src copy booted. */
 const HOST_GLOBAL = Symbol.for('lucky.dshHost')
+/** dsh's own bounded process-shutdown controller, taken from runProfile. */
+type DshShutdown = Awaited<ReturnType<typeof runProfile>>['shutdown']
+
 interface DshRuntime {
   port: number
   version: string
   ctx: Context
   authUrl: string | null
-  /** dsh's bounded process-shutdown controller from runProfile. */
-  shutdown: { shutdown(code: number): Promise<void>; interrupt(code: number): void }
+  shutdown: DshShutdown
 }
 interface DshHostState {
   ready: boolean

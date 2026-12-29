@@ -289,7 +289,8 @@ export function TrayMenu<C = unknown>({
       void result
       return
     }
-    void Promise.resolve(result).catch(() => undefined).finally(close)
+    close()
+    void Promise.resolve(result).catch(() => undefined)
   }, [close, setActiveId])
 
   const focusSibling = (current: HTMLElement, direction: 1 | -1 | 'first' | 'last'): void => {

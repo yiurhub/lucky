@@ -65,6 +65,25 @@ describe('shared menu UI library', () => {
     expect(document.activeElement).toBe(first)
   })
 
+  it('closes the tray popup immediately while a row action is still pending', () => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 200 })
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 120 })
+    const onClose = vi.fn()
+    let settle: (() => void) | undefined
+    const run = (): Promise<void> => new Promise<void>((resolve) => { settle = resolve })
+    render(
+      <TrayMenu
+        openTick={1}
+        context={null}
+        onClose={onClose}
+        sections={[{ id: 'main', rows: [{ id: 'quit', label: '退出', enabled: true, run }] }]}
+      />,
+    )
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出' }))
+    expect(onClose).toHaveBeenCalledOnce()
+    settle?.()
+  })
+
   it('exposes the system tray menu as a distinct component with a left level-2 panel and fit reporting', async () => {
     expect(TrayMenu).not.toBe(Menu)
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 260 })

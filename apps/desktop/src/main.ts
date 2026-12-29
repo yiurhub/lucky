@@ -1071,7 +1071,12 @@ function registerIpc(): void {
   h('tray:state', () => trayWindowState())
   h('window:showPet', () => { showPet() })
   h('window:setPetVisible', (visible: boolean) => { setPetVisible(visible) })
-  h('app:quit', () => { app.quit() })
+  h('app:quit', () => {
+    // Dismiss the popup immediately; app.quit() may hold in before-quit while
+    // the bounded backend handoff runs, and a floating popup would look hung.
+    closeTrayMenu()
+    app.quit()
+  })
 }
 
 if (process.env.ELECTRON_RENDERER_URL) {
