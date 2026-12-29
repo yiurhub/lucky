@@ -67,6 +67,7 @@ const carryServerBindings = (draft: GatewayConfig, server: GatewayConfig): Gatew
       ...p,
       sessionId: server.platforms[id]?.sessionId,
       lastChatId: server.platforms[id]?.lastChatId,
+      credentialRefs: { ...server.platforms[id]?.credentialRefs, ...p.credentialRefs },
     }]),
   ),
 })
@@ -207,7 +208,7 @@ export function GatewayPanel(): React.JSX.Element {
       if (!draft) throw new Error('配置尚未加载')
       const server = await gatewayConfig()
       const base = queryClient.getQueryData<GatewayConfig>(['gateway', 'config'])
-      if (base && JSON.stringify(server) !== JSON.stringify(base)) {
+      if (base && !sameValue(editableConfigValue(server), editableConfigValue(base))) {
         throw new Error('服务端配置已被其他窗口改动，请先刷新再保存')
       }
       const result = await saveGatewayConfig(carryServerBindings(draft, server))
