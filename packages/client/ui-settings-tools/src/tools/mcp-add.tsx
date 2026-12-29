@@ -205,7 +205,7 @@ function HeaderRows({
               title="移除 header"
               onClick={() => { onChange(rows.filter((_, idx) => idx !== i)) }}
             >
-              <Icon name="trash" size={14} />
+              <Icon name="close" size={14} />
             </Button>
           ) : null}
         </div>
