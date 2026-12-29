@@ -10,7 +10,7 @@
 // uncontrolled (`defaultOpen`) usage; while saving, close requests (header
 // button, Escape, backdrop) and Enter are ignored.
 
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from '@lucky/ui-primitives'
 import { Button, ModalShell, useControllableState } from '@lucky/ui-primitives'
 import type { SavePhase } from '@lucky/client-runtime/hooks/use-save-action.js'
@@ -86,6 +86,10 @@ export function FormModal({
     onChange: onOpenChange,
   })
   const busy = phase === 'saving'
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (bodyRef.current !== null) bodyRef.current.inert = busy
+  }, [busy])
   const saving = savingLabel ?? `${hint}中…`
   // String labels double as status-line copy so the header text and the
   // button always tell the same story (icon-node labels fall back).
@@ -119,6 +123,7 @@ export function FormModal({
       noEnterSubmit={noEnterSubmit}
       labelledBy={titleId}
       error={phase === 'error'}
+      backdropDataPhase={phase}
       {...(className === undefined ? {} : { shellClassName: className })}
     >
       <header className="fm-head">
@@ -149,7 +154,7 @@ export function FormModal({
 
       {description != null ? <p className="fm-description">{description}</p> : null}
 
-      <div className="fm-body">{children}</div>
+      <div ref={bodyRef} className="fm-body" aria-busy={busy || undefined}>{children}</div>
 
       {phase === 'error' && error ? (
         <p className="fm-error" role="alert">
@@ -168,7 +173,7 @@ export function FormModal({
             下一步
           </Button>
         ) : readOnly ? null : (
-          <Button variant="primary" onClick={onConfirm} disabled={busy}>
+          <Button variant="primary" onClick={onConfirm} disabled={busy} loading={busy}>
             {phase === 'saving'
               ? saving
               : phase === 'success'

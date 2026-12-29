@@ -58,6 +58,10 @@ html[data-window='agents'] body {
 }
 /* Keep the root element painted during a live resize so Chromium never
    exposes a transparent or opposite-scheme surface under the document. */
+html[data-window='console'],
+html[data-window='ask'],
+html[data-window='approval'],
+html[data-window='agents'],
 html[data-window='console'] #app,
 html[data-window='ask'] #app,
 html[data-window='approval'] #app,

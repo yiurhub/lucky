@@ -294,8 +294,5 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
   }
   win.on('maximize', emitMaximized)
   win.on('unmaximize', emitMaximized)
-  win.on('resize', () => {
-    if (!win.isDestroyed()) win.webContents.invalidate()
-  })
   return win
 }

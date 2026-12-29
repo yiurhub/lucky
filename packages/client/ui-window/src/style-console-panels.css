@@ -2008,42 +2008,60 @@ input[type="range"]::-moz-range-thumb {
 .ui-chip-input.is-disabled { opacity: 0.6; cursor: default; }
 .ui-chip-input.is-sm { min-height: 28px; padding: 2px 8px; }
 .ui-chip-input.is-sm .ui-chip-input-field { font-size: 12px; line-height: 18px; }
-.ui-chip {
+/* ChipInput chips and Dropdown multi-select tags share one tag style. */
+.ui-chip,
+.ui-dropdown-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  background: var(--lucky-alias-state-business-tertiary);
-  color: var(--lucky-alias-label-primary);
-  font-family: var(--lucky-font-family-code);
-  font-size: 12px;
-  line-height: 20px;
+  max-width: 100%;
   padding: 0 4px 0 8px;
   border-radius: 6px;
-  max-width: 100%;
+  background: color-mix(in srgb, var(--lucky-static-blue-400) 12%, transparent);
+  color: var(--lucky-alias-state-business-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
 }
-.ui-chip-label {
+.ui-chip-label,
+.ui-dropdown-tag-label {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 280px;
 }
-.ui-chip-x {
+.ui-chip-x,
+.ui-dropdown-tag-x {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--lucky-alias-label-secondary);
-  background: transparent;
-  border: 0;
   padding: 0;
-  cursor: pointer;
+  border: 0;
   border-radius: 4px;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity .12s, background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.ui-chip-x:hover { color: var(--lucky-alias-state-error-primary); background: var(--lucky-alias-interactive-bg-hover-danger); }
+.ui-chip-x:disabled,
+.ui-dropdown-tag-x:disabled { cursor: default; opacity: 0.3; }
+.ui-chip-x:hover:not(:disabled),
+.ui-dropdown-tag-x:hover:not(:disabled) {
+  opacity: 1;
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, transparent);
+}
+.ui-chip-x:focus-visible,
+.ui-dropdown-tag-x:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
 .ui-chip-input-field {
   flex: 1;
   min-width: 120px;
@@ -2350,43 +2368,6 @@ input[type="range"]::-moz-range-thumb {
 .ui-dropdown.is-field .ui-dropdown-trigger.is-multi { height: auto; min-height: 32px; padding: 3px 8px; }
 .ui-dropdown-trigger.is-multi .ui-dropdown-input { min-width: 30px; }
 .ui-dropdown-tags { display: flex; flex-wrap: wrap; gap: 4px; }
-.ui-dropdown-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 0 4px 0 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--lucky-static-blue-400) 12%, transparent);
-  color: var(--lucky-alias-state-business-primary);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 20px;
-}
-.ui-dropdown-tag-x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  border-radius: 4px;
-  opacity: 0.6;
-  transition: opacity .12s, background var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.ui-dropdown-tag-x:disabled { cursor: default; opacity: 0.3; }
-.ui-dropdown-tag-x:hover { opacity: 1; background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, transparent); }
-.ui-dropdown-tag-x:focus-visible {
-  opacity: 1;
-  outline: 2px solid var(--lucky-alias-state-business-primary);
-  outline-offset: 1px;
-  border-radius: 2px;
-}
 .ui-dropdown-tag.is-overflow {
   background: var(--lucky-alias-bg-skeleton);
   color: var(--lucky-alias-label-secondary);
@@ -2491,6 +2472,22 @@ input[type='number'] { -moz-appearance: textfield; }
   min-height: 0;
   overflow-y: auto;
   padding: 4px 24px 0;
+  transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
+}
+/* Saving locks the whole edit area and footer, mirroring the MCP modal's
+   saving phase: dimmed content, no pointer/keyboard edits, button busy. */
+.ui-modal-backdrop[data-phase="saving"] .fm-body {
+  opacity: 0.42;
+  filter: saturate(0.65);
+  pointer-events: none;
+  user-select: none;
+}
+.ui-modal-backdrop[data-phase="saving"] .fm-foot {
+  pointer-events: none;
+}
+.ui-modal-backdrop[data-phase="saving"] .fm-foot .ui-btn.primary {
+  cursor: progress;
+  opacity: 0.92;
 }
 /* Wide patch-bay layouts manage their own overflow + shadows. */
 .fm-body > .tce-layout { overflow: visible; }
