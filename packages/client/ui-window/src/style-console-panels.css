@@ -573,12 +573,6 @@
   user-select: none;
   transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
-/* Saving locks every other modal surface too — actions, header close and the
-   FormModal footer all stay non-interactive until the phase settles. */
-.ui-modal-backdrop[data-phase="saving"] .ui-modal-actions,
-.ui-modal-backdrop[data-phase="saving"] .ui-modal-head .ui-modal-close {
-  pointer-events: none;
-}
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
