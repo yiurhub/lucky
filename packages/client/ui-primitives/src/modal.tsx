@@ -344,7 +344,7 @@ export function Modal({
       open={openState}
       onOpenChange={setOpenState}
       size={size}
-      onConfirm={busy ? undefined : onConfirm}
+      onConfirm={onConfirm}
       noEnterSubmit={noEnterSubmit}
       labelledBy={titleId}
       error={error}

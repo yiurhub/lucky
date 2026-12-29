@@ -537,6 +537,12 @@ export function ProviderAddModal({
     onError: (msg) => { bus.emit('ui:toast', { text: msg, durationMs: 5000 }) },
   })
 
+  // Saving locks only the left edit column — the live preview stays live.
+  const editRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (editRef.current !== null) editRef.current.inert = phase === 'saving'
+  }, [phase])
+
   const fetchAvailableModels = async (): Promise<void> => {
     const provider = name.trim()
     const baseURL = baseUrl.trim()
@@ -831,6 +837,8 @@ export function ProviderAddModal({
     <FormModal
       open
       size="inspector"
+      className="tce-provider-modal"
+      lockBody={false}
       noEnterSubmit
       onOpenChange={onClose}
       title={title}
@@ -843,7 +851,7 @@ export function ProviderAddModal({
       idleHint={`点击右下「${idleLabel}」以提交`}
     >
       <div className="tce-layout">
-        <div className="tce-edit">
+        <div className="tce-edit" ref={editRef}>
           {iconPickerOpen ? (
             <div className={sc('tce-icon-picker')}>
               <div className={sc('tce-icon-picker-head')}>
@@ -1113,10 +1121,8 @@ export function ProviderAddModal({
           <div className="tce-preview-head">
             <span className="tce-preview-eyebrow">LIVE PREVIEW</span>
             <span className="tce-preview-led">
-              <span className={`tce-preview-led-dot ${canSubmit && phase !== 'saving' ? 'is-on' : ''}`} />
-              <span className="tce-preview-led-label">
-                {phase === 'saving' ? 'SAVING' : canSubmit ? 'READY' : 'STANDBY'}
-              </span>
+              <span className={`tce-preview-led-dot ${canSubmit ? 'is-on' : ''}`} />
+              <span className="tce-preview-led-label">{canSubmit ? 'READY' : 'STANDBY'}</span>
             </span>
           </div>
 
@@ -1125,7 +1131,6 @@ export function ProviderAddModal({
           <button
             type="button"
             className={sc('tce-preview-icon')}
-            disabled={phase === 'saving'}
             onClick={() => { setIconPickerOpen(v => !v) }}
             title="选择图标"
             aria-label="选择图标"
