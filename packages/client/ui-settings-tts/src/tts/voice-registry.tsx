@@ -16,17 +16,6 @@ import type { TtsEngine, TtsProviderInfo, TtsVoice, TtsVoices } from '@lucky/cli
 // occupy.
 const VOICE_ROW_PX = 73
 
-/** Editing a field after a failed save returns the modal to its idle state. */
-function editClearsError(
-  phase: string,
-  reset: () => void,
-): (setter: (value: string) => void) => (value: string) => void {
-  return setter => (value) => {
-    if (phase === 'error') reset()
-    setter(value)
-  }
-}
-
 /** The provider an engine id belongs to — `edge`, or the head of
  *  `<providerId>/<modelId>`. */
 function providerFromEngine(engineId: string): string {
@@ -296,8 +285,6 @@ export function AddVoiceModal({
     }
   }, [open, defaultProvider, reset])
 
-  const edit = editClearsError(phase, reset)
-
   const meterBars = Array.from({ length: 20 }, (_, i) => {
     const seed = (id.length ? id.charCodeAt(i % id.length) : 0) + i * 7
     return 30 + ((seed * 37) % 70)
@@ -368,7 +355,7 @@ export function AddVoiceModal({
                         key={p.id}
                         type="button"
                         className={`add-voice-channel${active ? ' is-active' : ''}`}
-                        onClick={() => { if (phase === 'error') reset(); setProviderId(p.id) }}
+                        onClick={() => { setProviderId(p.id) }}
                       >
                         <span className="add-voice-channel-led" aria-hidden />
                         <span className="add-voice-channel-body">
@@ -393,17 +380,17 @@ export function AddVoiceModal({
                 hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
                 htmlFor="voice-add-id"
               >
-                <TextInput id="voice-add-id" value={id} placeholder="female-shaonv" onValueChange={edit(setId)} />
+                <TextInput id="voice-add-id" value={id} placeholder="female-shaonv" onValueChange={setId} />
               </Field>
               <Field label="显示名称" required hint="音色库里看到的标签" htmlFor="voice-add-name">
-                <TextInput id="voice-add-name" value={name} placeholder="少女音" onValueChange={edit(setName)} />
+                <TextInput id="voice-add-name" value={name} placeholder="少女音" onValueChange={setName} />
               </Field>
               <Field
                 label="描述"
                 hint="这个音色听起来什么样 —— 选择器里的第二行，选填"
                 htmlFor="voice-add-desc"
               >
-                <TextInput id="voice-add-desc" value={description} placeholder="温柔、偏慢的年轻女声" onValueChange={edit(setDescription)} />
+                <TextInput id="voice-add-desc" value={description} placeholder="温柔、偏慢的年轻女声" onValueChange={setDescription} />
               </Field>
 
               {/* The preview IS the list's card — same markup, same hue
@@ -470,8 +457,6 @@ export function EditVoiceModal({
     }
   }, [open, initial, reset])
 
-  const edit = editClearsError(phase, reset)
-
   const meterBars = Array.from({ length: 20 }, (_, i) => {
     const seed = (id.length ? id.charCodeAt(i % id.length) : 0) + i * 7
     return 30 + ((seed * 37) % 70)
@@ -534,10 +519,10 @@ export function EditVoiceModal({
               hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
               htmlFor="voice-edit-id"
             >
-              <TextInput id="voice-edit-id" value={id} placeholder="female-shaonv" onValueChange={edit(setId)} />
+              <TextInput id="voice-edit-id" value={id} placeholder="female-shaonv" onValueChange={setId} />
             </Field>
             <Field label="显示名称" required hint="音色库里看到的标签" htmlFor="voice-edit-name">
-              <TextInput id="voice-edit-name" value={name} placeholder="少女音" onValueChange={edit(setName)} />
+              <TextInput id="voice-edit-name" value={name} placeholder="少女音" onValueChange={setName} />
             </Field>
             <Field
               label="描述"
@@ -548,7 +533,7 @@ export function EditVoiceModal({
                 id="voice-edit-desc"
                 value={description}
                 placeholder="温柔、偏慢的年轻女声"
-                onValueChange={edit(setDescription)}
+                onValueChange={setDescription}
               />
             </Field>
 
