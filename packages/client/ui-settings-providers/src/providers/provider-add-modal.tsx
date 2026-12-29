@@ -1113,8 +1113,10 @@ export function ProviderAddModal({
           <div className="tce-preview-head">
             <span className="tce-preview-eyebrow">LIVE PREVIEW</span>
             <span className="tce-preview-led">
-              <span className={`tce-preview-led-dot ${canSubmit ? 'is-on' : ''}`} />
-              <span className="tce-preview-led-label">{canSubmit ? 'READY' : 'STANDBY'}</span>
+              <span className={`tce-preview-led-dot ${canSubmit && phase !== 'saving' ? 'is-on' : ''}`} />
+              <span className="tce-preview-led-label">
+                {phase === 'saving' ? 'SAVING' : canSubmit ? 'READY' : 'STANDBY'}
+              </span>
             </span>
           </div>
 
@@ -1123,6 +1125,7 @@ export function ProviderAddModal({
           <button
             type="button"
             className={sc('tce-preview-icon')}
+            disabled={phase === 'saving'}
             onClick={() => { setIconPickerOpen(v => !v) }}
             title="选择图标"
             aria-label="选择图标"

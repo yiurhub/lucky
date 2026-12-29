@@ -579,6 +579,20 @@
 .ui-modal-backdrop[data-phase="saving"] .ui-modal-head .ui-modal-close {
   pointer-events: none;
 }
+/* Split-panel modals (provider add/edit): the live-preview column is part of
+   the save lock as well — freeze its LED pulse and disable the icon swapper
+   so nothing on the right stays alive while the request is in flight. */
+.ui-modal-backdrop[data-phase="saving"] .tce-preview {
+  pointer-events: none;
+  user-select: none;
+}
+.ui-modal-backdrop[data-phase="saving"] .tce-preview-led-dot.is-on {
+  animation: none;
+  box-shadow: none;
+}
+.ui-modal-backdrop[data-phase="saving"] .tce-preview-icon {
+  cursor: progress;
+}
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
