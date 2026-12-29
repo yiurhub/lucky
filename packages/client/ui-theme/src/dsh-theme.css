@@ -65,6 +65,15 @@ html[data-window='agents'] #app {
   background: var(--lucky-alias-bg-base);
 }
 
+/* Tray popup — same dsh system typography/color as every other window;
+   background stays transparent (the native window paints the menu surface). */
+html[data-window='tray'] body {
+  font-family: var(--lucky-font-family);
+  color: var(--lucky-alias-label-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 /* Pet window — keep transparent background (Live2D surface) */
 html[data-window=''] body,
 html[data-window='bubbles'] body {

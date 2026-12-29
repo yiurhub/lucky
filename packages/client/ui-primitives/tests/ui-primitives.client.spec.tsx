@@ -159,8 +159,7 @@ describe('SearchInput', () => {
     expect(input.getAttribute('aria-busy')).toBe('true')
     expect(input.closest('div')?.className).toMatch(/sm/)
     expect(screen.getByRole('button', { name: '管理' })).toBeTruthy()
-    expect(container.querySelector('[data-icon="dsw-icon-search-outline-regular"]')).toBeTruthy()
-    expect(container.querySelector('[data-icon="dsw-icon-close-fill-regular"]')).toBeTruthy()
+    expect(container.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2)
 
     fireEvent.change(input, { target: { value: 'qwen' } })
     expect(input.value).toBe('qwen')

@@ -464,6 +464,7 @@ export function TrayMenu<C = unknown>({
       className={css.trayRoot}
       style={style}
       data-keyboard={keyboardNav ? 'true' : undefined}
+      data-scaled={config?.scale !== undefined && config.scale !== 1 ? 'true' : undefined}
       onPointerDown={() => { if (keyboardNav) setKeyboardNav(false) }}
       onPointerLeave={() => { if (activeId !== null) setActiveId(null) }}
     >
