@@ -234,13 +234,15 @@ export function TrayMenu<C = unknown>({
     if (!exists) setActiveId(null)
   }, [sections, activeId, setActiveId])
 
-  // Report the measured box on open and whenever content size changes (async
-  // plugin panels included); renders that don't resize never force a reflow.
+  // Report the measured box after the first painted frame (double rAF) and
+  // whenever content size changes (async plugin panels included), so the shell
+  // never reveals an unpainted menu or forces a layout read per render.
+  const fitRaf = useRef<number | null>(null)
   useLayoutEffect(() => {
     if (!open) return
     const el = rootRef.current
     if (!el) return
-    const report = (): void => {
+    const measure = (): void => {
       const w = el.offsetWidth
       const h = el.offsetHeight
       if (w <= 0 || h <= 0) return
@@ -249,11 +251,29 @@ export function TrayMenu<C = unknown>({
       lastFit.current = { w, h, tick: openTick }
       onFit?.(w, h)
     }
-    report()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(report)
+    const schedule = (): void => {
+      if (fitRaf.current !== null) return
+      fitRaf.current = requestAnimationFrame(() => {
+        fitRaf.current = requestAnimationFrame(() => {
+          fitRaf.current = null
+          measure()
+        })
+      })
+    }
+    schedule()
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        if (fitRaf.current !== null) cancelAnimationFrame(fitRaf.current)
+        fitRaf.current = null
+      }
+    }
+    const observer = new ResizeObserver(schedule)
     observer.observe(el)
-    return () => { observer.disconnect() }
+    return () => {
+      observer.disconnect()
+      if (fitRaf.current !== null) cancelAnimationFrame(fitRaf.current)
+      fitRaf.current = null
+    }
   }, [open, openTick, onFit])
 
   // A mouse-opened popup leaves no row focused (so nothing paints as

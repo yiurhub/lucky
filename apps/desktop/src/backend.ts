@@ -355,7 +355,9 @@ class BackendHost {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = spawned
-    this.exitPromise = new Promise<void>((resolve) => { spawned.once('close', () => { resolve() }) })
+    // `exit` fires when the backend process itself is gone; `close` can lag
+    // behind any inherited stdio handle held by a helper/MCP grandchild.
+    this.exitPromise = new Promise<void>((resolve) => { spawned.once('exit', () => { resolve() }) })
     const out = lines((line) => { log.info(line) })
     const err = lines((line) => { log.warn(line) })
     spawned.stdout?.on('data', out.data)
