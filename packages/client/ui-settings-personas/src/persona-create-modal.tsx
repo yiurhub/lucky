@@ -455,6 +455,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 items={live2dItems}
                 value={live2d}
                 onValueChange={setLive2d}
+                variant="field"
                 block
                 searchable
                 searchPlaceholder="搜索或输入路径…"
@@ -504,13 +505,13 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 label="TTS 引擎"
                 hint="这个角色用哪个引擎说话。留空跟随全局默认——换引擎时音色要一起重选。"
               >
-                <Dropdown block value={ttsEngine} onValueChange={setTtsEngine} items={engineItems} />
+                <Dropdown variant="field" block value={ttsEngine} onValueChange={setTtsEngine} items={engineItems} />
               </FormField>
               <FormField
                 label="TTS 音色"
                 hint={`来自 ${voiceProviderId || '—'} 的音色库。留空跟随引擎自己的音色。`}
               >
-                <Dropdown block value={ttsVoice} onValueChange={setTtsVoice} items={voiceItems} />
+                <Dropdown variant="field" block value={ttsVoice} onValueChange={setTtsVoice} items={voiceItems} />
               </FormField>
             </div>
           </div>
@@ -627,11 +628,7 @@ function ExpressionPicker({
   }
   function removeFrom(cat: string, name: string): void {
     const cur = categories[cat] ?? []
-    const next = cur.filter(n => n !== name)
-    const updated = { ...categories }
-    if (next.length === 0) Reflect.deleteProperty(updated, cat)
-    else updated[cat] = next
-    onChange(updated)
+    onChange({ ...categories, [cat]: cur.filter(n => n !== name) })
   }
   function addCategory(): void {
     const name = newCatName.trim()
@@ -673,7 +670,7 @@ function ExpressionPicker({
                 title="删除分类"
                 aria-label={`删除 ${cat}`}
               >
-                <Icon name="trash" size={11} />
+                <Icon name="trash" size={14} />
               </button>
             </div>
             <div className={sc('psn-expr-chips')}>
@@ -686,33 +683,36 @@ function ExpressionPicker({
                     onClick={() => { removeFrom(cat, name) }}
                     aria-label={`移除 ${name}`}
                   >
-                    <Icon name="close" size={11} />
+                    <Icon name="close" size={12} />
                   </button>
                 </span>
               ))}
-              <Dropdown
-                value=""
-                items={addItems(used)}
-                onValueChange={(v) => { addTo(cat, v) }}
-                placeholder="+"
-                searchable
-                searchPlaceholder="搜索或新增…"
-                size="sm"
-                disabled={allKnown.length === 0}
-              />
+              <span className={sc('psn-expr-add')}>
+                <Dropdown
+                  value=""
+                  items={addItems(used)}
+                  onValueChange={(v) => { addTo(cat, v) }}
+                  placeholder="+"
+                  searchable
+                  searchPlaceholder="搜索或新增表达式…"
+                  allowCustom
+                  size="sm"
+                />
+              </span>
             </div>
           </div>
         )
       })}
 
       {addingCat ? (
-        <div className="psn-expr-add-cat">
+        <div className={sc('psn-expr-add-cat')}>
           <TextInput
             value={newCatName}
             placeholder="分类名称"
             autoFocus
             onValueChange={setNewCatName}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter') addCategory()
               if (e.key === 'Escape') {
                 setAddingCat(false)
@@ -831,6 +831,7 @@ function ClickActionsEditor({
           placeholder="添加身体部位反应…"
           searchable
           searchPlaceholder="搜索部位…"
+          variant="field"
           block
           disabled={disabled || partItems.length === 0}
         />
@@ -852,7 +853,7 @@ function ClickActionsEditor({
               title="删除"
               aria-label={`删除 ${partId}`}
             >
-              <Icon name="trash" size={12} />
+              <Icon name="trash" size={14} />
             </button>
           </div>
 
@@ -868,6 +869,7 @@ function ClickActionsEditor({
               placeholder="选择表情…"
               searchable
               searchPlaceholder="搜索表情…"
+              variant="field"
               block
               disabled={exprItems.length === 0}
             />
@@ -981,6 +983,7 @@ function IdleMotionGroupsPicker({
       placeholder="选择或输入动作组…"
       searchable
       searchPlaceholder="搜索 / 输入自定义…"
+      variant="field"
       block
       allowCustom
     />

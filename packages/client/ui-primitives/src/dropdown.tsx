@@ -62,8 +62,8 @@ export interface DropdownProps<V extends string = string> {
   searchable?: boolean
   /** Max visible tags before collapsing into "+N". Default 3. */
   maxTags?: number
-  /** In multi mode, allow Enter to add the typed text as a custom value
-   *  even if it doesn't match any item. */
+  /** Allow Enter to add the typed text as a custom value even if it
+   *  doesn't match any item (single-select closes; multi-select toggles). */
   allowCustom?: boolean
   /** Element Plus `fitInputWidth` semantics: pin the panel to the trigger's
    *  exact width. Off by default — the panel floors at the trigger width
@@ -147,6 +147,8 @@ export function Dropdown<V extends string = string>({
   const [highlight, setHighlight] = useState(0)
   const triggerRef = useRef<HTMLElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  // Programmatic refocus after choosing an option must not re-open the panel.
+  const suppressFocusOpen = useRef(false)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const rafRef = useRef<number | null>(null)
   const [pos, setPos] = useState<PanelPos | null>(null)
@@ -200,7 +202,7 @@ export function Dropdown<V extends string = string>({
     setPos({
       top: openUp ? r.top - margin : r.bottom + margin,
       left,
-      minWidth: r.width,
+      minWidth: fitInputWidth ? r.width : Math.max(r.width, 120),
       ...(fitInputWidth ? { width: r.width } : {}),
       openUp,
     })
@@ -322,8 +324,11 @@ export function Dropdown<V extends string = string>({
     setOpen(false)
     if (!refocus) return
     requestAnimationFrame(() => {
-      if (searchable) inputRef.current?.focus()
-      else triggerRef.current?.focus()
+      if (searchable) {
+        suppressFocusOpen.current = true
+        inputRef.current?.focus()
+        suppressFocusOpen.current = false
+      } else triggerRef.current?.focus()
     })
   }
 
@@ -361,9 +366,14 @@ export function Dropdown<V extends string = string>({
           setSelected(pick.value)
           closePanel(true)
         }
-      } else if (multi && allowCustom && filter.trim()) {
-        toggleValue(filter.trim())
-        setFilter('')
+      } else if (allowCustom && filter.trim()) {
+        if (multi) {
+          toggleValue(filter.trim())
+          setFilter('')
+        } else {
+          setSelected(filter.trim() as V)
+          closePanel(true)
+        }
       }
     } else if (e.key === 'Escape') {
       e.preventDefault()
@@ -539,7 +549,7 @@ export function Dropdown<V extends string = string>({
             if (!open) openMenu()
           }}
           onFocus={() => {
-            if (!open) openMenu()
+            if (!open && !suppressFocusOpen.current) openMenu()
           }}
           onKeyDown={handleInputKeyDown}
           placeholder={inputPlaceholder}

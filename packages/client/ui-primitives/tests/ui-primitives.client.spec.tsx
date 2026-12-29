@@ -666,6 +666,32 @@ describe('Dropdown', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('lets single searchable dropdowns add a custom value and does not reopen on refocus', async () => {
+    const onValueChange = vi.fn()
+    render(
+      <Dropdown
+        items={[{ value: 'a', label: '甲' }]}
+        value=""
+        onValueChange={onValueChange}
+        searchable
+        allowCustom
+      />,
+    )
+    const combo = screen.getByRole('combobox')
+    fireEvent.change(combo, { target: { value: 'custom' } })
+    fireEvent.keyDown(combo, { key: 'Enter' })
+    expect(onValueChange).toHaveBeenLastCalledWith('custom')
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+
+    fireEvent.focus(combo)
+    expect(screen.getByRole('listbox')).toBeTruthy()
+    combo.blur()
+    fireEvent.click(screen.getByRole('option', { name: '甲' }))
+    expect(onValueChange).toHaveBeenLastCalledWith('a')
+    await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
   it('keeps controlled multi values fixed when the parent ignores changes', () => {
     const onValuesChange = vi.fn()
     render(
