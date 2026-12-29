@@ -4,6 +4,7 @@
 // Values support controlled (`values`) / uncontrolled (`defaultValues`) usage.
 
 import { forwardRef, useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { Icon } from './icon'
 import { useControllableState } from './use-controllable-state'
 
 export interface ChipInputProps {
@@ -151,7 +152,7 @@ export const ChipInput = forwardRef<HTMLInputElement, ChipInputProps>(function C
               removeAt(i)
             }}
           >
-            ×
+            <Icon name="close" size={12} />
           </button>
         </span>
       ))}

@@ -12,7 +12,11 @@ const mocks = vi.hoisted(() => {
       close: vi.fn(async () => true),
       state: vi.fn(async () => ({ open: true, petVisible: false, visible: {} })),
     },
-    window: { showPet: vi.fn(async () => undefined), open: vi.fn(async () => true) },
+    window: {
+      showPet: vi.fn(async () => undefined),
+      setPetVisible: vi.fn(async () => undefined),
+      open: vi.fn(async () => true),
+    },
     app: { quit: vi.fn(async () => undefined) },
   }
   return {
@@ -62,7 +66,7 @@ afterEach(() => {
 })
 
 describe('TrayMenu', () => {
-  it('renders icon components, fits the shell and shows the pet row only when hidden', async () => {
+  it('renders icon components, fits the shell and toggles the live2d show/hide row', async () => {
     const PetIcon = ({ size }: { size?: number }): React.JSX.Element => (
       <span data-testid="pet-icon" data-size={size} />
     )
@@ -70,9 +74,8 @@ describe('TrayMenu', () => {
       group: 'windows',
       order: 10,
       icon: PetIcon,
-      label: '显示宠物',
-      visible: (context: TrayMenuContext) => !context.petVisible,
-      run: () => { void mocks.shell.window.showPet() },
+      label: (context: TrayMenuContext) => context.petVisible ? '隐藏 Live2D 窗口' : '显示 Live2D 窗口',
+      run: (context: TrayMenuContext) => { void mocks.shell.window.setPetVisible(!context.petVisible) },
     }))
     disposers.push(trayItems.register('core:console', {
       group: 'windows',
@@ -91,22 +94,20 @@ describe('TrayMenu', () => {
     render(<TrayMenu />)
     await waitFor(() => { expect(mocks.shell.tray.fit).toHaveBeenCalledWith(240, 180) })
     await waitFor(() => { expect(screen.getByText('Hello')).toBeTruthy() })
-    expect(screen.getByRole('menuitem', { name: '显示宠物' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '显示 Live2D 窗口' })).toBeTruthy()
     expect(screen.getByTestId('pet-icon').getAttribute('data-size')).toBe('14')
     expect(screen.getByTestId('console-icon')).toBeTruthy()
     expect(screen.getAllByRole('separator').length).toBeGreaterThanOrEqual(1)
     expect(mocks.shell.tray.fit).toHaveBeenCalledWith(240, 180)
+    fireEvent.click(screen.getByRole('menuitem', { name: '显示 Live2D 窗口' }))
+    await waitFor(() => { expect(mocks.shell.window.setPetVisible).toHaveBeenCalledWith(true) })
 
-    // Pet becomes visible → the live2d row hides.
+    // Window shown → the same row becomes the hide action and hides it.
     mocks.openListeners.forEach((cb) => { cb({ petVisible: true, visible: {} }) })
-    await waitFor(() => { expect(screen.queryByRole('menuitem', { name: '显示宠物' })).toBeNull() })
+    const hideRow = await screen.findByRole('menuitem', { name: '隐藏 Live2D 窗口' })
     expect(screen.getByRole('menuitem', { name: '控制台' })).toBeTruthy()
-
-    // Pet hidden again → the row returns and runs showPet.
-    mocks.openListeners.forEach((cb) => { cb({ petVisible: false, visible: {} }) })
-    const petRow = await screen.findByRole('menuitem', { name: '显示宠物' })
-    fireEvent.click(petRow)
-    expect(mocks.shell.window.showPet).toHaveBeenCalledOnce()
+    fireEvent.click(hideRow)
+    await waitFor(() => { expect(mocks.shell.window.setPetVisible).toHaveBeenCalledWith(false) })
   })
 
   it('renders a plugin level-2 panel component to the left of the level-1 panel', async () => {

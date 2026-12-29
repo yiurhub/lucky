@@ -686,7 +686,7 @@ function ExpressionPicker({
                     onClick={() => { removeFrom(cat, name) }}
                     aria-label={`移除 ${name}`}
                   >
-                    ×
+                    <Icon name="close" size={11} />
                   </button>
                 </span>
               ))}

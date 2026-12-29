@@ -2,7 +2,7 @@
 
 桌面托盘右键弹出一个由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单。菜单行有两个来源：
 
-- **任意 client 插件**（不要求提供窗口）：tray 文档会加载全部内置 client 插件与已安装插件 bundle，`apply(ctx)` 里可直接调用 `ctx.trayItems` 注册行/二级面板组件（`ctx.windowName === 'tray'` 标识 tray 文档）。内置的 `显示宠物`、`控制台`、`智能体`、`退出` 由 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 注册；普通功能插件同样可以注册。
+- **任意 client 插件**（不要求提供窗口）：tray 文档会加载全部内置 client 插件与已安装插件 bundle，`apply(ctx)` 里可直接调用 `ctx.trayItems` 注册行/二级面板组件（`ctx.windowName === 'tray'` 标识 tray 文档）。内置的 `显示/隐藏 Live2D 窗口`、`控制台`、`智能体`、`退出` 由 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 注册；普通功能插件同样可以注册。
 - **任意 host 插件**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。双面孔插件可在 client 面孔注册组件行/面板，在 host 面孔处理点击。
 
 ## client 插件注册（任何插件，不需要是窗口插件）
@@ -92,7 +92,7 @@ ctx.effect(() => ctx.trayItems.register('my-plugin:panel', {
 }))
 ```
 
-`TrayMenuContext`：`{ petVisible: boolean; isVisible(name: string): boolean }`。`petVisible` 为 true 表示 Live2D 窗口正在显示（显示宠物项因此隐藏）；`isVisible('console' | 'agents' | …)` 读取已注册窗口的可见状态。
+`TrayMenuContext`：`{ petVisible: boolean; isVisible(name: string): boolean }`。`petVisible` 为 true 表示 Live2D 窗口正在显示；内置的 Live2D 行随状态切换为 `隐藏 Live2D 窗口` / `显示 Live2D 窗口` 并调用 `shell.window.setPetVisible(...)`。`isVisible('console' | 'agents' | …)` 读取已注册窗口的可见状态。
 
 菜单尺寸由 `ctx.trayMenuConfig.register(id, { width?, scale? })` 控制：不设 `width` 时按内容自适应，设置后一级/二级面板固定宽度；`scale` 缩放字号、行高与内边距（默认 1，范围 0.75–1.75）。样式全部读取 `--lucky-alias-*` token，自动跟随全局亮/暗主题。
 
@@ -147,7 +147,7 @@ import { TrayMenu } from '@lucky/ui-primitives/menu.js'
   config={{ width: 240, scale: 1 }}
   onFit={(w, h) => shell?.tray.fit(w, h)}
   onClose={() => shell?.tray.close()}
-  sections={[{ id: 'windows', rows: [{ id: 'core:pet', label: '显示宠物', icon: PetIcon }] }]}
+  sections={[{ id: 'windows', rows: [{ id: 'core:pet', label: petVisible ? '隐藏 Live2D 窗口' : '显示 Live2D 窗口', icon: PetIcon }] }]}
 />
 ```
 

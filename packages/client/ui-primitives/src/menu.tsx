@@ -17,7 +17,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react'
-import { TRAY_MENU_PADDING } from '@lucky/contracts/tray.js'
 import {
   IconCheckOutlineRegular,
   Menu as DshMenu,
@@ -187,8 +186,6 @@ export interface TrayMenuProps<C = unknown> {
   sections: readonly TrayMenuSection<C>[]
   context: C
   config?: TrayMenuSizeConfig
-  /** Window padding around the panels (shadow space). */
-  padding?: number
   /** Report the measured content box; the shell anchors and shows the popup. */
   onFit?: (width: number, height: number) => void
   /** Dismiss the popup (Escape or a completed non-keepOpen action). */
@@ -215,7 +212,6 @@ export function TrayMenu<C = unknown>({
   sections,
   context,
   config,
-  padding = TRAY_MENU_PADDING,
   onFit,
   onClose,
   openTick = 0,
@@ -359,11 +355,11 @@ export function TrayMenu<C = unknown>({
   }
 
   const style = useMemo<CSSProperties>(() => {
-    const vars: Record<string, string> = { '--tray-pad': `${padding}px` }
+    const vars: Record<string, string> = {}
     if (config?.width !== undefined) vars['--tray-width'] = `${config.width}px`
     if (config?.scale !== undefined) vars['--tray-scale'] = String(config.scale)
     return vars
-  }, [padding, config?.width, config?.scale])
+  }, [config?.width, config?.scale])
   const panelClass = config?.width === undefined ? css.trayPanel : `${css.trayPanel} ${css.trayFixed}`
 
   const mainEntries = useMemo(() => {

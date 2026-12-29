@@ -116,6 +116,8 @@ const api = {
     setTitlebarHeight: (height: number): Promise<void> => invoke<void>(AGENTS_TITLEBAR_CHANNEL, height),
     /** Bring the Live2D pet window back to the front. */
     showPet: (): Promise<void> => invoke<void>('window:showPet'),
+    /** Show or hide the Live2D pet window (tray show/hide row). */
+    setPetVisible: (visible: boolean): Promise<void> => invoke<void>('window:setPetVisible', visible),
     // Frameless-window controls for the upstream-clone console titlebar
     // (ipcBridge.windowControls parity).
     windowControls: {

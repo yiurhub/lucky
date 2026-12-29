@@ -76,11 +76,18 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
-// No GPU switches: Chromium's defaults (ANGLE D3D11 + DirectComposition on
-// Windows) are the only path that composites the transparent pet window and
-// keeps GPU compositing on. Bypassing DirectComposition breaks context
-// creation at first paint and drops the app to software compositing.
+// Chromium chooses its default ANGLE backend (dsh desktop sets no GPU
+// switches). On Windows the D3D11 DirectComposition output surface flashes
+// white while resizing; disabling DirectComposition keeps the GPU path without
+// that surface. LUCKY_ANGLE remains an explicit opt-in backend override.
 ensureUtf8Console()
+
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-direct-composition')
+}
+if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
+  app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE)
+}
 
 // App identity for the Windows taskbar / Task Manager 鈥?without this the
 // running app shows as "Electron". Safe to call before ready; does not
@@ -230,7 +237,7 @@ function surfaceOwnsTopmost(): boolean {
 
 function reassertPet(): void {
   const w = mainWindow
-  if (!w || w.isDestroyed() || isAppQuitting()) return
+  if (!w || w.isDestroyed() || isAppQuitting() || petHiddenByUser) return
   if (!w.isVisible()) {
     w.showInactive()
     recompose(w)
@@ -608,15 +615,34 @@ async function restoreRememberedSession(): Promise<void> {
   }
 }
 
+/** Set by an explicit hide action so the pet topmost watchdog does not re-show
+ *  a window the user chose to hide. */
+let petHiddenByUser = false
+
 /** Bring the Live2D pet window back to the front (tray left-click / menu row). */
 function showPet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
+  petHiddenByUser = false
   if (w.isMinimized()) w.restore()
   if (!w.isVisible()) w.show()
   if (settings.alwaysOnTop) keepTopmost(w)
   else recompose(w)
   w.focus()
+}
+
+/** Hide the Live2D pet window without quitting (tray show/hide row). */
+function hidePet(): void {
+  const w = mainWindow
+  if (!w || w.isDestroyed()) return
+  petHiddenByUser = true
+  if (w.isVisible()) w.hide()
+  bubbleVis.hide()
+}
+
+function setPetVisible(visible: boolean): void {
+  if (visible) showPet()
+  else hidePet()
 }
 
 /** Whether the live2d pet window is on screen — the tray's pet row hides
@@ -1044,6 +1070,7 @@ function registerIpc(): void {
   })
   h('tray:state', () => trayWindowState())
   h('window:showPet', () => { showPet() })
+  h('window:setPetVisible', (visible: boolean) => { setPetVisible(visible) })
   h('app:quit', () => { app.quit() })
 }
 

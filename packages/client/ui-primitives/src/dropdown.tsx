@@ -22,6 +22,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Icon } from './icon'
 import { useControllableState } from './use-controllable-state'
 
 export interface DropdownItem<V extends string = string> {
@@ -509,7 +510,7 @@ export function Dropdown<V extends string = string>({
                   toggleValue(v)
                 }}
               >
-                ×
+                <Icon name="close" size={12} />
               </button>
             </span>
           )

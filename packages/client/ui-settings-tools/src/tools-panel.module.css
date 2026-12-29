@@ -804,24 +804,11 @@ aside.manifest-aside {
   flex: 1;
   min-width: 0;
 }
-.header-rows-del {
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--lucky-alias-label-secondary);
-  background: transparent;
-  border: 0;
-  padding: 0 4px;
-  cursor: pointer;
-  border-radius: 3px;
-  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out), background var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.header-rows-del:hover {
-  color: var(--lucky-alias-state-error-primary);
-  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
-}
 .header-rows-add {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 0;
   background: transparent;
   padding: 2px 0;

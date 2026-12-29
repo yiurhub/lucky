@@ -16,7 +16,7 @@
 // dialog vignette + inline banner, never a viewport wash.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Modal, Tabs, TextInput, ChipInput } from '@lucky/ui-primitives'
+import { Button, ChipInput, Icon, Modal, Tabs, TextInput } from '@lucky/ui-primitives'
 import { useSaveAction, phaseToSealState } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { InspectorSeal } from '@lucky/ui-components/inspector-seal.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -197,14 +197,16 @@ function HeaderRows({
             onValueChange={(v) => { patchAt(i, { value: v }) }}
           />
           {!disabled ? (
-            <button
-              type="button"
-              className={sc('header-rows-del')}
+            <Button
+              variant="ghost"
+              iconOnly
+              className="list-del"
               aria-label="移除 header"
+              title="移除 header"
               onClick={() => { onChange(rows.filter((_, idx) => idx !== i)) }}
             >
-              ×
-            </button>
+              <Icon name="trash" size={14} />
+            </Button>
           ) : null}
         </div>
       ))}
@@ -214,7 +216,7 @@ function HeaderRows({
           className={sc('header-rows-add')}
           onClick={() => { onChange([...rows, { key: '', value: '' }]) }}
         >
-          + 添加 header
+          <Icon name="plus" size={12} /> 添加 header
         </button>
       ) : null}
     </div>

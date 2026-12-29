@@ -57,6 +57,8 @@ export interface LuckyAPI {
     setTitlebarHeight(height: number): Promise<void>
     /** Bring the Live2D pet window back to the front. */
     showPet(): Promise<void>
+    /** Show or hide the Live2D pet window. */
+    setPetVisible(visible: boolean): Promise<void>
     /** Frameless-window controls (upstream-clone console titlebar). */
     windowControls: {
       minimize(): Promise<void>

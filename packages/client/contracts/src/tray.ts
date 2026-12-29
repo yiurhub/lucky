@@ -2,11 +2,6 @@
  *  plugins. The desktop shell owns the icon and the popup window; the menu
  *  rows come from window plugins (client registry) and host plugins (RPC). */
 
-/** Padding between the popup window's outer bounds and the menu panels.
- *  Shared so the shell can anchor the panel edge while the renderer measures
- *  the full shadow box. */
-export const TRAY_MENU_PADDING = 12
-
 /** One row a host plugin contributes to the desktop tray's right-click menu.
  *  The tray window fetches these rows on every open; a click round-trips to
  *  the host plugin that registered the id. */
@@ -55,21 +50,20 @@ export interface TrayWorkArea {
   readonly height: number
 }
 
-/** Place the popup so its menu panel's right/bottom edges sit at the anchor
- *  (the window carries `padding` of shadow space outside the panel), clamped
- *  into the display work area. The right/bottom anchor stays fixed while the
- *  renderer re-measures — a level-2 submenu grows leftwards without moving the
- *  level-1 panel and both panels keep the same height. */
+/** Place the popup so its menu's right/bottom edges sit at the anchor, clamped
+ *  into the display work area. The window matches the menu size (no outer
+ *  padding) and the right/bottom anchor stays fixed while the renderer
+ *  re-measures — a level-2 submenu grows leftwards without moving the level-1
+ *  panel and both panels keep the same height. */
 export function placeTrayMenu(
   anchor: TrayAnchor,
   size: TrayMenuSize,
   workArea: TrayWorkArea,
-  padding: number = TRAY_MENU_PADDING,
 ): { x: number; y: number; width: number; height: number } {
   const width = Math.max(1, Math.round(size.width))
   const height = Math.max(1, Math.round(size.height))
-  let x = Math.round(anchor.right - width + padding)
-  let y = Math.round(anchor.bottom - height + padding)
+  let x = Math.round(anchor.right - width)
+  let y = Math.round(anchor.bottom - height)
   x = Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - width))
   y = Math.max(workArea.y, Math.min(y, workArea.y + workArea.height - height))
   return { x, y, width, height }

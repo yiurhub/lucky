@@ -61,14 +61,13 @@
 /* ── System tray right-click menu ───────────────────────────────────────── */
 .trayRoot {
   --tray-scale: 1;
-  --tray-pad: 12px;
   position: fixed;
   top: 0;
   left: 0;
   display: flex;
   align-items: stretch;
   gap: calc(6px * var(--tray-scale));
-  padding: var(--tray-pad);
+  padding: 0;
   width: max-content;
   height: max-content;
   font-family: var(--lucky-font-family);

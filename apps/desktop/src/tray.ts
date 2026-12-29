@@ -6,7 +6,6 @@
  *  Left-click brings the pet back. */
 import { BrowserWindow, nativeImage, screen, Tray, type Rectangle } from 'electron'
 import {
-  TRAY_MENU_PADDING,
   placeTrayMenu,
   type TrayAnchor,
   type TrayContextState,
@@ -104,7 +103,7 @@ function anchorFrom(bounds: Rectangle | undefined): TrayAnchor {
 function showAnchored(win: BrowserWindow, width: number, height: number): void {
   if (win.isDestroyed()) return
   const workArea = screen.getDisplayNearestPoint({ x: anchor.right, y: anchor.bottom }).workArea
-  const placed = placeTrayMenu(anchor, { width, height }, workArea, TRAY_MENU_PADDING)
+  const placed = placeTrayMenu(anchor, { width, height }, workArea)
   win.setBounds(placed)
   if (!win.isVisible()) {
     shownAt = Date.now()
