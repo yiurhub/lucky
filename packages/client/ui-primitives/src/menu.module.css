@@ -87,6 +87,7 @@
   color: var(--lucky-alias-label-primary);
   user-select: none;
   -webkit-font-smoothing: antialiased;
+  outline: none;
 }
 
 .trayPanel {

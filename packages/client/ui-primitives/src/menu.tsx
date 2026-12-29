@@ -247,11 +247,12 @@ export function TrayMenu<C = unknown>({
     onFit?.(w, h)
   })
 
+  // A mouse-opened popup owns focus itself, never pre-highlights the first
+  // row; keyboard arrows move into the rows only when the user asks for them.
   useEffect(() => {
     if (!open) return
     const raf = window.requestAnimationFrame(() => {
-      const first = rootRef.current?.querySelector<HTMLButtonElement>(`${TRAY_ROW_SELECTOR}:not(:disabled)`)
-      first?.focus()
+      rootRef.current?.focus({ preventScroll: true })
     })
     return () => { window.cancelAnimationFrame(raf) }
   }, [openTick, open])
@@ -321,7 +322,18 @@ export function TrayMenu<C = unknown>({
       return
     }
     const button = target.closest<HTMLButtonElement>(TRAY_ROW_SELECTOR)
-    if (!button) return
+    if (!button) {
+      if (target !== rootRef.current) return
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        event.preventDefault()
+        const panel = target.querySelector<HTMLElement>('[role="menu"]:not([data-submenu])')
+        if (!panel) return
+        const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>(`${TRAY_ROW_SELECTOR}:not(:disabled)`))
+        const next = event.key === 'ArrowUp' || event.key === 'End' ? buttons.at(-1) : buttons[0]
+        next?.focus()
+      }
+      return
+    }
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault()
@@ -423,6 +435,7 @@ export function TrayMenu<C = unknown>({
     <div
       key={`open:${openTick}`}
       ref={rootRef}
+      tabIndex={-1}
       className={css.trayRoot}
       style={style}
       onKeyDown={onKeyDown}
