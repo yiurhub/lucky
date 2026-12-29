@@ -400,7 +400,9 @@ export function McpAddModal({
             <Icon name="check" size={14} /> {mode === 'amend' ? 'AMENDED' : 'DISPATCHED'}
           </span>
         ) : phase === 'error' ? (
-          'FIX MANIFEST'
+          <span className="manifest-confirm-content">
+            <Icon name="alert-triangle" size={14} /> FIX MANIFEST
+          </span>
         ) : (
           idleLabel
         )

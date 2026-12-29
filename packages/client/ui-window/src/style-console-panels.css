@@ -565,14 +565,12 @@
   color: var(--lucky-alias-state-error-primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
 }
-/* Saving phase locks every modal body (MCP/TTS/any Modal consumer). */
+/* Saving phase locks and dims every modal body uniformly (MCP/TTS/any Modal). */
 .ui-modal-backdrop[data-phase="saving"] .ui-modal-body {
-  pointer-events: none;
-  user-select: none;
-}
-.ui-modal-backdrop[data-phase="saving"] .add-voice {
   opacity: 0.42;
   filter: saturate(0.65);
+  pointer-events: none;
+  user-select: none;
   transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
 .ui-modal-body {
@@ -2954,6 +2952,49 @@ input[type='number'] { -moz-appearance: textfield; }
 /* error keeps its tint but STAYS clickable — the confirm button becomes
    "再试一次", so disabling it here would trap the modal on a red state. */
 [data-phase="error"]   .ui-btn.primary { background: var(--lucky-alias-state-error-primary); color: var(--lucky-alias-label-primary-foreground); }
+/* Save-phase icon choreography: the success check draws itself in, failure
+   pops/shakes, and the capsule reacts — shared by MCP/TTS/FormModal. */
+[data-phase="success"] .ui-btn.primary {
+  animation: save-btn-pop 0.4s var(--ease-spring) both;
+}
+[data-phase="error"] .ui-btn.primary {
+  animation: save-btn-shake 0.42s var(--lucky-ease-in-out) both;
+}
+[data-phase="success"] .ui-btn.primary svg,
+[data-phase="error"] .ui-btn.primary svg {
+  animation: save-icon-pop 0.38s var(--ease-spring) both;
+  transform-origin: center;
+}
+[data-phase="success"] .ui-btn.primary svg path {
+  animation: save-check-draw 0.42s var(--lucky-ease-in-out) 0.06s both;
+}
+[data-phase="error"] .ui-btn.primary svg {
+  animation: save-icon-shake 0.42s var(--lucky-ease-in-out) both;
+}
+@keyframes save-btn-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+@keyframes save-btn-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+@keyframes save-icon-pop {
+  0% { transform: scale(0.35); opacity: 0; }
+  60% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes save-icon-shake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-10deg) scale(1.08); }
+  75% { transform: rotate(10deg) scale(1.08); }
+}
+@keyframes save-check-draw {
+  from { stroke-dasharray: 40; stroke-dashoffset: 40; }
+  to { stroke-dasharray: 40; stroke-dashoffset: 0; }
+}
 
 /* ============================================================================
    Patch bay — shared modal primitives (TTS engine create + provider add)
@@ -3242,31 +3283,6 @@ input[type='number'] { -moz-appearance: textfield; }
   75%      { transform: translateX(4px); }
 }
 
-/* ---- Saving · focus shift on the paper + seal spin ------------------ */
-.ui-modal-backdrop[data-phase="saving"] .shell-paper {
-  opacity: 0.42;
-  transform: scale(0.985);
-  filter: saturate(0.65);
-  box-shadow:
-    0 0 0 1px var(--lucky-alias-state-business-primary),
-    0 0 36px -6px color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--lucky-static-neutral-1000) 14%, transparent);
-  transition:
-    opacity 0.32s var(--lucky-ease-in-out),
-    transform 0.32s var(--lucky-ease-in-out),
-    filter 0.32s var(--lucky-ease-in-out),
-    box-shadow 0.4s var(--lucky-ease-in-out);
-  pointer-events: none;
-}
-.ui-modal-backdrop[data-phase="success"] .shell-paper {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
-}
-.ui-modal-backdrop[data-phase="error"] .shell-paper {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.3s;
-}
-
 /* ---- Logbook field row ---------------------------------------------- */
 .manifest-row {
   display: grid;
@@ -3506,6 +3522,11 @@ input[type='number'] { -moz-appearance: textfield; }
   .manifest-row.is-invalid .manifest-row-tick,
   .inspector-seal.is-ready .inspector-seal-svg,
   .inspector-seal.is-invalid .inspector-seal-svg,
+  [data-phase="success"] .ui-btn.primary,
+  [data-phase="error"] .ui-btn.primary,
+  [data-phase="success"] .ui-btn.primary svg,
+  [data-phase="error"] .ui-btn.primary svg,
+  [data-phase="success"] .ui-btn.primary svg path,
   .ui-modal-backdrop[data-phase="success"] .ui-modal,
   .ui-modal-backdrop[data-phase="error"] .ui-modal,
   .ui-modal-backdrop[data-phase="saving"] .inspector-seal-svg,
@@ -3518,6 +3539,5 @@ input[type='number'] { -moz-appearance: textfield; }
   .inspector-seal-svg,
   .ui-modal-backdrop[data-phase] .shell-paper,
   .ui-modal-backdrop[data-phase="success"] .inspector-seal { transition: none; }
-  .ui-modal-backdrop[data-phase="saving"] .shell-paper { transform: none; }
   .ss-trigger, .ss-item { transition: none; }
 }

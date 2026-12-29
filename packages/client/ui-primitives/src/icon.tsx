@@ -245,10 +245,18 @@ const paths = {
       <path d="M4 16l5-5 3.5 3 7-7" strokeWidth="1.4" />
     </>
   ),
+  // Tools page — a wrench (lucide "wrench" outline, ISC). The tools-tab
+  // icon is the toolbox below, so the page and its inner tab stay distinct.
   'nav-tools': (
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+  ),
+  // Tools tab — a toolbox: case, carry handle, seam and centre clasp.
+  toolbox: (
     <>
-      <path d="M14 4l6 6-3 3-6-6z" />
-      <path d="M13.5 7.5 5 16a2.2 2.2 0 0 0 3.1 3.1l8.5-8.5" />
+      <rect x="3" y="7.5" width="18" height="12.5" rx="2" />
+      <path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5" />
+      <path d="M3 12.5h18" />
+      <path d="M10.5 11.5v2.8h3v-2.8" />
     </>
   ),
   'nav-plugins': (

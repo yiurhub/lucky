@@ -29,6 +29,8 @@ export interface FormModalProps {
   error?: string | null
   /** Confirm / Enter action. */
   onConfirm: () => void
+  /** Disable the primary action until the form is valid (still editable). */
+  confirmDisabled?: boolean
   /** Idle confirm label. Swap it for add/edit dual mode. */
   idleLabel?: ReactNode
   savingLabel?: ReactNode
@@ -64,6 +66,7 @@ export function FormModal({
   phase,
   error,
   onConfirm,
+  confirmDisabled = false,
   idleLabel = '保存',
   savingLabel,
   successLabel = '已保存',
@@ -106,7 +109,7 @@ export function FormModal({
 
   // Enter advances a step flow instead of submitting mid-wizard.
   function confirm(): void {
-    if (busy) return
+    if (busy || confirmDisabled) return
     if (!isLastStep) {
       onNext?.()
       return
@@ -173,13 +176,13 @@ export function FormModal({
             下一步
           </Button>
         ) : readOnly ? null : (
-          <Button variant="primary" onClick={onConfirm} disabled={busy} loading={busy}>
+          <Button variant="primary" onClick={onConfirm} disabled={busy || confirmDisabled} loading={busy}>
             {phase === 'saving'
               ? saving
               : phase === 'success'
                 ? <span className="fm-confirm-content"><Icon name="check" size={14} /> {successLabel}</span>
                 : phase === 'error'
-                  ? errorLabel
+                  ? <span className="fm-confirm-content"><Icon name="alert-triangle" size={14} /> {errorLabel}</span>
                   : idleLabel}
           </Button>
         )}

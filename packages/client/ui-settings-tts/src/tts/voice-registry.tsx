@@ -269,7 +269,6 @@ export function AddVoiceModal({
 
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
-      if (!canSubmit) throw new Error('请补全音色参数')
       await onSubmit(providerId.trim(), {
         id: id.trim(),
         name: name.trim(),
@@ -322,6 +321,7 @@ export function AddVoiceModal({
         noEnterSubmit
         dataPhase={phase}
         confirmLoading={phase === 'saving'}
+        confirmDisabled={!canSubmit}
         title="01 — VOICE REGISTRY"
         confirmLabel={confirmLabel}
         confirmVariant="primary"
@@ -374,12 +374,13 @@ export function AddVoiceModal({
 
               <Field
                 label="Voice ID"
+                required
                 hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
                 htmlFor="voice-add-id"
               >
                 <TextInput id="voice-add-id" value={id} placeholder="female-shaonv" onValueChange={setId} />
               </Field>
-              <Field label="显示名称" hint="音色库里看到的标签" htmlFor="voice-add-name">
+              <Field label="显示名称" required hint="音色库里看到的标签" htmlFor="voice-add-name">
                 <TextInput id="voice-add-name" value={name} placeholder="少女音" onValueChange={setName} />
               </Field>
               <Field
@@ -445,7 +446,6 @@ export function EditVoiceModal({
 
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
-      if (!canSubmit) throw new Error('请补全音色参数')
       await onSubmit({ id: id.trim(), name: name.trim(), description: description.trim() })
     },
     onComplete: onClose,
@@ -491,6 +491,7 @@ export function EditVoiceModal({
         noEnterSubmit
         dataPhase={phase}
         confirmLoading={phase === 'saving'}
+        confirmDisabled={!canSubmit}
         title="编辑音色"
         confirmLabel={confirmLabel}
         confirmVariant="primary"
@@ -512,12 +513,13 @@ export function EditVoiceModal({
 
             <Field
               label="Voice ID"
+              required
               hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
               htmlFor="voice-edit-id"
             >
               <TextInput id="voice-edit-id" value={id} placeholder="female-shaonv" onValueChange={setId} />
             </Field>
-            <Field label="显示名称" hint="音色库里看到的标签" htmlFor="voice-edit-name">
+            <Field label="显示名称" required hint="音色库里看到的标签" htmlFor="voice-edit-name">
               <TextInput id="voice-edit-name" value={name} placeholder="少女音" onValueChange={setName} />
             </Field>
             <Field

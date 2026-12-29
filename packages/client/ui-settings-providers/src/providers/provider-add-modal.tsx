@@ -837,6 +837,7 @@ export function ProviderAddModal({
       phase={phase}
       error={error}
       onConfirm={() => void submit()}
+      confirmDisabled={!canSubmit}
       idleLabel={idleLabel}
       hint={idleLabel}
       idleHint={`点击右下「${idleLabel}」以提交`}
