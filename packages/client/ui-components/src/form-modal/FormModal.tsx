@@ -177,7 +177,7 @@ export function FormModal({
             {phase === 'saving'
               ? saving
               : phase === 'success'
-                ? successLabel
+                ? <span className="fm-confirm-content"><Icon name="check" size={14} /> {successLabel}</span>
                 : phase === 'error'
                   ? errorLabel
                   : idleLabel}

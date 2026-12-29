@@ -342,6 +342,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     <FormModal
       open={open}
       size="lg"
+      noEnterSubmit
       onOpenChange={onClose}
       phase={phase}
       error={error}

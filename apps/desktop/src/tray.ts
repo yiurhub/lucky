@@ -38,6 +38,7 @@ let menuOpen = false
 let anchor: TrayAnchor = { right: 0, bottom: 0 }
 let shownAt = 0
 let showFallback: NodeJS.Timeout | null = null
+let lastFit: { width: number; height: number } | null = null
 
 function clearFallback(): void {
   if (showFallback !== null) {
@@ -141,14 +142,19 @@ export function openTrayMenu(bounds?: Rectangle): void {
     win.webContents.send('tray:open', state)
   }
   clearFallback()
-  // Safety net: if the renderer never reports a size (crashed/blank), still
-  // show the popup at its last size so the tray is never a dead click.
+  // Never show the hidden window at its constructor size: without a measured
+  // fit it would flash a large blank card. If a previously fitted size exists
+  // and the renderer is loaded but stalled, reveal at that known size.
   showFallback = setTimeout(() => {
     showFallback = null
     if (!menuOpen || win.isDestroyed() || win.isVisible()) return
-    const [width, height] = win.getSize()
-    showAnchored(win, width, height)
-  }, 400)
+    if (win.webContents.isLoading() || lastFit === null) {
+      log.warn('tray menu did not report a fit; staying hidden')
+      return
+    }
+    log.warn('tray menu fit timed out; showing last fitted size')
+    showAnchored(win, lastFit.width, lastFit.height)
+  }, 800)
 }
 
 /** Renderer → main: measured popup box (shadow padding included). Positions
@@ -161,6 +167,7 @@ export function fitTrayMenu(width: number, height: number): boolean {
   const w = Math.round(width)
   const h = Math.round(height)
   if (w <= 0 || h <= 0 || w > 1000 || h > 1000) return false
+  lastFit = { width: w, height: h }
   clearFallback()
   showAnchored(win, w, h)
   return true

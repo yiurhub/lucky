@@ -18,6 +18,12 @@ export function onShellEvent(channel: string, cb: (payload: unknown) => void): (
   return shell?.events.on(channel, cb) ?? (() => undefined)
 }
 
+/** The one quit entry for every Lucky surface (tray menu, pet menu, plugins).
+ *  The shell owns the actual app.quit handoff; a browser has no app to quit. */
+export function quitApp(): Promise<void> {
+  return shell?.app.quit() ?? Promise.resolve()
+}
+
 /** Open a window by name. The shell owns real OS windows; a browser gets the
  *  same document in a tab. `agents` is the one that differs — the shell hosts
  *  the dsh app as a view under its own titlebar, and a browser opens that

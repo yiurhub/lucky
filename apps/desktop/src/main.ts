@@ -1246,6 +1246,9 @@ app
     // model/texture decode on the same CPU and disk.
     setTimeout(() => warmupWindow('console'), 10_000)
     setTimeout(() => warmupWindow('agents'), 12_000)
+    // Pre-create/render the lightweight tray popup early; it stays hidden and
+    // only shows once it reports a measured fit on right-click.
+    setTimeout(() => { warmupTrayMenu() }, 2_500)
 
     // The pet window is already on screen; the backend (and everything that
     // depends on it) starts behind it 鈥?dsh's shape. The renderer paints its

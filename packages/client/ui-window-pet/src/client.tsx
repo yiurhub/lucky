@@ -3,7 +3,7 @@
  *  mounts from ./pet-window.js only when this is the pet document. */
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
-import { shell } from '@lucky/client-runtime/host.js'
+import { quitApp, shell } from '@lucky/client-runtime/host.js'
 import { Icon } from '@lucky/ui-primitives'
 
 export const name = '@lucky/ui-window-pet'
@@ -31,7 +31,7 @@ export async function apply(ctx: Context): Promise<void> {
       order: 1000,
       icon: ExitIcon,
       label: '退出',
-      run: () => { void shell?.app.quit() },
+      run: () => { void quitApp() },
     }))
     return
   }

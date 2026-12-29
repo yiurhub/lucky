@@ -2520,6 +2520,7 @@ input[type='number'] { -moz-appearance: textfield; }
 /* Busy keeps the primary family readable while locked — dsh busy is a
    label swap + disabled, no spinner and no recolor morph. */
 .fm-foot .ui-btn.primary:disabled { cursor: progress; opacity: 0.92; }
+.fm-confirm-content { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Field — used inside fm-body-inner. */
 .fm-field {

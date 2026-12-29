@@ -57,11 +57,15 @@ html[data-window='agents'] body {
   -moz-osx-font-smoothing: grayscale;
 }
 /* Keep the root element painted during a live resize so Chromium never
-   exposes a transparent or opposite-scheme surface under the document. */
+   exposes a transparent or opposite-scheme surface under the document.
+   dsh tokens live on body, so the html canvas uses the matching resolved
+   window background (color-scheme is set on html by the theme runtime). */
 html[data-window='console'],
 html[data-window='ask'],
 html[data-window='approval'],
-html[data-window='agents'],
+html[data-window='agents'] {
+  background-color: light-dark(#f8fafd, #101418);
+}
 html[data-window='console'] #app,
 html[data-window='ask'] #app,
 html[data-window='approval'] #app,
