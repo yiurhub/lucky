@@ -261,6 +261,8 @@
   gap: var(--sp-2);
   margin-bottom: var(--sp-4);
 }
+.gw-save { display: inline-flex; }
+.gw-save-label { display: inline-flex; align-items: center; gap: 6px; }
 .gw-tabs-capsule {
   display: inline-flex;
   align-items: center;

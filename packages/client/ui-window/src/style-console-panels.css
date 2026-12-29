@@ -2706,6 +2706,7 @@ input[type='number'] { -moz-appearance: textfield; }
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  border-radius: var(--r-md);
 }
 
 /* Channel strip list — vertical stack of numbered rows */

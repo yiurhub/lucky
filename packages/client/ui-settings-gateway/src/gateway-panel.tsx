@@ -6,9 +6,9 @@
 // The plugin's status/logs are boot-scoped memory — 503 while the dsh host
 // boots renders the offline state, never an error page.
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { Button, EmptyState, Icon, Skeleton } from '@lucky/ui-primitives'
 import {
   gatewayConfig,
   gatewayLogs,
@@ -19,6 +19,7 @@ import {
 } from '@lucky/client-runtime/apis/gateway.js'
 import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
+import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { useUI } from '@lucky/client-runtime/stores/index.js'
 import { platformMeta } from './gateway/platform'
 import { PlatformMark } from './gateway/platform-mark'
@@ -162,23 +163,31 @@ export function GatewayPanel(): React.JSX.Element {
   }, [config, dirty])
   const configLoadError = configError instanceof Error ? configError.message : null
 
-  const save = useMutation({
+  const save = useSaveAction({
     /** A save replaces the whole document, so a copy that moved on the server
      *  since the last read would be overwritten unseen. Re-read and refuse on a
      *  mismatch: the draft stays on screen and the operator sees why. */
-    mutationFn: async (cfg: GatewayConfig) => {
+    action: async () => {
+      if (!draft) throw new Error('配置尚未加载')
       const server = await gatewayConfig()
       const base = queryClient.getQueryData<GatewayConfig>(['gateway', 'config'])
       if (base && JSON.stringify(server) !== JSON.stringify(base)) {
         throw new Error('服务端配置已被其他窗口改动，请先刷新再保存')
       }
-      return saveGatewayConfig(carryServerBindings(cfg, server))
-    },
-    onSuccess: (result) => {
-      setDirty(false)
+      const result = await saveGatewayConfig(carryServerBindings(draft, server))
+      if (!result.ok) throw new Error('保存失败')
       queryClient.setQueryData(['gateway', 'status'], result.status)
+      // Re-read the persisted document before clearing dirty so the draft
+      // never syncs from the stale pre-save cache and snaps back.
+      const saved = await gatewayConfig()
+      queryClient.setQueryData(['gateway', 'config'], saved)
+      setDraft(saved)
+      setDirty(false)
       refresh()
+      return result
     },
+    minSuccessMs: 1200,
+    onComplete: () => { save.reset(true) },
   })
 
   const statusById = useMemo(() => {
@@ -339,16 +348,27 @@ export function GatewayPanel(): React.JSX.Element {
               </button>
             ))}
           </div>
-          {tab === 'config' && dirty && (
-            <Button
-              variant="primary"
-              disabled={save.isPending || !draft}
-              onClick={() => {
-                if (draft) save.mutate(draft)
-              }}
-            >
-              <IconCheckOutlineRegular size={14} /> {save.isPending ? '保存中…' : '保存并重连'}
-            </Button>
+          {tab === 'config' && (dirty || save.phase !== 'idle') && (
+            <div className={m('gw-save')} data-phase={save.phase}>
+              <Button
+                variant="primary"
+                disabled={save.phase === 'saving' || save.phase === 'success' || !draft || !dirty}
+                loading={save.phase === 'saving'}
+                onClick={() => {
+                  if (draft) void save.submit()
+                }}
+              >
+                {save.phase === 'saving' ? (
+                  '保存中…'
+                ) : save.phase === 'success' ? (
+                  <span className={m('gw-save-label')}><Icon name="check" size={14} /> 已保存</span>
+                ) : save.phase === 'error' ? (
+                  <span className={m('gw-save-label')}><Icon name="alert-triangle" size={14} /> 重试</span>
+                ) : (
+                  <span className={m('gw-save-label')}><IconCheckOutlineRegular size={14} /> 保存并重连</span>
+                )}
+              </Button>
+            </div>
           )}
         </div>
 
@@ -357,19 +377,22 @@ export function GatewayPanel(): React.JSX.Element {
             <EmptyState variant="error" title="配置加载失败" hint={configLoadError} />
           ) : draft ? (
             <>
-              {save.isError && (
-                <p className={m('gw-editor-error')}>
-                  保存失败：{save.error instanceof Error ? save.error.message : String(save.error)}
-                </p>
+              {save.phase === 'error' && save.error && (
+                <p className={m('gw-editor-error')} role="alert">保存失败：{save.error}</p>
               )}
-              {save.isSuccess && save.data.ok && <p className={m('gw-saved-hint')}>已保存并按新配置重连全部平台。</p>}
+              {save.phase === 'success' && (
+                <p className={m('gw-saved-hint')} role="status">已保存并按新配置重连全部平台。</p>
+              )}
               <PlatformForm
                 draft={draft}
                 onChange={(next, recorded) => {
                   setDraft(next)
                   // A recorded edit only mirrors a write the server already
                   // made — it must not arm the whole-document save.
-                  if (!recorded) setDirty(true)
+                  if (!recorded) {
+                    setDirty(true)
+                    if (save.phase === 'error' || save.phase === 'success') save.reset(true)
+                  }
                 }}
                 statusById={statusById}
                 statusLoaded={!loadingStatus}
