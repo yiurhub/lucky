@@ -324,6 +324,7 @@ function createWindow(): void {
     // Only once the first paint exists: the watchdog re-shows a window it
     // finds hidden, and a slow first load must not reveal a blank one.
     startPetWatchdog()
+    startCursorTracker()
     // visible=true + sane bounds while the user sees nothing = the window
     // IS on screen but paints nothing (transparent/empty) 鈥?the split
     // between "never shown" and "shown but physically invisible".
@@ -431,7 +432,9 @@ const CURSOR_POLL_MS = 33 // ~30Hz; the model's focus controller lerps, so this 
 
 /** The windows that carry a stage 鈥?the pet's, and only the pet's. */
 function livePetWindows(): BrowserWindow[] {
-  return mainWindow && !mainWindow.isDestroyed() ? [mainWindow] : []
+  return mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
+    ? [mainWindow]
+    : []
 }
 
 
@@ -625,20 +628,38 @@ function showPet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   petHiddenByUser = false
+  // Hidden pet windows run under default background throttling (rAF paused,
+  // timers throttled — no CPU/GPU burn while hidden); resume the live pipeline
+  // before revealing so the bubble stream stays unthrottled like before.
+  w.webContents.setBackgroundThrottling(false)
+  const overlay = bubbleOverlayWin
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.setBackgroundThrottling(false)
   if (w.isMinimized()) w.restore()
   if (!w.isVisible()) w.show()
+  startPetWatchdog()
+  startCursorTracker()
   if (settings.alwaysOnTop) keepTopmost(w)
   else recompose(w)
   w.focus()
 }
 
-/** Hide the Live2D pet window without quitting (tray show/hide row). */
+/** Hide the Live2D pet window without quitting (tray show/hide row). Mirrors
+ *  the hidden console/agents windows: the window stays mounted, but Chromium
+ *  pauses rAF and throttles timers so the Live2D stage stops rendering and the
+ *  cursor/topmost polling stops until showPet resumes it. */
 function hidePet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   petHiddenByUser = true
+  stopPetWatchdog()
+  stopCursorTracker()
+  w.webContents.setBackgroundThrottling(true)
+  const overlay = bubbleOverlayWin
+  if (overlay && !overlay.isDestroyed()) {
+    overlay.webContents.setBackgroundThrottling(true)
+    if (overlay.isVisible()) overlay.hide()
+  }
   if (w.isVisible()) w.hide()
-  bubbleVis.hide()
 }
 
 function setPetVisible(visible: boolean): void {

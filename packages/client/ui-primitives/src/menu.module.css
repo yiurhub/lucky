@@ -85,13 +85,6 @@
   min-width: 144px;
   max-width: 360px;
   overflow: hidden;
-  transform-origin: bottom right;
-  animation: tray-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.trayPanel[data-submenu] {
-  transform-origin: right center;
-  animation-name: tray-submenu-in;
 }
 
 .trayFixed {
@@ -152,31 +145,6 @@
 /* Active submenu parent keeps the hover fill while its panel is open. */
 .rowEntry:has(button[aria-haspopup="menu"][aria-expanded="true"]) :global(button[role="menuitem"]) {
   background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.rowEntry {
-  animation: tray-row-in 0.2s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
-  animation-delay: calc(var(--i, 0) * 14ms);
-}
-
-@keyframes tray-panel-in {
-  from { opacity: 0; transform: translateY(6px) scale(0.96); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes tray-submenu-in {
-  from { opacity: 0; transform: translateX(8px) scale(0.985); }
-  to   { opacity: 1; transform: none; }
-}
-
-@keyframes tray-row-in {
-  from { opacity: 0; translate: 0 4px; }
-  to   { opacity: 1; translate: 0 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .trayPanel,
-  .rowEntry { animation: none; }
 }
 
 .trayEmpty {

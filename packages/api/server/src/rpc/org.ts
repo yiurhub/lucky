@@ -460,6 +460,7 @@ const memoryMethods: Record<string, Handler> = {
     if (llm.stream === undefined) throw new Error('agent LLM stream unavailable')
     try {
       let text = ''
+      let truncated = false
       for await (const chunk of llm.stream({
         provider,
         model,
@@ -467,7 +468,7 @@ const memoryMethods: Record<string, Handler> = {
         messages: [{ role: 'user', content: [{ type: 'text', text: distillPrompt(layers) }] }],
         system: 'You consolidate memory. Return only the requested JSON.',
         temperature: 0,
-        maxTokens: 1200,
+        maxTokens: 4096,
       })) {
         if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
         // The adapter reports failures as a terminal finish chunk, not a throw;
@@ -478,7 +479,11 @@ const memoryMethods: Record<string, Handler> = {
         if (chunk.type === 'finish' && chunk.reason?.kind === 'aborted') {
           throw new Error('model call aborted')
         }
+        if (chunk.type === 'finish' && chunk.reason?.kind === 'max-tokens') {
+          truncated = true
+        }
       }
+      if (truncated) throw new Error('整理结果过长，模型输出达到上限；请减少记忆内容后重试')
       const result = parseDistilled(text, selection)
       await writeDistilled(sid, result)
       return result

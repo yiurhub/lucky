@@ -40,11 +40,72 @@ let shownAt = 0
 let showFallback: NodeJS.Timeout | null = null
 let lastFit: { width: number; height: number } | null = null
 
+/** Window-level popup motion: the whole tray window fades (no content
+ *  animation inside — the menu is already painted when the window shows). */
+const TRAY_FADE_IN_MS = 140
+const TRAY_FADE_OUT_MS = 110
+const TRAY_FADE_STEP_MS = 16
+const CAN_FADE = process.platform !== 'linux'
+let fadeTimer: NodeJS.Timeout | null = null
+let windowOpacity = 1
+let fadingOut = false
+
 function clearFallback(): void {
   if (showFallback !== null) {
     clearTimeout(showFallback)
     showFallback = null
   }
+}
+
+function stopFade(): void {
+  if (fadeTimer !== null) {
+    clearInterval(fadeTimer)
+    fadeTimer = null
+  }
+}
+
+function setWindowOpacity(win: BrowserWindow, value: number): void {
+  windowOpacity = Math.max(0, Math.min(1, value))
+  try {
+    win.setOpacity(windowOpacity)
+  } catch {
+    windowOpacity = 1
+  }
+}
+
+function fadeWindow(
+  win: BrowserWindow,
+  target: number,
+  ms: number,
+  onDone?: () => void,
+): void {
+  stopFade()
+  if (!CAN_FADE || win.isDestroyed()) {
+    if (!win.isDestroyed()) setWindowOpacity(win, target)
+    onDone?.()
+    return
+  }
+  const from = windowOpacity
+  if (from === target) {
+    onDone?.()
+    return
+  }
+  const startedAt = Date.now()
+  fadeTimer = setInterval(() => {
+    if (win.isDestroyed()) {
+      stopFade()
+      return
+    }
+    const t = Math.min(1, (Date.now() - startedAt) / ms)
+    // Ease-out on entry, ease-in on exit: the window settles gently in,
+    // and accelerates away when dismissed (interruptible at any frame).
+    const eased = target === 1 ? 1 - (1 - t) ** 3 : t * t
+    setWindowOpacity(win, from + (target - from) * eased)
+    if (t < 1) return
+    stopFade()
+    setWindowOpacity(win, target)
+    onDone?.()
+  }, TRAY_FADE_STEP_MS)
 }
 
 function contextState(): TrayContextState {
@@ -90,12 +151,18 @@ function createMenuWindow(): BrowserWindow {
     if (!win.isDestroyed()) win.setBackgroundColor(menuBackgroundColor())
   }
   nativeTheme.on('updated', syncBackground)
+  win.on('hide', () => {
+    stopFade()
+    fadingOut = false
+    setWindowOpacity(win, 1)
+  })
   win.on('closed', () => {
     nativeTheme.off('updated', syncBackground)
     if (menuWin !== win) return
     menuWin = null
     menuOpen = false
     clearFallback()
+    stopFade()
   })
   void win.loadURL(appUrl({}, 'tray.html'))
   return win
@@ -123,8 +190,19 @@ function showAnchored(win: BrowserWindow, width: number, height: number): void {
   win.setBounds(placed)
   if (!win.isVisible()) {
     shownAt = Date.now()
+    stopFade()
+    fadingOut = false
+    setWindowOpacity(win, 0)
     win.show()
     win.focus()
+    fadeWindow(win, 1, TRAY_FADE_IN_MS)
+    return
+  }
+  if (fadingOut || windowOpacity < 1) {
+    // Reopened during the exit fade: reverse in place from the current alpha.
+    fadingOut = false
+    win.focus()
+    fadeWindow(win, 1, TRAY_FADE_IN_MS)
   }
 }
 
@@ -173,11 +251,31 @@ export function fitTrayMenu(width: number, height: number): boolean {
   return true
 }
 
-export function closeTrayMenu(): void {
+export function closeTrayMenu(immediate = false): void {
   menuOpen = false
   clearFallback()
   const win = menuWin
-  if (win && !win.isDestroyed() && win.isVisible()) win.hide()
+  if (!win || win.isDestroyed() || !win.isVisible()) {
+    fadingOut = false
+    return
+  }
+  if (immediate || !CAN_FADE) {
+    stopFade()
+    fadingOut = false
+    win.hide()
+    return
+  }
+  if (fadingOut) return
+  fadingOut = true
+  fadeWindow(win, 0, TRAY_FADE_OUT_MS, () => {
+    fadingOut = false
+    if (win.isDestroyed()) return
+    if (menuOpen) {
+      fadeWindow(win, 1, TRAY_FADE_IN_MS)
+      return
+    }
+    win.hide()
+  })
 }
 
 export function trayWindowState(): TrayWindowState {
@@ -222,7 +320,8 @@ export function setupTray(iconPath: string, actions: TrayActions): void {
 
 /** Remove the icon and popup once the quit handoff has taken over. */
 export function disposeTray(): void {
-  closeTrayMenu()
+  closeTrayMenu(true)
+  stopFade()
   tray?.destroy()
   tray = null
   const win = menuWin

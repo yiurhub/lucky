@@ -73,9 +73,14 @@ export function parseDistilled(text: string, model: string): DistilledMemory {
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start < 0 || end <= start) throw new Error('memory distill: model returned no JSON object')
-  const parsed = JSON.parse(text.slice(start, end + 1)) as {
+  let parsed: {
     scenes?: Array<{ title?: unknown; summary?: unknown }>
     profile?: unknown[]
+  }
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1)) as typeof parsed
+  } catch (e) {
+    throw new Error(`模型返回的整理结果不是有效 JSON${e instanceof Error ? `（${e.message}）` : ''}`)
   }
   const scenes = (parsed.scenes ?? [])
     .filter((scene): scene is { title: string; summary: string } =>
