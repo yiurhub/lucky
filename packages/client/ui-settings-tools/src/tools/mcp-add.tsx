@@ -128,6 +128,25 @@ function validate(state: FormState, existing: readonly string[]): Validation {
   }
 }
 
+/** Human-readable reasons the form cannot be submitted, in field order. */
+function validationMessage(state: FormState, v: Validation): string {
+  const problems: string[] = []
+  const name = state.name.trim()
+  if (!v.nameValid) {
+    problems.push(name ? '名称仅支持 1–32 位字母、数字、_ 或 -' : '请填写名称')
+  } else if (!v.nameAvailable) {
+    problems.push(`名称「${name}」已存在`)
+  }
+  if (state.transport === 'url') {
+    if (!v.urlValid) problems.push('URL 需为有效的 http(s) 地址')
+    if (!v.headersValid) problems.push('Header 需同时填写名称和值，名称仅支持 token 字符且不可重复')
+  } else {
+    if (!v.commandValid) problems.push('请填写启动命令')
+    if (!v.envValid) problems.push('环境变量需为 KEY=VALUE（KEY 仅支持大写字母、数字、_，且不能以数字开头）')
+  }
+  return problems.join('；')
+}
+
 interface Props {
   open: boolean
   existingNames: readonly string[]
@@ -241,7 +260,7 @@ export function McpAddModal({
     minSavingMs: 1500,
     minSuccessMs: 1500,
     action: async () => {
-      if (!validation.ok) throw new Error('校验未通过')
+      if (!validation.ok) throw new Error(validationMessage(state, validation) || '表单校验未通过')
       const headerRecord = state.transport === 'url' ? headersToRecord(state.headers).record : undefined
       const payload: McpAddPayload =
         state.transport === 'url'
@@ -373,7 +392,11 @@ export function McpAddModal({
               </strong>
             </span>
           </span>
-          <span className="manifest-status-line" key={phase}>
+          <span
+            className="manifest-status-line"
+            key={phase}
+            role={phase === 'error' ? 'alert' : undefined}
+          >
             {readOnly ? (
               <span className="manifest-status-hint">由已安装插件注册 · 只读查看 · 配置由其插件管理</span>
             ) : (
@@ -385,7 +408,7 @@ export function McpAddModal({
                   </>
                 )}
                 {phase === 'success' && (mode === 'amend' ? '已归档至 manifest 库' : '已归档')}
-                {phase === 'error' && (error ? `未成：${error}` : '未成，请修正 manifest')}
+                {phase === 'error' && (error ? `未成：${error}` : '未成，请检查表单')}
                 {phase === 'idle' && <span className="manifest-status-hint">点击右下「{idleLabel}」以提交</span>}
               </>
             )}
