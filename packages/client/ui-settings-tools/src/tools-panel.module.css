@@ -804,11 +804,32 @@ aside.manifest-aside {
   flex: 1;
   min-width: 0;
 }
-.header-rows-add {
-  align-self: flex-start;
+.header-rows-del {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 14px;
+  padding: 0;
+  color: var(--lucky-alias-label-secondary);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out), background var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.header-rows-del svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.header-rows-del:hover {
+  color: var(--lucky-alias-state-error-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
+}
+.header-rows-add {
+  align-self: flex-start;
   border: 0;
   background: transparent;
   padding: 2px 0;

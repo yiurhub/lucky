@@ -52,6 +52,8 @@ function createMenuWindow(): BrowserWindow {
     show: false,
     frame: false,
     transparent: true,
+    backgroundColor: '#00000000',
+    roundedCorners: true,
     resizable: false,
     minimizable: false,
     maximizable: false,

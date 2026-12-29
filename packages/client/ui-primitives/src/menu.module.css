@@ -83,6 +83,10 @@
   width: max-content;
   min-width: 144px;
   max-width: 360px;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--dsw-radius-lg, var(--r-lg, 16px));
+  overflow: hidden;
   --dsh-menu-row-height: calc(34px * var(--tray-scale));
   transform-origin: bottom right;
   animation: tray-panel-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -91,6 +95,10 @@
 .trayPanel[data-submenu] {
   transform-origin: right center;
   animation-name: tray-submenu-in;
+}
+
+.trayPanel > .separator {
+  margin: 2px 6px;
 }
 
 .trayFixed {

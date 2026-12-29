@@ -2044,6 +2044,10 @@ input[type="range"]::-moz-range-thumb {
   max-width: 280px;
 }
 .ui-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 14px;
   font: inherit;
   font-size: 14px;
   line-height: 1;
@@ -2054,6 +2058,11 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
   border-radius: 3px;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.ui-chip-x svg {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 .ui-chip-x:hover { color: var(--lucky-alias-state-error-primary); background: var(--lucky-alias-interactive-bg-hover-danger); }
 .ui-chip-input-field {
@@ -2388,6 +2397,7 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0.6;
   transition: opacity .12s;
 }
+.ui-dropdown-tag-x svg { display: block; width: 12px; height: 12px; }
 .ui-dropdown-tag-x:disabled { cursor: default; opacity: 0.3; }
 .ui-dropdown-tag-x:hover { opacity: 1; }
 .ui-dropdown-tag-x:focus-visible {
