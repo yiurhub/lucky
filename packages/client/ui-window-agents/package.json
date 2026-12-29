@@ -18,7 +18,8 @@
     "client": {
       "platform": "web",
       "windows": [
-        "agents"
+        "agents",
+        "tray"
       ]
     }
   },

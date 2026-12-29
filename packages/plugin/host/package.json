@@ -8,7 +8,11 @@
       "types": "./src/index.ts",
       "default": "./lib/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./tray.js": {
+      "types": "./src/tray.ts",
+      "default": "./lib/tray.js"
+    }
   },
   "files": [
     "lib/**",

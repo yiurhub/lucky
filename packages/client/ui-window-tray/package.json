@@ -1,0 +1,45 @@
+{
+  "name": "@lucky/ui-window-tray",
+  "version": "1.0.0",
+  "description": "Tray popup window plugin",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.tsx",
+      "default": "./src/client.tsx"
+    },
+    "./tray.js": {
+      "types": "./src/tray.tsx",
+      "default": "./src/tray.tsx"
+    },
+    "./model.js": {
+      "types": "./src/model.ts",
+      "default": "./src/model.ts"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "tray"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

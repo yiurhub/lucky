@@ -1,10 +1,10 @@
-/** Agents window plugin. Registers only in the matching document. */
-
+/** Agents window plugin. Registers the agents tray row in the tray document
+ *  and mounts the agents window in its own document. */
 import { lazy, Suspense } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
-import { mountWindow } from '@lucky/ui-window/mount.js'
-import { WindowProviders } from '@lucky/ui-window/providers.js'
+import { openShellWindow } from '@lucky/client-runtime/host.js'
+import { Icon } from '@lucky/ui-primitives'
 
 const Component = lazy(async () => {
   const [mod] = await Promise.all([import('./agents.js'), import('@lucky/ui-window/style-console.css')])
@@ -13,10 +13,27 @@ const Component = lazy(async () => {
 
 export const name = '@lucky/ui-window-agents'
 
-export function apply(ctx: Context): void {
+function AgentsIcon({ size }: { size?: number }): React.JSX.Element {
+  return <Icon name="nav-agents" size={size ?? 16} />
+}
+
+export async function apply(ctx: Context): Promise<void> {
+  if (ctx.windowName === 'tray') {
+    ctx.effect(() => ctx.trayItems.register('core:agents', {
+      group: 'windows',
+      order: 30,
+      icon: AgentsIcon,
+      label: '智能体',
+      run: () => { openShellWindow('agents') },
+    }))
+    return
+  }
   if (ctx.windowName !== 'agents') return
+  const [{ WindowProviders }, { mountWindow }] = await Promise.all([
+    import('@lucky/ui-window/providers.js'),
+    import('@lucky/ui-window/mount.js'),
+  ])
   ctx.effect(() => mountWindow(() => (
     <WindowProviders><Suspense fallback={null}><Component /></Suspense></WindowProviders>
   )))
-
 }

@@ -604,26 +604,23 @@
 }
 
 /* ── Right column (the inspector drawer) ──
-   ONE continuous dark slab: telemetry readout up top, wax seal centered
-   in its own stage mid-column, score line as the footer. Static bluish
-   neutrals on purpose — alias tokens are untrusted while the dsh theme
-   bridge pins inline overrides on body, and the board must stay ink-dark
-   in BOTH themes (the shipping-surface identity) with no color seams.
-   `aside.` lifts specificity over the global `.shell-aside` chrome so
-   the static slab + its border win the cascade regardless of which
-   stylesheet the bundler injects last. */
+   Telemetry readout up top, wax seal centered in its own stage mid-column,
+   score line as the footer. Surfaces and ink ride the shared alias tokens so
+   the drawer follows the active theme with the rest of the modal.
+   `aside.` lifts specificity over the global `.shell-aside` chrome so the
+   slab + its border win the cascade regardless of stylesheet order. */
 aside.manifest-aside {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  background: linear-gradient(180deg, var(--lucky-static-neutral-bluish-900) 0%, var(--lucky-static-neutral-bluish-950) 100%);
-  border: 1px solid color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 16%, transparent);
+  background: var(--lucky-alias-bg-layer-2);
+  border: 1px solid var(--lucky-alias-border-l2);
   border-radius: var(--r-md);
   min-height: 0;
 }
 .telemetry {
-  color: var(--lucky-static-neutral-bluish-300);
+  color: var(--lucky-alias-label-secondary);
   font-family: var(--lucky-font-family-code);
   font-size: 11.5px;
   line-height: 1.6;
@@ -643,10 +640,10 @@ aside.manifest-aside {
   font-size: 10.5px;
   letter-spacing: 0.24em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 60%, transparent);
+  color: var(--lucky-alias-label-tertiary);
   padding-bottom: 6px;
   margin-bottom: 4px;
-  border-bottom: 1px dashed color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 22%, transparent);
+  border-bottom: 1px dashed var(--lucky-alias-border-l2);
 }
 .telemetry-live {
   width: 7px;
@@ -669,10 +666,10 @@ aside.manifest-aside {
 .telemetry-line {
   white-space: pre-wrap;
   word-break: break-all;
-  color: var(--lucky-static-neutral-bluish-300);
+  color: var(--lucky-alias-label-secondary);
 }
 .telemetry-line--prompt {
-  color: var(--lucky-static-neutral-bluish-200);
+  color: var(--lucky-alias-label-primary);
   font-style: italic;
   font-family: var(--lucky-font-family);
   font-size: 11px;
@@ -683,7 +680,7 @@ aside.manifest-aside {
   font-weight: 700;
 }
 .telemetry-empty {
-  color: color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 45%, transparent);
+  color: var(--lucky-alias-label-tertiary);
   font-style: italic;
   font-family: var(--lucky-font-family);
   font-size: 12px;
@@ -691,8 +688,8 @@ aside.manifest-aside {
 .telemetry-env {
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px dashed color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 22%, transparent);
-  color: color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 65%, transparent);
+  border-top: 1px dashed var(--lucky-alias-border-l2);
+  color: var(--lucky-alias-label-tertiary);
   font-size: 10.5px;
 }
 .telemetry-env strong {
@@ -757,12 +754,12 @@ aside.manifest-aside {
 .score-line {
   font-family: var(--lucky-font-family-code);
   font-size: 10.5px;
-  color: var(--lucky-static-neutral-bluish-200);
+  color: var(--lucky-alias-label-tertiary);
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
   padding: 8px 2px 0;
-  border-top: 1px dashed color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 22%, transparent);
+  border-top: 1px dashed var(--lucky-alias-border-l2);
   font-variant-numeric: tabular-nums;
 }
 .score-line span {
@@ -773,7 +770,7 @@ aside.manifest-aside {
 }
 .score-line :global(.ok)      { color: var(--lucky-alias-state-success-primary); }
 .score-line :global(.fail)    { color: var(--lucky-alias-state-error-primary); }
-.score-line :global(.pending) { color: color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 55%, transparent); }
+.score-line :global(.pending) { color: var(--lucky-alias-label-tertiary); }
 
 /* ── Rejection banner from the backend (inline, never a toast). */
 .manifest-error {

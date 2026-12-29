@@ -219,13 +219,14 @@ export default defineConfig(({ mode }) => ({
     cssCodeSplit: true,
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
-      // index.html is the pet + settings + agents shared entry; ask.html and
-      // approval.html are dedicated lightweight entries so those popups skip
-      // the shared chunk and open instantly.
+      // index.html is the pet + settings + agents shared entry; ask.html,
+      // approval.html and tray.html are dedicated lightweight entries so those
+      // popups skip the shared chunk and open instantly.
       input: {
         index: resolve(import.meta.dirname, 'index.html'),
         ask: resolve(import.meta.dirname, 'ask.html'),
         approval: resolve(import.meta.dirname, 'approval.html'),
+        tray: resolve(import.meta.dirname, 'tray.html'),
       },
       output: {
         // Non-recursive groups can form circular chunks; Rolldown's remedy is

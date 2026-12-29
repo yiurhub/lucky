@@ -18,7 +18,8 @@
     "client": {
       "platform": "web",
       "windows": [
-        ""
+        "",
+        "tray"
       ]
     }
   },
@@ -31,6 +32,7 @@
     "@lucky/live2d": "workspace:*",
     "@lucky/live2d-stage": "workspace:*",
     "@lucky/ui-components": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-window": "workspace:*",
     "react": "^18.3.1"
   },

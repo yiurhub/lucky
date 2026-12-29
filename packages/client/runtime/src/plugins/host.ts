@@ -6,7 +6,7 @@
  *  different kind from dsh plugin packages, which compose the dsh tree. */
 
 import { Context, type Fiber } from '@deepseek-ai/cordis'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import type { ClientPluginManifest, ClientPluginManifestRow } from '@lucky/contracts/client-plugins.js'
 import { getBackendUrl } from '@lucky/client-runtime/stores/client-settings.js'
 import { setRemoteContext } from '@lucky/client-runtime/remote/context.js'
@@ -77,11 +77,67 @@ export interface PetTool {
   run: (args: Record<string, unknown>) => unknown
 }
 
+/** A tray row's icon: a React component (rendered with `{ size }`) or any
+ *  renderable node (for example `<Icon name="console" />`). Plugins bring
+ *  their own icon rather than naming a global icon table. */
+export type TrayIcon = ComponentType<{ size?: number }> | ReactNode
+
+/** Values a tray menu row can read when it renders and runs. */
+export interface TrayMenuContext {
+  /** True while the Live2D pet window is visible. */
+  readonly petVisible: boolean
+  /** Visibility of any named OS window (`pet`, `console`, `agents`, …). */
+  isVisible: (name: string) => boolean
+}
+
+/** One level-2 row (submenu) a window plugin contributes. */
+export interface TrayChildItem {
+  label: string | ((context: TrayMenuContext) => string)
+  icon?: TrayIcon
+  order?: number
+  type?: 'normal' | 'checkbox'
+  checked?: boolean | ((context: TrayMenuContext) => boolean)
+  enabled?: boolean | ((context: TrayMenuContext) => boolean)
+  visible?: (context: TrayMenuContext) => boolean
+  danger?: boolean
+  run?: (context: TrayMenuContext) => void | Promise<void>
+}
+
+/** One tray right-click menu row a window plugin contributes. */
+export interface TrayItem {
+  label: string | ((context: TrayMenuContext) => string)
+  icon?: TrayIcon
+  /** Rows sharing a group render together between dividers; omitted rows
+   *  join the `plugins` group. */
+  group?: string
+  order?: number
+  type?: 'normal' | 'separator' | 'checkbox'
+  checked?: boolean | ((context: TrayMenuContext) => boolean)
+  enabled?: boolean | ((context: TrayMenuContext) => boolean)
+  visible?: (context: TrayMenuContext) => boolean
+  danger?: boolean
+  /** Level-2 rows; open to the left of the level-1 menu at the same height. */
+  children?: readonly TrayChildItem[]
+  run?: (context: TrayMenuContext) => void | Promise<void>
+  /** Keep the menu open after the action runs (toggles). */
+  keepOpen?: boolean
+}
+
+/** Menu-level sizing a plugin can change; omitted = content-adaptive. */
+export interface TrayMenuConfig {
+  /** Fixed panel width in CSS px. Omit for adaptive width. */
+  width?: number
+  /** Multiplier on type/padding/icon size (default 1). */
+  scale?: number
+}
+
 export const pages = new ExtensionRegistry<ConsolePage>()
 export const petActions = new ExtensionRegistry<PetAction>()
 export const petSurfaces = new ExtensionRegistry<PetSurface>()
 export const clientWindows = new ExtensionRegistry<PluginWindow>()
 export const petTools = new ExtensionRegistry<PetTool>()
+export const trayItems = new ExtensionRegistry<TrayItem>()
+export const trayMenuConfig = new ExtensionRegistry<TrayMenuConfig>()
 
 /** The services every plugin context carries. */
 declare module '@deepseek-ai/cordis' {
@@ -91,6 +147,10 @@ declare module '@deepseek-ai/cordis' {
     petSurfaces: ExtensionRegistry<PetSurface>
     windows: ExtensionRegistry<PluginWindow>
     petTools: ExtensionRegistry<PetTool>
+    /** Desktop tray right-click rows contributed by window plugins. */
+    trayItems: ExtensionRegistry<TrayItem>
+    /** Tray menu sizing/scale contributed by window plugins. */
+    trayMenuConfig: ExtensionRegistry<TrayMenuConfig>
     /** Named UI regions the window plugins render. */
     slots: typeof slots
     /** The window document this context belongs to ('' = pet, else ?window=). */
@@ -287,6 +347,8 @@ export async function bootClientPlugins(
   ctx.provide('petSurfaces', petSurfaces)
   ctx.provide('windows', clientWindows)
   ctx.provide('petTools', petTools)
+  ctx.provide('trayItems', trayItems)
+  ctx.provide('trayMenuConfig', trayMenuConfig)
   ctx.provide('slots', slots)
   ctx.provide('windowName', windowName)
   setRemoteContext(ctx)

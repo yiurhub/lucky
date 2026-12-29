@@ -11,6 +11,8 @@ interface Context {
   petSurfaces: ExtensionRegistry<PetSurface>
   petActions: ExtensionRegistry<PetAction>
   petTools: ExtensionRegistry<PetTool>
+  trayItems: ExtensionRegistry<TrayItem>
+  trayMenuConfig: ExtensionRegistry<TrayMenuConfig>
   slots: ExtensionRegistry<SlotContribution>
   windowName: string
   theme: ThemeService // 由 @lucky/ui-theme 提供
@@ -113,6 +115,45 @@ ctx.effect(() => ctx.petSurfaces.register('my-card', {
 ```
 
 只在 `ctx.windowName === ''` 时注册。
+
+## TrayItem / TrayMenuConfig
+
+```ts
+interface TrayMenuContext {
+  petVisible: boolean
+  isVisible: (name: string) => boolean
+}
+
+type TrayIcon = ComponentType<{ size?: number }> | ReactNode
+
+interface TrayChildItem {
+  label: string | ((context: TrayMenuContext) => string)
+  icon?: TrayIcon
+  order?: number
+  type?: 'normal' | 'checkbox'
+  checked?: boolean | ((context: TrayMenuContext) => boolean)
+  enabled?: boolean | ((context: TrayMenuContext) => boolean)
+  visible?: (context: TrayMenuContext) => boolean
+  danger?: boolean
+  run?: (context: TrayMenuContext) => void | Promise<void>
+}
+
+interface TrayItem extends TrayChildItem {
+  group?: string
+  type?: 'normal' | 'checkbox' | 'separator'
+  children?: readonly TrayChildItem[]
+  keepOpen?: boolean
+}
+
+interface TrayMenuConfig {
+  width?: number   // 固定面板宽度（px）；不设即内容自适应
+  scale?: number   // 字号/行高/间距缩放（0.75–1.75）
+}
+```
+
+- 声明 `lucky.client.windows: ['tray']` 的窗口插件在 `ctx.windowName === 'tray'` 时注册；菜单整体文档见 [托盘菜单](/api/tray)。
+- 每行支持 `{ icon, label, group, order, type, checked, enabled, visible, danger, run, keepOpen, children }`；`icon` 传图标组件或 React 节点；`children` 从一级菜单左侧弹出，与一级菜单等高。
+- `ctx.trayMenuConfig.register('id', { width, scale })` 调整菜单尺寸；样式读取共享 token，跟随全局主题。
 
 ## Slots
 

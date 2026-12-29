@@ -1,0 +1,19 @@
+---
+description: "The Tray popup window: the desktop tray's right-click menu, built from window-plugin and host-plugin rows."
+kind: "package-reference"
+---
+
+# @lucky/ui-window-tray
+
+English | [中文](README.zh.md)
+
+## Summary
+
+The Tray popup window, contributed as a client plugin. It renders the
+`ctx.trayItems` registry contributed by window plugins merged with host-plugin
+rows from the `tray.menu` RPC. Each row supports `{ icon, label, group, order,
+type, checked, enabled, visible, danger, children, run, keepOpen }`; `children`
+opens as a level-2 panel to the left of the level-1 panel at the same height.
+`ctx.trayMenuConfig` sets an optional fixed `width` or `scale` (omitted =
+content-adaptive). Styling reads the shared `--lucky-alias-*` tokens so the
+popup follows the global theme.

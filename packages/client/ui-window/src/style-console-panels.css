@@ -2140,11 +2140,11 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--lucky-alias-border-l2);
 }
 
-/* ── Shell aside — dark right-side container (kept as the lucky
-   signature pane; texture flattened to a dsh layer gradient) ── */
+/* ── Shell aside — right-side inspector pane on the shared theme
+   layers, so it follows light/dark like the rest of the modal ── */
 .shell-aside {
   background: linear-gradient(180deg, var(--lucky-alias-bg-layer-3) 0%, var(--lucky-alias-bg-layer-2) 100%);
-  color: var(--lucky-static-neutral-bluish-200);
+  color: var(--lucky-alias-label-secondary);
   border: 1px solid var(--lucky-alias-border-l2);
   border-radius: var(--r-md);
   font-family: var(--lucky-font-family-code);
@@ -3441,7 +3441,7 @@ input[type='number'] { -moz-appearance: textfield; }
 .inspector-seal.is-invalid .seal-inner { stroke: var(--lucky-alias-state-error-primary); }
 .inspector-seal.is-draft .seal-outer,
 .inspector-seal.is-draft .seal-mid,
-.inspector-seal.is-draft .seal-inner { stroke: var(--lucky-static-neutral-bluish-300); }
+.inspector-seal.is-draft .seal-inner { stroke: var(--lucky-alias-label-tertiary); }
 .inspector-seal.is-ready .seal-outer,
 .inspector-seal.is-ready .seal-mid,
 .inspector-seal.is-ready .seal-inner { stroke: var(--lucky-alias-state-success-primary); }
@@ -3472,7 +3472,7 @@ input[type='number'] { -moz-appearance: textfield; }
   fill: currentColor;
   text-transform: uppercase;
 }
-.inspector-seal.is-draft  { color: var(--lucky-static-neutral-bluish-300); }
+.inspector-seal.is-draft  { color: var(--lucky-alias-label-tertiary); }
 .inspector-seal.is-ready  { color: var(--lucky-alias-state-success-primary); }
 .inspector-seal.is-invalid{ color: var(--lucky-alias-state-error-primary); }
 
@@ -3480,7 +3480,7 @@ input[type='number'] { -moz-appearance: textfield; }
   font-family: var(--lucky-font-family);
   font-style: italic;
   font-size: 12px;
-  color: color-mix(in srgb, var(--lucky-static-neutral-bluish-200) 65%, transparent);
+  color: var(--lucky-alias-label-tertiary);
   line-height: 1.35;
   max-width: 130px;
   text-align: center;

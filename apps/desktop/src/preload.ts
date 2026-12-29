@@ -3,6 +3,7 @@ import type { Settings, SessionStats } from '@lucky/contracts/types.js'
 
 import { AGENTS_TITLEBAR_CHANNEL } from '@lucky/contracts/dsh-host.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
+import type { TrayWindowState } from '@lucky/contracts/tray.js'
 
 export interface SystemInfo {
   name: string
@@ -113,6 +114,8 @@ const api = {
      *  beneath it. The height is padding-driven, so it is measured in the
      *  renderer and never mirrored as a constant. */
     setTitlebarHeight: (height: number): Promise<void> => invoke<void>(AGENTS_TITLEBAR_CHANNEL, height),
+    /** Bring the Live2D pet window back to the front. */
+    showPet: (): Promise<void> => invoke<void>('window:showPet'),
     // Frameless-window controls for the upstream-clone console titlebar
     // (ipcBridge.windowControls parity).
     windowControls: {
@@ -127,6 +130,16 @@ const api = {
           api.events.on('window:maximized-changed', cb as (payload: unknown) => void),
       },
     },
+  },
+  tray: {
+    // Tray popup window lifecycle. The tray document reports its measured
+    // content box; main anchors the popup at the tray icon and shows it.
+    fit: (width: number, height: number): Promise<boolean> => invoke<boolean>('tray:fit', width, height),
+    close: (): Promise<boolean> => invoke<boolean>('tray:close'),
+    state: (): Promise<TrayWindowState> => invoke<TrayWindowState>('tray:state'),
+  },
+  app: {
+    quit: (): Promise<void> => invoke<void>('app:quit'),
   },
   flyout: {
     // Open a flyout window. Main centers it on the pet window; seed values

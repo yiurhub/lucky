@@ -8,6 +8,7 @@ import type {
   Settings,
 } from './types.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from './update.js'
+import type { TrayWindowState } from './tray.js'
 import type { AskReply } from './ask-config.js'
 import type {
 } from '@lucky/api-types'
@@ -54,6 +55,8 @@ export interface LuckyAPI {
      *  beneath it (the agents window's dsh app). Measured in the renderer —
      *  the height is padding-driven, not a constant main could know. */
     setTitlebarHeight(height: number): Promise<void>
+    /** Bring the Live2D pet window back to the front. */
+    showPet(): Promise<void>
     /** Frameless-window controls (upstream-clone console titlebar). */
     windowControls: {
       minimize(): Promise<void>
@@ -65,6 +68,17 @@ export interface LuckyAPI {
         on(cb: (payload: { is_maximized: boolean }) => void): () => void
       }
     }
+  }
+  /** Tray popup window lifecycle (present only in the tray document). */
+  tray: {
+    /** Report the menu's measured content box; the shell anchors and shows it. */
+    fit(width: number, height: number): Promise<boolean>
+    close(): Promise<boolean>
+    /** Current open state + window visibility (covers the cold-load race). */
+    state(): Promise<TrayWindowState>
+  }
+  app: {
+    quit(): Promise<void>
   }
   flyout: {
     open(opts: { kind: 'personas' | 'tts' | 'models' }): Promise<boolean>

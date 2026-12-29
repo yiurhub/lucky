@@ -1,55 +1,42 @@
-/** Pet window plugin. Owns the window root and composes its regions from
- *  separate Cordis slot plugins; everything inside the live2d window arrives
- *  through ctx.slots, not a hardcoded component tree. */
-
-import { lazy, Suspense } from 'react'
+/** Pet window plugin. Registers the pet document's tray rows (show the Live2D
+ *  window while hidden + quit) in the tray document; the pet window itself
+ *  mounts from ./pet-window.js only when this is the pet document. */
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
-import { registerSlot } from '@lucky/client-runtime/plugins/slots.js'
-import { StoresProvider } from '@lucky/client-runtime/stores/index.js'
-import { mountWindow } from '@lucky/ui-window/mount.js'
-import * as personaMenu from './menu/persona.js'
-import * as ttsMenu from './menu/tts.js'
-import * as live2dMenu from './menu/live2d.js'
-import * as pinMenu from './menu/pin.js'
-import * as consoleMenu from './menu/console.js'
-import * as agentsMenu from './menu/agents.js'
-import * as exitMenu from './menu/exit.js'
-import { preloadStageRuntime } from '@lucky/live2d-stage/stage.js'
-
-const Component = lazy(() => import('./pet.js'))
-
-const MENU = [personaMenu, ttsMenu, live2dMenu, pinMenu, consoleMenu, agentsMenu, exitMenu] as const
-
-const FEATURES = [
-  { id: 'stage', slot: 'pet.stage', load: () => import('./pet-slots.js').then(m => ({ default: m.StageSlot })) },
-  { id: 'input', slot: 'pet.input', load: () => import('./pet-slots.js').then(m => ({ default: m.InputSlot })) },
-  { id: 'actions', slot: 'pet.actions', load: () => import('./pet-slots.js').then(m => ({ default: m.ActionsSlot })) },
-  { id: 'toasts', slot: 'pet.toasts', load: () => import('./pet-slots.js').then(m => ({ default: m.ToastsSlot })) },
-  { id: 'surfaces', slot: 'pet.surfaces', load: () => import('./pet-slots.js').then(m => ({ default: m.SurfacesSlot })) },
-  { id: 'overlay', slot: 'pet.overlay', load: () => import('./pet-slots.js').then(m => ({ default: m.OverlaySlot })) },
-] as const
+import { shell } from '@lucky/client-runtime/host.js'
+import { Icon } from '@lucky/ui-primitives'
 
 export const name = '@lucky/ui-window-pet'
 
-export function apply(ctx: Context): void {
+function PetIcon({ size }: { size?: number }): React.JSX.Element {
+  return <Icon name="persona" size={size ?? 16} />
+}
+
+function ExitIcon({ size }: { size?: number }): React.JSX.Element {
+  return <Icon name="exit" size={size ?? 16} />
+}
+
+export async function apply(ctx: Context): Promise<void> {
+  if (ctx.windowName === 'tray') {
+    ctx.effect(() => ctx.trayItems.register('core:pet', {
+      group: 'windows',
+      order: 10,
+      icon: PetIcon,
+      label: '显示宠物',
+      // Hidden while the Live2D window is on screen; shown once it hides.
+      visible: context => !context.petVisible,
+      run: () => { void shell?.window.showPet() },
+    }))
+    ctx.effect(() => ctx.trayItems.register('core:exit', {
+      group: 'system',
+      order: 1000,
+      icon: ExitIcon,
+      label: '退出',
+      run: () => { void shell?.app.quit() },
+    }))
+    return
+  }
   if (ctx.windowName !== '') return
-  // Start the Cubism core download while the React root boots; the stage
-  // otherwise waits for it after mount.
-  preloadStageRuntime()
-  for (const menu of MENU) {
-    ctx.plugin({ name: menu.name, apply: menu.apply })
-  }
-  for (const feature of FEATURES) {
-    const SlotComponent = lazy(feature.load)
-    ctx.plugin({
-      name: `pet:${feature.id}`,
-      apply: (slotCtx: Context) => {
-        slotCtx.effect(() => registerSlot(feature.slot, feature.id, SlotComponent))
-      },
-    })
-  }
-  ctx.effect(() => mountWindow(() => (
-    <StoresProvider><Suspense fallback={null}><Component /></Suspense></StoresProvider>
-  )))
+  const { mountPetWindow } = await import('./pet-window.js')
+  mountPetWindow(ctx)
 }

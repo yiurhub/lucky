@@ -1,10 +1,5 @@
 import * as React from 'react'
-import * as ReactDOMClient from 'react-dom/client'
-import * as ReactJSXRuntime from 'react/jsx-runtime'
-import * as uiPrimitives from '@lucky/ui-primitives'
-import * as uiComponents from '@lucky/ui-components'
-import * as clientRuntime from '@lucky/client-runtime'
-import * as contractsTypes from '@lucky/contracts/types.js'
+import { createRoot } from 'react-dom/client'
 import { installIconSprite } from '@lucky/ui-primitives/icon-sprite.js'
 import { bootClientPlugins, clientWindows, setBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
@@ -12,6 +7,7 @@ import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
 import './style.css'
 import '@lucky/chat/generative-ui/gu.css'
+import { pluginModules } from '@web/plugin-modules.js'
 import { BUILTIN_PLUGIN_INFO, BUILTIN_PLUGINS } from 'virtual:lucky-client-plugins'
 
 // Only plugin-declared windows fall through to the standard chrome; the pet
@@ -20,8 +16,6 @@ import { BUILTIN_PLUGIN_INFO, BUILTIN_PLUGINS } from 'virtual:lucky-client-plugi
 const StandardWindowFrame = React.lazy(() =>
   import('@lucky/ui-window/frame.js').then(m => ({ default: m.StandardWindowFrame })),
 )
-
-const { createRoot } = ReactDOMClient
 
 // The Cubism 4 core script is injected by the pet window's stage on demand,
 // so non-pet windows (console, ask, flyout, bubbles) never load it.
@@ -44,17 +38,6 @@ installIconSprite()
 // Connect the dsh theme token bridge — receives community theme plugin
 // overrides from the agents window and applies them locally.
 connectDshThemeBridge()
-
-// The frozen module table a plugin bundle's `require` resolves against.
-const pluginModules = {
-  'react': React,
-  'react/jsx-runtime': ReactJSXRuntime,
-  'react-dom/client': ReactDOMClient,
-  '@lucky/ui-primitives': uiPrimitives,
-  '@lucky/ui-components': uiComponents,
-  '@lucky/client-runtime': clientRuntime,
-  '@lucky/contracts/types.js': contractsTypes,
-}
 
 // Shell-owned windows render only what the shell feeds them; the pet (''),
 // the console and every plugin-declared window boot installed bundles too.

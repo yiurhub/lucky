@@ -8,7 +8,6 @@ import type {
   Settings,
 } from '@lucky/contracts/types.js'
 import type { ClientPluginManifest } from '@lucky/contracts/client-plugins.js'
-import type { TrayMenuItem } from '@lucky/contracts/tray.js'
 import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
 import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol, setRemoteBaseUrl } from './web-document.js'
@@ -27,7 +26,7 @@ import {
   syncWindowBackgrounds,
 } from './window-registry.js'
 import { registerFlyoutIpc, isFlyoutOpen } from './flyout.js'
-import { setupTray, disposeTray } from './tray.js'
+import { setupTray, disposeTray, fitTrayMenu, closeTrayMenu, trayWindowState, warmupTrayMenu, isTrayMenuOpen } from './tray.js'
 import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
 import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
@@ -77,18 +76,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
-// Chromium chooses its default ANGLE backend (dsh desktop sets no GPU
-// switches). On Windows the D3D11 DirectComposition output surface flashes
-// white while resizing; disabling DirectComposition keeps the GPU path without
-// that surface. LUCKY_ANGLE remains an explicit opt-in backend override.
+// No GPU switches: Chromium's defaults (ANGLE D3D11 + DirectComposition on
+// Windows) are the only path that composites the transparent pet window and
+// keeps GPU compositing on. Bypassing DirectComposition breaks context
+// creation at first paint and drops the app to software compositing.
 ensureUtf8Console()
-
-if (process.platform === 'win32') {
-  app.commandLine.appendSwitch('disable-direct-composition')
-}
-if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
-  app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE)
-}
 
 // App identity for the Windows taskbar / Task Manager 鈥?without this the
 // running app shows as "Electron". Safe to call before ready; does not
@@ -233,7 +225,7 @@ let petTimer: NodeJS.Timeout | null = null
 /** A transient surface owns the topmost band while it is on screen 鈥?the pet
  *  must not re-raise above its own flyout/dialog and bury it. */
 function surfaceOwnsTopmost(): boolean {
-  return !!getWindow('ask')?.isVisible() || !!getWindow('approval')?.isVisible() || isFlyoutOpen()
+  return !!getWindow('ask')?.isVisible() || !!getWindow('approval')?.isVisible() || isFlyoutOpen() || isTrayMenuOpen()
 }
 
 function reassertPet(): void {
@@ -614,6 +606,24 @@ async function restoreRememberedSession(): Promise<void> {
   } catch (e) {
     log.warn(`session fallback failed: ${e instanceof Error ? e.message : String(e)}`)
   }
+}
+
+/** Bring the Live2D pet window back to the front (tray left-click / menu row). */
+function showPet(): void {
+  const w = mainWindow
+  if (!w || w.isDestroyed()) return
+  if (w.isMinimized()) w.restore()
+  if (!w.isVisible()) w.show()
+  if (settings.alwaysOnTop) keepTopmost(w)
+  else recompose(w)
+  w.focus()
+}
+
+/** Whether the live2d pet window is on screen — the tray's pet row hides
+ *  while it is visible and returns once it is hidden/minimized. */
+function isPetVisible(): boolean {
+  const w = mainWindow
+  return w !== null && !w.isDestroyed() && w.isVisible() && !w.isMinimized()
 }
 
 function registerIpc(): void {
@@ -1024,6 +1034,17 @@ function registerIpc(): void {
     }
   })
 
+  // Tray popup window: the tray document reports its measured box (which both
+  // anchors and shows it), closes itself, and reads the live open/visibility
+  // state so a cold-load open cannot race the `tray:open` push.
+  h('tray:fit', (width: number, height: number) => fitTrayMenu(width, height))
+  h('tray:close', () => {
+    closeTrayMenu()
+    return true
+  })
+  h('tray:state', () => trayWindowState())
+  h('window:showPet', () => { showPet() })
+  h('app:quit', () => { app.quit() })
 }
 
 if (process.env.ELECTRON_RENDERER_URL) {
@@ -1184,30 +1205,10 @@ app
     registerAskIpc(() => mainWindow)
     registerApprovalIpc()
     // The always-present way back: the pet has no taskbar button and the
-    // console/agents windows hide on close.
-    setupTray(ICON_PATH, {
-      showPet: () => {
-        const w = mainWindow
-        if (!w || w.isDestroyed()) return
-        if (w.isMinimized()) w.restore()
-        if (!w.isVisible()) w.show()
-        if (settings.alwaysOnTop) keepTopmost(w)
-        else recompose(w)
-        w.focus()
-      },
-      openConsole: () => { openWindow('console') },
-      openAgents: () => { openWindow('agents') },
-      quit: () => { app.quit() },
-      pluginMenu: async () => {
-        const body = await apiRpc<{ items?: TrayMenuItem[] }>(BASE_URL, 'tray.menu', {}, AbortSignal.timeout(1500))
-        return Array.isArray(body.items) ? body.items : []
-      },
-      clickPluginItem: (id) => {
-        void apiRpc(BASE_URL, 'tray.click', { id }, AbortSignal.timeout(5000)).catch((error: unknown) => {
-          log.warn(`tray plugin click failed: ${error instanceof Error ? error.message : String(error)}`)
-        })
-      },
-    })
+    // console/agents windows hide on close. Right-click opens the popup whose
+    // rows window plugins register through the tray document; left-click
+    // brings the pet back.
+    setupTray(ICON_PATH, { showPet, isPetVisible })
     log.info(`lucky-live2d started, sessionId=${settings.sessionId}, baseUrl=${BASE_URL}`)
     // Warm up the heavy settings + agents windows in the background: each is
     // its own renderer process, so a first open would otherwise pay the full
@@ -1237,6 +1238,7 @@ app
         void refreshAgentUpdate()
       }
       await registerPluginWindows()
+      warmupTrayMenu()
       await restoreRememberedSession()
     })().catch((e: unknown) => { log.warn(`post-window backend startup: ${e instanceof Error ? e.message : String(e)}`) })
 

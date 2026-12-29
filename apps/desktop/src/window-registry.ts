@@ -163,6 +163,15 @@ export function getWindow(name: string): BrowserWindow | null {
   return w && !w.isDestroyed() ? w : null
 }
 
+/** Visibility snapshot of every live registered window, keyed by preset name. */
+export function visibleWindowStates(): Record<string, boolean> {
+  const states: Record<string, boolean> = {}
+  for (const [name, win] of windows) {
+    if (!win.isDestroyed()) states[name] = win.isVisible() && !win.isMinimized()
+  }
+  return states
+}
+
 // Build a standard OS window with the given preset + the live2d renderer
 // at ?window=<name>. The chrome is resolved from the preset via
 // chromeFor() — every window matches the pet's look by default. Custom
