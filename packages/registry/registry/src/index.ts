@@ -227,8 +227,17 @@ export interface RegistryAdapterRegistration {
   usageConfig?: () => ProviderUsageConfig | undefined
 }
 
-const registeredAdapters = new Map<string, RegistryAdapterRegistration>()
-const registeredSources = new Map<string, RegistrySource>()
+/** Plugin registrations live on a Symbol.for global: the backend keeps its
+ *  statically imported copy of this module while a `pnpm build` HMR reload
+ *  evaluates a fresh copy for the reloaded plugins (plugin-host/cc-switch).
+ *  Sharing one store keeps those registrations visible to the API layer. */
+const REGISTRY_GLOBAL = Symbol.for('lucky.registryPlugins')
+const pluginRegistrations = ((globalThis as Record<symbol, {
+  adapters?: Map<string, RegistryAdapterRegistration>
+  sources?: Map<string, RegistrySource>
+} | undefined>)[REGISTRY_GLOBAL] ??= {})
+const registeredAdapters = (pluginRegistrations.adapters ??= new Map<string, RegistryAdapterRegistration>())
+const registeredSources = (pluginRegistrations.sources ??= new Map<string, RegistrySource>())
 
 /** Register a plugin-provided install adapter. The catalog the sources UI
  *  reads is the code-defined set plus these rows, so a plugin can add a new

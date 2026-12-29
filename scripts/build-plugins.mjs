@@ -4,7 +4,7 @@
  *  file, with every bare specifier left as a module edge — the host resolves
  *  them from node_modules, so a shared package, a plugin and the backend all
  *  read the same instance of it. No bundling. */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, isAbsolute, join } from 'node:path';
 import { build } from 'vite';
@@ -50,10 +50,21 @@ const argv = process.argv.slice(2);
 const watch = argv.includes('--watch');
 const only = argv.find((arg) => !arg.startsWith('--'));
 
+/** Remove lib files a previous build emitted that this build no longer emits.
+ *  Deletion happens only after the new files are in place, so a running dsh
+ *  HMR watcher never resolves a half-rebuilt lib (UNLOADABLE_DEPENDENCY). */
+function pruneStaleLib(libDir, rel, emitted) {
+  for (const entry of readdirSync(join(libDir, rel), { withFileTypes: true })) {
+    const next = rel ? `${rel}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) pruneStaleLib(libDir, next, emitted);
+    else if (!emitted.has(next)) rmSync(join(libDir, next), { force: true });
+  }
+}
+
 for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targets) {
   const dir = join(root, target);
 
-  await build({
+  const result = await build({
     // Standalone invocation: never pick up a vite.config.* from cwd, and
     // treat the plugin folder as the project root so outDir stays local.
     configFile: false,
@@ -69,9 +80,12 @@ for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targ
 
     build: {
       outDir: 'lib',
-      // tsdown `clean: true`; a watch rebuild must not delete a lib the web
-      // watcher is resolving at the same moment (UNLOADABLE_DEPENDENCY).
-      emptyOutDir: !watch,
+      // Never empty the lib dir before rebuilding: the backend's dsh HMR
+      // resolves these files while `pnpm build` runs, and deleting them opens
+      // a window where a plugin import fails (cc-switch dropped out of the
+      // registry). Files are overwritten in place; stale ones are pruned after
+      // the build settles.
+      emptyOutDir: false,
       target: 'node22',
       minify: false,
       sourcemap: false,
@@ -109,6 +123,17 @@ for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targ
       },
     },
   });
+
+  if (!watch) {
+    const outputs = Array.isArray(result) ? result : [result];
+    const emitted = new Set();
+    for (const out of outputs) {
+      if (out && typeof out === 'object' && 'output' in out && Array.isArray(out.output)) {
+        for (const item of out.output) emitted.add(item.fileName.replaceAll('\\', '/'));
+      }
+    }
+    pruneStaleLib(join(dir, 'lib'), '', emitted);
+  }
 
   console.log(`built ${target}/lib`);
 }
