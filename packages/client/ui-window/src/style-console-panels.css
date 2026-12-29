@@ -565,14 +565,19 @@
   color: var(--lucky-alias-state-error-primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
 }
-/* Saving locks the Voice studio's form area (its two columns are both form);
-   modal header/footer stay outside the lock. */
-.ui-modal-backdrop[data-phase="saving"] .add-voice {
+/* Saving phase locks and dims every modal body uniformly (MCP/TTS/any Modal). */
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-body {
   opacity: 0.42;
   filter: saturate(0.65);
   pointer-events: none;
   user-select: none;
   transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
+}
+/* Saving locks every other modal surface too — actions, header close and the
+   FormModal footer all stay non-interactive until the phase settles. */
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-actions,
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-head .ui-modal-close {
+  pointer-events: none;
 }
 .ui-modal-body {
   font-size: 12px;
@@ -2483,34 +2488,20 @@ input[type='number'] { -moz-appearance: textfield; }
   padding: 4px 24px 0;
   transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
-/* Saving dims the FormModal edit body and keeps the busy button cue; the
-   footer is not blanket-locked. */
+/* Saving locks the whole edit area and footer, mirroring the MCP modal's
+   saving phase: dimmed content, no pointer/keyboard edits, button busy. */
 .ui-modal-backdrop[data-phase="saving"] .fm-body {
   opacity: 0.42;
   filter: saturate(0.65);
   pointer-events: none;
   user-select: none;
 }
+.ui-modal-backdrop[data-phase="saving"] .fm-foot {
+  pointer-events: none;
+}
 .ui-modal-backdrop[data-phase="saving"] .fm-foot .ui-btn.primary {
   cursor: progress;
   opacity: 0.92;
-}
-/* Split provider modal — lock ONLY the left edit column while saving; the
-   right live-preview column stays crisp, pulsing READY and interactive. */
-.ui-modal-backdrop[data-phase="saving"] .tce-provider-modal .fm-body {
-  opacity: 1;
-  filter: none;
-  pointer-events: auto;
-  user-select: auto;
-}
-.ui-modal-backdrop[data-phase="saving"] .tce-provider-modal .tce-edit {
-  opacity: 0.42;
-  filter: saturate(0.65);
-  pointer-events: none;
-  user-select: none;
-}
-.tce-edit {
-  transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
 }
 /* Wide patch-bay layouts manage their own overflow + shadows. */
 .fm-body > .tce-layout { overflow: visible; }
@@ -3530,30 +3521,6 @@ input[type='number'] { -moz-appearance: textfield; }
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-/* Saving · focus shift on the paper only — the seal aside keeps spinning. */
-.ui-modal-backdrop[data-phase="saving"] .shell-paper {
-  opacity: 0.42;
-  transform: scale(0.985);
-  filter: saturate(0.65);
-  box-shadow:
-    0 0 0 1px var(--lucky-alias-state-business-primary),
-    0 0 36px -6px color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--lucky-static-neutral-1000) 14%, transparent);
-  transition:
-    opacity 0.32s var(--lucky-ease-in-out),
-    transform 0.32s var(--lucky-ease-in-out),
-    filter 0.32s var(--lucky-ease-in-out),
-    box-shadow 0.4s var(--lucky-ease-in-out);
-  pointer-events: none;
-}
-.ui-modal-backdrop[data-phase="success"] .shell-paper {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
-}
-.ui-modal-backdrop[data-phase="error"] .shell-paper {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.3s;
 }
 
 /* Reduced-motion: drop the phase choreography, entrances and hover lifts
