@@ -125,26 +125,9 @@ export function getAgentUpdateProvider(): AgentUpdateProvider | undefined {
   return slot.provider?.updates
 }
 
-/** Cap one adapter's teardown so a wedged engine cannot trap the shell's quit
- *  handoff; the adapter itself owns how it stops (dsh uses its own
- *  runProfile shutdown controller's 5s forced-exit bound). */
-const STOP_WAIT_MS = 2_000
-
 export async function stopAgentRuntime(): Promise<void> {
-  const provider = slot.provider
-  if (provider) {
-    let timer: NodeJS.Timeout | undefined
-    const stop = provider.stop().catch((e: unknown) => {
-      log.warn({ err: errorMessage(e) }, 'agent runtime stop failed')
-    })
-    const timedOut = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, STOP_WAIT_MS)
-      timer.unref()
-    })
-    await Promise.race([stop, timedOut])
-    if (timer !== undefined) clearTimeout(timer)
-    slot.info = { ...slot.info, ready: false }
-  }
+  await slot.provider?.stop()
+  if (slot.provider) slot.info = { ...slot.info, ready: false }
   bus.emit(EVENTS.AGENT_RUNTIME_CHANGED)
 }
 

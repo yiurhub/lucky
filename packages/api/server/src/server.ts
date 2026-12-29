@@ -225,13 +225,12 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     logger('serve').info({ signal }, 'shutting down')
     const drain = new Promise<void>(resolve => setTimeout(resolve, 500))
     await Promise.race([drain, live.api?.close() ?? drain])
-    // Stop the connected engine runtime; the runtime layer bounds adapter
-    // teardown so a wedged engine cannot hold this process open.
+    // Stop dsh host and dispose cordis fiber
     try {
       const { stopAgentRuntime } = await import('@lucky/agent-runtime')
       await stopAgentRuntime()
     } catch (e) {
-      logger('serve').warn({ err: errorMessage(e) }, 'stopAgentRuntime failed')
+      logger('serve').warn({ err: errorMessage(e) }, 'stopDshHost failed')
     }
     // The shell's shutdown is answered before the process ends — its update
     // handoff holds installation until this acknowledgement arrives.
