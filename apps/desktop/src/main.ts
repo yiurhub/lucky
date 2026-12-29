@@ -76,15 +76,17 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'dsh-resource', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
-// Chromium chooses its default Windows ANGLE backend (dsh desktop sets no
-// GPU switches): D3D11 + DirectComposition. Electron 39.2.6+ carries the
-// upstream Chromium fix for DComp resize artifacts, so the old
-// `--disable-direct-composition` workaround is not needed — and it breaks GPU
-// channel initialization on this path (CreateCommandBuffer transient failure
-// + software-compositing fallback). LUCKY_ANGLE stays an explicit opt-in.
+// Chromium's default Windows ANGLE backend (D3D11 + DirectComposition) still
+// flashes/stales during resize on discrete-GPU Windows 11 (DWM MPO present
+// path). `--disable-direct-composition` avoids it but breaks GPU channel init
+// here (CreateCommandBuffer transient failure + software fallback). Use the
+// GPU-accelerated ANGLE Vulkan backend instead, which Electron's resize
+// investigation lists as artifact-free; LUCKY_ANGLE overrides the backend.
 ensureUtf8Console()
 
-if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE || 'vulkan')
+} else if (process.env.LUCKY_ANGLE !== undefined && process.env.LUCKY_ANGLE !== '') {
   app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE)
 }
 

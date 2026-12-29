@@ -321,6 +321,7 @@ export function AddVoiceModal({
         shellClassName="voice-modal"
         noEnterSubmit
         dataPhase={phase}
+        confirmLoading={phase === 'saving'}
         title="01 — VOICE REGISTRY"
         confirmLabel={confirmLabel}
         confirmVariant="primary"
@@ -489,6 +490,7 @@ export function EditVoiceModal({
         size="md"
         noEnterSubmit
         dataPhase={phase}
+        confirmLoading={phase === 'saving'}
         title="编辑音色"
         confirmLabel={confirmLabel}
         confirmVariant="primary"

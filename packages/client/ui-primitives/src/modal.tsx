@@ -334,6 +334,11 @@ export function Modal({
     defaultValue: defaultOpen,
     onChange: onOpenChange,
   })
+  const busy = dataPhase === 'saving'
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (bodyRef.current !== null) bodyRef.current.inert = busy
+  }, [busy])
   return (
     <ModalShell
       open={openState}
@@ -352,13 +357,14 @@ export function Modal({
           type="button"
           className="ui-modal-close"
           onClick={() => { setOpenState(false) }}
+          disabled={busy}
           aria-label={closeLabel}
         >
           <Icon name="close" size={14} />
         </button>
       </header>
       {description != null ? <p className="ui-modal-desc">{description}</p> : null}
-      <div className="ui-modal-body">{children}</div>
+      <div ref={bodyRef} className="ui-modal-body" aria-busy={busy || undefined}>{children}</div>
       {hideConfirm ? null : (
         <div className="ui-modal-actions">
           <Button

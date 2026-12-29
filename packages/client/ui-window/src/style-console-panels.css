@@ -565,6 +565,16 @@
   color: var(--lucky-alias-state-error-primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
 }
+/* Saving phase locks every modal body (MCP/TTS/any Modal consumer). */
+.ui-modal-backdrop[data-phase="saving"] .ui-modal-body {
+  pointer-events: none;
+  user-select: none;
+}
+.ui-modal-backdrop[data-phase="saving"] .add-voice {
+  opacity: 0.42;
+  filter: saturate(0.65);
+  transition: opacity .32s var(--lucky-ease-in-out), filter .32s var(--lucky-ease-in-out);
+}
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
@@ -2930,8 +2940,17 @@ input[type='number'] { -moz-appearance: textfield; }
   pointer-events: none;
   opacity: 0.92;
 }
-[data-phase="saving"]  .ui-btn.primary { background: var(--lucky-alias-state-business-tertiary); color: var(--lucky-alias-label-primary); }
-[data-phase="success"] .ui-btn.primary { background: var(--lucky-alias-state-success-primary); color: var(--lucky-static-neutral-1000); }
+[data-phase="saving"]  .ui-btn.primary {
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-label-primary);
+}
+/* Success uses a soft success tint in the theme surface rather than a solid
+   bright fill with dark text. */
+[data-phase="success"] .ui-btn.primary {
+  background: color-mix(in srgb, var(--lucky-alias-state-success-primary) 14%, var(--lucky-alias-bg-layer-1));
+  color: var(--lucky-alias-state-success-primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lucky-alias-state-success-primary) 40%, transparent);
+}
 /* error keeps its tint but STAYS clickable — the confirm button becomes
    "再试一次", so disabling it here would trap the modal on a red state. */
 [data-phase="error"]   .ui-btn.primary { background: var(--lucky-alias-state-error-primary); color: var(--lucky-alias-label-primary-foreground); }
@@ -3193,23 +3212,6 @@ input[type='number'] { -moz-appearance: textfield; }
   font-style: italic;
   letter-spacing: 0.16em;
   text-transform: none;
-}
-
-/* ---- Confirm capsule phase morph ----------------------------------- */
-.ui-modal-backdrop[data-phase="saving"]  .ui-modal-actions .ui-btn.primary {
-  background: var(--lucky-alias-state-business-primary);
-  border-color: var(--lucky-alias-state-business-primary);
-  opacity: 0.92;
-  pointer-events: none;
-}
-.ui-modal-backdrop[data-phase="success"] .ui-modal-actions .ui-btn.primary {
-  background: var(--lucky-alias-state-success-primary);
-  border-color: var(--lucky-alias-state-success-primary);
-  color: var(--lucky-static-neutral-1000);
-}
-.ui-modal-backdrop[data-phase="error"]   .ui-modal-actions .ui-btn.primary {
-  background: var(--lucky-alias-state-error-primary);
-  border-color: var(--lucky-alias-state-error-primary);
 }
 
 .manifest-confirm-content { display: inline-flex; align-items: center; gap: 6px; }

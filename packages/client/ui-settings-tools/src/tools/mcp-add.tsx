@@ -335,6 +335,7 @@ export function McpAddModal({
       noEnterSubmit
       hideConfirm={readOnly}
       dataPhase={phase}
+      confirmLoading={phase === 'saving'}
       error={phase === 'error'}
       onConfirm={() => {
         void submit()
@@ -393,10 +394,7 @@ export function McpAddModal({
       }
       confirmLabel={
         phase === 'saving' ? (
-          <span className="manifest-confirm-content">
-            <span className="manifest-confirm-dots" aria-hidden />
-            {savingLabel}
-          </span>
+          savingLabel
         ) : phase === 'success' ? (
           <span className="manifest-confirm-content">
             <Icon name="check" size={14} /> {mode === 'amend' ? 'AMENDED' : 'DISPATCHED'}
