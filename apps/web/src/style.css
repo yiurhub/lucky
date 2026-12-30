@@ -227,6 +227,31 @@ html[data-window='ask'] {
   html .manifest-confirm-dots { animation: none; }
 }
 
+/* Loading placeholder shared by the index.html boot screen and the agents
+   window shell. Lives in this always-linked sheet (not a lazy plugin sheet)
+   so the boot screen is styled before any plugin chunk loads. */
+.agents-shell-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+}
+.agents-shell-placeholder h1 {
+  font-size: 18px;
+  margin: 0 0 8px;
+  color: var(--lucky-alias-label-primary);
+}
+.agents-shell-placeholder p {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  margin: 0;
+  color: var(--lucky-alias-label-secondary);
+}
+
 /* ============================================================================
    Right-click menu (legacy, kept for fallback)
 ============================================================================ */

@@ -1256,24 +1256,6 @@ html[data-window='ask'] .ui-tab.active::after {
   flex: 1;
   min-height: 0;
 }
-.agents-shell-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  text-align: center;
-}
-.agents-shell-placeholder h1 {
-  font-size: 18px;
-  margin: 0 0 8px;
-  color: var(--lucky-alias-label-primary);
-}
-.agents-shell-placeholder p {
-  font-size: 14px;
-  margin: 0;
-  color: var(--lucky-alias-label-secondary);
-}
 
 /* ============================================================================
    Controls — dsh field vocabulary + state hooks
