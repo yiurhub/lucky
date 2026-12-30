@@ -5,12 +5,13 @@ import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { petActions, type PetActionContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 
-/** Panel geometry shared with style.css: 44px slots stacked gap-free with a
- *  4px inset top/bottom so eight rows (six fixed + 更多 + 退出) fill the
- *  360px pet window without clipping or shrinking the 44px icon targets. */
-const ACTION_SLOT_HEIGHT = 44
-const ACTION_SLOT_GAP = 0
-const ACTION_PANEL_INSET = 4
+/** Panel geometry mirrored from style.css: 40px slots with 4px gaps and 6px
+ *  symmetrical insets fit eight rows (six fixed + 更多 + 退出) in the 360px
+ *  pet window (8*40 + 7*4 + 2*6 = 360) without clipping. */
+const ACTION_SLOT_HEIGHT = 40
+const ACTION_SLOT_GAP = 4
+const ACTION_ROW_PITCH = ACTION_SLOT_HEIGHT + ACTION_SLOT_GAP
+const ACTION_PANEL_INSET = 6
 
 /** Built-in panel functions stay pinned in the main column; newly registered
  *  plugin actions and visibility-triggered entries (expression stack controls)
@@ -30,7 +31,7 @@ const EXIT_ACTION_ID = 'core:exit'
 function actionPanelCapacity(): number {
   const height = typeof window === 'undefined' ? 360 : window.innerHeight
   const available = height - ACTION_PANEL_INSET * 2
-  return Math.max(3, Math.floor((available + ACTION_SLOT_GAP) / (ACTION_SLOT_HEIGHT + ACTION_SLOT_GAP)))
+  return Math.max(3, Math.floor((available + ACTION_SLOT_GAP) / ACTION_ROW_PITCH))
 }
 
 /**
@@ -102,8 +103,10 @@ function ActionPanelInner(): React.JSX.Element | null {
   const overflowEntries = visibleEntries.filter(entry => !FIXED_ACTION_IDS.has(entry.id) && entry.id !== EXIT_ACTION_ID)
   const moreVisible = overflowEntries.length > 0 && moreOpen
   const moreRows = Math.max(1, capacity - 1)
-  const moreViewportHeight = moreRows * ACTION_SLOT_HEIGHT
-  const maxMoreOffset = Math.max(0, overflowEntries.length * ACTION_SLOT_HEIGHT - moreViewportHeight)
+  const moreViewportHeight = moreRows * ACTION_SLOT_HEIGHT + (moreRows - 1) * ACTION_SLOT_GAP
+  const moreContentHeight = overflowEntries.length * ACTION_SLOT_HEIGHT
+    + Math.max(0, overflowEntries.length - 1) * ACTION_SLOT_GAP
+  const maxMoreOffset = Math.max(0, moreContentHeight - moreViewportHeight)
 
   useEffect(() => {
     if (overflowEntries.length > 0) return
@@ -127,7 +130,7 @@ function ActionPanelInner(): React.JSX.Element | null {
   }
 
   function keepMoreRowVisible(index: number): void {
-    const top = index * ACTION_SLOT_HEIGHT
+    const top = index * ACTION_ROW_PITCH
     const bottom = top + ACTION_SLOT_HEIGHT
     setMoreOffset((offset) => {
       if (top < offset) return top
@@ -216,7 +219,7 @@ function ActionPanelInner(): React.JSX.Element | null {
           style={{ maxHeight: moreViewportHeight }}
           onWheel={(e) => {
             if (e.deltaY === 0) return
-            scrollMore(Math.sign(e.deltaY) * ACTION_SLOT_HEIGHT)
+            scrollMore(Math.sign(e.deltaY) * ACTION_ROW_PITCH)
           }}
         >
           <div

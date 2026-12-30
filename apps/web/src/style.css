@@ -275,16 +275,22 @@ html[data-window='ask'] {
    emoji. Hover lifts the icon 1px and reveals a soft glass pill behind it.
 ============================================================================ */
 .action-panel {
+  /* Spacing contract mirrored by action-panel.tsx: eight 40px slots with 4px
+     gaps plus symmetrical 6px insets fill the 360px pet window exactly
+     (8*40 + 7*4 + 2*6 = 360). */
+  --action-slot-size: 40px;
+  --action-slot-gap: var(--sp-1, 4px);
+  --action-panel-inset: 6px;
   position: fixed;
   right: 14px;
-  bottom: 4px;
+  bottom: var(--action-panel-inset);
   z-index: 100;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
+  gap: var(--action-slot-gap);
   padding: 0;
-  width: 44px;
+  width: var(--action-slot-size);
   background: transparent;
   pointer-events: auto;
   overflow: visible;
@@ -297,8 +303,8 @@ html[data-window='ask'] {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: var(--action-slot-size);
+  height: var(--action-slot-size);
   border: 0;
   background: transparent;
   border-radius: 8px;
@@ -330,9 +336,10 @@ html[data-window='ask'] {
      (top/bottom) while leaving the hover-label space to the left unclipped;
      the wheel handler moves the inner list, so no scrollbar is rendered. */
   position: absolute;
-  right: calc(100% + 2px);
-  bottom: 44px;
-  width: 44px;
+  right: calc(100% + var(--action-slot-gap));
+  /* 退出 slot (40px) + the 4px gap above it align the column to the 更多 row. */
+  bottom: calc(var(--action-slot-size) + var(--action-slot-gap));
+  width: var(--action-slot-size);
   overflow: visible;
   clip-path: inset(0 -16px 0 -320px);
   pointer-events: auto;
@@ -342,8 +349,8 @@ html[data-window='ask'] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
-  width: 44px;
+  gap: var(--action-slot-gap);
+  width: var(--action-slot-size);
   transition: transform 120ms var(--lucky-ease-in-out, ease);
 }
 
