@@ -44,6 +44,7 @@ describe('desktop window options', () => {
       maximizable: false,
       skipTaskbar: true,
       hasShadow: false,
+      thickFrame: false,
       show: false,
       webPreferences: {
         contextIsolation: true,

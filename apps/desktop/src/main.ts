@@ -12,7 +12,7 @@ import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
 import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol, setRemoteBaseUrl } from './web-document.js'
 import { startLocalLive2d, stopLocalLive2d } from './local-live2d-server.js'
-import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, recompose, keepTopmost } from './window-control.js'
+import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, keepTopmost } from './window-control.js'
 import {
   registerWindow,
   openWindow,
@@ -638,17 +638,19 @@ function persistPetHidden(hidden: boolean): void {
   saveSettings(settings)
 }
 
-/** Reveal (or restore) the pet window and compose its frame exactly once.
- *  A transparent frameless HWND needs one re-composition after show(), but
- *  repeating it in the same reveal makes Windows replay the show animation. */
+/** Reveal (or restore) the pet window and schedule one paint frame.
+ *  Avoids moveTop()/recompose() here: Electron's moveTop is
+ *  SetWindowPos(HWND_TOP, SWP_SHOWWINDOW) on Windows, which replays the
+ *  native show transition right after show() and produced the double pop.
+ *  setAlwaysOnTop() still re-asserts the band without that flag. */
 function presentPet(w: BrowserWindow, inactive = false): void {
   if (w.isMinimized()) w.restore()
   if (!w.isVisible()) {
     if (inactive) w.showInactive()
     else w.show()
   }
-  if (settings.alwaysOnTop) keepTopmost(w)
-  else recompose(w)
+  if (settings.alwaysOnTop) w.setAlwaysOnTop(true)
+  w.webContents.invalidate()
 }
 
 /** Bring the Live2D pet window back to the front. */
@@ -667,7 +669,6 @@ function showPet(): void {
   presentPet(w)
   startPetWatchdog()
   startCursorTracker()
-  if (!w.isFocused()) w.focus()
 }
 
 /** Hide the Live2D pet window without quitting (tray show/hide row). Mirrors

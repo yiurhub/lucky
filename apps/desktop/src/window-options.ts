@@ -53,6 +53,11 @@ export const PET_CHROME = {
   maximizable: false,
   skipTaskbar: true,
   hasShadow: false,
+  // No WS_THICKFRAME: the pet has no resize edge or shadow anyway, and
+  // leaving thickFrame on makes Windows replay its native hidden→shown fade
+  // when the tray row reveals the window (each recomposition looked like a
+  // second pop). With it off the window appears once, already composed.
+  thickFrame: false,
   show: false,
   webPreferences: {
     contextIsolation: true,
@@ -87,6 +92,7 @@ export const WINDOW_DEFAULTS = {
   maximizable: PET_CHROME.maximizable,
   skipTaskbar: PET_CHROME.skipTaskbar,
   hasShadow: PET_CHROME.hasShadow,
+  thickFrame: PET_CHROME.thickFrame,
   show: PET_CHROME.show,
   webPreferences: PET_CHROME.webPreferences,
 } satisfies Omit<BrowserWindowConstructorOptions, 'x' | 'y' | 'preload'>
