@@ -11,9 +11,18 @@ export function createDefaultConfig(): LuckyConfig {
   return {
     api: { port: 14521 },
     agent: { runtime: 'dsh' },
-    /** `tts.primary` names the active engine; the built-in `edge` engine is
-     *  the default until the user picks another. Empty `cwd` = conversations
-     *  without their own working directory keep the backend process cwd. */
-    defaults: { tts: { primary: 'edge' }, cwd: '' },
+    /** `tts.primary` names the active engine; the default TTS plugin's `edge`
+     *  channel is the default until the user picks another. Empty `stt` uses
+     *  the first registered STT provider and its default model. Empty `cwd` =
+     *  conversations without their own working directory keep the backend
+     *  process cwd. */
+    defaults: {
+      tts: {
+        primary: 'edge',
+        engines: { edge: { provider: 'edge' } },
+      },
+      stt: {},
+      cwd: '',
+    },
   }
 }

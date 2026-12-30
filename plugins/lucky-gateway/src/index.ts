@@ -21,6 +21,8 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import z from '@deepseek-ai/schemastery'
 import { bus, EVENTS } from '@lucky/events'
 import type { AgentContext, AgentGatewayService, AgentGatewayVoiceMode } from '@lucky/agent-contract'
+import type {} from '@lucky/tts'
+import type {} from '@lucky/stt'
 import {
   createGateway,
   gatewayConfigExists,
@@ -186,6 +188,15 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     const host: GatewayHostPort = {
       createSession: () => bridge().createSession(),
       turn: (sessionId, text, opts) => bridge().turn(sessionId, text, opts),
+      synthesizeVoice: async (text, sessionId) => {
+        const tts = ctx.get('tts')
+        return tts === undefined ? undefined : tts.synthesizeVoice(text, sessionId)
+      },
+      transcribePcm: async (pcm) => {
+        const stt = ctx.get('stt')
+        if (stt === undefined) throw new Error('STT service unavailable')
+        return stt.transcribePcm(pcm)
+      },
       lastActivity: async (sessionId) => {
         const query = ctx.get('sessionQuery') as SessionQueryFace | undefined
         if (!query) {

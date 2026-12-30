@@ -404,9 +404,9 @@ const BRIDGE_TOKENS = [
   '--dsw-specific-menu',
   '--dsw-specific-tip',
   '--dsw-specific-selector',
-  // Toast / tooltip
+  // Toast (tooltip tokens stay lucky-pinned; community themes that set them
+  // inline on the dsh page body are still sampled by the inline-prop loop)
   '--dsw-alias-toast-bg',
-  '--dsw-alias-tooltip-bg',
   // Scrollbar
   '--dsw-alias-scrollbar-bg-l1',
   '--dsw-alias-scrollbar-bg-l2',

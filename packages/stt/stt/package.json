@@ -1,7 +1,7 @@
 {
   "name": "@lucky/stt",
   "version": "1.0.0",
-  "description": "@lucky/stt — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "description": "@lucky/stt — the stt Cordis service: STT provider channels, model management and dictation routing",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -26,10 +26,10 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@lucky/contracts": "workspace:*",
-    "@lucky/home-paths": "workspace:*",
-    "@lucky/util-core": "workspace:*",
-    "sherpa-onnx-node": "1.12.20"
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/util-core": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

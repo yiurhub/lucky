@@ -1,0 +1,37 @@
+{
+  "name": "@lucky/tts-default",
+  "version": "1.0.0",
+  "description": "Lucky's builtin TTS provider plugin — Edge and generic HTTP engines, JSON request/response channels and built-in voice tables",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/providers": "workspace:*",
+    "@lucky/tts": "workspace:*",
+    "node-edge-tts": "^1.2.12"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

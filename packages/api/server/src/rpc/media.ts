@@ -8,11 +8,9 @@ import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agen
 import { dispatch } from '@lucky/events'
 import { listModels, modelResources, resolveModel } from '@lucky/live2d/models.js'
 import { getSessionPersona } from '@lucky/persona'
-import { ttsService } from '@lucky/tts'
+import type { TtsService, Voice } from '@lucky/tts'
 import { decoderStatus, ffmpegInstalling, installFfmpeg as startFfmpegInstall, selectedDecoder } from '@lucky/tts/decoders.js'
 import { pcmContentType, pcmStream } from '@lucky/tts/pcm.js'
-import { engineForPersona } from '@lucky/tts/voice.js'
-import { voicesAll, voicesFor, voiceFor, type Voice } from '@lucky/tts/voices.js'
 import { loadConfig, reloadConfig, writeConfig } from '@lucky/settings/store.js'
 import { addProvider, getEffectiveProvider, getEffectiveProviders, updateProvider } from '@lucky/providers'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -149,12 +147,19 @@ function decoders() {
   return { selected: selectedDecoder(), installing: ffmpegInstalling(), decoders: decoderStatus() }
 }
 
+async function resolveTts(): Promise<TtsService> {
+  const service = (await getAgentContext()).tts
+  if (!service) throw new Error('TTS service unavailable')
+  return service
+}
+
 const tts: Record<string, Handler> = {
-  listEngines() {
+  async listEngines() {
+    const tts = await resolveTts()
     const cfg = loadConfig()
     return {
       active: cfg.defaults.tts.primary,
-      engines: ttsService.listEngines(),
+      engines: tts.listEngines(),
       providers: Object.entries(getEffectiveProviders()).map(([id, p]) => ({ id, baseUrl: p.baseUrl })),
     }
   },
@@ -196,14 +201,16 @@ const tts: Record<string, Handler> = {
     if (voice) writeEngineVoice(engineId, voice)
     if (preset) writeEnginePreset(engineId, preset)
     if (stream) writeEngineStream(engineId, stream, rate, channels)
-    ttsService.rebuild()
-    return { ok: true, engineId, active: cfg.defaults.tts.primary, engines: ttsService.listEngines() }
+    const tts = await resolveTts()
+    tts.rebuild()
+    return { ok: true, engineId, active: cfg.defaults.tts.primary, engines: tts.listEngines() }
   },
   async updateEngine(input) {
     const providerId = str(input.providerId)
     const modelId = str(input.modelId)
     const parsed = UpdateEngineSchema.safeParse(input)
     if (!parsed.success) throw new Error('Invalid request')
+    const tts = await resolveTts()
     const provider = getEffectiveProvider(providerId)
     if (provider) {
       const idx = provider.models.findIndex(m => m.id === modelId)
@@ -226,7 +233,7 @@ const tts: Record<string, Handler> = {
     if (parsed.data.voice !== undefined || parsed.data.preset !== undefined || parsed.data.stream !== undefined) {
       // The engine's own id, not the path pair: the built-in engine is registered
       // as `edge`, which splits into the `edge`/`edge` pair its row reports.
-      const row = ttsService.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
+      const row = tts.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
       if (row) {
         if (parsed.data.voice !== undefined) writeEngineVoice(row.id, parsed.data.voice)
         if (parsed.data.preset !== undefined) writeEnginePreset(row.id, parsed.data.preset)
@@ -235,10 +242,10 @@ const tts: Record<string, Handler> = {
         }
       }
     }
-    ttsService.rebuild()
+    tts.rebuild()
     let active = loadConfig().defaults.tts.primary
     if (parsed.data.setActive) {
-      const engine = ttsService.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
+      const engine = tts.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
       if (engine) {
         const cfg = loadConfig()
         cfg.defaults.tts.primary = engine.id
@@ -247,12 +254,13 @@ const tts: Record<string, Handler> = {
         active = engine.id
       }
     }
-    const engine = ttsService.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
-    return { ok: true, engine, engines: ttsService.listEngines(), active }
+    const engine = tts.listEngines().find(e => e.providerId === providerId && e.modelId === modelId)
+    return { ok: true, engine, engines: tts.listEngines(), active }
   },
   async deleteEngine(input) {
     const providerId = str(input.providerId)
     const modelId = str(input.modelId)
+    const tts = await resolveTts()
     const provider = getEffectiveProvider(providerId)
     if (!provider) throw new Error(`Provider "${providerId}" not found`)
     if (!provider.models.some(m => m.id === modelId)) {
@@ -271,51 +279,55 @@ const tts: Record<string, Handler> = {
     if (cfg.defaults.tts.engineVoices?.[engineId]) writeEngineVoice(engineId, '')
     if (cfg.defaults.tts.enginePresets?.[engineId]) writeEnginePreset(engineId, undefined)
     if (cfg.defaults.tts.engineStreams?.[engineId]) writeEngineStream(engineId, '')
-    ttsService.rebuild()
+    tts.rebuild()
     let active = loadConfig().defaults.tts.primary
     if (wasActive) {
       const fresh = loadConfig()
-      fresh.defaults.tts.primary = ttsService.listEngines()[0]?.id ?? ''
+      fresh.defaults.tts.primary = tts.listEngines()[0]?.id ?? ''
       writeConfig(fresh)
       reloadConfig()
       active = fresh.defaults.tts.primary
     }
-    return { ok: true, active, engines: ttsService.listEngines() }
+    return { ok: true, active, engines: tts.listEngines() }
   },
-  listVoices(input) {
+  async listVoices(input) {
+    const tts = await resolveTts()
     const providerId = str(input.providerId)
-    return providerId ? { providerId, voices: voicesFor(providerId) } : { voices: voicesAll() }
+    return providerId ? { providerId, voices: tts.voicesFor(providerId) } : { voices: tts.voicesAll() }
   },
-  addVoice(input) {
+  async addVoice(input) {
     const parsed = AddVoiceSchema.safeParse(input)
     if (!parsed.success) throw new Error('Invalid request')
+    const tts = await resolveTts()
     const { providerId, id, name, description } = parsed.data
-    const list = voicesFor(providerId)
+    const list = tts.voicesFor(providerId)
     if (list.some(v => v.id === id)) throw new Error(`Voice "${id}" already exists`)
     writeVoices(providerId, [...list, { id, name, ...(description ? { description } : {}) }])
-    return { ok: true, providerId, voices: voicesFor(providerId) }
+    return { ok: true, providerId, voices: tts.voicesFor(providerId) }
   },
-  updateVoice(input) {
+  async updateVoice(input) {
     const providerId = str(input.providerId)
     const voiceId = str(input.voiceId)
     const parsed = VoiceSchema.safeParse(input)
     if (!parsed.success) throw new Error('Invalid request')
-    const list = voicesFor(providerId)
+    const tts = await resolveTts()
+    const list = tts.voicesFor(providerId)
     const current = list.find(v => v.id === voiceId)
     if (!current) throw new Error(`Voice "${voiceId}" not found`)
     const name = parsed.data.name ?? current.name
     const description = parsed.data.description ?? current.description
     const next: Voice = { id: voiceId, name, ...(description ? { description } : {}) }
     writeVoices(providerId, list.map(v => (v.id === voiceId ? next : v)))
-    return { ok: true, providerId, voices: voicesFor(providerId) }
+    return { ok: true, providerId, voices: tts.voicesFor(providerId) }
   },
-  deleteVoice(input) {
+  async deleteVoice(input) {
     const providerId = str(input.providerId)
     const voiceId = str(input.voiceId)
-    const list = voicesFor(providerId)
+    const tts = await resolveTts()
+    const list = tts.voicesFor(providerId)
     if (!list.some(v => v.id === voiceId)) throw new Error(`Voice "${voiceId}" not found`)
     writeVoices(providerId, list.filter(v => v.id !== voiceId))
-    return { ok: true, providerId, voices: voicesFor(providerId) }
+    return { ok: true, providerId, voices: tts.voicesFor(providerId) }
   },
   getDecoders() {
     return decoders()
@@ -347,16 +359,17 @@ const tts: Record<string, Handler> = {
     // the engine spreads the rest of the body to its provider, so it is taken
     // out here.
     const { sessionId, voice: namedVoice, ...request } = parsed.data
+    const tts = await resolveTts()
     const persona = sessionId ? await getSessionPersona(sessionId) : null
-    const engineId = persona ? engineForPersona(persona) : loadConfig().defaults.tts.primary
+    const engineId = persona ? tts.engineForPersona(persona) : loadConfig().defaults.tts.primary
     if (!engineId) throw new Error('No TTS engine is configured')
-    const voice = namedVoice || voiceFor(engineId, persona?.ttsVoice)
+    const voice = namedVoice || tts.voiceFor(engineId, persona?.ttsVoice)
     if (!voice) throw new Error(`No voice for engine "${engineId}" — set one on the engine or on the persona card`)
-    const stream = await ttsService.synthesize(engineId, { ...request, voice })
+    const stream = await tts.synthesize(engineId, { ...request, voice })
     // A streaming engine answers PCM: raw bytes pass through, a container goes
     // through ffmpeg. An engine whose transcode has no ffmpeg to run keeps its
     // own bytes below, with the content type they had.
-    const config = ttsService.getEngine(engineId)?.pcm
+    const config = tts.getEngine(engineId)?.pcm
     const pcm = config === undefined ? undefined : pcmStream(stream, config)
     const body = config !== undefined && pcm !== undefined ? pcm : stream
     const contentType = config !== undefined && pcm !== undefined ? pcmContentType(config) : 'audio/mpeg'

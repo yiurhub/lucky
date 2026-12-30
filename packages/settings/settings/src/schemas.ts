@@ -26,7 +26,7 @@ const ReasoningEffortsSchema = z.union([
 ])
 
 const ModelSchema = z.object({
-  /** Config identifier, e.g. "MiniMax-M2.7" or "speech-2.5-hd-preview" or "sdxl-1.0" */
+  /** Config identifier, e.g. "gpt-5" or "claude-sonnet-4-6" or "sdxl-1.0" */
   id: z.string(),
   /** Display name */
   name: z.string(),
@@ -356,18 +356,34 @@ export const LuckyConfigSchema = z.object({
    *  installed package exporting `createProvider` for the agent contract. */
   agent: z.object({ runtime: z.string().default('dsh') }),
   /** Default selections. `tts.primary` names the active engine, defaulting
-   *  to the built-in `edge`. */
+   *  to the `edge` engine the default TTS provider plugin implements. */
   defaults: z.object({
     // No `model` here: the global default model is dsh's own
     // (`ctx.agentDefaultModel`, the agent-default-model settings section), and
     // lucky keeps no copy of it. Every reader goes through
     // `getGlobalDefaultModel()`; every writer through dsh's `saveSelection`.
-    /** TTS selection in "provider/model" format, plus the voice registry the
-     *  `tts.*` handlers own. */
+    /** TTS selection in "provider/model" format, the JSON engine descriptors
+     *  that route engines to provider plugin channels, and the voice registry
+     *  the `tts.*` handlers own. */
     tts: z.object({
       primary: z.string(),
+      /** engine id → the provider channel that builds and runs the engine.
+       *  `provider` names a channel registered by a TTS provider plugin;
+       *  `options` is provider-owned JSON. Omitted descriptors are discovered
+       *  by the plugins themselves. */
+      engines: z
+        .record(
+          z.string(),
+          z.object({
+            provider: z.string(),
+            displayName: z.string().optional(),
+            url: z.string().optional(),
+            options: z.record(z.string(), z.unknown()).optional(),
+          }),
+        )
+        .optional(),
       /** provider id → the voices the user added for it. Absent (or empty)
-       *  means the provider still offers the built-ins in `@lucky/tts`. */
+       *  means the provider still offers the built-ins its plugin registered. */
       voices: z
         .record(
           z.string(),
@@ -404,6 +420,15 @@ export const LuckyConfigSchema = z.object({
         )
         .optional(),
     }),
+    /** Speech recognition selection: the registered STT provider plugin and
+     *  model id used when a caller names neither. Absent → the first
+     *  registered provider and its default model. */
+    stt: z
+      .object({
+        provider: z.string().optional(),
+        modelId: z.string().optional(),
+      })
+      .optional(),
     /** Working directory a conversation with no cwd of its own mounts into
      *  (`~` accepted). Empty = the backend process cwd. Only consulted when a
      *  session is created — a dsh header's cwd is immutable. */

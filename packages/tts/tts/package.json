@@ -1,7 +1,7 @@
 {
   "name": "@lucky/tts",
   "version": "1.0.0",
-  "description": "@lucky/tts — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "description": "@lucky/tts — the tts Cordis service: TTS provider channels, JSON engine routing, voice resolution and streaming synthesis",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -26,13 +26,14 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/agent-contract": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/persona": "workspace:*",
     "@lucky/providers": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*",
-    "mpg123-decoder": "^1.0.3",
-    "node-edge-tts": "^1.2.12"
+    "mpg123-decoder": "^1.0.3"
   },
   "publishConfig": {
     "access": "public"

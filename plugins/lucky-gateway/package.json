@@ -27,6 +27,8 @@
     "@lucky/events": "workspace:*",
     "@lucky/gateway": "workspace:*",
     "@lucky/permissions": "workspace:*",
+    "@lucky/stt": "workspace:*",
+    "@lucky/tts": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "license": "MIT",

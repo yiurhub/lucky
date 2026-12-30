@@ -1,11 +1,10 @@
 /** Inbound voice → words, before a turn sees it. Hermes' gateway does the
  *  same thing in `_enrich_message_with_transcription` (run_inbound.py:2038);
- *  here the recognizer is the one this tree already ships — `@lucky/stt`, the
- *  desktop dictation's own, models and all — and the container is decoded by
- *  the ffmpeg the voice sender already assumes (`media.ts`). Nothing in this
- *  module recognizes speech: it decodes, hands over PCM, and words the result
- *  the way the model reads best. */
-import { transcribePcm } from '@lucky/stt'
+ *  here speech recognition goes through the host's `transcribePcm` callback
+ *  (the backend's STT Cordis service) and the container is decoded by the
+ *  ffmpeg the voice sender already assumes (`media.ts`). Nothing in this module
+ *  recognizes speech: it decodes, hands over PCM, and words the result the way
+ *  the model reads best. */
 import { ffmpegBytes } from './media.js'
 import type { InboundAttachment } from './types.js'
 
@@ -27,6 +26,7 @@ const EMPTY =
  *  (they ride the turn as image/file blocks), and the lines to echo back into
  *  the chat — hermes' `stt_echo_transcripts`. */
 export async function transcribeInbound(
+  transcribe: (pcm: Buffer) => Promise<string>,
   attachments: InboundAttachment[] | undefined,
   echo: boolean,
   isDuplicate?: (text: string) => boolean,
@@ -59,7 +59,7 @@ export async function transcribeInbound(
     // the bytes are not audio this build can read.
     const pcm = await ffmpegBytes(Buffer.from(a.data, 'base64'), '.bin',
       ['-ar', '16000', '-ac', '1', '-f', 's16le'], '.pcm')
-    const text = pcm ? await transcribePcm(pcm).catch(() => '') : ''
+    const text = pcm ? await transcribe(pcm).catch(() => '') : ''
     if (!text.trim()) {
       // Undecodable, or decoded and heard nothing: the model gets a note either
       // way, because a silent drop would read as "nothing was sent" — and the

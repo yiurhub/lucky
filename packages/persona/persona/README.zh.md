@@ -45,7 +45,7 @@ dsh 插件行来自 bundle patch：
 ### persona 提供的能力
 
 - **角色存储。** `DEFAULT_PERSONA`、`ensureDefaultPersona()`、`writePersona(persona)`、`listPersonas()`、`getPersona(id)`。
-- **角色用什么声音说话。** 卡上带着两半：`ttsVoice`（朗读它时使用的引擎音色 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。卡上的 `voice` 字段不属于这一对——它是 `## Voice` 块，描述角色怎么说话，由提示词带给模型阅读。`@lucky/tts` 的 `synthesizeVoice` 从卡上读这一对，`tts.synthesize` 为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
+- **角色用什么声音说话。** 卡上带着两半：`ttsVoice`（朗读它时使用的引擎音色 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。卡上的 `voice` 字段不属于这一对——它是 `## Voice` 块，描述角色怎么说话，由提示词带给模型阅读。`TtsService.synthesizeVoice`（`tts` Cordis 服务）从卡上读这一对，`tts.synthesize` 为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
 - **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`getSessionPersonaIds(sids, bindings?)`、`listPersonaBindings()`。
 - **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tools` 插件的 `src/persona.ts` 注册到 `ctx.tools`。
 

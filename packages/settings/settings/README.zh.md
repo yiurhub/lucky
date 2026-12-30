@@ -44,7 +44,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 | 区段 | 承载内容 |
 |---|---|
 | `api.port` | 后端 HTTP 端口 |
-| `defaults` | TTS 那一块（`primary`，加上音色注册表、每个引擎的音色与请求体模板）与新会话的起始工作目录。没有 model 键 —— 全局默认模型是 dsh 自己的（`ctx.agentDefaultModel`），lucky 不保留副本 |
+| `defaults` | TTS 块（`primary`、`engines` 中的 JSON 引擎描述符、音色注册表、引擎音色/preset/流式/解码器）、STT 选择（`stt.provider` / `stt.modelId`）与新会话的起始工作目录。没有 model 键 —— 全局默认模型是 dsh 自己的（`ctx.agentDefaultModel`），lucky 不保留副本 |
 | `personas` | 会话日志无法承载的按会话 persona 绑定 |
 
 外部 MCP server **不属于** lucky 配置：它们存放在已接入 agent 自己的设置里（dsh 的 `mcp-manager` profile 条目）。`McpServerSchema`/`McpServerSpec` 仍留在这里，作为 registry 预览的形状。

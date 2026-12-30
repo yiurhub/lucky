@@ -43,7 +43,7 @@ Reach for it when a shape must cross the main/preload/renderer boundary. Do not 
 
 ### What `@lucky/contracts` gives you
 
-- **`app-config.ts`** — `WINDOW_LIMITS`, `WINDOW_DEFAULTS`, the model-file globs the main process scans for, `TTS_DEFAULTS`, `VOICE_INPUT_DEFAULTS` and `CHAT_INPUT_DEFAULTS`, plus the speech input model catalogue: `VOICE_MODELS`, `resolveVoiceModel(id)` with its default fallback, and `hfMirrorUrl(url, host)` for routing a Hugging Face URL through the configured mirror.
+- **`app-config.ts`** — `WINDOW_LIMITS`, `WINDOW_DEFAULTS`, the model-file globs the main process scans for, `TTS_DEFAULTS`, `VOICE_INPUT_DEFAULTS` and `CHAT_INPUT_DEFAULTS`. Speech-input model catalogs belong to STT provider plugins (`@lucky/stt-default`), not this shared contract.
 - **`ask-config.ts`** — the ask window's whole contract: the Zod request/reply schemas, geometry and anchor policy, the copy and style-token shapes, `ASK_DEFAULTS` and `mergeAskConfig(base, override)`.
 - **`approval-config.ts`** — the approval window's Zod request/reply schemas, its option and destination unions, and `APPROVAL_DEFAULTS`.
 - **`dsh-host.ts`** — the two IPC channel names the dsh bridge uses (`DSH_HOST_STATE_CHANNEL`, `AGENTS_TITLEBAR_CHANNEL`) and the `DshHostState` the main process pushes.
@@ -51,7 +51,7 @@ Reach for it when a shape must cross the main/preload/renderer boundary. Do not 
 
 ### Observable success and failures
 
-The Zod schemas are the enforcement point: a malformed ask or approval payload is rejected at the IPC boundary by whichever side parses it, so a shape change that only one end applies fails loudly instead of rendering an empty window. `resolveVoiceModel` never returns undefined — an unknown or missing id falls back to the catalogue default. The package has no runtime side effects, so importing a subpath loads only that module.
+The Zod schemas are the enforcement point: a malformed ask or approval payload is rejected at the IPC boundary by whichever side parses it, so a shape change that only one end applies fails loudly instead of rendering an empty window. `voiceInput.modelId` is empty by default, meaning the active STT provider's default model. The package has no runtime side effects, so importing a subpath loads only that module.
 
 -----
 
@@ -72,7 +72,7 @@ The package owns no state and does no I/O, so every module is either a constant 
 | File | Role |
 |---|---|
 | [`src/types.ts`](src/types.ts) | The structural vocabulary plus the settings/session/registry re-exports |
-| [`src/app-config.ts`](src/app-config.ts) | Window metric limits and defaults, model globs, the TTS/voice/chat input defaults, and the speech-input model catalogue (`resolveVoiceModel`, `hfMirrorUrl`) |
+| [`src/app-config.ts`](src/app-config.ts) | Window metric limits and defaults, model globs, and the TTS/voice/chat input defaults |
 | [`src/ask-config.ts`](src/ask-config.ts) | Ask schemas, geometry/anchor/copy/style types, `ASK_DEFAULTS`, `mergeAskConfig` |
 | [`src/approval-config.ts`](src/approval-config.ts) | Approval schemas, option/destination unions, `APPROVAL_DEFAULTS` |
 | [`src/dsh-host.ts`](src/dsh-host.ts) | The dsh-host IPC channel names and `DshHostState` |

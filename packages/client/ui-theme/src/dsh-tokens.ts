@@ -161,6 +161,26 @@ export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
   { token: '--lucky-alias-interactive-bg-hover-danger', dsh: '--dsw-alias-interactive-bg-hover-danger' },
   { token: '--lucky-alias-interactive-bg-hover-solid', dsh: '--dsw-alias-interactive-bg-hover-solid' },
 
+  // ── Tooltip ─────────────────────────────────────────────────────
+  // dsh's tooltip is a dark neutral in both palettes; lucky pins it to the
+  // active theme's surface/label tokens so the shared Tooltip primitive follows
+  // light/dark and custom lucky token layers.
+  {
+    token: '--lucky-alias-tooltip-bg',
+    dsh: '--dsw-alias-tooltip-bg',
+    value: 'var(--lucky-alias-bg-layer-2)',
+  },
+  {
+    token: '--lucky-alias-tooltip-label',
+    dsh: '--dsw-alias-tooltip-label',
+    value: 'var(--lucky-alias-label-primary)',
+  },
+  {
+    token: '--lucky-alias-tooltip-key-bg',
+    dsh: '--dsw-alias-tooltip-key-bg',
+    value: 'var(--lucky-alias-bg-layer-3)',
+  },
+
   // ── Scrollbar ───────────────────────────────────────────────────
   { token: '--lucky-alias-scrollbar-bg-l2', dsh: '--dsw-alias-scrollbar-bg-l2' },
   { token: '--lucky-alias-scrollbar-hover-l2', dsh: '--dsw-alias-scrollbar-hover-l2' },
@@ -237,10 +257,16 @@ export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
 /** The alias sheet emitted from {@link LUCKY_TOKEN_MAP} — one line per mapped
  *  token, so the contract is a readable table rather than a build-time scan. */
 function tokenAliases(): string {
+  const pinned = LUCKY_TOKEN_MAP.filter(row => row.value !== undefined)
   const rows = LUCKY_TOKEN_MAP.map(({ token, dsh, value }) => value === undefined
     ? `  ${token}: var(${dsh});`
     : `  ${token}: ${value};\n  ${dsh}: var(${token});`)
-  return `/* Lucky token vocabulary — the default dsh implementation. */\nbody {\n${rows.join('\n')}\n}\n`
+  // dsh's dark sheet declares its aliases on body[data-ds-dark-theme], which
+  // outranks a plain body rule; re-declare every pinned dsh token there too.
+  const dark = pinned.length === 0
+    ? ''
+    : `body[data-ds-dark-theme] {\n${pinned.map(({ token, dsh }) => `  ${dsh}: var(${token});`).join('\n')}\n}\n`
+  return `/* Lucky token vocabulary — the default dsh implementation. */\nbody {\n${rows.join('\n')}\n}\n${dark}`
 }
 
 /** The sheet Lucky windows load: the default dsh provider plus Lucky's token

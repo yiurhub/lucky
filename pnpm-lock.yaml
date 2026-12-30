@@ -33,10 +33,25 @@ catalogs:
     '@deepseek-ai/dsh-client-store':
       specifier: 0.4.0-rc.1
       version: 0.4.0-rc.1
+    '@deepseek-ai/dsh-client-ui-commands':
+      specifier: 0.4.0-rc.1
+      version: 0.4.0-rc.1
+    '@deepseek-ai/dsh-client-ui-conversation':
+      specifier: 0.4.0-rc.1
+      version: 0.4.0-rc.1
+    '@deepseek-ai/dsh-client-ui-input-trigger':
+      specifier: 0.4.0-rc.1
+      version: 0.4.0-rc.1
     '@deepseek-ai/dsh-client-ui-plugin-manager':
       specifier: 0.4.0-rc.1
       version: 0.4.0-rc.1
     '@deepseek-ai/dsh-client-ui-primitives':
+      specifier: 0.4.0-rc.1
+      version: 0.4.0-rc.1
+    '@deepseek-ai/dsh-client-ui-reference':
+      specifier: 0.4.0-rc.1
+      version: 0.4.0-rc.1
+    '@deepseek-ai/dsh-client-ui-skill':
       specifier: 0.4.0-rc.1
       version: 0.4.0-rc.1
     '@deepseek-ai/dsh-client-ui-theme':
@@ -335,9 +350,21 @@ importers:
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../packages/settings/settings
+      '@lucky/stt':
+        specifier: workspace:*
+        version: link:../../packages/stt/stt
+      '@lucky/stt-default':
+        specifier: workspace:*
+        version: link:../../packages/plugin/stt-default
       '@lucky/tools':
         specifier: workspace:*
         version: link:../../packages/core/tools
+      '@lucky/tts':
+        specifier: workspace:*
+        version: link:../../packages/tts/tts
+      '@lucky/tts-default':
+        specifier: workspace:*
+        version: link:../../packages/plugin/tts-default
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core
@@ -365,9 +392,6 @@ importers:
       lru-cache:
         specifier: ^11.5.1
         version: 11.5.4
-      node-edge-tts:
-        specifier: ^1.2.12
-        version: 1.2.12(supports-color@8.1.1)
       pino:
         specifier: ^10.3.1
         version: 10.4.0
@@ -399,6 +423,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
       '@lucky/api-types':
         specifier: workspace:*
         version: link:../../packages/api/types
@@ -414,6 +441,9 @@ importers:
       '@lucky/stt':
         specifier: workspace:*
         version: link:../../packages/stt/stt
+      '@lucky/stt-default':
+        specifier: workspace:*
+        version: link:../../packages/plugin/stt-default
       '@lucky/ui-theme':
         specifier: workspace:*
         version: link:../../packages/client/ui-theme
@@ -953,9 +983,27 @@ importers:
 
   packages/client/chat:
     dependencies:
+      '@deepseek-ai/dsh-client-ui-commands':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
+      '@deepseek-ai/dsh-client-ui-conversation':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
+      '@deepseek-ai/dsh-client-ui-input-trigger':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 'catalog:'
         version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
+      '@deepseek-ai/dsh-client-ui-reference':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
+      '@deepseek-ai/dsh-client-ui-skill':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
+      '@deepseek-ai/dsh-commands':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-agent@0.4.0-rc.1(ae289b317491f6762cb7fe426dd5faa7))(@deepseek-ai/dsh-attachment@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)))(@deepseek-ai/dsh-llm@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)))(@deepseek-ai/dsh-scope@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))(@deepseek-ai/dsh-session@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-llm@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))))(@deepseek-ai/dsh-typert-protocol@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)))
       '@deepseek-ai/dsh-file-reference':
         specifier: 'catalog:'
         version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-agent@0.4.0-rc.1(ae289b317491f6762cb7fe426dd5faa7))(@deepseek-ai/dsh-typert-protocol@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)))
@@ -1415,6 +1463,9 @@ importers:
       '@lucky/client-runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@lucky/providers':
         specifier: workspace:*
         version: link:../../providers/providers
@@ -1931,9 +1982,6 @@ importers:
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
-      '@lucky/stt':
-        specifier: workspace:*
-        version: link:../../stt/stt
       '@lucky/tts':
         specifier: workspace:*
         version: link:../../tts/tts
@@ -2109,6 +2157,12 @@ importers:
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
+      '@lucky/stt-default':
+        specifier: workspace:*
+        version: link:../stt-default
+      '@lucky/tts-default':
+        specifier: workspace:*
+        version: link:../tts-default
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../util/core
@@ -2127,6 +2181,39 @@ importers:
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
+
+  packages/plugin/stt-default:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@lucky/stt':
+        specifier: workspace:*
+        version: link:../../stt/stt
+      '@lucky/util-core':
+        specifier: workspace:*
+        version: link:../../util/core
+      sherpa-onnx-node:
+        specifier: 1.12.20
+        version: 1.12.20
+
+  packages/plugin/tts-default:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@lucky/providers':
+        specifier: workspace:*
+        version: link:../../providers/providers
+      '@lucky/tts':
+        specifier: workspace:*
+        version: link:../../tts/tts
+      node-edge-tts:
+        specifier: ^1.2.12
+        version: 1.2.12(supports-color@8.1.1)
 
   packages/providers/providers:
     dependencies:
@@ -2214,21 +2301,27 @@ importers:
 
   packages/stt/stt:
     dependencies:
-      '@lucky/contracts':
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@lucky/agent-contract':
         specifier: workspace:*
-        version: link:../../client/contracts
-      '@lucky/home-paths':
+        version: link:../../agent/contract
+      '@lucky/settings':
         specifier: workspace:*
-        version: link:../../util/home-paths
+        version: link:../../settings/settings
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../util/core
-      sherpa-onnx-node:
-        specifier: 1.12.20
-        version: 1.12.20
 
   packages/tts/tts:
     dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../agent/contract
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
@@ -2247,9 +2340,6 @@ importers:
       mpg123-decoder:
         specifier: ^1.0.3
         version: 1.0.3
-      node-edge-tts:
-        specifier: ^1.2.12
-        version: 1.2.12(supports-color@8.1.1)
 
   packages/usage/usage:
     dependencies:
@@ -2352,6 +2442,12 @@ importers:
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../packages/permissions/permissions
+      '@lucky/stt':
+        specifier: workspace:*
+        version: link:../../packages/stt/stt
+      '@lucky/tts':
+        specifier: workspace:*
+        version: link:../../packages/tts/tts
       '@lucky/util-core':
         specifier: workspace:*
         version: link:../../packages/util/core

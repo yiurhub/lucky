@@ -1,8 +1,8 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // Offline voice dictation — renderer side. Mic capture lives in
 // ./audio-engine (pre-warmed AudioContext + worklet + analyser); this hook
-// plumbs the PCM bytes to main — where Whisper (sherpa-onnx) owns the engine
-// + model cache — and surfaces voice:status + voice:listening state.
+// plumbs the PCM bytes to main — where the registered STT provider owns the
+// engine + model cache — and surfaces voice:status + voice:listening state.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startCapture, stopCapture, closeVoiceAudio } from './audio-engine'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
@@ -14,7 +14,7 @@ export interface VoiceStatus {
 }
 
 export interface UseVoiceDictationOptions {
-  /** Offline model id (defaults to the multilingual Whisper model). */
+  /** STT model id; empty selects the active provider's default model. */
   modelId?: string
   /** Hard disable even when supported (ask pending / menu open). */
   disabled: boolean
@@ -22,7 +22,7 @@ export interface UseVoiceDictationOptions {
   onError: (msg: string) => void
 }
 
-/** Renderer side of the offline-Whisper gate: getUserMedia + AudioWorklet +
+/** Renderer side of the dictation gate: getUserMedia + AudioWorklet +
  *  16 kHz AudioContext. Chromium satisfies the media side everywhere, so
  *  this mirrors the main-process win32/linux x64 gate. */
 export function micSupported(): boolean {
@@ -92,8 +92,8 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
 
       // Optimistically arm — halo + readOnly should appear the instant the
       // hotkey fires, before any main-side work (model load) completes. A
-      // failed voice.start() promise is caught here so a missing sherpa-onnx
-      // install surfaces as a toast and rolls the UI back, instead of
+      // failed voice.start() promise is caught here so a missing STT provider
+      // surfaces as a toast and rolls the UI back, instead of
       // bubbling up as an unhandled rejection.
       // Reset the error-shown flag for this attempt. The voice:status
       // subscriber will set it again on the first error it sees; if no

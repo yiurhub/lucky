@@ -1,5 +1,5 @@
 ---
-description: "The speech synthesis family map: the engine registry and the HTTP and Edge engines that turn text into an audio stream."
+description: "The speech synthesis family map: the TTS provider seam and the default Edge/HTTP provider plugin."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The TTS family turns text into an audio stream through the provider the user configured. It registers one engine per TTS-capable model in the merged provider view plus a credential-free Microsoft Edge engine, rebuilds that registry from config, and streams the bytes to whoever asked. It is synthesis only: voice playback, lip-sync and speech-to-text live in the client tree, and the provider endpoints and keys come from the provider family.
+The TTS family turns text into an audio stream through the provider plugin the user configured. `@lucky/tts` is the Cordis service `ctx.tts`, lucky's unified provider layer: it resolves engines from registered plugin channels and JSON descriptors (`defaults.tts.engines`), owns voice/persona resolution and PCM delivery, and streams audio bytes. The built-in implementations — Microsoft Edge TTS, the generic HTTP engine with JSON-configurable request/response parsing, and the Edge voice table — live in the plugin `@lucky/tts-default` under `packages/plugin/tts-default`; other TTS plugins declare `inject = ['tts']` and register channels on `ctx.tts` inside `ctx.effect`. Playback, lip-sync and speech-to-text live outside this domain.
 
 ## Table of Contents
 
@@ -24,20 +24,23 @@ The TTS family turns text into an audio stream through the provider the user con
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`tts/`](tts/README.md) | The `TTSEngine` contract, the Edge and generic HTTP engines, the registry that rebuilds engines from config and streams a synthesis, and the voice seam (`prepareSpokenText`/`synthesizeVoice`), which speaks a character card's own engine and voice | — (plain module: `ttsService`, `initTTS()`, `@lucky/tts/voice.js`) |
+| [`tts/`](tts/README.md) | The TTS Cordis service: `TTSProvider`/`TTSEngine` contracts, provider/voice registration, engine routing, voice resolution (`voiceFor`/`synthesizeVoice`), PCM delivery and decoders | `tts` (`TtsService`, package default export; mounted by the `lucky-tts` row) |
+| [`@lucky/tts-default`](../../plugin/tts-default/README.md) | Builtin provider plugin: `edge` and `http` channels plus the `edge` voice table, injected with `tts` and registered on `ctx.tts` from the `lucky-tts-default` bundle row | `lucky-tts-default` row (`inject: ['tts']`) |
 
-No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/tts`). `initTTS()` is called from the serve path, not from a boot phase.
+`@lucky/tts` registers the `tts` Cordis service; `@lucky/tts-default` is a Cordis provider plugin that injects it. Both are mounted by `plugins/lucky-bundle/cordis.patch.yml`.
 
 -----
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [TTS package reference](tts/README.md) — the engine contract, the registry and the response normalization in full.
-- [`providers/`](../providers/README.md) — where a TTS model row and its key come from.
-- [`api/server/src/rpc/media.ts`](../api/server/src/rpc/media.ts) — the `tts.*` RPC methods over this registry (`synthesize`, engine/voice CRUD and decoders).
-- [`settings/`](../settings/settings/src/schemas.ts) — `defaults.tts.primary`, the active engine id, and the persona card's `ttsEngine`/`voice` pair a character speaks with.
-- [`packages/client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts) — the client that posts text and plays the stream.
+- [TTS package reference](tts/README.md) — provider contracts, routing and delivery.
+- [Default TTS plugin](../../plugin/tts-default/README.md) — Edge/HTTP channels, JSON options and voice tables.
+- [`providers/`](../providers/README.md) — where TTS model rows and keys come from.
+- [`api/server/src/rpc/media.ts`](../api/server/src/rpc/media.ts) — `tts.*` RPC methods.
+- [`settings/`](../settings/settings/src/schemas.ts) — `defaults.tts` schema and persona fields.
+- [`client/runtime/src/apis/tts.ts`](../client/runtime/src/apis/tts.ts) — client synthesis API.
+- [`plugin/agent-sdk`](../../plugin/agent-sdk/README.md) — Cordis host plugin authoring contract.
 
 -----
 
@@ -47,6 +50,6 @@ No package in this family registers a Cordis service: it is a workspace module i
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The family holds one package because the registry is derived state: engines exist only as a projection of the provider store, and a second package would have to duplicate that projection or depend on this one anyway. The client's per-vendor request presets are the reason the backend forwards the body untouched — a vendor quirk belongs there.
+The domain separates the Cordis service from implementations: engine details (Edge library, HTTP request/response parsing, vendor voice lists) belong in provider plugins, while the `tts` service, routing, voice precedence, PCM delivery and decoding stay shared in `@lucky/tts`. A new TTS backend is a Cordis plugin injecting `tts` and calling `ctx.tts.register(...)` — no core branch.
 
 </details>

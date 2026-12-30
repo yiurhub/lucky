@@ -157,8 +157,8 @@ export function setDshBootHook(boot: () => Promise<void>): void {
 }
 
 /** Lucky's own composition bundle: its patch rows (lucky-host, cc-switch,
- *  tools, providers, …) ride dsh's profile bundle design like any other
- *  bundle, selected in the active profile's `dsh.profile.bundles`. */
+ *  tts/stt defaults, tools, providers, …) ride dsh's profile bundle design like
+ *  any other bundle, selected in the active profile's `dsh.profile.bundles`. */
 const LUCKY_BUNDLE = '@lucky/dsh-bundle'
 
 /** Select lucky's composition bundle in a profile manifest, once. */

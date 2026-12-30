@@ -44,7 +44,7 @@ There is no composition row — the package is imported by name. What it owns is
 | Section | Holds |
 |---|---|
 | `api.port` | The backend HTTP port |
-| `defaults` | The TTS block (`primary`, plus the voice registry and each engine's voice and request-body template) and the working directory a new session starts in. No model key — the global default model is dsh's own (`ctx.agentDefaultModel`), and lucky keeps no copy |
+| `defaults` | The TTS block (`primary`, JSON engine descriptors in `engines`, voice registry, engine voices/presets/streams/decoder), the STT selection (`stt.provider` / `stt.modelId`), and the working directory a new session starts in. No model key — the global default model is dsh's own (`ctx.agentDefaultModel`), and lucky keeps no copy |
 | `personas` | The per-session persona binding the session log cannot carry |
 
 External MCP servers are **not** lucky config: they live in the connected agent's own settings (dsh's `mcp-manager` profile entry). `McpServerSchema`/`McpServerSpec` remain here as the registry preview shape.

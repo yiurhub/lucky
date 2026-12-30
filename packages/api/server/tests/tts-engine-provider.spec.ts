@@ -39,15 +39,6 @@ vi.mock('@lucky/providers', () => ({
   getEffectiveProviders: () => ({ [state.store.id]: state.store }),
 }))
 
-vi.mock('@lucky/tts', () => ({
-  ttsService: {
-    listEngines: () => [],
-    rebuild: () => undefined,
-    getEngine: () => undefined,
-    synthesize: async () => { throw new Error('unused') },
-  },
-}))
-
 vi.mock('@lucky/tts/decoders.js', () => ({
   decoderStatus: () => [],
   ffmpegInstalling: () => false,
@@ -58,14 +49,6 @@ vi.mock('@lucky/tts/decoders.js', () => ({
 vi.mock('@lucky/tts/pcm.js', () => ({
   pcmContentType: () => 'audio/pcm',
   pcmStream: () => undefined,
-}))
-
-vi.mock('@lucky/tts/voice.js', () => ({ engineForPersona: () => 'edge' }))
-
-vi.mock('@lucky/tts/voices.js', () => ({
-  voicesAll: () => ({}),
-  voicesFor: () => [],
-  voiceFor: () => '',
 }))
 
 vi.mock('@lucky/settings/store.js', () => ({
@@ -82,8 +65,19 @@ vi.mock('@lucky/live2d/models.js', () => ({
   resolveModel: async () => null,
 }))
 
+const tts = {
+  listEngines: () => [],
+  rebuild: () => undefined,
+  getEngine: () => undefined,
+  synthesize: async () => { throw new Error('unused') },
+  voicesAll: () => ({}),
+  voicesFor: () => [],
+  voiceFor: () => '',
+  engineForPersona: () => 'edge',
+}
+
 vi.mock('@lucky/agent-runtime', () => ({
-  getAgentContext: async () => { throw new Error('unused') },
+  getAgentContext: async () => ({ tts }),
   getAgentTurns: async () => { throw new Error('unused') },
   isAgentRuntimeReady: () => false,
 }))

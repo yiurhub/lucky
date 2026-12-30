@@ -35,6 +35,7 @@
     "@deepseek-ai/cordis": "catalog:",
     "@lucky/api-types": "workspace:*",
     "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
     "@lucky/providers": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/ui-components": "workspace:*",

@@ -1,68 +1,37 @@
-import { Readable } from 'node:stream'
+import { Context, Service } from '@deepseek-ai/cordis'
+import type {} from '@lucky/agent-contract'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
-import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers'
-import { engineVoice } from './voices.js'
-import { engineStream, type PcmConfig } from './pcm.js'
-import { loadConfig } from '@lucky/settings/store.js'
+import { getSessionPersona } from '@lucky/persona'
+import { getEffectiveProviders, onStoreChange } from '@lucky/providers'
+import { loadConfig, onConfigChange } from '@lucky/settings/store.js'
+import type { Persona, Provider } from '@lucky/settings/store.js'
+import type { PcmConfig } from './pcm.js'
+import { prepareSpokenText } from './voice.js'
+import { providerFromEngine, type Voice } from './voices.js'
 
-/** One engine's preset: the request-body template it posts to its provider,
- *  from `defaults.tts.enginePresets`. Undefined when it has none and the flat
- *  `{ text, voice, … }` body is what goes out. */
+const log = createLogger('tts')
+
+/** One engine's preset: the request-body template its provider posts, from
+ *  `defaults.tts.enginePresets`. Undefined when the engine uses the flat body. */
 export function enginePreset(engineId: string): Record<string, unknown> | undefined {
   return loadConfig().defaults.tts.enginePresets?.[engineId]
 }
 
-/** A template's `:name` placeholders filled from `vars`. A whole-string
- *  placeholder keeps the value's own type (`":speed"` stays a number, so the
- *  provider gets JSON's number and not its string), a substring one is
- *  stringified, and a name with no value is left as written — a typo then
- *  shows up in the provider's own error instead of going out blank. */
-function substitute(template: unknown, vars: Record<string, unknown>): unknown {
-  if (typeof template === 'string') {
-    const whole = /^:(\w+)$/.exec(template)
-    if (whole) {
-      const value = vars[whole[1]]
-      return value === undefined ? template : value
-    }
-    return template.replace(/:(\w+)/g, (placeholder, name: string) => {
-      const value = vars[name]
-      if (value === undefined) return placeholder
-      // Anything that is not a string is JSON-encoded, so a number reaches the
-      // provider as a number and an object as the object it is.
-      return typeof value === 'string' ? value : JSON.stringify(value)
-    })
-  }
-  if (Array.isArray(template)) return template.map(item => substitute(item, vars))
-  if (template !== null && typeof template === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(template)) out[key] = substitute(value, vars)
-    return out
-  }
-  return template
-}
-
-const log = createLogger('tts')
-
-/** TTS engine contract — return a ReadableStream of audio bytes, not a
- *  fully-buffered ArrayBuffer. The route pipes the stream straight to
- *  the HTTP response, so the first bytes reach the renderer before the
- *  synthesis finishes. Streaming keeps peak memory flat regardless of
- *  text length and avoids the multi-MB allocation that the previous
- *  `Buffer.concat(chunks)` did per request. */
+/** The TTS engine contract — return a ReadableStream of audio bytes rather than
+ *  a buffered payload, so synthesis streams while memory stays flat. */
 export interface TTSEngine {
   readonly id: string
   readonly displayName: string
   readonly url?: string
-  /** Set when this engine's row streams PCM: the mode and the format its
-   *  bytes end up in (`@lucky/tts/pcm.js`). Absent = whole-decode delivery. */
+  /** Set when this engine's row streams PCM: the mode and the format its bytes
+   *  end up in (`@lucky/tts/pcm.js`). Absent = whole-decode delivery. */
   readonly pcm?: PcmConfig
   synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>
 }
 
-/** The `tts.synthesize` request body. The handler hands the parsed data
- *  straight through to the engine, which spreads it into the provider's
- *  request body — `voice` is always resolved before this point. */
+/** The `tts.synthesize` request body; the caller resolves `voice` first and
+ *  hands the parsed request to the engine. */
 export type TTSRequest = {
   text: string
   voice: string
@@ -71,157 +40,101 @@ export type TTSRequest = {
   pitch?: number
 }
 
-// ── Edge TTS (special: node-edge-tts, no credentials) ──
-const EDGE_TIMEOUT_MS = 60_000
-
-/** Edge rate spelling: relative SSML percentage against the default rate. */
-function edgeRate(speed: number | undefined): string {
-  if (speed === undefined || !Number.isFinite(speed) || speed === 1) return 'default'
-  const pct = Math.round((speed - 1) * 100)
-  return `${pct >= 0 ? '+' : ''}${pct}%`
+/** One JSON engine descriptor. `provider` selects the registered provider
+ *  channel that builds and runs the engine; `options` stays provider-owned. */
+export interface TTSEngineSpec {
+  readonly id: string
+  readonly provider: string
+  readonly displayName?: string
+  readonly url?: string
+  readonly options?: Record<string, unknown>
 }
 
-/** Node's streams own the async-iterator bridging, abort and cancel teardown. */
-function asyncAudioToWeb(source: AsyncIterable<unknown>, signal?: AbortSignal): ReadableStream<Uint8Array> {
-  const stream = Readable.from(source as AsyncIterable<Uint8Array>, { objectMode: false, signal })
-  return Readable.toWeb(stream) as ReadableStream<Uint8Array>
+/** The live config and provider snapshot a provider resolves engines from. */
+export interface TTSContext {
+  readonly config: ReturnType<typeof loadConfig>['defaults']['tts']
+  readonly providers: Readonly<Record<string, Provider>>
 }
 
-class EdgeTTSEngine implements TTSEngine {
-  readonly id = 'edge'
-  readonly displayName = 'Microsoft Edge TTS'
-  constructor(readonly pcm?: PcmConfig) {}
-  async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const { EdgeTTS } = await import('node-edge-tts')
-    const tts = new EdgeTTS({
-      voice: data.voice,
-      lang: data.voice.split('-').slice(0, 2).join('-') || 'zh-CN',
-      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-      rate: edgeRate(data.speed),
-      timeout: EDGE_TIMEOUT_MS,
-    })
-    return asyncAudioToWeb(tts.streamAudio(data.text), signal)
+/** A TTS provider plugin's registration: one logic channel that discovers
+ *  implicit engines (such as provider-backed models) and builds the engines
+ *  routed to it by JSON descriptors. */
+export interface TTSProvider {
+  readonly id: string
+  /** Engines this channel contributes without an explicit config row. */
+  discover?(context: TTSContext): readonly TTSEngineSpec[]
+  /** Build one engine from a descriptor routed to this provider. */
+  createEngine(spec: TTSEngineSpec, context: TTSContext): TTSEngine
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Lucky's TTS provider registry and voice seam. */
+    tts: TtsService
   }
 }
 
-// ── Generic HTTP TTS engine ─────────────────────────────────────────────
-//
-// One engine class for every HTTP-based TTS provider. The body sent
-// to the provider is built from the request primitives; `model` is
-// auto-injected at the top level from the model's id.
-//
-// Response extraction walks common JSON envelope shapes for hex audio
-// payloads. The route streams chunks as they arrive; JSON extraction
-// still has to buffer once (the whole body) but the rest of the path
-// doesn't pay for it again.
-class GenericHttpTTSEngine implements TTSEngine {
-  readonly displayName: string
-  readonly url: string
-
-  constructor(
-    readonly id: string,
-    private providerId: string,
-    private modelId: string,
-    url: string,
-    readonly pcm?: PcmConfig,
-  ) {
-    this.displayName = `${providerId}/${modelId}`
-    this.url = url
+declare module '@lucky/agent-contract' {
+  interface AgentContext {
+    /** Lucky's TTS provider service on the host tree. */
+    readonly tts?: TtsService
   }
+}
 
-  async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const provider = getEffectiveProvider(this.providerId)
-    const apiKey = provider?.apiKey
-    if (!apiKey || apiKey === 'your-api-key') {
-      throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 Providers 设置中配置该提供商的 API Key)`)
-    }
+/** The Cordis service behind `ctx.tts`: provider channel registration, JSON
+ *  engine routing, voices, persona resolution and streaming synthesis. */
+export class TtsService extends Service {
+  private readonly providers = new Map<string, TTSProvider>()
+  private readonly voices = new Map<string, readonly Voice[]>()
+  private readonly engines = new Map<string, TTSEngine>()
 
-    // The engine's preset shapes the request when it has one: the template's
-    // `:text` / `:voice` / `:speed` / `:volume` / `:pitch` are filled from the
-    // resolved request, and the flat values ride along at the top level the way
-    // the renderer used to send them (a provider reading either shape finds it).
-    const preset = enginePreset(this.id)
-    const body: Record<string, unknown> = preset ? { ...(substitute(preset, data) as object), ...data } : { ...data }
-    body.model = this.modelId
-
-    const res = await fetch(this.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(body),
-      signal,
-    })
-    if (!res.ok) throw new Error(`TTS ${this.providerId} ${this.modelId} ${res.status}: ${await res.text()}`)
-
-    // For audio/* responses, pass the response body straight through —
-    // fetch's body is already a ReadableStream<Uint8Array>. For JSON
-    // envelopes, buffer once (small), decode, then re-emit as a
-    // single-chunk stream.
-    const ct = res.headers.get('content-type') ?? ''
-    if (ct.startsWith('audio/')) {
-      if (!res.body) throw new Error(`TTS ${this.providerId}: empty response body`)
-      return res.body
-    }
-    const buf = new Uint8Array(await res.arrayBuffer())
-    try {
-      const json = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>
-      const audio = pickAudio(json)
-      if (typeof audio === 'string') {
-        const out = hexToBytes(audio)
-        return new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(out)
-            controller.close()
-          },
-        })
-      }
-    } catch {
-      /* not JSON — fall through */
-    }
-    return new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(buf)
-        controller.close()
-      },
+  constructor(ctx: Context) {
+    super(ctx, 'tts')
+    this.rebuild()
+    ctx.effect(() => onConfigChange(() => { this.rebuild() }))
+    // Provider models feed the HTTP provider's discovery, and the provider store
+    // is written through dsh's settings section — not config.json.
+    ctx.effect(() => onStoreChange(() => { this.rebuild() }))
+    ctx.effect(() => () => {
+      this.providers.clear()
+      this.voices.clear()
+      this.engines.clear()
     })
   }
-}
 
-/** Hex string → Uint8Array. */
-function hexToBytes(hex: string): Uint8Array {
-  const clean = hex.length % 2 === 0 ? hex : `0${hex}`
-  const bytes = new Uint8Array(clean.length / 2)
-  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16)
-  return bytes
-}
-
-/** Walk the most common JSON envelope shapes for a hex audio field. */
-function pickAudio(json: Record<string, unknown>): unknown {
-  const outer = json.data as Record<string, unknown> | undefined
-  if (outer && typeof outer === 'object') {
-    const inner = outer.data as Record<string, unknown> | undefined
-    if (inner && typeof inner === 'object' && typeof inner.audio === 'string') return inner.audio
-    if (typeof outer.audio === 'string') return outer.audio
+  /** Register a provider channel; duplicate ids fail without replacing the
+   *  first registration. The disposer removes this exact registration. */
+  register(provider: TTSProvider): () => void {
+    if (this.providers.has(provider.id)) throw new Error(`TTS provider already registered: ${provider.id}`)
+    this.providers.set(provider.id, provider)
+    this.rebuild()
+    return () => {
+      if (this.providers.get(provider.id) !== provider) return
+      this.providers.delete(provider.id)
+      this.rebuild()
+    }
   }
-  if (typeof json.audio === 'string') return json.audio
-  return undefined
-}
 
-// ── Registry ────────────────────────────────────────────────────────────
-
-class TTSService {
-  private engines = new Map<string, TTSEngine>()
-
-  register(e: TTSEngine) {
-    this.engines.set(e.id, e)
+  /** Register a provider's built-in voice table; duplicate tables fail without
+   *  replacing the first registration. */
+  registerVoices(providerId: string, voices: readonly Voice[]): () => void {
+    if (this.voices.has(providerId)) throw new Error(`TTS voices already registered: ${providerId}`)
+    const list = voices.map(v => ({ ...v }))
+    this.voices.set(providerId, list)
+    return () => {
+      if (this.voices.get(providerId) === list) this.voices.delete(providerId)
+    }
   }
-  getEngine(id: string) {
+
+  getEngine(id: string): TTSEngine | undefined {
     return this.engines.get(id)
   }
+
   listEngines() {
     return [...this.engines.values()].map((e) => {
       const slash = e.id.indexOf('/')
       const providerId = slash > 0 ? e.id.slice(0, slash) : e.id
-      const voice = engineVoice(e.id)
+      const voice = this.engineVoice(e.id)
       const preset = enginePreset(e.id)
       return {
         id: e.id,
@@ -231,36 +144,49 @@ class TTSService {
         url: e.url,
         ...(voice ? { voice } : {}),
         ...(preset ? { preset } : {}),
-        // The streaming row's three fields, with the defaults the response
-        // header will carry — a consumer reads the real format here.
         ...(e.pcm ? { stream: e.pcm.mode, rate: e.pcm.rate, channels: e.pcm.channels } : {}),
       }
     })
   }
 
-  /** Rebuild: config-driven. Registers edge (magic, no creds) plus one
-   *  GenericHttpTTSEngine per TTS model in any provider (seed + local).
-   *  Engine ids are always the full "provider/modelId" (or "edge"). */
-  rebuild() {
-    for (const k of [...this.engines.keys()]) this.engines.delete(k)
+  /** Rebuild engines from the provider plugins: discovered engines first, then
+   *  explicit `defaults.tts.engines` JSON rows (which override by engine id). */
+  rebuild(): void {
+    const config = loadConfig().defaults.tts
+    const providers = getEffectiveProviders()
+    const context: TTSContext = { config, providers }
+    const specs = new Map<string, TTSEngineSpec>()
 
-    this.register(new EdgeTTSEngine(engineStream('edge'))) // id === "edge"
-
-    for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
-      const ttsModels = provider.models.filter(m => m.input.includes('tts') && m.url)
-      for (const model of ttsModels) {
-        const url = model.url
-        if (!url) continue
-        const engineId = `${providerId}/${model.id}`
-        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, url, engineStream(engineId)))
+    for (const provider of this.providers.values()) {
+      if (!provider.discover) continue
+      try {
+        for (const spec of provider.discover(context)) specs.set(spec.id, spec)
+      } catch (e) {
+        log.error(`TTS provider ${provider.id} discovery failed: ${errorMessage(e)}`)
       }
     }
+    for (const [id, descriptor] of Object.entries(config.engines ?? {})) {
+      specs.set(id, { id, ...descriptor })
+    }
+
+    const next = new Map<string, TTSEngine>()
+    for (const spec of specs.values()) {
+      const provider = this.providers.get(spec.provider)
+      if (!provider) {
+        log.warn(`TTS engine ${spec.id}: unknown provider "${spec.provider}"`)
+        continue
+      }
+      try {
+        next.set(spec.id, provider.createEngine(spec, context))
+      } catch (e) {
+        log.error(`TTS engine ${spec.id} (${spec.provider}) failed to build: ${errorMessage(e)}`)
+      }
+    }
+    this.engines.clear()
+    for (const [id, engine] of next) this.engines.set(id, engine)
   }
 
-  /** Synthesize via the given engine id. The route passes the
-   *  parsed request data + the active engine id (config-driven);
-   *  we forward straight to the engine, which knows how to unpack
-   *  primitives + the pre-substituted body. */
+  /** Synthesize via the given engine id, logging and rethrowing engine errors. */
   async synthesize(engineId: string, data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const resolved = this.engines.get(engineId)
     if (!resolved) throw new Error(`Unknown TTS engine: ${engineId}`)
@@ -271,18 +197,81 @@ class TTSService {
       throw e
     }
   }
+
+  /** The voices the user added for a provider, or `[]` when they added none. */
+  customVoices(providerId: string): Voice[] {
+    return loadConfig().defaults.tts.voices?.[providerId] ?? []
+  }
+
+  /** The list a provider offers: the user's own while they have one, the
+   *  plugin-registered built-ins otherwise. */
+  voicesFor(providerId: string): Voice[] {
+    const own = this.customVoices(providerId)
+    return own.length > 0 ? own : [...(this.voices.get(providerId) ?? [])]
+  }
+
+  /** Every provider the registry knows, with the list each one resolves to. */
+  voicesAll(): Record<string, Voice[]> {
+    const ids = new Set([...this.voices.keys(), ...Object.keys(loadConfig().defaults.tts.voices ?? {})])
+    const out: Record<string, Voice[]> = {}
+    for (const id of ids) {
+      const list = this.voicesFor(id)
+      if (list.length) out[id] = list
+    }
+    return out
+  }
+
+  /** The voice an engine speaks with, as stored on its row. Empty when the
+   *  engine names none. */
+  engineVoice(engineId: string): string {
+    return loadConfig().defaults.tts.engineVoices?.[engineId] ?? ''
+  }
+
+  /** The voice a character speaks with: the persona card's own, else the engine's,
+   *  else the provider's first registered or user voice. */
+  voiceFor(engineId: string, personaVoice?: string): string {
+    return personaVoice || this.engineVoice(engineId) || this.voicesFor(providerFromEngine(engineId))[0]?.id || ''
+  }
+
+  /** The engine a character speaks through: its card's `ttsEngine` while that
+   *  engine is still registered, else the global `defaults.tts.primary`. */
+  engineForPersona(persona: Persona): string {
+    const own = persona.ttsEngine && this.getEngine(persona.ttsEngine) ? persona.ttsEngine : ''
+    return own || loadConfig().defaults.tts.primary
+  }
+
+  /** Synthesize one reply as speech. Undefined — the caller then delivers text
+   *  as usual — when no engine/voice resolves, the spoken text is empty, or
+   *  synthesis fails; a missing voice never costs the user their answer. */
+  async synthesizeVoice(text: string, sessionId: string, speed?: number): Promise<Buffer | undefined> {
+    try {
+      const persona = await getSessionPersona(sessionId)
+      const engineId = this.engineForPersona(persona)
+      if (!engineId) return undefined
+      const voice = this.voiceFor(engineId, persona.ttsVoice)
+      if (!voice) return undefined
+      const spoken = prepareSpokenText(text)
+      if (!spoken) return undefined
+      const rate = speed === undefined ? undefined : Math.max(0.25, Math.min(4, speed))
+      const stream = await this.synthesize(engineId, {
+        text: spoken,
+        voice,
+        ...(rate === undefined ? {} : { speed: rate }),
+      })
+      const bytes = Buffer.from(await new Response(stream).arrayBuffer())
+      if (!bytes.length) {
+        log.warn({ engineId, voice, chars: spoken.length }, 'voice synthesis returned no audio')
+        return undefined
+      }
+      return bytes
+    } catch (e) {
+      log.warn({ err: errorMessage(e) }, 'voice synthesis failed')
+      return undefined
+    }
+  }
 }
 
-export const ttsService = new TTSService()
-
-export async function initTTS() {
-  ttsService.rebuild()
-  const { onConfigChange } = await import('@lucky/settings/store.js')
-  onConfigChange(() => { ttsService.rebuild() })
-  // Engines ARE a provider's tts models, and the provider store is written
-  // through dsh's settings section — a config-file change never sees it, so
-  // without this subscription a model added in the console stayed invisible
-  // until a restart.
-  const { onStoreChange } = await import('@lucky/providers')
-  onStoreChange(() => { ttsService.rebuild() })
-}
+export default TtsService
+export { providerFromEngine, type Voice } from './voices.js'
+export { prepareSpokenText } from './voice.js'
+export { engineStream, type PcmConfig } from './pcm.js'

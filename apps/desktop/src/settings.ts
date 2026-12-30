@@ -30,7 +30,7 @@ export const SettingsSchema = z
      *  sent with every synthesis request. */
     ttsVolume: z.number().min(0).max(1).default(TTS_DEFAULTS.voiceVolume),
     ttsSpeed: z.number().min(0.5).max(2).default(TTS_DEFAULTS.voiceSpeed),
-    // Voice input (offline Whisper). Nested defaults (seeded from
+    // Voice input (registered STT provider). Nested defaults (seeded from
     // VOICE_INPUT_DEFAULTS) fill in any missing field, so a settings file
     // from before this feature existed upgrades cleanly.
     voiceInput: z

@@ -33,19 +33,27 @@ export interface BuiltinLuckyPlugin {
   description?: string
 }
 
+const BUILTIN_LUCKY_PACKAGES = [
+  '@lucky/cc-switch',
+  '@lucky/tts-default',
+  '@lucky/stt-default',
+] as const
+
 /** Built-in lucky plugins mounted by {@link apply}. */
 export function builtinLuckyPlugins(): BuiltinLuckyPlugin[] {
   const require = createRequire(import.meta.url)
-  const manifest = require('@lucky/cc-switch/package.json') as {
-    name: string
-    version?: string
-    description?: string
-  }
-  return [{
-    id: manifest.name,
-    ...(manifest.version === undefined ? {} : { version: manifest.version }),
-    ...(manifest.description === undefined ? {} : { description: manifest.description }),
-  }]
+  return BUILTIN_LUCKY_PACKAGES.map((pkg) => {
+    const manifest = require(`${pkg}/package.json`) as {
+      name: string
+      version?: string
+      description?: string
+    }
+    return {
+      id: manifest.name,
+      ...(manifest.version === undefined ? {} : { version: manifest.version }),
+      ...(manifest.description === undefined ? {} : { description: manifest.description }),
+    }
+  })
 }
 
 function makeServices(): LuckyHost {

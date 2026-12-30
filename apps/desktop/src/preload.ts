@@ -164,7 +164,7 @@ const api = {
     empty: (): Promise<boolean> => invoke<boolean>('bubble:empty'),
   },
   voice: {
-    // Pet → main: arm the offline Whisper recognizer for `modelId`. Main
+    // Pet → main: arm the STT provider's recognizer for `modelId`. Main
     // downloads + caches the model on first use (progress arrives as
     // voice:status) and emits voice:listening / voice:transcript back to
     // THIS window.
@@ -186,10 +186,10 @@ const api = {
     // so the settings UI shows the same download bar.
     models: {
       list: (): Promise<
-        { id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean }[]
+        { id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean; default?: boolean }[]
       > =>
         invoke('voice:models:list') as Promise<
-          { id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean }[]
+          { id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean; default?: boolean }[]
         >,
       download: (modelId: string): Promise<void> => invoke<void>('voice:models:download', modelId),
       pause: (modelId: string): Promise<boolean> => invoke<boolean>('voice:models:pause', modelId),

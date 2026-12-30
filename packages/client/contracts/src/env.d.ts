@@ -98,8 +98,8 @@ export interface LuckyAPI {
     empty(): Promise<boolean>
   }
   voice: {
-    /** Arm the offline Whisper recognizer for `modelId` (defaults to the
-     *  multilingual model). Main downloads/caches on first use (voice:status)
+    /** Arm the registered STT provider's recognizer for `modelId` (empty =
+     *  provider default). Main downloads/caches on first use (voice:status)
      *  and emits voice:listening + voice:transcript. */
     start(opts: { modelId?: string }): Promise<void>
     /** Feed one 16 kHz mono 16-bit PCM buffer from the AudioWorklet. */
@@ -112,7 +112,7 @@ export interface LuckyAPI {
       register(hotkey: string | null): Promise<void>
     }
     models: {
-      list(): Promise<{ id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean }[]>
+      list(): Promise<{ id: string; label: string; displayLabel: string; sizeBytes: number; downloaded: boolean; default?: boolean }[]>
       download(modelId: string): Promise<void>
       pause(modelId: string): Promise<boolean>
       resume(modelId: string): Promise<boolean>

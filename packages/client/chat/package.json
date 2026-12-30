@@ -9,7 +9,13 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/dsh-client-ui-commands": "catalog:",
+    "@deepseek-ai/dsh-client-ui-conversation": "catalog:",
+    "@deepseek-ai/dsh-client-ui-input-trigger": "catalog:",
     "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+    "@deepseek-ai/dsh-client-ui-reference": "catalog:",
+    "@deepseek-ai/dsh-client-ui-skill": "catalog:",
+    "@deepseek-ai/dsh-commands": "catalog:",
     "@deepseek-ai/dsh-file-reference": "catalog:",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",

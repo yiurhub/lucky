@@ -199,7 +199,7 @@ function ffmpegStream(
   child.stderr.on('data', (chunk: Buffer) => {
     complaint = (complaint + String(chunk)).slice(-2000)
   })
-  const input = Readable.fromWeb(source)
+  const input = Readable.fromWeb(source as never)
   input.on('error', kill)
   child.stdin.on('error', kill)
   input.pipe(child.stdin)
@@ -337,7 +337,7 @@ async function install(): Promise<void> {
 async function download(url: string, file: string): Promise<void> {
   const res = await fetch(url, { signal: AbortSignal.timeout(120_000) })
   if (!res.ok || !res.body) throw new Error(`${url} answered ${res.status}`)
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(file))
+  await pipeline(Readable.fromWeb(res.body as never), createWriteStream(file))
 }
 
 /** A file's sha256, lowercase hex. */

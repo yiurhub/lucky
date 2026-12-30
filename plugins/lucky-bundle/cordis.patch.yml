@@ -71,6 +71,26 @@
     - id: lucky-cc-switch
       name: '@lucky/cc-switch'
 
+    # TTS provider-layer Cordis service (ctx.tts): provider registry, JSON
+    # engine routing, voices and streaming synthesis.
+    - id: lucky-tts
+      name: '@lucky/tts'
+
+    # Builtin TTS provider plugin: Edge + generic HTTP channels and the Edge
+    # voice table, registered on ctx.tts.
+    - id: lucky-tts-default
+      name: '@lucky/tts-default'
+
+    # STT provider-layer Cordis service (ctx.stt): provider registry, model
+    # management and dictation routing.
+    - id: lucky-stt
+      name: '@lucky/stt'
+
+    # Builtin STT provider plugin: sherpa-onnx and its model catalog, registered
+    # on ctx.stt.
+    - id: lucky-stt-default
+      name: '@lucky/stt-default'
+
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh
     # ecosystem visibility).
     - id: lucky-tools

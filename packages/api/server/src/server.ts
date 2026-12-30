@@ -9,7 +9,6 @@ import type { AgentRemoteUrlService } from '@lucky/agent-contract'
 import logger from '@lucky/util-core/logger.js'
 import { openDefaultBrowser } from '@lucky/util-core'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { initTTS } from '@lucky/tts'
 import { authorizeWebRequest } from './middleware/web-auth.js'
 import { withSlot } from './concurrency.js'
 import { attachEventsWebSocket } from './ws-events.js'
@@ -87,10 +86,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   if (!isCoreInitialised()) void initCoreServices()
   // Brand icon — the shared assets package's file, read once at boot so
   // favicon requests never touch disk.
-  const [, iconBuf] = await Promise.all([
-    initTTS(),
-    readFile(faviconPath).catch(() => null),
-  ])
+  const iconBuf = await readFile(faviconPath).catch(() => null)
 
   const port = getApiPort()
 

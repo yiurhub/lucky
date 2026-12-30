@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, test, vi } from 'vitest'
-import { VOICE_MODELS } from '@lucky/contracts/app-config.js'
+import { Context } from '@deepseek-ai/cordis'
+import type { SttService } from '@lucky/stt'
 
 const home = vi.hoisted(() => ({ dir: '' }))
 
@@ -19,17 +20,24 @@ afterAll(() => {
   rmSync(home.dir, { recursive: true, force: true })
 })
 
-const { removeVoiceModel } = await import('@lucky/stt')
+const { default: SttServicePlugin } = await import('@lucky/stt')
+const { STT_MODELS, apply } = await import('@lucky/stt-default')
+const ctx = new Context()
+const serviceFiber = ctx.plugin(SttServicePlugin)
+await serviceFiber
+const pluginFiber = ctx.plugin({ name: '@lucky/stt-default', inject: ['stt'], apply })
+await pluginFiber
+const stt = ctx.get('stt') as SttService
 
 void test('removing an unknown model id refuses instead of deleting the default model', async () => {
-  const defaultId = VOICE_MODELS[0]!.id
+  const defaultId = STT_MODELS[0]!.id
   const dir = join(home.dir, '.lucky', 'voice-models', defaultId)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'keep.txt'), 'model bytes')
 
-  await assert.rejects(removeVoiceModel('no-such-model'), /unknown voice model/u)
+  await assert.rejects(stt.removeVoiceModel('no-such-model'), /unknown voice model/u)
   assert.equal(existsSync(join(dir, 'keep.txt')), true)
 
-  await removeVoiceModel(defaultId)
+  await stt.removeVoiceModel(defaultId)
   assert.equal(existsSync(dir), false)
 })

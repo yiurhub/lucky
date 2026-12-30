@@ -991,9 +991,9 @@ function registerIpc(): void {
     bubbleVis.hide()
     return true
   })
-  // 鈹€鈹€ Voice dictation (offline Whisper via sherpa-onnx) 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+  // ── Voice dictation (registered STT provider) ───────────────────────
   // The pet window owns the mic + AudioWorklet and streams 16 kHz mono PCM
-  // here; the recognizer (@lucky/stt, reached through ./stt.ts) accumulates it and decodes on
+  // here; the provider seam (@lucky/stt, reached through ./stt.ts) accumulates it and decodes on
   // stop, emitting voice:transcript / voice:listening / voice:status back to
   // THIS sender. start/stop round-trip (invoke); audio is fire-and-forget.
   ipcMain.handle('voice:start', (e, opts) => startVoice(e.sender, (opts ?? {}) as { modelId?: string }))

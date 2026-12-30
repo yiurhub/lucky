@@ -1,40 +1,57 @@
-// Self-check for the voice registry.
-//
-// The registry reads ~/.lucky/config.json (the user's own voices and each
-// engine's voice), so the isolated home must be in place before the module
-// graph loads — this check never touches the real store. What it pins is the
-// part that is true whatever the config says: how an engine id splits, that
-// each provider answers with its own table, and that a persona's voice wins.
-import { test } from 'vitest'
+// Self-check for the TTS service voice registry: plugin-registered built-ins,
+// user config stores and persona precedence.
+import { afterAll, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import type { TtsService } from '@lucky/tts'
 
 const home = mkdtempSync(join(tmpdir(), 'lucky-voices-'))
 mkdirSync(join(home, '.lucky'), { recursive: true })
 process.env.USERPROFILE = home
 process.env.HOME = home
+vi.mock('@lucky/providers', () => ({
+  getEffectiveProviders: () => ({}),
+  onStoreChange: () => () => undefined,
+}))
 
-const { providerFromEngine, VOICES_BY_ENGINE, voicesAll, voicesFor, voiceFor } = await import('@lucky/tts/voices.js')
+const { default: TtsServicePlugin, providerFromEngine } = await import('@lucky/tts')
+const ctx = new Context()
+const fiber = ctx.plugin(TtsServicePlugin)
+await fiber
+const tts = ctx.get('tts') as TtsService
+
+afterAll(async () => {
+  await fiber.dispose()
+})
+
+tts.registerVoices('edge', [
+  { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓' },
+  { id: 'zh-CN-YunxiNeural', name: '云希' },
+])
 
 void test('an engine id reports its provider, and `edge` reports itself', () => {
-  assert.equal(providerFromEngine('minimax/speech-2.8-hd'), 'minimax')
+  assert.equal(providerFromEngine('acme/speech-hd'), 'acme')
   assert.equal(providerFromEngine('edge'), 'edge')
 })
 
-void test('a provider with no list of its own answers with its own built-ins only', () => {
-  assert.deepEqual(voicesFor('edge'), [...(VOICES_BY_ENGINE.edge ?? [])])
-  assert.deepEqual(voicesFor('no-such-provider-xyz'), [])
+void test('a provider with no list of its own answers with its registered table only', () => {
+  assert.deepEqual(tts.voicesFor('edge').map(v => v.id), ['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural'])
+  assert.deepEqual(tts.voicesFor('no-such-provider-xyz'), [])
 })
 
-void test('the whole registry answers a provider with no row in the provider store', () => {
-  // The built-in `edge` engine has no provider row, so a registry keyed off
-  // the provider store answered an empty library for the active engine.
-  assert.deepEqual(Object.keys(voicesAll()), Object.keys(VOICES_BY_ENGINE))
+void test('the whole registry answers a provider with no provider-store row', () => {
+  assert.deepEqual(Object.keys(tts.voicesAll()), ['edge'])
 })
 
 void test('a persona voice outranks the engine, and an engine nobody knows resolves to nothing', () => {
-  assert.equal(voiceFor('edge', 'zh-CN-XiaoxiaoNeural'), 'zh-CN-XiaoxiaoNeural')
-  assert.equal(voiceFor('no-such-provider-xyz'), '')
+  assert.equal(tts.voiceFor('edge', 'zh-CN-XiaoxiaoNeural'), 'zh-CN-XiaoxiaoNeural')
+  assert.equal(tts.voiceFor('edge'), 'zh-CN-XiaoxiaoNeural')
+  assert.equal(tts.voiceFor('no-such-provider-xyz'), '')
+})
+
+void test('duplicate voice tables fail without replacing the first registration', () => {
+  assert.throws(() => tts.registerVoices('edge', [{ id: 'other', name: 'Other' }]), /TTS voices already registered: edge/u)
 })

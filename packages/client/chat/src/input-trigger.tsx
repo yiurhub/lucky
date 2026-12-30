@@ -7,8 +7,9 @@
 //   - menu model: dsh core/menu.ts verbatim below (generation-gated
 //     settlement, empty-ready auto-close, stale-while-revalidate refinement,
 //     wrapping ↑↓ across ready items, hover-validates)
-//   - candidate rows: dsh ui-reference's fileCandidate/sessionCandidate
-//     shape and ui-commands' command rows (the empty-query sections),
+//   - candidate rows: dsh ui-reference's fileCandidate/sessionCandidate copy,
+//     grammars and locales, and ui-commands' presentation (faces, localized
+//     labels/descriptions, empty-query sections) imported from dsh directly,
 //     mentions built by the same grammar module's formatFileMention
 // What stays lucky's is the half of dsh's pipeline this composer has no cordis
 // host for — client/controller.ts is session-scoped and executes picks by
@@ -18,21 +19,15 @@
 //   - pick: replacing the live span in the draft instead of dispatching an
 //     insert outcome
 //   - the candidate sources themselves: lucky's HTTP routes
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
-import {
-  IconCompactOutlineRegular,
-  IconDownloadOutlineRegular,
-  IconGoalOutlineRegular,
-  IconMicrophoneOutlineRegular,
-  IconPaperPlaneOutlineRegular,
-  IconPlanOutlineRegular,
-  PermissionIconFullAccessRegular,
-  relativeTime,
-  type IconProps,
-  type RelativeTimeUnit,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { builtinRowFace, sectionRows as dshSectionRows } from '@deepseek-ai/dsh-client-ui-commands/src/client/presentation.ts'
+import { zh as commandZh } from '@deepseek-ai/dsh-client-ui-commands/src/client/locales.ts'
+import { zh as referenceZh } from '@deepseek-ai/dsh-client-ui-reference/src/client/locales.ts'
+import { zh as skillZh } from '@deepseek-ai/dsh-client-ui-skill/src/client/locales.ts'
 import {
   getFileReferences,
   getSessionReferences,
@@ -299,10 +294,10 @@ const NO_HEADERS: SnapshotStore<ReadonlyMap<string, readonly InputTriggerCrumb[]
 
 // ── Candidate builders (dsh ui-reference source rows) ──────────────────
 
-const SECTION_TITLES = { files: '文件与文件夹', sessions: '对话' }
+const SECTION_TITLES = { files: referenceZh['section.files'], sessions: referenceZh['section.sessions'] }
 
-/** dsh ui-skill's `menu.userOnly` copy, from its `skill` locale dictionary. */
-const USER_ONLY = '仅用户'
+/** dsh ui-skill's `menu.userOnly` prefix from its shipped locale dictionary. */
+const USER_ONLY = skillZh['menu.userOnly']
 
 function fileItems(candidates: FileReferenceCandidate[], preserveQuote: boolean): InputTriggerCandidate[] {
   return candidates.flatMap((candidate) => {
@@ -325,20 +320,10 @@ function fileItems(candidates: FileReferenceCandidate[], preserveQuote: boolean)
   })
 }
 
-/** dsh ui-reference's `zh` `time.*` words, one per shared relativeTime bucket. */
-const AGE_WORDS = {
-  now: '刚刚',
-  minutes: '{n}分钟',
-  hours: '{n}小时',
-  days: '{n}天',
-  months: '{n}个月',
-  years: '{n}年',
-} satisfies Record<RelativeTimeUnit, string>
-
-/** dsh sessionCandidate's age: the shared relativeTime bucket in the reference words. */
+/** dsh sessionCandidate's age: the shared relativeTime bucket in dsh's reference words. */
 function relativeAge(at: number, now: number): string {
   const { unit, n } = relativeTime(at, now)
-  return unit === 'now' ? AGE_WORDS.now : AGE_WORDS[unit].replace('{n}', String(n))
+  return (referenceZh as Record<string, string>)[`time.${unit}`].replace('{n}', String(n))
 }
 
 function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCandidate[] {
@@ -351,7 +336,7 @@ function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCand
     const location = candidate.sameWorkspace
       ? undefined
       : candidate.cwd === undefined
-        ? '（无工作目录）'
+        ? referenceZh['candidate.noCwd']
         : candidate.cwd
     return {
       name: candidate.label,
@@ -365,82 +350,15 @@ function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCand
 
 // ── Command rows (dsh ui-commands) ─────────────────────────────────────
 
-/** dsh ui-commands' `section.*` copy, one per command-menu section. */
-const COMMAND_SECTIONS = { add: '添加', commands: '指令' }
+/** dsh's `command`-namespace translator over its shipped zh dictionary. */
+type CommandTranslator = Parameters<typeof builtinRowFace>[1]
+const tCommand = ((key: string) => (commandZh as Record<string, string>)[key] ?? key) as CommandTranslator
 
-/** dsh presentation.ts `SECTION_ROWS`: row names per section, highest usage
- *  first; rows outside both lists close the Commands section in catalog
- *  order. `file` and `model` are client contributions this composer has no
- *  host to register, so they stay inert. */
-const SECTION_ROWS = {
-  add: ['file', 'goal', 'plan', 'feedback'],
-  commands: ['compact', 'permission', 'model', 'export'],
-} as const
-
-/** dsh presentation.ts `sectionRows`: the Add section, then the Commands
- *  section (unlisted rows closing it), each row carrying its heading. */
-function sectionRows(rows: readonly InputTriggerCandidate[]): InputTriggerCandidate[] {
-  const listed = new Set<string>([...SECTION_ROWS.add, ...SECTION_ROWS.commands])
-  const byName = new Map(rows.map(row => [row.name, row]))
-  const pick = (names: readonly string[]): InputTriggerCandidate[] =>
-    names.flatMap((name) => {
-      const row = byName.get(name)
-      return row === undefined ? [] : [row]
-    })
-  const add = pick(SECTION_ROWS.add).map(row => ({ ...row, section: COMMAND_SECTIONS.add }))
-  const commands = [...pick(SECTION_ROWS.commands), ...rows.filter(row => !listed.has(row.name))].map(row => ({
-    ...row,
-    section: COMMAND_SECTIONS.commands,
-  }))
-  return [...add, ...commands]
-}
-
-/** dsh resolution.ts `BUILTINS`: the definitions whose localized client face
- *  dsh's ui-commands owns, keyed by the descriptor's `definitionId`. It stays
- *  a mirror because dsh's client packages ship as loader bundles
- *  (window.__ModuleLoader__ factories, no importable modules — see
- *  menu-view.tsx's header). A command dsh's table does not carry renders bare
- *  here too — the pet menu shows exactly what dsh's own menu shows. */
-const BUILTINS = {
-  goal: '@deepseek-ai/dsh-command-goal',
-  plan: '@deepseek-ai/dsh-plan-mode',
-  feedback: '@deepseek-ai/dsh-command-feedback',
-  compact: '@deepseek-ai/dsh-command-compact',
-  permission: '@deepseek-ai/dsh-permission-presets',
-  export: '@deepseek-ai/dsh-session-log-export',
-} as const
-
-type BuiltinCommandName = keyof typeof BUILTINS
-
-/** dsh presentation.ts `HOST_FACES`, with the `command` dictionary's zh copy:
- *  a built-in's catalog descriptor carries English text only, so its menu row
- *  takes its label, description and glyph from here. */
-const HOST_FACES: Record<BuiltinCommandName, { label: string; description: string; icon: ComponentType<IconProps> }> = {
-  goal: { label: '目标', description: '设置或查看长期任务目标', icon: IconGoalOutlineRegular },
-  plan: { label: '计划', description: '进入或退出计划模式', icon: IconPlanOutlineRegular },
-  feedback: { label: '反馈', description: '发送关于当前会话的反馈', icon: IconPaperPlaneOutlineRegular },
-  compact: { label: '压缩', description: '压缩以上对话内容', icon: IconCompactOutlineRegular },
-  permission: { label: '权限', description: '切换权限预设（沙箱模式与审批策略）', icon: PermissionIconFullAccessRegular },
-  export: { label: '下载日志', description: '将当前会话内容导出为 ZIP', icon: IconDownloadOutlineRegular },
-}
-
-/** dsh's face table is closed to its own built-ins, so a lucky command's row
- *  copy lives here. Keep it in step with the dsh client half
- *  (plugins/lucky-commands/client.js), which faces the same row in dsh's menu. */
-const LUCKY_FACES: Partial<Record<string, { label: string; description: string; icon: ComponentType<IconProps> }>> = {
-  voice: { label: '语音', description: '切换语音回复模式', icon: IconMicrophoneOutlineRegular },
-}
-
-/** The localized menu face of a catalog row (dsh `builtinRowFace`): lucky's
- *  commands take their face from the table above, dsh's built-ins from its
- *  own table, and every other row keeps its catalog description — exactly as
- *  dsh's own menu renders it (its client faces are a closed first-party table). */
-function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'description' | 'icon'> {
-  const lucky = LUCKY_FACES[c.name]
-  if (lucky !== undefined) return lucky
-  const builtin = (Object.keys(BUILTINS) as BuiltinCommandName[]).find(name => c.definitionId === BUILTINS[name])
-  if (builtin !== undefined) return HOST_FACES[builtin]
-  return { description: c.description }
+/** The localized menu face of a catalog row, directly through dsh's
+ *  `builtinRowFace` (its own built-in table and dictionary). Every other row —
+ *  including lucky's own commands — keeps the host descriptor's description. */
+function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'description' | 'icon'> | undefined {
+  return builtinRowFace(c as Parameters<typeof builtinRowFace>[0], tCommand)
 }
 
 /** Boundary weight of one name character: the start and a `-`/`_` seam. */
@@ -516,15 +434,21 @@ function rankByName<T extends { name: string; label?: string }>(items: readonly 
  *  localized token (dsh resolves one back client-side before submitting)
  *  would reach the host as a line it cannot resolve. */
 function commandItems(commands: CommandDescriptor[], hit: TriggerHit): readonly InputTriggerCandidate[] {
-  const rows = commands
+  const rows: InputTriggerCandidate[] = commands
     .filter(c => hit.position === 'leading' || c.input?.hint === undefined)
-    .map(c => ({
-      name: c.name,
-      ...rowFace(c),
-      ...(c.input !== undefined ? { hint: c.input.hint } : {}),
-      value: `/${c.name} `,
-    }))
-  return hit.query === '' ? sectionRows(rows) : rankByName(rows, hit.query)
+    .map((c) => {
+      const face = rowFace(c)
+      return {
+        name: c.name,
+        description: c.description,
+        ...(face ?? {}),
+        ...(c.input !== undefined ? { hint: c.input.hint } : {}),
+        value: `/${c.name} `,
+      }
+    })
+  return hit.query === ''
+    ? dshSectionRows(rows, tCommand)
+    : rankByName(rows, hit.query)
 }
 
 /** dsh ui-skill rows: the same name ranking ui-commands applies, and the same

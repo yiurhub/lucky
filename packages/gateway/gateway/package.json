@@ -29,7 +29,6 @@
     "@discordjs/voice": "^0.19.2",
     "@lucky/agent-contract": "workspace:*",
     "@lucky/home-paths": "workspace:*",
-    "@lucky/stt": "workspace:*",
     "@lucky/tts": "workspace:*",
     "@lucky/util-core": "workspace:*",
     "opusscript": "^0.0.8",

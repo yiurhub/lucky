@@ -1441,7 +1441,7 @@ function ModelEditor({
               <Field label="id">
                 <TextInput
                   value={model.id}
-                  placeholder={model.kind === 'tts' ? 'speech-02-hd' : 'claude-sonnet-4-6'}
+                  placeholder={model.kind === 'tts' ? 'tts-model' : 'claude-sonnet-4-6'}
                   onValueChange={(v) => { onChange({ ...model, id: v }) }}
                   className="is-mono"
                 />
@@ -1449,7 +1449,7 @@ function ModelEditor({
               <Field label="显示名称">
                 <TextInput
                   value={model.name}
-                  placeholder={model.kind === 'tts' ? 'Speech 02 HD' : 'Claude Sonnet 4.6'}
+                  placeholder={model.kind === 'tts' ? 'TTS Model' : 'Claude Sonnet 4.6'}
                   onValueChange={(v) => { onChange({ ...model, name: v }) }}
                 />
               </Field>

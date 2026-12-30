@@ -5,11 +5,14 @@ description: Manage how the agent speaks — the text-to-speech engines it can u
 
 # Text to speech
 
-Two things, and no third: an **engine** is one `input: ["tts"]` model row on a
-provider that also carries a `url` — the thing that actually synthesizes — and a
-**voice** is one of the names that engine can speak with. The engine's row
-carries the voice it speaks with; the voices themselves come from its
-provider's list. The one engine that is not a row at all is the built-in `edge`.
+Two things, and no third: an **engine** is the thing that actually synthesizes —
+either an `input: ["tts"]` model row on a provider that also carries a `url`, or
+an explicit JSON descriptor under `defaults.tts.engines` routed to a registered
+provider plugin channel — and a **voice** is one of the names that engine can
+speak with. The engine's row carries the voice it speaks with; the voices
+themselves come from its provider's list. The default TTS plugin registers two
+channels: `edge` (the credential-free built-in engine, default config ships
+`engines.edge.provider = "edge"`) and `http` (Bearer POST to an engine `url`).
 
 The active engine is `defaults.tts.primary` in `~/.lucky/config.json`. Which
 engine and voice a particular character uses is **not** here — that is the
@@ -43,8 +46,9 @@ curl -sS -X POST http://127.0.0.1:14521/api/tts/listVoices \
 `displayName`, `providerId`, `modelId`, `url?`, `voice?` (the voice the
 **engine** names, absent when it names none — a character's own `ttsVoice`
 overrides it per session) and `preset?` (the request body template it posts).
-The built-in engine's id is the bare `edge`; every other id is
-`<providerId>/<modelId>`.
+The built-in Edge engine's id is the bare `edge`; provider-backed engines use
+`<providerId>/<modelId>`, and an explicit JSON descriptor uses its own key
+under `defaults.tts.engines`.
 
 `listVoices` with no `providerId` answers `result.value = {voices: {<providerId>:
 [...]}}` — every provider that still has one, so a provider drops out of this
@@ -57,7 +61,7 @@ view once its last voice is deleted. With one it answers `{providerId, voices:
 # Add one. `url` is the synthesis endpoint; `voice` and `preset` are optional.
 curl -sS -X POST http://127.0.0.1:14521/api/tts/createEngine \
   -H 'Content-Type: application/json' \
-  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"MiniMax Speech","url":"https://api.example.com/tts","voice":"female-shaonv","setActive":true}}}}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"Acme TTS","url":"https://api.example.com/tts","voice":"default","setActive":true}}}}'
 
 # Change one — including the voice it speaks with. `displayName` is required on
 # every update; `setActive` promotes it; an omitted `voice` leaves the current
@@ -76,10 +80,43 @@ curl -sS -X POST http://127.0.0.1:14521/api/tts/deleteEngine \
 engines}`.
 
 Adding an engine adds a model row to the provider (`input: ["tts"]`, the `url`
-you sent). If the provider does not exist yet, pass its `baseUrl` (with `apiKey`
-/ `api` as needed) on the create; otherwise register it with the
+you sent), which the default `http` channel discovers as
+`<providerId>/<modelId>`. If the provider does not exist yet, pass its `baseUrl`
+(with `apiKey` / `api` as needed) on the create; otherwise register it with the
 `lucky-providers` skill first. Deleting the active engine makes the backend fall
 back to another one rather than leaving nothing active.
+
+### JSON-defined engines
+
+`defaults.tts.engines` in `~/.lucky/config.json` maps an engine id to
+`{ provider, displayName?, url?, options? }`. `provider` selects the channel a
+TTS provider plugin registered; `options` is that channel's own JSON. Explicit
+rows override discovered engines with the same id. A descriptor whose channel is
+not registered is skipped with a warning and synthesis of it reports
+`Unknown TTS engine`.
+
+```
+{
+  "defaults": {
+    "tts": {
+      "primary": "acme-voice",
+      "engines": {
+        "acme-voice": {
+          "provider": "http",
+          "url": "https://api.example.com/tts",
+          "options": { "preset": { "input": ":text", "voice": ":voice" }, "audioPath": "data.audio", "audioEncoding": "base64" }
+        }
+      }
+    }
+  }
+}
+```
+
+The `http` channel reads its bearer key from the effective provider store, named
+by the prefix of an engine id (`<providerId>/<modelId>`); for a descriptor keyed
+by another id, pair it with a matching provider row or use a channel plugin that
+supplies its own credentials. `edge` requires no key and accepts any descriptor
+id with `"provider": "edge"`.
 
 ### The preset
 
@@ -93,7 +130,7 @@ the provider's own error.
 ```
 curl -sS -X POST http://127.0.0.1:14521/api/tts/updateEngine \
   -H 'Content-Type: application/json' \
-  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"MiniMax Speech","preset":{"text":":text","stream":false,"voice_setting":{"voice_id":":voice","speed":":speed","vol":":volume"}}}}}}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"Acme TTS","preset":{"input":":text","voice":":voice","speed":":speed,"stream":false}}}}}}'
 ```
 
 Leave it out and the flat `{ text, voice, speed?, volume?, pitch? }` body goes
@@ -213,8 +250,8 @@ fails here fails there too.
   (`Invalid request`, or the synthesis resolving no engine (`No TTS engine is
   configured`), no voice (`No voice for engine "<id>" — set one on the engine or
   on the persona card`), or an engine id nothing is registered under (`Unknown
-  TTS engine: <id>` — a `defaults.tts.primary` whose model row has since lost
-  its `url`)).
+  TTS engine: <id>` — a `defaults.tts.primary` whose model row lost its `url`
+  or whose JSON descriptor names an unregistered plugin channel)).
 - Unknown target — `result.ok: false` with `Provider "<providerId>" not found — pass
   baseUrl to create it` on a create whose provider does not exist and carries no
   `baseUrl`; `Model "<modelId>" not found in provider "<providerId>"` on an

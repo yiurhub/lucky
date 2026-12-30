@@ -53,7 +53,6 @@ import {
   type OutboundMedia,
 } from './media.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { synthesizeVoice } from '@lucky/tts/voice.js'
 import { transcribeInbound } from './transcribe.js'
 
 const log = logger('gateway')
@@ -84,6 +83,10 @@ const bumpMetric = (id: string, key: 'inbound' | 'outbound' | 'failed'): void =>
 export interface GatewayHostPort {
   /** Create the session an unbound instance's next conversation runs in. */
   createSession(): Promise<string>
+  /** Speak one reply through the host TTS service; undefined keeps it text. */
+  synthesizeVoice?(text: string, sessionId: string): Promise<Buffer | undefined>
+  /** Transcribe one 16 kHz mono s16le clip through the host STT service. */
+  transcribePcm?(pcm: Buffer): Promise<string>
   /** Drive one turn; `onDelta` streams content deltas (an empty one marks the
    *  break between two assistant segments), images/files ride the turn. */
   turn(
@@ -319,6 +322,9 @@ export async function dispatchInbound(msg: InboundMessage, onDelta?: (delta: str
     const voice =
       instanceConfig?.sttEnabled && !msg.text.trim()
         ? await transcribeInbound(
+          pcm => agent.transcribePcm === undefined
+            ? Promise.reject(new Error('STT service unavailable'))
+            : agent.transcribePcm(pcm),
           msg.attachments,
           instanceConfig.sttEchoTranscripts,
           text => isDuplicateVoiceTranscript(transcriptKey, text),
@@ -753,7 +759,7 @@ async function speakReply(
   if (attachmentCount > 0 || !speaks || adapter.sendVoice === undefined || !replyText.trim()) {
     return false
   }
-  const bytes = await synthesizeVoice(replyText, await boundSessionIdOf(msg.source.platform))
+  const bytes = await host?.synthesizeVoice?.(replyText, await boundSessionIdOf(msg.source.platform))
   if (bytes === undefined) return false
   // In a voice channel the reply is SPOKEN there instead of sent as a voice
   // message (run_voice.py:364 `_deliver_voice_reply`). The text still goes out:

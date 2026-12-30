@@ -39,6 +39,8 @@
     "packages/permissions/permissions/src/**/*",
     "packages/persona/persona/src/**/*",
     "packages/plugin/cc-switch/src/**/*",
+    "packages/plugin/tts-default/src/**/*",
+    "packages/plugin/stt-default/src/**/*",
     "packages/providers/providers/src/**/*",
     "packages/registry/registry/src/**/*",
     "packages/session/session/src/**/*",

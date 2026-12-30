@@ -376,7 +376,8 @@ html[data-window='ask'] {
 }
 
 /* dsh Tooltip caret: the shared Tooltip primitive ships a flat bubble; this
-   adds its pointer arrow with the same tooltip surface token on every side.
+   adds its pointer arrow on every side. `background: inherit` takes the
+   bubble's resolved tooltip surface, so it follows the theme and token layers.
    Non-pinned bubbles stay overflow-visible so the arrow is not clipped. */
 [role="tooltip"][data-side]:not([data-pinned]) { overflow: visible; }
 [role="tooltip"][data-side]::after {
@@ -384,7 +385,7 @@ html[data-window='ask'] {
   position: absolute;
   width: 8px;
   height: 8px;
-  background: var(--dsw-alias-tooltip-bg);
+  background: inherit;
   transform: rotate(45deg);
   border-radius: 1px;
   pointer-events: none;

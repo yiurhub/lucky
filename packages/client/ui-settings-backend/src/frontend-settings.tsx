@@ -67,7 +67,7 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
         </FormRow>
       </FormSection>
 
-      <FormSection title="语音输入" hint="离线识别（sherpa-onnx）">
+      <FormSection title="语音输入" hint="离线语音识别">
         <FormRow label="启用语音输入">
           <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
         </FormRow>

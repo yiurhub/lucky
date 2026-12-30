@@ -542,7 +542,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       <GroupCard
         icon="voice-on"
         title="语音输入"
-        hint="按热键说话，离线 Whisper 多语种模型转写文本填入输入框；首次使用自动下载小模型（仅需一次），此后完全离线。"
+        hint="按热键说话，由语音识别插件把语音转写为文本填入输入框；模型首次使用时自动下载。"
       >
         <GroupRow label="启用语音输入" hint="关闭后热键不再触发。">
           <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
@@ -595,10 +595,9 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           </button>
         </GroupRow>
         {/* Offline model — pre-fetch so the first hotkey press doesn't wait
-                on the download. One multilingual Whisper model covers every
-                language, so there's no per-language picker. The models are the
-                shell's own (`shell.voice.models`), so a browser has none to
-                offer and gets no list. */}
+                on the download. The list comes from the shell's registered STT
+                provider plugins (`shell.voice.models`), so a browser has none
+                to offer and gets no list. */}
         {shell === null ? null : (
           <VoiceModelList activeId={vi.modelId} onActivate={handleVoiceActivate} onToast={handleVoiceToast} />
         )}

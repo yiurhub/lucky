@@ -23,6 +23,7 @@ export interface VoiceModel {
   displayLabel: string
   sizeBytes: number
   downloaded: boolean
+  default?: boolean
 }
 
 interface VoiceModelRowProps {
@@ -351,7 +352,7 @@ export function VoiceModelList({
       <div className={sc('voice-models-head')}>
         <span className={sc('voice-models-title')}>离线模型</span>
         <span className={sc('voice-models-hint')}>
-          流式中英默认边说边出字；Whisper 多语种批量解码支持 90+ 语言。点已下载的模型设为默认。
+          离线模型由语音识别插件提供；点已下载的模型设为默认。
         </span>
       </div>
       {/* Same component as the TTS panel lists: plain ui-group with DataRow
@@ -377,7 +378,7 @@ export function VoiceModelList({
             <VoiceModelRow
               key={m.id}
               model={m}
-              isActive={activeId === m.id}
+              isActive={activeId ? activeId === m.id : m.default === true}
               onSwitch={() => { onActivate(m.id) }}
               isDownloading={downloading[m.id]}
               phase={downloadPhase[m.id] ?? null}

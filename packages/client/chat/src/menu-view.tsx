@@ -10,9 +10,9 @@
  * window.__ModuleLoader__ factory, not an importable module), so its body is
  * mirrored here and its CSS into menu-view.module.css — the same route
  * bubble.tsx takes for dsh's ReasoningRow. The contract types below are dsh's
- * types.ts / core/contract.ts / client/slots.ts declarations, and `zh` is
- * dsh's own client/locales.ts dictionary verbatim. Do not restyle locally —
- * sync with the dsh source when it changes. */
+ * types.ts / core/contract.ts / client/slots.ts declarations, and the
+ * `slash.menu` dictionary is imported from dsh's own locale source. Do not
+ * restyle locally — sync with the dsh source when it changes. */
 import {
   Fragment,
   useCallback,
@@ -23,6 +23,7 @@ import {
   useSyncExternalStore,
   type ComponentType,
 } from 'react'
+import { zh as slashMenuZh, type MenuKey } from '@deepseek-ai/dsh-client-ui-input-trigger/src/client/locales.ts'
 import clsx from 'clsx'
 import {
   IconChevronRightOutlineRegular,
@@ -159,26 +160,11 @@ export interface MenuViewProps {
   t: (key: MenuKey) => string
 }
 
-/** dsh client/locales.ts `zh` — the key-set source of truth. */
-const zh = {
-  command: '指令',
-  skill: '技能',
-  subagent: '子智能体',
-  loading: '正在加载…',
-  'drill.aria': '进入目录',
-  'drill.hint': '进入目录',
-  'drill.key': 'Tab',
-  'crumbs.aria': '目录导航',
-  'suggestions.aria': '触发候选建议',
-} satisfies Record<string, string>
-
-/** The slash.menu namespace key union. */
-export type MenuKey = keyof typeof zh
-
-/** The `slash.menu` copy seat. dsh's lookup chain returns an unknown key
- *  verbatim, which is what lets an unregistered source name render as-is. */
+/** The `slash.menu` copy seat over dsh's shipped zh dictionary. dsh's lookup
+ *  chain returns an unknown key verbatim, which is what lets an unregistered
+ *  source name render as-is. */
 export function tMenu(key: MenuKey): string {
-  return Object.hasOwn(zh, key) ? zh[key] : key
+  return (slashMenuZh as Record<string, string>)[key] ?? key
 }
 
 /** Height cap that fits the two headings and eight built-in command rows. */

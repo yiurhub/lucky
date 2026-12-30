@@ -43,7 +43,7 @@ ipcRenderer.on(DSH_HOST_STATE_CHANNEL, (_e, state: DshHostState) => { /* … */ 
 
 ### What `@lucky/contracts` gives you
 
-- **`app-config.ts`** —— `WINDOW_LIMITS`、`WINDOW_DEFAULTS`、主进程扫描用的模型文件 glob、`TTS_DEFAULTS`、`VOICE_INPUT_DEFAULTS` 与 `CHAT_INPUT_DEFAULTS`，以及语音输入模型目录：`VOICE_MODELS`、带默认回退的 `resolveVoiceModel(id)`，和把 Hugging Face 链接改走已配置镜像的 `hfMirrorUrl(url, host)`。
+- **`app-config.ts`** —— `WINDOW_LIMITS`、`WINDOW_DEFAULTS`、主进程扫描用的模型文件 glob、`TTS_DEFAULTS`、`VOICE_INPUT_DEFAULTS` 与 `CHAT_INPUT_DEFAULTS`。语音输入模型目录归 STT 提供插件（`@lucky/stt-default`），不在共享契约里。
 - **`ask-config.ts`** —— ask 窗口的整套契约：Zod 请求/回复 schema、几何与锚点策略、文案与样式 token 形状、`ASK_DEFAULTS`、`mergeAskConfig(base, override)`。
 - **`approval-config.ts`** —— approval 窗口的 Zod 请求/回复 schema、选项与目标联合类型，以及 `APPROVAL_DEFAULTS`。
 - **`dsh-host.ts`** —— dsh 桥使用的两个 IPC 通道名（`DSH_HOST_STATE_CHANNEL`、`AGENTS_TITLEBAR_CHANNEL`）与主进程推送的 `DshHostState`。
@@ -51,7 +51,7 @@ ipcRenderer.on(DSH_HOST_STATE_CHANNEL, (_e, state: DshHostState) => { /* … */ 
 
 ### Observable success and failures
 
-Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边界被解析它的那一端拒绝，因此只改了一端的形状变化会大声失败，而不是渲染出一个空窗口。`resolveVoiceModel` 永不返回 undefined —— 未知或缺失的 id 回退到目录默认项。本包没有运行时副作用，导入某个子路径只加载该模块。
+Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边界被解析它的那一端拒绝，因此只改了一端的形状变化会大声失败，而不是渲染出一个空窗口。`voiceInput.modelId` 默认为空，表示使用当前 STT 提供方的默认模型。本包没有运行时副作用，导入某个子路径只加载该模块。
 
 -----
 
@@ -72,7 +72,7 @@ Zod schema 是强制点：格式错误的 ask 或 approval 载荷会在 IPC 边�
 | File | Role |
 |---|---|
 | [`src/types.ts`](src/types.ts) | 结构性词汇，以及 settings/session/registry 的再导出 |
-| [`src/app-config.ts`](src/app-config.ts) | 窗口尺寸限值与默认值、模型 glob、TTS/voice/chat 输入默认值，以及语音输入模型目录（`resolveVoiceModel`、`hfMirrorUrl`） |
+| [`src/app-config.ts`](src/app-config.ts) | 窗口尺寸限值与默认值、模型 glob，以及 TTS/voice/chat 输入默认值 |
 | [`src/ask-config.ts`](src/ask-config.ts) | ask schema、几何/锚点/文案/样式类型、`ASK_DEFAULTS`、`mergeAskConfig` |
 | [`src/approval-config.ts`](src/approval-config.ts) | approval schema、选项/目标联合类型、`APPROVAL_DEFAULTS` |
 | [`src/dsh-host.ts`](src/dsh-host.ts) | dsh host IPC 通道名与 `DshHostState` |

@@ -32,6 +32,8 @@
     "@lucky/plugin-manager": "workspace:*",
     "@lucky/registry": "workspace:*",
     "@lucky/settings": "workspace:*",
+    "@lucky/stt-default": "workspace:*",
+    "@lucky/tts-default": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "scripts": {

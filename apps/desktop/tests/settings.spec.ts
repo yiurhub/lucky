@@ -62,7 +62,7 @@ describe('desktop shell settings', () => {
     })
     expect(defaults.voiceInput).toEqual({
       enabled: true,
-      modelId: 'sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20',
+      modelId: '',
       hotkey: 't',
       autoSend: true,
     })
@@ -88,7 +88,7 @@ describe('desktop shell settings', () => {
     expect(loaded.sessionId).toBe('main')
     expect(loaded.voiceInput).toEqual({
       enabled: false,
-      modelId: 'sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20',
+      modelId: '',
       hotkey: 't',
       autoSend: true,
     })

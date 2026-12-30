@@ -1,5 +1,5 @@
 ---
-description: "The speech recognition family map: the offline sherpa-onnx recognizer that turns PCM into text for the desktop's dictation and the backend's inbound voice messages."
+description: "The speech recognition family map: the STT provider seam and the default offline sherpa-onnx provider plugin."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The STT family turns 16 kHz mono PCM into text offline, with no cloud and no API key. It caches sherpa-onnx models under `~/.lucky/voice-models/`, downloads them on first use, and decodes with a streaming Zipformer (live partials) or a Whisper model (one batch) — the same recognizer in both trees, because the desktop's dictation and the backend's inbound voice messages are one implementation. It is recognition only: microphone capture, playback and the model catalog live elsewhere.
+The STT family turns 16 kHz mono PCM into text through the registered speech-recognition provider plugin. `@lucky/stt` is the Cordis service `ctx.stt`, lucky's unified provider layer: provider registry, config/model routing, active dictation session control and model-management dispatch; it ships no recognizer and no model catalog. The default implementation — offline sherpa-onnx with the streaming Zipformer and Whisper models under `~/.lucky/voice-models/` — lives in `@lucky/stt-default` under `packages/plugin/stt-default`, used by desktop dictation and backend gateway transcription alike. Other STT plugins declare `inject = ['stt']` and register on `ctx.stt` inside `ctx.effect`; the desktop main process mounts the same service and plugin in its own small Cordis context. It is recognition only: microphone capture and playback live elsewhere.
 
 ## Table of Contents
 
@@ -24,20 +24,21 @@ The STT family turns 16 kHz mono PCM into text offline, with no cloud and no API
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`stt/`](stt/README.md) | The model layer (`listVoiceModels`, `downloadVoiceModel`, `removeVoiceModel`, pause/cancel) over the sherpa-onnx model dir, the streaming session (`startVoice`/`feedVoice`/`stopVoice`) and the one-shot `transcribePcm`, all reported through a `VoiceSink` | — (plain module: `@lucky/stt`) |
+| [`stt/`](stt/README.md) | The STT Cordis service: `STTProvider` contract, provider registration, routing by `defaults.stt` / model id, dictation session fan-out and model/transcription calls | `stt` (`SttService`, package default export; mounted by the `lucky-stt` row) |
+| [`@lucky/stt-default`](../../plugin/stt-default/README.md) | Builtin provider plugin: offline sherpa-onnx recognizers, model catalog, resumable downloads and Hugging Face mirror fallback | `lucky-stt-default` row (`inject: ['stt']`); also mounted by the desktop main process's Cordis context |
 
-No package in this family registers a Cordis service: it is a workspace module imported by name. Nothing calls an init function — the recognizers load lazily on the first dictation or transcription, because the native addon behind them must not load in a process that never recognizes anything.
+`@lucky/stt` registers the `stt` Cordis service; `@lucky/stt-default` is a Cordis provider plugin that injects it. Providers load their native addons lazily on first use, so a process that never recognizes speech never loads them.
 
 -----
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [STT package reference](stt/README.md) — the sink contract, the two recognizers and the download state machine in full.
-- [`client/contracts/src/app-config.ts`](../client/contracts/src/app-config.ts) — `VOICE_MODELS` / `resolveVoiceModel` / `hfMirrorUrl`: the catalog and the mirror rule this family reads and never copies.
-- [`apps/desktop/src/stt.ts`](../../apps/desktop/src/stt.ts) — the Electron half: the IPC-facing flow main.ts registers, and the `WebContents` → `VoiceSink` adapter.
-- [`client/ui-settings/src/general/voice-model-row.tsx`](../client/ui-settings/src/general/voice-model-row.tsx) — the settings panel that downloads, pauses and removes models over the same IPC.
-- [`tts/`](../tts/README.md) — the other half of the voice surface: the synthesizer that answers with speech where this family listens for it.
+- [STT package reference](stt/README.md) — sink contract, provider routing and public calls.
+- [Default STT plugin](../../plugin/stt-default/README.md) — sherpa-onnx recognizers, model catalog and downloads.
+- [`apps/desktop/src/stt.ts`](../../apps/desktop/src/stt.ts) — Electron IPC-to-sink adapter and direct default-provider registration.
+- [`client/ui-settings-general/src/general/voice-model-row.tsx`](../../client/ui-settings-general/src/general/voice-model-row.tsx) — settings panel over `window.lucky.voice`.
+- [`tts/`](../tts/README.md) — the other half of the voice surface.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -45,9 +46,6 @@ No package in this family registers a Cordis service: it is a workspace module i
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code.
-
-- The family exists because the recognizer had to serve two trees: the desktop's main process owned it first, and the backend's inbound voice path needed the same one rather than a second. Keep it single-implementation — a new consumer calls `transcribePcm`, it does not grow its own decode.
-- Model storage is process-global (`~/.lucky/voice-models/<id>/`): a model is downloaded once and read by every consumer, so nothing here is per-session.
+The `stt` Cordis service exists so consumers (desktop dictation, gateway inbound voice) share one routing/config surface while recognizer implementations stay replaceable plugins. Keep recognizer/native/model specifics in provider plugins and the service generic; the default plugin owns the sherpa-onnx model catalog and download state machine.
 
 </details>

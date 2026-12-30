@@ -5,22 +5,14 @@ import { Icon } from '@lucky/ui-primitives'
 import { CHAT_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
 import type { CommandDescriptor } from '@lucky/client-runtime/core/api-client.js'
 import { VOICE_PULSE_BARS, readVoiceLevels } from '@lucky/client-runtime/voice/audio-engine.js'
+import { zh as conversationZh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
 import { cancelActive } from './sse-client'
 import { useInputTrigger, TriggerMenu } from './input-trigger'
 import type { PickAction } from './menu-view'
 import inputCss from './input.module.css'
 import { onShellEvent } from '@lucky/client-runtime/host.js'
 
-/** dsh ui-conversation's `hint.*` dictionary (zh): a claimed command's
- *  translated hint outranks the claim's raw hint — the precedence InputBar
- *  applies. The goal.active variant needs the session's goal projection,
- *  which this composer has no host for. */
 const CLOSE_DELAY_MS = 180
-
-const CLAIM_HINTS: Readonly<Record<string, string | undefined>> = {
-  goal: '输入目标，智能体将持续执行',
-  plan: '描述你的任务以生成计划',
-}
 
 /** The claimed command of a draft (dsh's claim): its leading token names a
  *  catalog command. The ghost hint rides the seat after the token while the
@@ -34,7 +26,10 @@ function claimOf(
   const token = space === -1 ? draft : draft.slice(0, space)
   const command = catalog.find(c => c.name === token.slice(1))
   if (command === undefined) return null
-  const hint = CLAIM_HINTS[command.name] ?? command.input?.hint
+  // dsh InputBar precedence: a translated per-command `hint.*` entry wins over
+  // the claim's raw hint; the dictionary is dsh's own conversation locale.
+  const translated = (conversationZh as Record<string, string | undefined>)[`hint.${command.name}`]
+  const hint = translated ?? command.input?.hint
   const blankArgs = space === -1 || draft.slice(space).trim() === ''
   return { token, ghost: hint !== undefined && blankArgs ? hint : null }
 }
