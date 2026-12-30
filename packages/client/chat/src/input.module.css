@@ -1,9 +1,10 @@
 /* Pet input pill + voice meter + @mention popover — moved from
-   renderer/style.css. Pet surfaces ride the --lucky-* legacy indirection
-   (light fallbacks) plus whatever dsh alias tokens exist on body. */
+   renderer/style.css. Pet surfaces ride the --lucky-* token vocabulary. */
 
 /* dsh conversation composer card material: the same stroke-as-elevation
-   hairline + soft shadow and input surface token as InputBar's `.card`. */
+   hairline + soft shadow and input surface token as InputBar's `.card`.
+   The shadow's derived custom properties are dsh's per-element elevation
+   contract; its stroke color is rebound from a lucky token. */
 .wrap {
   position: absolute;
   left: 0;
@@ -13,9 +14,9 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  background: var(--dsw-specific-input-major);
+  background: var(--lucky-specific-input-major);
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  --dsw-elevation-stroke-color: var(--lucky-alias-border-l2);
   border-radius: var(--r-pill);
  corner-shape: round;
   padding: 0 14px;

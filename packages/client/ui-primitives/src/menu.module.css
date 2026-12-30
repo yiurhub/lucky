@@ -1,7 +1,9 @@
-/* Shared menu panel/row chrome on dsh's menu tokens. Row look, hover/focus
-   fill, danger colors, disabled state, icon column, shortcut and submenu
-   chevron all come from dsh's MenuItemButton/Menu.module.css; this sheet only
-   supplies the list card box and the Lucky row extras (check, label row). */
+/* Shared menu panel/row chrome on lucky tokens mapped from dsh's menu tokens.
+   Row look, hover/focus fill, danger colors, disabled state, icon column,
+   shortcut and submenu chevron all come from dsh's MenuItemButton/Menu.module.css;
+   this sheet only supplies the list card box and the Lucky row extras (check,
+   label row). The derived elevation custom properties stay dsh's per-element
+   contract; the stroke color they read is rebound from a lucky token. */
 .panel {
   box-sizing: border-box;
   padding: 4px;
@@ -10,11 +12,11 @@
   gap: 0;
   min-width: min(144px, calc(100vw - 24px));
   max-width: min(360px, calc(100vw - 24px));
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  --dsw-elevation-stroke-color: var(--lucky-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   --dsh-menu-row-height: 34px;
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  --dsh-scrollbar-thumb: var(--lucky-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--lucky-alias-scrollbar-hover-l2);
 }
 
 .compact {
@@ -48,13 +50,13 @@
   flex: none;
   width: 14px;
   height: 14px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
 }
 
 .separator {
   height: 0.5px;
   margin: 3px 8px;
-  background: var(--dsw-alias-border-l2);
+  background: var(--lucky-alias-border-l2);
   flex: none;
 }
 
@@ -105,7 +107,7 @@
 
 .trayRoot[data-scaled="true"] .trayPanel {
   padding: calc(4px * var(--tray-scale));
-  border-radius: calc(var(--dsw-radius-lg, 16px) * var(--tray-scale));
+  border-radius: calc(var(--lucky-radius-lg, 16px) * var(--tray-scale));
   --dsh-menu-row-height: var(--tray-row-height);
 }
 
@@ -118,7 +120,7 @@
   line-height: var(--tray-row-line);
   padding: var(--tray-row-py) var(--tray-row-px);
   gap: calc(6px * var(--tray-scale));
-  border-radius: calc(var(--dsw-radius-md, 12px) * var(--tray-scale));
+  border-radius: calc(var(--lucky-radius-md, 12px) * var(--tray-scale));
 }
 
 .trayRoot[data-scaled="true"] :global(button[role="menuitem"]) :global(svg) {
@@ -168,12 +170,12 @@
 }
 
 .trayRoot[data-keyboard="true"] :global(button[role="menuitem"]:focus-visible) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--lucky-alias-interactive-bg-hover);
 }
 
 /* Active submenu parent keeps the hover fill while its panel is open. */
 .rowEntry:has(button[aria-haspopup="menu"][aria-expanded="true"]) :global(button[role="menuitem"]) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--lucky-alias-interactive-bg-hover);
 }
 
 .trayEmpty {

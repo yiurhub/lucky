@@ -19,11 +19,11 @@
 //   - pick: replacing the live span in the draft instead of dispatching an
 //     insert outcome
 //   - the candidate sources themselves: lucky's HTTP routes
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
-import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconMicrophoneOutlineRegular, relativeTime, type IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { builtinRowFace, sectionRows as dshSectionRows } from '@deepseek-ai/dsh-client-ui-commands/src/client/presentation.ts'
 import { zh as commandZh } from '@deepseek-ai/dsh-client-ui-commands/src/client/locales.ts'
 import { zh as referenceZh } from '@deepseek-ai/dsh-client-ui-reference/src/client/locales.ts'
@@ -331,7 +331,7 @@ function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCand
   const now = Date.now()
   return candidates.map((candidate) => {
     // dsh sessionCandidate: same-workspace sessions show only the age;
-    // otherwise `cwd · age` (（无工作目录） when none was recorded).
+    // otherwise `cwd · age` (dsh's localized no-cwd label when none was recorded).
     const age = relativeAge(candidate.createdAt, now)
     const location = candidate.sameWorkspace
       ? undefined
@@ -354,11 +354,20 @@ function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCand
 type CommandTranslator = Parameters<typeof builtinRowFace>[1]
 const tCommand = ((key: string) => (commandZh as Record<string, string>)[key] ?? key) as CommandTranslator
 
-/** The localized menu face of a catalog row, directly through dsh's
- *  `builtinRowFace` (its own built-in table and dictionary). Every other row —
- *  including lucky's own commands — keeps the host descriptor's description. */
+/** Lucky-owned commands' menu faces. dsh's Host `CommandDescriptor` carries no
+ *  label or icon, and `builtinRowFace` covers only dsh's own built-ins; the
+ *  same face rides `plugins/lucky-commands/client.js` for dsh's web client. */
+const LUCKY_FACES: Readonly<Partial<Record<string, { label: string; icon: ComponentType<IconProps> }>>> = {
+  voice: { label: '语音', icon: IconMicrophoneOutlineRegular },
+}
+
+/** The localized menu face of a catalog row: dsh's `builtinRowFace` for dsh's
+ *  own built-ins, then lucky's own command faces, else the host description. */
 function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'description' | 'icon'> | undefined {
-  return builtinRowFace(c as Parameters<typeof builtinRowFace>[0], tCommand)
+  const builtin = builtinRowFace(c as Parameters<typeof builtinRowFace>[0], tCommand)
+  if (builtin !== undefined) return builtin
+  const lucky = LUCKY_FACES[c.name]
+  return lucky === undefined ? undefined : { label: lucky.label, icon: lucky.icon }
 }
 
 /** Boundary weight of one name character: the start and a `-`/`_` seam. */

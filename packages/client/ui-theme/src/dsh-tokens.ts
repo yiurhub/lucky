@@ -200,6 +200,7 @@ export const LUCKY_TOKEN_MAP: readonly LuckyTokenRow[] = [
   { token: '--lucky-transition-duration-slow', dsh: '--ds-transition-duration-slow' },
 
   // ── Radii, shadows, elevation ───────────────────────────────────
+  { token: '--lucky-radius-lg', dsh: '--dsw-radius-lg' },
   { token: '--lucky-radius-md', dsh: '--dsw-radius-md' },
   { token: '--lucky-radius-sm', dsh: '--dsw-radius-sm' },
   { token: '--lucky-radius-xs', dsh: '--dsw-radius-xs' },

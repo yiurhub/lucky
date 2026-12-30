@@ -166,8 +166,8 @@ async function runVoiceCommand(ctx: Context, invocation: CommandInvocation): Pro
 /** Register the `/voice` command for every composed command adapter. */
 export function register(ctx: Context): void {
   ctx.commands.register({
-    // The identity the client's face table keys on (patched into
-    // @deepseek-ai/dsh-client-ui-commands): without it the row renders bare.
+    // Stable plugin-owned command identity; client faces are supplied by the
+    // browser half (dsh web) and the chat trigger (Live2D) for this command.
     definitionId: CommandDefinitionId('@lucky/dsh-commands'),
     name: 'voice',
     description: '切换语音回复模式',

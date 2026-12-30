@@ -19,6 +19,8 @@ import {
   IconRefreshOutlineRegular,
   IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { displayPermissionPreset } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/presentation.ts'
+import { zh as permissionZh } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/locales.ts'
 import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, useAdaptiveCount } from '@lucky/ui-primitives'
 import {
   listPermissionRules,
@@ -90,28 +92,13 @@ const BEHAVIOR_ITEMS = [
   { value: 'deny' as PermissionBehavior, label: 'Deny' },
 ]
 
-/** dsh's own zh presentation for its built-in presets. The host preset table
- *  carries no display labels, and dsh's web client localizes exactly these
- *  three ids client-side (dsh-client-ui-permission-presets zh dictionary) —
- *  under the same condition: only while the host label is still the raw id
- *  or that client's default English one. Deployment-configured presets keep
- *  their configured names, so the copy follows dsh rather than duplicating a
- *  lucky-side list. */
-const PRESET_ZH: Record<string, string> = {
-  'read-only': '仅可查看',
-  'workspace-write': '工作区内修改',
-  'danger-full-access': '完全权限',
-}
-const PRESET_LABEL_EN: Record<string, string> = {
-  'read-only': 'Read Only',
-  'workspace-write': 'Workspace Write',
-  'danger-full-access': 'Full access',
-}
+/** dsh's own preset-label presentation and zh dictionary: the host preset
+ *  table carries raw ids, so dsh's client owns the built-in product labels and
+ *  leaves configured preset names alone. */
+const tPermission = (key: keyof typeof permissionZh): string => permissionZh[key]
 
 export function presetLabel(p: DshPresetSpec): string {
-  const zh = PRESET_ZH[p.id]
-  if (zh && (p.name === undefined || p.name === p.id || p.name === PRESET_LABEL_EN[p.id])) return zh
-  return p.name ?? p.id
+  return displayPermissionPreset(p.id, p.name ?? p.id, tPermission)
 }
 
 /** The preset dropdown items — rendered straight from the dsh registry's
