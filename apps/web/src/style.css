@@ -326,18 +326,25 @@ html[data-window='ask'] {
    the pinned column, bottom-aligned with the fixed 退出 row. */
 .action-panel-more {
   /* The 44px 退出 row sits below 更多, so a 44px bottom offset anchors the
-     overflow column to the 更多 button's row instead of the panel bottom. */
+     overflow column to the 更多 button's row. The viewport clips vertically
+     (top/bottom) while leaving the hover-label space to the left unclipped;
+     the wheel handler moves the inner list, so no scrollbar is rendered. */
   position: absolute;
   right: calc(100% + 2px);
   bottom: 44px;
+  width: 44px;
+  overflow: visible;
+  clip-path: inset(0 -16px 0 -320px);
+  pointer-events: auto;
+}
+
+.action-panel-more-list {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0;
   width: 44px;
-  padding: 0;
-  box-sizing: border-box;
-  pointer-events: auto;
+  transition: transform 120ms var(--lucky-ease-in-out, ease);
 }
 
 /* Hover label — speech bubble to the LEFT of the icon, appears after a
@@ -400,6 +407,7 @@ html[data-window='ask'] {
 @media (prefers-reduced-motion: reduce) {
   /* Hover lift, press scale and the label's slide are movement; the
      colour + visibility changes stay so the states are still readable. */
+  .action-panel-more-list { transition: none; }
   .action-icon { transition: background var(--t-fast) var(--ease-out); }
   .action-icon:hover,
   .action-icon:active { transform: none; }

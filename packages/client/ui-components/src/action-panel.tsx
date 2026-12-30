@@ -33,27 +33,13 @@ function actionPanelCapacity(): number {
   return Math.max(3, Math.floor((available + ACTION_SLOT_GAP) / (ACTION_SLOT_HEIGHT + ACTION_SLOT_GAP)))
 }
 
-/** Split ordered entries into scroll-free pages so even a large plugin set
- *  stays inside the overflow column without scrolling or clipping. */
-function paginateActions<T>(entries: readonly T[], capacity: number): T[][] {
-  if (entries.length <= capacity) return [entries.slice()]
-  const pages: T[][] = [entries.slice(0, capacity - 1)]
-  let index = pages[0]?.length ?? 0
-  while (index < entries.length) {
-    const remaining = entries.length - index
-    const take = remaining <= capacity - 1 ? remaining : capacity - 2
-    pages.push(entries.slice(index, index + take))
-    index += take
-  }
-  return pages
-}
-
 /**
  * Right-click action toolbar. It owns no menu functions: every row is a
  * `ctx.petActions` contribution from its own Cordis plugin, and the panel
  * only resolves order/label/icon/visibility against the live store snapshot.
  * Built-in functions stay fixed with 退出 pinned at the bottom; 更多 sits
- * directly above 退出 and opens the overflow column.
+ * directly above 退出 and opens the wheel-scrollable overflow column
+ * (scrollbar hidden).
  */
 function ActionPanelInner(): React.JSX.Element | null {
   const [uiState, dispatchUI] = useUI()
@@ -63,8 +49,7 @@ function ActionPanelInner(): React.JSX.Element | null {
   const panelRef = useRef<HTMLDivElement | null>(null)
   const [capacity, setCapacity] = useState(actionPanelCapacity)
   const [moreOpen, setMoreOpen] = useState(false)
-  const [morePage, setMorePage] = useState(0)
-  const focusFirstRef = useRef(false)
+  const [moreOffset, setMoreOffset] = useState(0)
 
   useEffect(() => {
     const onResize = (): void => { setCapacity(actionPanelCapacity()) }
@@ -75,7 +60,7 @@ function ActionPanelInner(): React.JSX.Element | null {
   useEffect(() => {
     if (uiState.showMenu) return
     setMoreOpen(false)
-    setMorePage(0)
+    setMoreOffset(0)
   }, [uiState.showMenu])
 
   useEffect(() => {
@@ -115,24 +100,16 @@ function ActionPanelInner(): React.JSX.Element | null {
   const fixedEntries = visibleEntries.filter(entry => FIXED_ACTION_IDS.has(entry.id))
   const exitEntry = visibleEntries.find(entry => entry.id === EXIT_ACTION_ID)
   const overflowEntries = visibleEntries.filter(entry => !FIXED_ACTION_IDS.has(entry.id) && entry.id !== EXIT_ACTION_ID)
-  // The overflow column is anchored to the 更多 row above 退出, leaving one
-  // exit row and the top inset out of its vertical fit budget.
-  const morePages = paginateActions(overflowEntries, Math.max(2, capacity - 1))
-  const safeMorePage = Math.min(morePage, morePages.length - 1)
-  const currentMoreEntries = morePages[safeMorePage] ?? []
   const moreVisible = overflowEntries.length > 0 && moreOpen
+  const moreRows = Math.max(1, capacity - 1)
+  const moreViewportHeight = moreRows * ACTION_SLOT_HEIGHT
+  const maxMoreOffset = Math.max(0, overflowEntries.length * ACTION_SLOT_HEIGHT - moreViewportHeight)
 
   useEffect(() => {
     if (overflowEntries.length > 0) return
     setMoreOpen(false)
-    setMorePage(0)
+    setMoreOffset(0)
   }, [overflowEntries.length])
-
-  useEffect(() => {
-    if (!focusFirstRef.current) return
-    focusFirstRef.current = false
-    panelRef.current?.querySelector<HTMLButtonElement>('.action-icon')?.focus()
-  }, [safeMorePage])
 
   if (!uiState.showMenu) return null
 
@@ -140,25 +117,57 @@ function ActionPanelInner(): React.JSX.Element | null {
     dispatchUI({ type: 'set-show-menu', show: false, pos: null })
   }
 
-  function changeMorePage(next: number): void {
-    focusFirstRef.current = true
-    setMorePage(Math.max(0, Math.min(next, morePages.length - 1)))
-  }
-
   function toggleMore(): void {
     setMoreOpen(open => !open)
-    setMorePage(0)
+    setMoreOffset(0)
   }
 
-  function navSlot(
-    key: string,
-    label: string,
-    icon: IconName,
-    onClick: () => void,
-    expanded?: boolean,
+  function scrollMore(delta: number): void {
+    setMoreOffset(offset => Math.max(0, Math.min(maxMoreOffset, offset + delta)))
+  }
+
+  function keepMoreRowVisible(index: number): void {
+    const top = index * ACTION_SLOT_HEIGHT
+    const bottom = top + ACTION_SLOT_HEIGHT
+    setMoreOffset((offset) => {
+      if (top < offset) return top
+      if (bottom > offset + moreViewportHeight) return Math.min(maxMoreOffset, bottom - moreViewportHeight)
+      return offset
+    })
+  }
+
+  function actionSlot(
+    entry: (typeof visibleEntries)[number],
+    moreIndex?: number,
   ): React.JSX.Element {
+    const action = entry.value
+    const label = typeof action.label === 'function' ? action.label(context) : action.label
+    const icon = typeof action.icon === 'function' ? action.icon(context) : action.icon
     return (
-      <div key={key} className="action-slot">
+      <div key={entry.id} className="action-slot">
+        <button
+          type="button"
+          role="menuitem"
+          className="action-icon"
+          title={label}
+          aria-label={label}
+          onFocus={moreIndex === undefined ? undefined : () => { keepMoreRowVisible(moreIndex) }}
+          onClick={() => {
+            void Promise.resolve(action.run(context)).finally(() => {
+              if (action.keepOpen !== true) close()
+            })
+          }}
+        >
+          <Icon name={icon as IconName} />
+        </button>
+        <span className="action-label" aria-hidden="true">{label}</span>
+      </div>
+    )
+  }
+
+  function moreSlot(label: string, icon: IconName, onClick: () => void, expanded?: boolean): React.JSX.Element {
+    return (
+      <div key="nav:more" className="action-slot">
         <button
           type="button"
           role="menuitem"
@@ -177,31 +186,6 @@ function ActionPanelInner(): React.JSX.Element | null {
     )
   }
 
-  function actionSlot(entry: (typeof visibleEntries)[number]): React.JSX.Element {
-    const action = entry.value
-    const label = typeof action.label === 'function' ? action.label(context) : action.label
-    const icon = typeof action.icon === 'function' ? action.icon(context) : action.icon
-    return (
-      <div key={entry.id} className="action-slot">
-        <button
-          type="button"
-          role="menuitem"
-          className="action-icon"
-          title={label}
-          aria-label={label}
-          onClick={() => {
-            void Promise.resolve(action.run(context)).finally(() => {
-              if (action.keepOpen !== true) close()
-            })
-          }}
-        >
-          <Icon name={icon as IconName} />
-        </button>
-        <span className="action-label" aria-hidden="true">{label}</span>
-      </div>
-    )
-  }
-
   return (
     <div
       ref={panelRef}
@@ -210,7 +194,7 @@ function ActionPanelInner(): React.JSX.Element | null {
       aria-label="功能菜单"
       onClick={(e) => { e.stopPropagation() }}
       onKeyDown={(e) => {
-        const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('.action-icon') ?? [])
+        const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? [])
         if (items.length === 0) return
         const index = items.indexOf(document.activeElement as HTMLButtonElement)
         let next = -1
@@ -225,19 +209,27 @@ function ActionPanelInner(): React.JSX.Element | null {
       }}
     >
       {moreVisible ? (
-        <div className="action-panel-more" role="menu" aria-label="更多功能">
-          {currentMoreEntries.map(actionSlot)}
-          {safeMorePage > 0
-            ? navSlot('nav:prev', '上一页', 'arrow-left', () => { changeMorePage(safeMorePage - 1) })
-            : null}
-          {safeMorePage < morePages.length - 1
-            ? navSlot('nav:next', '下一页', 'arrow-right', () => { changeMorePage(safeMorePage + 1) })
-            : null}
+        <div
+          className="action-panel-more"
+          role="menu"
+          aria-label="更多功能"
+          style={{ maxHeight: moreViewportHeight }}
+          onWheel={(e) => {
+            if (e.deltaY === 0) return
+            scrollMore(Math.sign(e.deltaY) * ACTION_SLOT_HEIGHT)
+          }}
+        >
+          <div
+            className="action-panel-more-list"
+            style={{ transform: `translateY(${-moreOffset}px)` }}
+          >
+            {overflowEntries.map((entry, index) => actionSlot(entry, index))}
+          </div>
         </div>
       ) : null}
-      {fixedEntries.map(actionSlot)}
+      {fixedEntries.map(entry => actionSlot(entry))}
       {overflowEntries.length > 0
-        ? navSlot('nav:more', '更多', 'more', toggleMore, moreVisible)
+        ? moreSlot('更多', 'more', toggleMore, moreVisible)
         : null}
       {exitEntry === undefined ? null : actionSlot(exitEntry)}
     </div>

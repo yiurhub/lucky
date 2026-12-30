@@ -130,6 +130,33 @@ describe('ActionPanel', () => {
     expect(screen.queryByRole('menuitem', { name: '更多' })).toBeNull()
   })
 
+  it('scrolls a long overflow column on wheel without pagination rows or a scrollbar', async () => {
+    const originalHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 360 })
+    store.actions = [
+      { id: 'core:persona', value: { label: '角色', icon: 'persona', run: vi.fn() } },
+      ...Array.from({ length: 9 }, (_, index) => ({
+        id: `plugin:a${index}`,
+        value: { label: `扩展${index}`, icon: 'sparkles', run: vi.fn() },
+      })),
+      { id: 'core:exit', value: { label: '退出', icon: 'exit', run: vi.fn() } },
+    ]
+    try {
+      const { container } = render(<ActionPanel />)
+      fireEvent.click(screen.getByRole('menuitem', { name: '更多' }))
+      const morePanel = screen.getByRole('menu', { name: '更多功能' })
+      expect(within(morePanel).getAllByRole('menuitem').map(item => item.getAttribute('aria-label')))
+        .toEqual(Array.from({ length: 9 }, (_, index) => `扩展${index}`))
+      expect(within(morePanel).queryByRole('menuitem', { name: /上一页|下一页/u })).toBeNull()
+      const list = container.querySelector('.action-panel-more-list') as HTMLElement
+      expect(list.style.transform).toBe('translateY(0px)')
+      fireEvent.wheel(morePanel, { deltaY: 100 })
+      await waitFor(() => { expect(list.style.transform).toBe('translateY(-44px)') })
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight })
+    }
+  })
+
   it('keeps the menu open for keepOpen actions and closes on Escape', async () => {
     const speak = vi.fn()
     store.actions = [{ id: 'core:tts', value: { label: '朗读', icon: 'voice-on', run: speak, keepOpen: true } }]
