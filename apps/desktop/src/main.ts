@@ -240,8 +240,7 @@ function reassertPet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed() || isAppQuitting() || petHiddenByUser) return
   if (!w.isVisible()) {
-    w.showInactive()
-    recompose(w)
+    presentPet(w, true)
     log.info('pet window was hidden 鈥?re-shown')
     return
   }
@@ -325,10 +324,7 @@ function createWindow(): void {
       return
     }
     log.info('ready-to-show 鈫?show()')
-    mainWindow?.show()
-    // A transparent frameless HWND gains nothing from show() alone on
-    // Windows 鈥?force one composed frame so the first paint is real.
-    if (mainWindow) recompose(mainWindow)
+    if (mainWindow) presentPet(mainWindow)
     // Only once the first paint exists: the watchdog re-shows a window it
     // finds hidden, and a slow first load must not reveal a blank one.
     startPetWatchdog()
@@ -389,23 +385,25 @@ function createWindow(): void {
   // focus or is shown again, so it comes back without a taskbar click.
   const pet = mainWindow
   pet.on('blur', () => {
+    petFocusRestorePending = true
     if (!settings.alwaysOnTop) return
     setTimeout(() => {
       // Opening the pet's own flyout/dialog blurs the pet by design; raising
       // it back would put the pet over the very surface the user just opened
       // (the flyout then looks invisible and cannot be clicked).
-      if (pet.isDestroyed() || !pet.isVisible() || surfaceOwnsTopmost()) return
+      if (pet.isDestroyed() || !pet.isVisible() || pet.isFocused() || surfaceOwnsTopmost()) return
+      petFocusRestorePending = false
       keepTopmost(pet)
     }, 50)
   })
-  pet.on('show', () => {
-    if (settings.alwaysOnTop && !surfaceOwnsTopmost()) keepTopmost(pet)
-  })
   // The flyout closes on blur; clicking the pet afterwards gives it focus,
   // which is the natural moment to restore its band without waiting for the
-  // watchdog tick.
+  // watchdog tick. A focus gained by merely revealing the window does not
+  // re-compose it again (that replays the reveal animation).
   pet.on('focus', () => {
-    if (settings.alwaysOnTop && !surfaceOwnsTopmost()) keepTopmost(pet)
+    const restore = petFocusRestorePending
+    petFocusRestorePending = false
+    if (restore && settings.alwaysOnTop && !surfaceOwnsTopmost()) keepTopmost(pet)
   })
 
   // Whenever the pet window moves or resizes, the head's screen position
@@ -630,6 +628,9 @@ async function restoreRememberedSession(): Promise<void> {
 /** Set by an explicit hide action so the pet topmost watchdog does not re-show
  *  a window the user chose to hide. */
 let petHiddenByUser = settings.petHidden === true
+/** Set when the pet loses focus without an immediate topmost restore (another
+ *  surface owns the band); the next focus restores it once. */
+let petFocusRestorePending = false
 
 function persistPetHidden(hidden: boolean): void {
   if (settings.petHidden === hidden) return
@@ -637,11 +638,25 @@ function persistPetHidden(hidden: boolean): void {
   saveSettings(settings)
 }
 
-/** Bring the Live2D pet window back to the front (tray left-click / menu row). */
+/** Reveal (or restore) the pet window and compose its frame exactly once.
+ *  A transparent frameless HWND needs one re-composition after show(), but
+ *  repeating it in the same reveal makes Windows replay the show animation. */
+function presentPet(w: BrowserWindow, inactive = false): void {
+  if (w.isMinimized()) w.restore()
+  if (!w.isVisible()) {
+    if (inactive) w.showInactive()
+    else w.show()
+  }
+  if (settings.alwaysOnTop) keepTopmost(w)
+  else recompose(w)
+}
+
+/** Bring the Live2D pet window back to the front. */
 function showPet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   petHiddenByUser = false
+  petFocusRestorePending = false
   persistPetHidden(false)
   // Hidden pet windows run under default background throttling (rAF paused,
   // timers throttled — no CPU/GPU burn while hidden); resume the live pipeline
@@ -649,13 +664,10 @@ function showPet(): void {
   w.webContents.setBackgroundThrottling(false)
   const overlay = bubbleOverlayWin
   if (overlay && !overlay.isDestroyed()) overlay.webContents.setBackgroundThrottling(false)
-  if (w.isMinimized()) w.restore()
-  if (!w.isVisible()) w.show()
+  presentPet(w)
   startPetWatchdog()
   startCursorTracker()
-  if (settings.alwaysOnTop) keepTopmost(w)
-  else recompose(w)
-  w.focus()
+  if (!w.isFocused()) w.focus()
 }
 
 /** Hide the Live2D pet window without quitting (tray show/hide row). Mirrors
