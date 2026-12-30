@@ -1,9 +1,9 @@
-/** Windows system tray: the always-present way back to the pet and the
- *  console. Right-click opens one shell-owned popup window (`tray.html`) whose
- *  rows are registered by window plugins (client registry) and host plugins
- *  (`tray.menu` RPC). The popup measures itself; the shell anchors it to the
- *  tray icon and keeps the right/bottom edge fixed while submenus expand left.
- *  Left-click brings the pet back. */
+/** Windows system tray: the shell owns only the icon and one popup window
+ *  (`tray.html`); the menu itself is plugin-owned. Left/right click both open
+ *  that plugin menu — its rows are registered by client plugins
+ *  (`ctx.trayItems`) and host plugins (`tray.menu` RPC). The popup measures
+ *  itself; the shell anchors it to the tray icon and keeps the right/bottom
+ *  edge fixed while submenus expand left. */
 import { BrowserWindow, nativeImage, nativeTheme, screen, Tray, type Rectangle } from 'electron'
 import {
   placeTrayMenu,
@@ -18,7 +18,6 @@ import { scope } from './log.js'
 const log = scope('tray')
 
 export interface TrayActions {
-  showPet(): void
   /** Whether the Live2D pet window is currently on screen. */
   isPetVisible(): boolean
 }
@@ -40,15 +39,25 @@ let shownAt = 0
 let showFallback: NodeJS.Timeout | null = null
 let lastFit: { width: number; height: number } | null = null
 
-/** Window-level popup motion: the whole tray window fades (no content
- *  animation inside — the menu is already painted when the window shows). */
-const TRAY_FADE_IN_MS = 140
-const TRAY_FADE_OUT_MS = 110
-const TRAY_FADE_STEP_MS = 16
-const CAN_FADE = process.platform !== 'linux'
-let fadeTimer: NodeJS.Timeout | null = null
+/** Window-level popup motion: the whole tray window slides up + fades in and
+ *  slides down + fades out. Menu content has no entrance animation — it is
+ *  already painted when the window shows. */
+const TRAY_IN_MS = 160
+const TRAY_OUT_MS = 110
+const TRAY_SLIDE_PX = 6
+const TRAY_ANIM_STEP_MS = 16
+const CAN_ANIMATE = process.platform !== 'linux'
+let animTimer: NodeJS.Timeout | null = null
 let windowOpacity = 1
-let fadingOut = false
+let menuBounds: Rectangle | null = null
+let animatingOut = false
+let animating = false
+let animFromOpacity = 1
+let animToOpacity = 1
+let animFromY = 0
+let animToY = 0
+let animStartedAt = 0
+let animDone: (() => void) | undefined
 
 function clearFallback(): void {
   if (showFallback !== null) {
@@ -57,11 +66,13 @@ function clearFallback(): void {
   }
 }
 
-function stopFade(): void {
-  if (fadeTimer !== null) {
-    clearInterval(fadeTimer)
-    fadeTimer = null
+function stopMenuAnim(): void {
+  if (animTimer !== null) {
+    clearInterval(animTimer)
+    animTimer = null
   }
+  animating = false
+  animDone = undefined
 }
 
 function setWindowOpacity(win: BrowserWindow, value: number): void {
@@ -73,39 +84,58 @@ function setWindowOpacity(win: BrowserWindow, value: number): void {
   }
 }
 
-function fadeWindow(
+/** Animate the window toward an opacity + menu-bounds target. Y motion and
+ *  alpha share one frame clock; interruption reads the live bounds/opacity. */
+function animateMenu(
   win: BrowserWindow,
-  target: number,
+  targetOpacity: number,
   ms: number,
   onDone?: () => void,
 ): void {
-  stopFade()
-  if (!CAN_FADE || win.isDestroyed()) {
-    if (!win.isDestroyed()) setWindowOpacity(win, target)
+  stopMenuAnim()
+  const target = menuBounds
+  if (!CAN_ANIMATE || win.isDestroyed() || target === null) {
+    if (!win.isDestroyed()) {
+      if (target !== null) win.setBounds(target)
+      setWindowOpacity(win, targetOpacity)
+    }
     onDone?.()
     return
   }
-  const from = windowOpacity
-  if (from === target) {
+  const bounds = win.getBounds()
+  animFromOpacity = windowOpacity
+  animToOpacity = targetOpacity
+  animFromY = bounds.y
+  animToY = targetOpacity > animFromOpacity ? target.y : target.y + TRAY_SLIDE_PX
+  if (animFromY === animToY && animFromOpacity === animToOpacity) {
+    win.setBounds(target)
+    setWindowOpacity(win, targetOpacity)
     onDone?.()
     return
   }
-  const startedAt = Date.now()
-  fadeTimer = setInterval(() => {
+  animStartedAt = Date.now()
+  animating = true
+  animDone = onDone
+  animTimer = setInterval(() => {
     if (win.isDestroyed()) {
-      stopFade()
+      stopMenuAnim()
       return
     }
-    const t = Math.min(1, (Date.now() - startedAt) / ms)
-    // Ease-out on entry, ease-in on exit: the window settles gently in,
-    // and accelerates away when dismissed (interruptible at any frame).
-    const eased = target === 1 ? 1 - (1 - t) ** 3 : t * t
-    setWindowOpacity(win, from + (target - from) * eased)
+    const t = Math.min(1, (Date.now() - animStartedAt) / ms)
+    // Ease-out on entry, ease-in on exit; interruptible at any frame.
+    const eased = animToOpacity > animFromOpacity ? 1 - (1 - t) ** 3 : t * t
+    const op = animFromOpacity + (animToOpacity - animFromOpacity) * eased
+    const y = Math.round(animFromY + (animToY - animFromY) * eased)
+    setWindowOpacity(win, op)
+    const live = menuBounds
+    if (live !== null) win.setBounds({ x: live.x, y, width: live.width, height: live.height })
     if (t < 1) return
-    stopFade()
-    setWindowOpacity(win, target)
-    onDone?.()
-  }, TRAY_FADE_STEP_MS)
+    const done = animDone
+    stopMenuAnim()
+    setWindowOpacity(win, animToOpacity)
+    if (live !== null) win.setBounds({ ...live, y: animToY })
+    done?.()
+  }, TRAY_ANIM_STEP_MS)
 }
 
 function contextState(): TrayContextState {
@@ -152,8 +182,9 @@ function createMenuWindow(): BrowserWindow {
   }
   nativeTheme.on('updated', syncBackground)
   win.on('hide', () => {
-    stopFade()
-    fadingOut = false
+    stopMenuAnim()
+    animatingOut = false
+    menuBounds = null
     setWindowOpacity(win, 1)
   })
   win.on('closed', () => {
@@ -162,7 +193,7 @@ function createMenuWindow(): BrowserWindow {
     menuWin = null
     menuOpen = false
     clearFallback()
-    stopFade()
+    stopMenuAnim()
   })
   void win.loadURL(appUrl({}, 'tray.html'))
   return win
@@ -187,22 +218,35 @@ function showAnchored(win: BrowserWindow, width: number, height: number): void {
   if (win.isDestroyed()) return
   const workArea = screen.getDisplayNearestPoint({ x: anchor.right, y: anchor.bottom }).workArea
   const placed = placeTrayMenu(anchor, { width, height }, workArea)
-  win.setBounds(placed)
+  menuBounds = placed
   if (!win.isVisible()) {
     shownAt = Date.now()
-    stopFade()
-    fadingOut = false
+    stopMenuAnim()
+    animatingOut = false
+    // Start one slide-step lower with alpha 0; the reveal rises into place.
+    win.setBounds({ ...placed, y: placed.y + TRAY_SLIDE_PX })
     setWindowOpacity(win, 0)
     win.show()
     win.focus()
-    fadeWindow(win, 1, TRAY_FADE_IN_MS)
+    animateMenu(win, 1, TRAY_IN_MS)
     return
   }
-  if (fadingOut || windowOpacity < 1) {
-    // Reopened during the exit fade: reverse in place from the current alpha.
-    fadingOut = false
+  if (animatingOut) {
+    // Reopened during the exit motion: reverse from live alpha/y into place.
+    animatingOut = false
     win.focus()
-    fadeWindow(win, 1, TRAY_FADE_IN_MS)
+    animateMenu(win, 1, TRAY_IN_MS)
+    return
+  }
+  if (animating) {
+    // Content re-measured mid-reveal (e.g. submenu): retarget in place.
+    animToY = placed.y
+    return
+  }
+  win.setBounds(placed)
+  if (windowOpacity < 1) {
+    win.focus()
+    animateMenu(win, 1, TRAY_IN_MS)
   }
 }
 
@@ -256,22 +300,22 @@ export function closeTrayMenu(immediate = false): void {
   clearFallback()
   const win = menuWin
   if (!win || win.isDestroyed() || !win.isVisible()) {
-    fadingOut = false
+    animatingOut = false
     return
   }
-  if (immediate || !CAN_FADE) {
-    stopFade()
-    fadingOut = false
+  if (immediate || !CAN_ANIMATE) {
+    stopMenuAnim()
+    animatingOut = false
     win.hide()
     return
   }
-  if (fadingOut) return
-  fadingOut = true
-  fadeWindow(win, 0, TRAY_FADE_OUT_MS, () => {
-    fadingOut = false
+  if (animatingOut) return
+  animatingOut = true
+  animateMenu(win, 0, TRAY_OUT_MS, () => {
+    animatingOut = false
     if (win.isDestroyed()) return
     if (menuOpen) {
-      fadeWindow(win, 1, TRAY_FADE_IN_MS)
+      animateMenu(win, 1, TRAY_IN_MS)
       return
     }
     win.hide()
@@ -314,14 +358,17 @@ export function setupTray(iconPath: string, actions: TrayActions): void {
     return
   }
   tray.setToolTip('Lucky Live2D')
+  // The tray menu is plugin-owned: both clicks open the same popup (the
+  // 显示角色 / 隐藏角色 row is registered by @lucky/ui-window-pet); the
+  // shell keeps no fixed pet action of its own.
   tray.on('right-click', (_event, bounds) => { openTrayMenu(bounds) })
-  tray.on('click', () => { actions.showPet() })
+  tray.on('click', (_event, bounds) => { openTrayMenu(bounds) })
 }
 
 /** Remove the icon and popup once the quit handoff has taken over. */
 export function disposeTray(): void {
   closeTrayMenu(true)
-  stopFade()
+  stopMenuAnim()
   tray?.destroy()
   tray = null
   const win = menuWin

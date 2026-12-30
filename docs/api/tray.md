@@ -1,6 +1,6 @@
 # 托盘菜单
 
-桌面托盘右键弹出一个由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单。菜单行有两个来源：
+桌面托盘弹出（左键/右键同一份）一个由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单；托盘点击行为本身也不在壳里写死，全部由插件注册的菜单项承担。菜单行有两个来源：
 
 - **任意 client 插件**（不要求提供窗口）：tray 文档会加载全部内置 client 插件与已安装插件 bundle，`apply(ctx)` 里可直接调用 `ctx.trayItems` 注册行/二级面板组件（`ctx.windowName === 'tray'` 标识 tray 文档）。内置的 `显示/隐藏角色`、`控制台`、`智能体`、`退出` 由 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 注册；普通功能插件同样可以注册。
 - **任意 host 插件**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。双面孔插件可在 client 面孔注册组件行/面板，在 host 面孔处理点击。
@@ -157,7 +157,7 @@ import { TrayMenu } from '@lucky/ui-primitives/menu.js'
 - 点击宿主行调用 `tray.click` RPC（`POST /api/tray/click`，`input: { "id": "..." }`）；由 host 树执行注册的 handler。
 - 注册返回 disposer；必须放进 `ctx.effect`，否则插件 reload 后会残留。
 - 一级面板与二级面板等高，二级面板从一级面板左侧展开；窗口由桌面 shell 锚定在托盘图标右/下边缘，展开时一级面板位置不动。
-- 菜单打开、行入场、二级面板展开、图标/勾选切换都有过渡动效；`prefers-reduced-motion` 下关闭。
+- 弹窗由桌面壳做窗口级动效：整体上滑 + 淡入显示，整体下滑 + 淡出收起；菜单内容本身不做入场动画，窗口出现即完整显示。
 - 点击菜单外区域、`Esc` 或执行完动作后菜单关闭；`keepOpen` 动作保持打开。
 
 ## 当前限制

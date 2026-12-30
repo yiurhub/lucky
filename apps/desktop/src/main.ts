@@ -1257,7 +1257,7 @@ app
     // console/agents windows hide on close. Right-click opens the popup whose
     // rows window plugins register through the tray document; left-click
     // brings the pet back.
-    setupTray(ICON_PATH, { showPet, isPetVisible })
+    setupTray(ICON_PATH, { isPetVisible })
     log.info(`lucky-live2d started, sessionId=${settings.sessionId}, baseUrl=${BASE_URL}`)
     // Warm up the heavy settings + agents windows in the background: each is
     // its own renderer process, so a first open would otherwise pay the full
