@@ -5,8 +5,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import * as nodeModule from 'node:module'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 interface ActiveUpdate {
   readonly id?: unknown
@@ -51,9 +51,19 @@ function newer(left: string, right: string): boolean {
   return false
 }
 
-function bundledDshVersion(): string | undefined {
+/** Resolved manifest of the bundled dsh closure — the anchor every overlay
+ *  third-party/non-family import falls back to so shared packages such as
+ *  @deepseek-ai/cordis keep one module identity with the lucky backend. */
+function bundledDshManifestPath(): string | undefined {
   try {
-    const manifestPath = nodeModule.createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/package.json')
+    return nodeModule.createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/package.json')
+  } catch {
+    return undefined
+  }
+}
+
+function bundledDshVersion(manifestPath: string): string | undefined {
+  try {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown }
     return typeof manifest.version === 'string' ? manifest.version : undefined
   } catch {
@@ -61,14 +71,16 @@ function bundledDshVersion(): string | undefined {
   }
 }
 
-function activeOverlay(): { version: string; root: string } | undefined {
+function activeOverlay(): { version: string; root: string; closureAnchor: string } | undefined {
   try {
+    const manifestPath = bundledDshManifestPath()
+    if (manifestPath === undefined) return undefined
+    const bundled = bundledDshVersion(manifestPath)
     const active = JSON.parse(readFileSync(join(homedir(), '.lucky', 'agent-updates', 'dsh', 'active.json'), 'utf8')) as ActiveUpdate
     if (active.id !== 'dsh' || typeof active.version !== 'string' || typeof active.path !== 'string') return undefined
     if (!existsSync(join(active.path, '@deepseek-ai'))) return undefined
-    const bundled = bundledDshVersion()
     if (bundled !== undefined && !newer(active.version, bundled)) return undefined
-    return { version: active.version, root: active.path }
+    return { version: active.version, root: active.path, closureAnchor: pathToFileURL(manifestPath).href }
   } catch {
     return undefined
   }
@@ -85,10 +97,29 @@ type RegisterHooks = (hooks: {
   resolve(specifier: string, context: ResolveContext, nextResolve: NextResolve): unknown
 }) => void
 
+function isBareSpecifier(specifier: string): boolean {
+  return !specifier.startsWith('.')
+    && !specifier.startsWith('/')
+    && !specifier.startsWith('#')
+    && !/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(specifier)
+}
+
+function isInsideOverlay(root: string, parentURL: string | undefined): boolean {
+  if (typeof parentURL !== 'string' || !parentURL.startsWith('file:')) return false
+  try {
+    const target = fileURLToPath(parentURL)
+    const rel = relative(root.toLowerCase(), target.toLowerCase())
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  } catch {
+    return false
+  }
+}
+
 const registerHooks = (nodeModule as unknown as { registerHooks?: RegisterHooks }).registerHooks
 const overlay = activeOverlay()
 if (overlay !== undefined && typeof registerHooks === 'function') {
   const anchor = pathToFileURL(join(overlay.root, 'lucky-agent-overlay-anchor.mjs')).href
+  const overlayRoot = resolve(overlay.root)
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier.startsWith('@deepseek-ai/')) {
@@ -96,6 +127,13 @@ if (overlay !== undefined && typeof registerHooks === 'function') {
         if (existsSync(join(overlay.root, ...packageName.split('/'), 'package.json'))) {
           return nextResolve(specifier, { ...context, parentURL: anchor })
         }
+      }
+      // Overlay packages only stage the @deepseek-ai release family; every
+      // other bare dependency resolves from the bundled closure so third-party
+      // packages exist and shared core packages (cordis, schemastery) stay one
+      // module instance with the lucky backend.
+      if (isBareSpecifier(specifier) && isInsideOverlay(overlayRoot, context.parentURL)) {
+        return nextResolve(specifier, { ...context, parentURL: overlay.closureAnchor })
       }
       return nextResolve(specifier, context)
     },

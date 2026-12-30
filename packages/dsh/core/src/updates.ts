@@ -32,8 +32,18 @@ interface DistInfo {
   shasum?: unknown
 }
 
+interface VersionManifest {
+  dist?: DistInfo
+  dependencies?: Record<string, unknown>
+}
+
 interface Packument {
-  versions?: Record<string, { dist?: DistInfo } | undefined>
+  versions?: Record<string, VersionManifest | undefined>
+}
+
+interface ReleaseTarget {
+  readonly name: string
+  readonly dist: DistInfo
 }
 
 interface ParsedVersion {
@@ -285,17 +295,48 @@ function verifyTarball(archive: Buffer, dist: DistInfo | undefined, name: string
   }
 }
 
+/** Walk the target release's @deepseek-ai dependency graph wave by wave so a
+ *  new release may add packages that did not exist in the installed family. */
+async function collectReleaseTargets(
+  seed: readonly string[],
+  version: string,
+  signal?: AbortSignal,
+): Promise<ReleaseTarget[]> {
+  const visited = new Set<string>(seed)
+  let wave = [...seed]
+  const targets: ReleaseTarget[] = []
+  while (wave.length > 0) {
+    const discovered: Array<{ name: string; dist: DistInfo; dependencies: string[] }> = []
+    await eachLimit(wave, CONCURRENCY, async (name) => {
+      const packument = await fetchPackument(name, signal)
+      const manifest = packument.versions?.[version]
+      const dist = manifest?.dist
+      if (manifest === undefined || typeof dist?.tarball !== 'string') return
+      const dependencies = Object.keys(manifest.dependencies ?? {}).filter(dependency => dependency.startsWith('@deepseek-ai/'))
+      discovered.push({ name, dist, dependencies })
+    })
+    const next: string[] = []
+    for (const item of discovered.sort((left, right) => left.name.localeCompare(right.name))) {
+      targets.push({ name: item.name, dist: item.dist })
+      for (const dependency of item.dependencies) {
+        if (visited.has(dependency)) continue
+        visited.add(dependency)
+        next.push(dependency)
+      }
+    }
+    wave = next
+  }
+  return targets
+}
+
 async function stagePackage(
   name: string,
   version: string,
+  dist: DistInfo,
   destination: string,
   signal?: AbortSignal,
-): Promise<boolean> {
-  const packument = await fetchPackument(name, signal)
-  const manifest = packument.versions?.[version]
-  if (manifest === undefined) return false
-  const dist = manifest.dist
-  if (typeof dist?.tarball !== 'string') return false
+): Promise<void> {
+  if (typeof dist.tarball !== 'string') throw new Error(`agent update: ${name}@${version} has no tarball`)
   const response = await fetch(dist.tarball, { signal: requestSignal(signal) })
   if (!response.ok) throw new Error(`agent update: HTTP ${String(response.status)} downloading ${name}@${version}`)
   const archive = Buffer.from(await response.arrayBuffer())
@@ -303,7 +344,6 @@ async function stagePackage(
   const packageDir = join(destination, ...name.split('/'))
   rmSync(packageDir, { recursive: true, force: true })
   extractTarball(archive, packageDir)
-  return true
 }
 
 /** dsh agent layer update provider (`@deepseek-ai` npm release line). */
@@ -347,16 +387,18 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
       }
       const family = releaseFamilyPackages(closure.scopeDir, installed)
       if (family.length === 0) return { id: 'dsh', version, ready: false, message: 'no dsh release packages were found to update' }
+      const seed = [...new Set([...family, RELEASE_PACKAGE])].sort()
       const tempDir = `${finalDir}.tmp-${String(process.pid)}`
       rmSync(tempDir, { recursive: true, force: true })
       const nodeModules = join(tempDir, 'node_modules')
       mkdirSync(nodeModules, { recursive: true })
-      let staged = 0
       try {
-        await eachLimit(family, CONCURRENCY, async (name) => {
-          if (await stagePackage(name, version, nodeModules, options?.signal)) staged += 1
+        const targets = await collectReleaseTargets(seed, version, options?.signal)
+        if (targets.length === 0) throw new Error(`agent update: dsh ${version} published no matching packages`)
+        await eachLimit(targets, CONCURRENCY, async (target) => {
+          await stagePackage(target.name, version, target.dist, nodeModules, options?.signal)
         })
-        if (staged === 0) throw new Error(`agent update: dsh ${version} published no matching packages`)
+        const staged = targets.length
         writeFileSync(join(tempDir, 'ready.json'), `${JSON.stringify({ id: 'dsh', version, packages: staged, stagedAt: Date.now() }, null, 2)}\n`)
         rmSync(finalDir, { recursive: true, force: true })
         renameSync(tempDir, finalDir)
