@@ -134,7 +134,7 @@ ctx.effect(() => ctx.lucky.tray.register({
 
 `@lucky/ui-primitives/menu.js` 是统一菜单 UI 组件库，基于 dsh 的 `Menu` / `MenuSurface` / `MenuItemButton` / `MenuGroup` 原语与 token；面板组件直接用它渲染行，保证与托盘菜单一致的外观、焦点/禁用/危险态与图标：
 
-- **`TrayMenu`** — 系统托盘右键菜单组件（与通用下拉 `Menu` 区分）：独立窗口内的双面板布局、二级面板在左侧且与一级等高、`panel` 为渲染组件、内容自适应/`width`/`scale`、打开与二级展开动效。
+- **`TrayMenu`** — 系统托盘右键菜单组件（与通用下拉 `Menu` 区分）：独立窗口内的双面板布局、二级面板在左侧且与一级等高、`panel` 为渲染组件、内容自适应/`width`/`scale`、行交互过渡（窗口级弹出/收起动画由桌面壳负责，菜单内容无入场动画）。
 - **`MenuPanel` / `MenuItem` / `MenuSeparator`** — 面板卡片、行（图标组件/节点、勾选、`hasSubmenu`/`expanded`、`danger`、`disabled`/`disabledReason`、`shortcut`、`separatorBefore`）与分隔线。
 - **`Menu`**（dsh 通用锚定下拉菜单）、`MenuGroup`、`MenuSurface`、`MenuItemButton` 及对应类型。
 

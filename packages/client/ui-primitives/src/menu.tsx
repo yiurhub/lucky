@@ -141,7 +141,7 @@ export function MenuSeparator({ className }: { className?: string }): React.JSX.
  * A distinct component from the anchored `Menu`: the tray popup lives in its
  * own window, keeps a level-1 panel with a level-2 panel to its left at the
  * same height, accepts a rendered component as the level-2 panel, reports its
- * measured box to the shell and replays its enter motion per open. */
+ * measured box to the shell; each open remounts the panels and refits. */
 
 /** Context a level-2 panel component receives. */
 export interface TrayMenuItemPanelProps<C = unknown> {

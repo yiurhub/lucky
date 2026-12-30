@@ -18,7 +18,7 @@ import { scope } from './log.js'
 
 const log = scope('tray')
 
-export interface TrayActions {
+export interface TrayHostState {
   /** Whether the Live2D pet window is currently on screen. */
   isPetVisible(): boolean
 }
@@ -32,7 +32,7 @@ function menuBackgroundColor(): string {
 }
 
 let tray: Tray | null = null
-let actionsRef: TrayActions | null = null
+let hostStateRef: TrayHostState | null = null
 let menuWin: BrowserWindow | null = null
 let menuOpen = false
 let anchor: TrayAnchor = { right: 0, bottom: 0 }
@@ -146,7 +146,7 @@ function animateMenu(
 
 function contextState(): TrayContextState {
   return {
-    petVisible: actionsRef?.isPetVisible() ?? false,
+    petVisible: hostStateRef?.isPetVisible() ?? false,
     visible: visibleWindowStates(),
   }
 }
@@ -381,9 +381,9 @@ export function warmupTrayMenu(): void {
 }
 
 /** Create the tray icon once; a second call is a no-op. */
-export function setupTray(iconPath: string, actions: TrayActions): void {
+export function setupTray(iconPath: string, hostState: TrayHostState): void {
   if (tray !== null) return
-  actionsRef = actions
+  hostStateRef = hostState
   try {
     const icon = nativeImage.createFromPath(iconPath)
     if (icon.isEmpty()) {
@@ -413,5 +413,5 @@ export function disposeTray(): void {
   if (win && !win.isDestroyed()) win.destroy()
   trayRendererReady = false
   pendingActivation = false
-  actionsRef = null
+  hostStateRef = null
 }
