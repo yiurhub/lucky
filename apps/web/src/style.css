@@ -275,15 +275,16 @@ html[data-window='ask'] {
    emoji. Hover lifts the icon 1px and reveals a soft glass pill behind it.
 ============================================================================ */
 .action-panel {
-  /* Spacing contract mirrored by action-panel.tsx: eight 40px slots with 4px
-     gaps plus symmetrical 6px insets fill the 360px pet window exactly
-     (8*40 + 7*4 + 2*6 = 360). */
+  /* Spacing contract mirrored by action-panel.tsx: 40px slots with 4px gaps.
+     Eight rows are 348px (6px margins in the 360px pet window); shorter menus
+     stay vertically centered via top/translate instead of sitting low. */
   --action-slot-size: 40px;
   --action-slot-gap: var(--sp-1, 4px);
   --action-panel-inset: 6px;
   position: fixed;
   right: 14px;
-  bottom: var(--action-panel-inset);
+  top: 50%;
+  translate: 0 -50%;
   z-index: 100;
   display: flex;
   flex-direction: column;
