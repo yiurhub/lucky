@@ -7,7 +7,7 @@ import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import type { Live2DConfig, Persona } from '@lucky/contracts/types.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { shell } from '@lucky/client-runtime/host.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
 
 const log = createLog('stage')
@@ -105,6 +105,10 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
   // Latest persona reference for the idle-timer callback (avoid stale closure).
   const idlePersonaRef = useRef<typeof persona>(persona)
   idlePersonaRef.current = persona
+  // The shell parks the pet off-screen while hidden, so Chromium never
+  // backgrounds the page; visibility arrives as a shell signal instead.
+  const pausedRef = useRef(false)
+  const pendingAnchorRef = useRef<(() => void) | null>(null)
 
   // Mount: create the stage + bind mouse interactions
   useEffect(() => {
@@ -114,6 +118,23 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     /** Opaque read — the cleanup closure flips the flag outside this flow. */
     const isAlive = (): boolean => alive
     let ctrl: StageController | null = null
+    const applyPaused = (): void => {
+      ctrl?.setPaused(pausedRef.current)
+      if (!pausedRef.current) pendingAnchorRef.current?.()
+    }
+    const offVisibility = onShellEvent('pet:visibility', (visible) => {
+      pausedRef.current = visible !== true
+      applyPaused()
+    })
+    if (shell !== null) {
+      void shell.window.isPetVisible()
+        .then((visible) => {
+          if (!isAlive()) return
+          pausedRef.current = !visible
+          applyPaused()
+        })
+        .catch(() => { /* keep rendering when the shell cannot answer */ })
+    }
     // The model route is a backend round-trip; start it alongside the Cubism
     // core/PIXI boot instead of only after the stage exists.
     const earlyModel = modelId === null ? null : live2dModelUrl(modelId).catch(() => null)
@@ -133,6 +154,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           return
         }
         ctrlRef.current = ctrl
+        applyPaused()
         // Make the controller available to the renderer-side tools
         // (live2d_expression / play_motion) which read it via the module
         // singleton in @renderer/live2d/stage. Detached on unmount below.
@@ -227,7 +249,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         // Auto-triggered idle motion is decorative, so a reduced-motion
         // user keeps a still pet. User-driven reactions, hotkeys and
         // lip-sync are direct responses and stay unaffected.
-        if (ctrl && m && ctrl.isIdleEnabled() && !prefersReducedMotion()) {
+        if (!pausedRef.current && ctrl && m && ctrl.isIdleEnabled() && !prefersReducedMotion()) {
           // Only play what the persona explicitly configures (motionGroups).
           // No fallback to outfit/expression pools — those are user-triggered
           // and randomizing them was an unsolicited behaviour.
@@ -247,6 +269,8 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
 
     return () => {
       alive = false
+      pendingAnchorRef.current = null
+      offVisibility()
       ctrl?.destroy()
       ctrlRef.current = null
       // Detach the controller from the tools' module-level reference.
@@ -337,6 +361,13 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           // Abort if a newer load started (persona switch) — don't paint a
           // stale anchor over the incoming model.
           if (stale()) return
+          // While parked the ticker is stopped; hold the poll until the shell
+          // reports the pet visible again so a hidden pet runs no rAF loop.
+          if (pausedRef.current) {
+            pendingAnchorRef.current = reportAnchor
+            return
+          }
+          pendingAnchorRef.current = null
           const m = ctrl.getCurrentModel()
           const canvas = canvasRef.current
           if (!m || !canvas) {

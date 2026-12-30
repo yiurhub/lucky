@@ -88,6 +88,10 @@ export interface StageController {
    *  picker (so users can pick from the real model, not free-typed ids).
    *  Empty before the first loadModel() resolves. */
   listParts(): Array<{ id: string; parent: string | null; x: number; y: number; w: number; h: number }>
+  /** Stop or resume the render ticker. The pet window stays shown while
+   *  parked off-screen, so Chromium never backgrounds the page; pausing the
+   *  ticker keeps a hidden pet from rendering frames. */
+  setPaused(paused: boolean): void
   destroy(): void
   setIdleEnabled(enabled: boolean): void
   isIdleEnabled(): boolean

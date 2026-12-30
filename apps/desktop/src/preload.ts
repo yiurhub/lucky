@@ -118,6 +118,8 @@ const api = {
     showPet: (): Promise<void> => invoke<void>('window:showPet'),
     /** Show or hide the Live2D pet window (tray show/hide row). */
     setPetVisible: (visible: boolean): Promise<void> => invoke<void>('window:setPetVisible', visible),
+    /** Whether the Live2D pet window is on screen (a parked pet reads false). */
+    isPetVisible: (): Promise<boolean> => invoke<boolean>('window:isPetVisible'),
     // Frameless-window controls for the upstream-clone console titlebar
     // (ipcBridge.windowControls parity).
     windowControls: {

@@ -643,6 +643,13 @@ function persistPetHidden(hidden: boolean): void {
   saveSettings(settings)
 }
 
+/** Tell the pet renderer whether it is on screen. A parked window stays shown
+ *  to Chromium (no visibilitychange), so the renderer pauses its Live2D
+ *  ticker from this signal instead of relying on background throttling. */
+function sendPetVisibility(w: BrowserWindow, visible: boolean): void {
+  if (!w.isDestroyed()) w.webContents.send('pet:visibility', visible)
+}
+
 /** Hide the pet without a hidden→shown transition: on Windows the transparent
  *  window stays shown and parks off-screen because every show() replays the
  *  native DWM reveal; other platforms hide normally. */
@@ -655,6 +662,7 @@ function parkPet(w: BrowserWindow): void {
   petBounds = parkWindowOffscreen(w)
   w.setSkipTaskbar(true)
   petParked = true
+  sendPetVisibility(w, false)
 }
 
 /** Move a parked pet back onto the desktop without calling show(). */
@@ -663,6 +671,7 @@ function unparkPet(w: BrowserWindow): void {
   petParked = false
   if (petBounds) w.setBounds(petBounds)
   w.setSkipTaskbar(settings.alwaysOnTop)
+  sendPetVisibility(w, true)
 }
 
 /** Reveal (or restore) the pet window and schedule one paint frame.
@@ -1152,6 +1161,7 @@ function registerIpc(): void {
   h('tray:ready', () => trayWindowReady())
   h('window:showPet', () => { showPet() })
   h('window:setPetVisible', (visible: boolean) => { setPetVisible(visible) })
+  h('window:isPetVisible', () => isPetVisible())
   h('app:quit', () => { app.quit() })
 }
 

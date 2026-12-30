@@ -164,6 +164,7 @@ export async function createStage(
   // land beyond the canvas bounds, which model.focus clamps to a max gaze in
   // that direction. Coalesce into at most one model.focus() per frame via rAF.
   const canvas = app.view as HTMLCanvasElement
+  let paused = false
   let pendingFocus: { x: number; y: number } | null = null
   let focusRaf = 0
   const flushFocus = (): void => {
@@ -173,6 +174,7 @@ export async function createStage(
     if (p && currentModel) currentModel.focus(p.x, p.y)
   }
   const onScreenCursor = (cx: number, cy: number, wx: number, wy: number): void => {
+    if (paused) return
     const r = canvas.getBoundingClientRect()
     pendingFocus = { x: cx - wx - r.left, y: cy - wy - r.top }
     if (!focusRaf) focusRaf = requestAnimationFrame(flushFocus)
@@ -829,6 +831,20 @@ export async function createStage(
         return [fallback]
       }
       return []
+    },
+    setPaused(next: boolean): void {
+      if (next === paused) return
+      paused = next
+      if (paused) {
+        app.ticker.stop()
+        if (focusRaf) {
+          cancelAnimationFrame(focusRaf)
+          focusRaf = 0
+        }
+        pendingFocus = null
+      } else {
+        app.ticker.start()
+      }
     },
     setIdleEnabled(enabled: boolean): void {
       idleEnabled = enabled
