@@ -69,7 +69,25 @@ LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm pa
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1   pnpm package:desktop:win:x64
 ```
 
-把生成的安装包、`.blockmap` 和通道元数据（stable 用 `latest.yml`，nightly 用 `nightly.yml`）上传到该仓库的 GitHub Release。electron-updater 从仓库最新正式 Release 发现 stable 通道（`latest.yml`，tag 示例 `desktop-v1.0.0`），从 semver 预发布标识为 `nightly` 的预发布 tag 发现 nightly 通道（`nightly.yml`，tag 示例 `v1.0.0-nightly.20261230.1`，发布为 prerelease）。因此 GitHub nightly 构建使用 `nightly` 构建版本前缀，stable 与服务器 feed 构建继续使用 `test` 前缀。
+打包刻意以 `--publish never` 运行 electron-builder；把生成的安装包、`.blockmap` 和通道元数据（stable 用 `latest.yml`，nightly 用 `nightly.yml`）发布到该仓库的 GitHub Release。electron-updater 从仓库最新正式 Release 发现 stable 通道（`latest.yml`，tag 示例 `desktop-v1.0.0`），从 semver 预发布标识为 `nightly` 的预发布 tag 发现 nightly 通道（`nightly.yml`，tag 示例 `v1.0.0-nightly.20261230.1`，发布为 prerelease）。因此 GitHub nightly 构建使用 `nightly` 构建版本前缀，stable 与服务器 feed 构建继续使用 `test` 前缀。
+
+```bash
+# Stable 发布（不传 build-version，使用 manifest 中的产品版本）
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable pnpm package:desktop:win:x64
+gh release create desktop-v1.0.0 --latest --title "Lucky Desktop 1.0.0" \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe.blockmap \
+  apps/desktop/.build/targets/win-x64/artifacts/latest.yml
+
+# Nightly 预发布（semver 预发布标识必须是 nightly）
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1 pnpm package:desktop:win:x64
+gh release create v1.0.0-nightly.20261230.1 --prerelease --title "Lucky Desktop 1.0.0-nightly.20261230.1" \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe.blockmap \
+  apps/desktop/.build/targets/win-x64/artifacts/nightly.yml
+```
+
+也可以通过 GitHub 网页创建同样的 Release，只需附上同样这三个文件。缺少通道元数据文件的 Release 无法让客户端更新。
 
 发布设置有 dsh 同款的安全模型。`apps/desktop/.env.<platform>` 被 Git 忽略且不会进入安装包，是本地便捷文件（尽量不把 COS SecretKey 写进去）。共享机器上用 `LUCKY_PACKAGING_PRESET`（`test` 或 `production`）加 `LUCKY_PACKAGING_CONFIG_DIR`（仓库外的绝对目录）读取 `presets/<preset>.env`，白名单只允许公开设置、拒绝凭据，模板见 `config/windows-packaging/*.env.example`。Windows 上 COS 密钥可以保持为仓库外的 DPAPI 加密 CLIXML 文件，由 `scripts/upload-with-credentials.ps1 -CredentialFile <文件> -Environment test -Target win-x64 -Bucket <bucket> -Upload` 只注入上传子进程；不带 `-Upload` 时只验证解密与环境注入。上传 plan、记录和日志只保存环境变量名与哈希，不保存凭据值。
 

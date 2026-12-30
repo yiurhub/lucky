@@ -69,7 +69,25 @@ LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm pa
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1   pnpm package:desktop:win:x64
 ```
 
-Upload the generated installer, its `.blockmap`, and the channel metadata (`latest.yml` for stable, `nightly.yml` for nightly) to a GitHub Release in that repository. electron-updater discovers the stable channel from the repository's latest release (`latest.yml`; tag example `desktop-v1.0.0`) and the nightly channel from prerelease tags whose semver prerelease identifier is `nightly` (`nightly.yml`; tag example `v1.0.0-nightly.20261230.1`, marked as a prerelease). GitHub nightly builds therefore use the `nightly` build-version prefix, while stable and server-feed builds keep the `test` prefix.
+Packaging deliberately runs electron-builder with `--publish never`; publish the generated installer, its `.blockmap`, and the channel metadata (`latest.yml` for stable, `nightly.yml` for nightly) to a GitHub Release in that repository. electron-updater discovers the stable channel from the repository's latest release (`latest.yml`; tag example `desktop-v1.0.0`) and the nightly channel from prerelease tags whose semver prerelease identifier is `nightly` (`nightly.yml`; tag example `v1.0.0-nightly.20261230.1`, marked as a prerelease). GitHub nightly builds therefore use the `nightly` build-version prefix, while stable and server-feed builds keep the `test` prefix.
+
+```bash
+# Stable release (no build-version override; product version from the manifests)
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable pnpm package:desktop:win:x64
+gh release create desktop-v1.0.0 --latest --title "Lucky Desktop 1.0.0" \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe.blockmap \
+  apps/desktop/.build/targets/win-x64/artifacts/latest.yml
+
+# Nightly prerelease (semver prerelease identifier must be `nightly`)
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1 pnpm package:desktop:win:x64
+gh release create v1.0.0-nightly.20261230.1 --prerelease --title "Lucky Desktop 1.0.0-nightly.20261230.1" \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe \
+  apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe.blockmap \
+  apps/desktop/.build/targets/win-x64/artifacts/nightly.yml
+```
+
+Creating the same release through the GitHub web UI works too; attach the same three files. A release without its channel metadata file cannot update clients.
 
 Release settings follow dsh's security model. `apps/desktop/.env.<platform>` is Git ignored and never enters a package; it is the local convenience file (keep COS secret keys out of it when practical). For shared machines, `LUCKY_PACKAGING_PRESET` (`test` or `production`) + `LUCKY_PACKAGING_CONFIG_DIR` (absolute directory outside the checkout) read `presets/<preset>.env` with a public-only whitelist — credentials are rejected there — starting from `config/windows-packaging/*.env.example`. On Windows, COS keys can stay DPAPI-encrypted in an external CLIXML file and be injected only into the upload child process by `scripts/upload-with-credentials.ps1 -CredentialFile <file> -Environment test -Target win-x64 -Bucket <bucket> -Upload`; without `-Upload` it only verifies decryption and environment injection. Upload plans, records and logs carry env names and hashes, never credential values.
 
