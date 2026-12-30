@@ -119,6 +119,13 @@ export interface TrayItem {
   keepOpen?: boolean
 }
 
+/** Action run when the tray icon itself is clicked (left click). The tray menu
+ *  stays right-click only; plugins that want a click destination register it
+ *  here (the agents window plugin opens agents). First entry by order wins. */
+export interface TrayClickAction {
+  run: (context: TrayMenuContext) => void | Promise<void>
+}
+
 /** Menu-level sizing a plugin can change; omitted = content-adaptive. */
 export interface TrayMenuConfig {
   /** Fixed panel width in CSS px. Omit for adaptive width. */
@@ -134,6 +141,7 @@ export const clientWindows = new ExtensionRegistry<PluginWindow>()
 export const petTools = new ExtensionRegistry<PetTool>()
 export const trayItems = new ExtensionRegistry<TrayItem>()
 export const trayMenuConfig = new ExtensionRegistry<TrayMenuConfig>()
+export const trayClick = new ExtensionRegistry<TrayClickAction>()
 
 /** The services every plugin context carries. */
 declare module '@deepseek-ai/cordis' {
@@ -147,6 +155,8 @@ declare module '@deepseek-ai/cordis' {
     trayItems: ExtensionRegistry<TrayItem>
     /** Tray menu sizing/scale contributed by window plugins. */
     trayMenuConfig: ExtensionRegistry<TrayMenuConfig>
+    /** Tray icon click (left click) action contributed by client plugins. */
+    trayClick: ExtensionRegistry<TrayClickAction>
     /** Named UI regions the window plugins render. */
     slots: typeof slots
     /** The window document this context belongs to ('' = pet, else ?window=). */
@@ -345,6 +355,7 @@ export async function bootClientPlugins(
   ctx.provide('petTools', petTools)
   ctx.provide('trayItems', trayItems)
   ctx.provide('trayMenuConfig', trayMenuConfig)
+  ctx.provide('trayClick', trayClick)
   ctx.provide('slots', slots)
   ctx.provide('windowName', windowName)
   setRemoteContext(ctx)

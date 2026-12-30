@@ -139,6 +139,7 @@ const api = {
     fit: (width: number, height: number): Promise<boolean> => invoke<boolean>('tray:fit', width, height),
     close: (): Promise<boolean> => invoke<boolean>('tray:close'),
     state: (): Promise<TrayWindowState> => invoke<TrayWindowState>('tray:state'),
+    ready: (): Promise<boolean> => invoke<boolean>('tray:ready'),
   },
   app: {
     quit: (): Promise<void> => invoke<void>('app:quit'),

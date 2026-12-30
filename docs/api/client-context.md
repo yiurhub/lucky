@@ -13,6 +13,7 @@ interface Context {
   petTools: ExtensionRegistry<PetTool>
   trayItems: ExtensionRegistry<TrayItem>
   trayMenuConfig: ExtensionRegistry<TrayMenuConfig>
+  trayClick: ExtensionRegistry<TrayClickAction>
   slots: ExtensionRegistry<SlotContribution>
   windowName: string
   theme: ThemeService // 由 @lucky/ui-theme 提供
@@ -155,6 +156,7 @@ interface TrayMenuConfig {
 - 任意 client 插件都可以注册托盘菜单项（不要求提供窗口）：tray 文档加载全部内置 client 插件与已安装插件 bundle，`ctx.windowName === 'tray'` 即 tray 文档；菜单渲染组件统一使用 `@lucky/ui-primitives/menu.js`（`TrayMenu` 系统托盘菜单组件、`MenuItem`/`MenuSeparator`/`MenuPanel`、dsh 通用 `Menu` 等），详见 [托盘菜单](/api/tray)。
 - 每行支持 `{ icon, label, group, order, type, checked, enabled, visible, danger, panel, run, keepOpen }`；`icon` 传图标组件或 React 节点；`panel` 是二级面板组件，从一级菜单左侧弹出并与一级菜单等高。
 - `ctx.trayMenuConfig.register('id', { width, scale })` 调整菜单尺寸；样式读取共享 token，跟随全局主题。
+- `ctx.trayClick.register('id', { run(context) })` 注册托盘图标左键点击动作（右键才打开菜单）。
 
 ## Slots
 

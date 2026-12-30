@@ -1,9 +1,10 @@
 /** Windows system tray: the shell owns only the icon and one popup window
- *  (`tray.html`); the menu itself is plugin-owned. Left/right click both open
- *  that plugin menu — its rows are registered by client plugins
- *  (`ctx.trayItems`) and host plugins (`tray.menu` RPC). The popup measures
- *  itself; the shell anchors it to the tray icon and keeps the right/bottom
- *  edge fixed while submenus expand left. */
+ *  (`tray.html`); the menu itself is plugin-owned and opens on right-click.
+ *  Its rows are registered by client plugins (`ctx.trayItems`) and host
+ *  plugins (`tray.menu` RPC). Left-click runs the plugin-registered tray
+ *  click action (`ctx.trayClick`, e.g. open agents) through the same tray
+ *  document. The popup measures itself; the shell anchors it to the tray icon
+ *  and keeps the right/bottom edge fixed while submenus expand left. */
 import { BrowserWindow, nativeImage, nativeTheme, screen, Tray, type Rectangle } from 'electron'
 import {
   placeTrayMenu,
@@ -38,6 +39,11 @@ let anchor: TrayAnchor = { right: 0, bottom: 0 }
 let shownAt = 0
 let showFallback: NodeJS.Timeout | null = null
 let lastFit: { width: number; height: number } | null = null
+/** Tray-document activation handshake: a left click before the renderer's
+ *  plugins mount is queued and flushed when `tray:ready` arrives. */
+let trayRendererReady = false
+let pendingActivation = false
+let lastMenuCloseAt = 0
 
 /** Window-level popup motion: the whole tray window slides up + fades in and
  *  slides down + fades out. Menu content has no entrance animation — it is
@@ -192,6 +198,8 @@ function createMenuWindow(): BrowserWindow {
     if (menuWin !== win) return
     menuWin = null
     menuOpen = false
+    trayRendererReady = false
+    pendingActivation = false
     clearFallback()
     stopMenuAnim()
   })
@@ -250,6 +258,35 @@ function showAnchored(win: BrowserWindow, width: number, height: number): void {
   }
 }
 
+function sendTrayActivate(): void {
+  const win = menuWin
+  if (!win || win.isDestroyed()) return
+  win.webContents.send('tray:activate', contextState())
+}
+
+/** Tray document mounted its plugins: flush a queued left click. */
+export function trayWindowReady(): boolean {
+  trayRendererReady = true
+  if (pendingActivation) {
+    pendingActivation = false
+    sendTrayActivate()
+  }
+  return true
+}
+
+/** Left click on the tray icon: dispatch the plugin-registered click action
+ *  (right-click is the only path that opens the menu). Clicking the icon to
+ *  dismiss an open menu must not also fire the click action. */
+function activateTray(): void {
+  if (menuOpen || Date.now() - lastMenuCloseAt < 250) return
+  if (!trayRendererReady) {
+    ensureMenuWindow()
+    pendingActivation = true
+    return
+  }
+  sendTrayActivate()
+}
+
 /** Open the popup anchored at the tray icon; the renderer's `tray:fit` shows it. */
 export function openTrayMenu(bounds?: Rectangle): void {
   const win = ensureMenuWindow()
@@ -296,6 +333,7 @@ export function fitTrayMenu(width: number, height: number): boolean {
 }
 
 export function closeTrayMenu(immediate = false): void {
+  if (menuOpen) lastMenuCloseAt = Date.now()
   menuOpen = false
   clearFallback()
   const win = menuWin
@@ -358,11 +396,10 @@ export function setupTray(iconPath: string, actions: TrayActions): void {
     return
   }
   tray.setToolTip('Lucky Live2D')
-  // The tray menu is plugin-owned: both clicks open the same popup (the
-  // 显示角色 / 隐藏角色 row is registered by @lucky/ui-window-pet); the
-  // shell keeps no fixed pet action of its own.
+  // Right-click opens the plugin-owned menu; left-click asks the tray
+  // document's plugins to run their registered click action (ctx.trayClick).
   tray.on('right-click', (_event, bounds) => { openTrayMenu(bounds) })
-  tray.on('click', (_event, bounds) => { openTrayMenu(bounds) })
+  tray.on('click', () => { activateTray() })
 }
 
 /** Remove the icon and popup once the quit handoff has taken over. */
@@ -374,5 +411,7 @@ export function disposeTray(): void {
   const win = menuWin
   menuWin = null
   if (win && !win.isDestroyed()) win.destroy()
+  trayRendererReady = false
+  pendingActivation = false
   actionsRef = null
 }

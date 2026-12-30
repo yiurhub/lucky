@@ -78,6 +78,9 @@ export interface LuckyAPI {
     close(): Promise<boolean>
     /** Current open state + window visibility (covers the cold-load race). */
     state(): Promise<TrayWindowState>
+    /** Tell the shell the tray document's plugins are mounted and can receive
+     *  a queued left-click activation (`tray:activate`). */
+    ready(): Promise<boolean>
   }
   app: {
     quit(): Promise<void>

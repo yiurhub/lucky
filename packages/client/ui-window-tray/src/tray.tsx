@@ -2,11 +2,11 @@
  *  (`ctx.trayItems` / `ctx.trayMenuConfig`), merges host-plugin rows fetched
  *  over `tray.menu`, tracks shell visibility state, and hands resolved rows to
  *  the shared `TrayMenu` component from `@lucky/ui-primitives/menu.js`. */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type TrayMenuItem } from '@lucky/contracts/tray.js'
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
-import { trayItems, trayMenuConfig, type TrayMenuContext } from '@lucky/client-runtime/plugins/host.js'
+import { trayClick, trayItems, trayMenuConfig, type TrayMenuContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { TrayMenu as TrayMenuView, type TrayMenuIcon, type TrayMenuSection } from '@lucky/ui-primitives/menu.js'
@@ -43,6 +43,9 @@ function sameHostItems(a: readonly TrayMenuItem[], b: readonly TrayMenuItem[]): 
 export function TrayMenu(): React.JSX.Element {
   const clientItems = useRegistry(trayItems)
   const configEntries = useRegistry(trayMenuConfig)
+  const clickActions = useRegistry(trayClick)
+  const clickActionsRef = useRef(clickActions)
+  clickActionsRef.current = clickActions
   const config = useMemo(() => mergeTrayConfig(configEntries.map(entry => entry.value)), [configEntries])
   const [visibility, setVisibility] = useState<{ petVisible: boolean; visible: Record<string, boolean> }>({
     petVisible: false,
@@ -92,13 +95,33 @@ export function TrayMenu(): React.JSX.Element {
       if (!alive) return
       if (state.open) openMenu(state)
     }).catch(() => undefined)
+    // Left-click on the tray icon: run the plugin-registered activation action
+    // (the menu itself is right-click only). The shell queues the click until
+    // this document reports ready, so a cold click is never lost.
+    const activate = (raw: unknown): void => {
+      const next = (typeof raw === 'object' && raw !== null ? raw : {}) as { petVisible?: unknown; visible?: unknown }
+      const visible: Partial<Record<string, boolean>> = typeof next.visible === 'object' && next.visible !== null
+        ? next.visible
+        : {}
+      const petVisible = next.petVisible === true
+      const first = clickActionsRef.current.at(0)
+      if (first === undefined) return
+      const context: TrayMenuContext = {
+        petVisible,
+        isVisible: name => (name === 'pet' ? petVisible : visible[name] === true),
+      }
+      void Promise.resolve(first.value.run(context)).catch(() => undefined)
+    }
     refreshHost()
     const off = onShellEvent('tray:open', (payload) => {
       openMenu(payload)
     })
+    const offActivate = onShellEvent('tray:activate', activate)
+    void shell?.tray.ready().catch(() => undefined)
     return () => {
       alive = false
       off()
+      offActivate()
     }
   }, [refreshHost])
 

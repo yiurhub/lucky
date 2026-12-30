@@ -20,6 +20,8 @@ export const SettingsSchema = z
      *  and never stored, so the file cannot disagree with what is in use. */
     baseUrl: z.string().url().optional(),
     alwaysOnTop: z.boolean().default(true),
+    /** Pet window visibility chosen from the tray row — restored on next launch. */
+    petHidden: z.boolean().default(false),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
     // Shortest sentence the queue speaks on its own; a shorter one rides with

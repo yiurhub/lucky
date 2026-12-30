@@ -26,7 +26,7 @@ import {
   syncWindowBackgrounds,
 } from './window-registry.js'
 import { registerFlyoutIpc, isFlyoutOpen } from './flyout.js'
-import { setupTray, disposeTray, fitTrayMenu, closeTrayMenu, trayWindowState, warmupTrayMenu, isTrayMenuOpen } from './tray.js'
+import { setupTray, disposeTray, fitTrayMenu, closeTrayMenu, trayWindowState, trayWindowReady, warmupTrayMenu, isTrayMenuOpen } from './tray.js'
 import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
 import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
@@ -295,6 +295,7 @@ function createWindow(): void {
     },
   })
 
+  if (petHiddenByUser) mainWindow.webContents.setBackgroundThrottling(true)
   void mainWindow.loadURL(appUrl({}))
   log.info(`renderer: ${appUrl({})}`)
   // A failed renderer load never reaches ready-to-show, so the window stays
@@ -316,6 +317,13 @@ function createWindow(): void {
     log.warn(`render-process-gone: ${details.reason} exitCode=${details.exitCode}`)
   })
   mainWindow.on('ready-to-show', () => {
+    if (petHiddenByUser) {
+      // Persisted hide from the tray row: keep the window hidden and throttled
+      // (no rAF/GPU work) until the user chooses 显示角色.
+      mainWindow?.webContents.setBackgroundThrottling(true)
+      log.info('[boot] pet window starts hidden (tray preference)')
+      return
+    }
     log.info('ready-to-show 鈫?show()')
     mainWindow?.show()
     // A transparent frameless HWND gains nothing from show() alone on
@@ -621,13 +629,20 @@ async function restoreRememberedSession(): Promise<void> {
 
 /** Set by an explicit hide action so the pet topmost watchdog does not re-show
  *  a window the user chose to hide. */
-let petHiddenByUser = false
+let petHiddenByUser = settings.petHidden === true
+
+function persistPetHidden(hidden: boolean): void {
+  if (settings.petHidden === hidden) return
+  settings = { ...settings, petHidden: hidden }
+  saveSettings(settings)
+}
 
 /** Bring the Live2D pet window back to the front (tray left-click / menu row). */
 function showPet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   petHiddenByUser = false
+  persistPetHidden(false)
   // Hidden pet windows run under default background throttling (rAF paused,
   // timers throttled — no CPU/GPU burn while hidden); resume the live pipeline
   // before revealing so the bubble stream stays unthrottled like before.
@@ -651,6 +666,7 @@ function hidePet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
   petHiddenByUser = true
+  persistPetHidden(true)
   stopPetWatchdog()
   stopCursorTracker()
   w.webContents.setBackgroundThrottling(true)
@@ -1091,6 +1107,7 @@ function registerIpc(): void {
     return true
   })
   h('tray:state', () => trayWindowState())
+  h('tray:ready', () => trayWindowReady())
   h('window:showPet', () => { showPet() })
   h('window:setPetVisible', (visible: boolean) => { setPetVisible(visible) })
   h('app:quit', () => { app.quit() })

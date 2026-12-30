@@ -132,6 +132,35 @@
   flex: none;
 }
 
+/* Interaction polish: rows respond instantly with the dsh hover fill and a
+   small press feedback; transitions stay on compositor-friendly properties.
+   The submenu chevron mirrors to point left, matching the panel side. */
+.trayRoot :global(button[role="menuitem"]) {
+  -webkit-app-region: no-drag;
+  transition:
+    background-color 120ms var(--lucky-ease-in-out, ease),
+    color 120ms var(--lucky-ease-in-out, ease),
+    transform 120ms var(--lucky-ease-in-out, ease);
+}
+
+.trayRoot :global(button[role="menuitem"]:not(:disabled):not([aria-disabled="true"]):active) {
+  transform: scale(0.985);
+}
+
+.trayRoot :global(button[role="menuitem"]) :global(svg) {
+  transition:
+    color 120ms var(--lucky-ease-in-out, ease),
+    transform 160ms var(--lucky-ease-in-out, ease);
+}
+
+.trayRoot :global(button[role="menuitem"][aria-haspopup="menu"] svg:last-child) {
+  transform: scaleX(-1);
+}
+
+.trayRoot :global(button[role="menuitem"][aria-haspopup="menu"][aria-expanded="true"] svg:last-child) {
+  transform: scaleX(-1) translateX(-1px);
+}
+
 /* A row holds no focus fill until keyboard navigation starts: a popup that
    opens with document focus never paints its first row as selected. */
 .trayRoot :global(button[role="menuitem"]:focus-visible) {
@@ -159,4 +188,10 @@
   padding: calc(12px * var(--tray-scale));
   font-size: calc(13px * var(--tray-scale));
   line-height: calc(20px * var(--tray-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trayRoot :global(button[role="menuitem"]),
+  .trayRoot :global(button[role="menuitem"]) :global(svg) { transition: none; }
+  .trayRoot :global(button[role="menuitem"]:active) { transform: none; }
 }

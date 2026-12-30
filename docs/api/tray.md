@@ -1,6 +1,6 @@
 # 托盘菜单
 
-桌面托盘弹出（左键/右键同一份）一个由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单；托盘点击行为本身也不在壳里写死，全部由插件注册的菜单项承担。菜单行有两个来源：
+桌面托盘**右键**弹出由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单；**左键**不打开菜单，而是执行插件注册的托盘点击动作（`ctx.trayClick`，内置由 `@lucky/ui-window-agents` 注册为打开智能体窗口）。壳里不写死任何业务动作。菜单行有两个来源：
 
 - **任意 client 插件**（不要求提供窗口）：tray 文档会加载全部内置 client 插件与已安装插件 bundle，`apply(ctx)` 里可直接调用 `ctx.trayItems` 注册行/二级面板组件（`ctx.windowName === 'tray'` 标识 tray 文档）。内置的 `显示/隐藏角色`、`控制台`、`智能体`、`退出` 由 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 注册；普通功能插件同样可以注册。
 - **任意 host 插件**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。双面孔插件可在 client 面孔注册组件行/面板，在 host 面孔处理点击。
@@ -94,6 +94,8 @@ ctx.effect(() => ctx.trayItems.register('my-plugin:panel', {
 
 `TrayMenuContext`：`{ petVisible: boolean; isVisible(name: string): boolean }`。`petVisible` 为 true 表示 Live2D 窗口正在显示；内置的 Live2D 行随状态切换为 `隐藏角色` / `显示角色` 并调用 `shell.window.setPetVisible(...)`。`isVisible('console' | 'agents' | …)` 读取已注册窗口的可见状态。
 
+`ctx.trayClick.register(id, { run(context) })` 注册托盘图标左键动作（`context` 同 `TrayMenuContext`）；多个注册按 `order`/注册顺序取第一个执行。内置 `@lucky/ui-window-agents` 注册了点击托盘打开智能体窗口。
+
 菜单尺寸由 `ctx.trayMenuConfig.register(id, { width?, scale? })` 控制：不设 `width` 时按内容自适应，设置后一级/二级面板固定宽度；`scale` 缩放字号、行高与内边距（默认 1，范围 0.75–1.75）。样式全部读取 `--lucky-alias-*` token，自动跟随全局亮/暗主题。
 
 ## host 插件注册（任意 host 插件）
@@ -159,6 +161,7 @@ import { TrayMenu } from '@lucky/ui-primitives/menu.js'
 - 一级面板与二级面板等高，二级面板从一级面板左侧展开；窗口由桌面 shell 锚定在托盘图标右/下边缘，展开时一级面板位置不动。
 - 弹窗由桌面壳做窗口级动效：整体上滑 + 淡入显示，整体下滑 + 淡出收起；菜单内容本身不做入场动画，窗口出现即完整显示。
 - 点击菜单外区域、`Esc` 或执行完动作后菜单关闭；`keepOpen` 动作保持打开。
+- 托盘“隐藏角色/显示角色”的选择写入桌面设置（`~/.lucky/live2d-config.json` 的 `petHidden`），下次启动保持隐藏或显示该窗口。
 
 ## 当前限制
 

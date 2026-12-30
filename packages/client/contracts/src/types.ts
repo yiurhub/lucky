@@ -147,6 +147,9 @@ export interface Settings {
    *  effective origin at boot. */
   baseUrl?: string
   alwaysOnTop: boolean
+  /** Desktop shell: the Live2D pet window was hidden from the tray menu —
+   *  kept hidden across launches until shown again. */
+  petHidden?: boolean
   // TTS preferences live ENTIRELY on the renderer side — the backend's
   // ~/.lucky/config.json carries the engines, the voice registry and each
   // engine's voice, none of which are per-window preferences. What a window

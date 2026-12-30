@@ -26,6 +26,11 @@ export async function apply(ctx: Context): Promise<void> {
       label: '智能体',
       run: () => { openShellWindow('agents') },
     }))
+    // Left-clicking the tray icon opens the agents window (the menu itself
+    // stays right-click only).
+    ctx.effect(() => ctx.trayClick.register('core:agents', {
+      run: () => { openShellWindow('agents') },
+    }))
     return
   }
   if (ctx.windowName !== 'agents') return

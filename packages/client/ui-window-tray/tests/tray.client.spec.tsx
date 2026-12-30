@@ -6,11 +6,13 @@ import type { TrayMenuContext, TrayPanelProps } from '@lucky/client-runtime/plug
 
 const mocks = vi.hoisted(() => {
   const openListeners: Array<(payload: unknown) => void> = []
+  const activateListeners: Array<(payload: unknown) => void> = []
   const shell = {
     tray: {
       fit: vi.fn(async () => true),
       close: vi.fn(async () => true),
       state: vi.fn(async () => ({ open: true, petVisible: false, visible: {} })),
+      ready: vi.fn(async () => true),
     },
     window: {
       showPet: vi.fn(async () => undefined),
@@ -22,6 +24,7 @@ const mocks = vi.hoisted(() => {
   return {
     shell,
     openListeners,
+    activateListeners,
     invoke: vi.fn(async (endpoint: string, input: Record<string, unknown>) => {
       void input
       if (endpoint === 'tray.menu') return { items: [] as TrayMenuItem[] }
@@ -33,23 +36,26 @@ const mocks = vi.hoisted(() => {
 vi.mock('@lucky/client-runtime/host.js', () => ({
   shell: mocks.shell,
   onShellEvent: (channel: string, cb: (payload: unknown) => void) => {
-    if (channel === 'tray:open') mocks.openListeners.push(cb)
+    const list = channel === 'tray:open' ? mocks.openListeners : channel === 'tray:activate' ? mocks.activateListeners : null
+    if (list === null) return () => undefined
+    list.push(cb)
     return () => {
-      const at = mocks.openListeners.indexOf(cb)
-      if (at !== -1) mocks.openListeners.splice(at, 1)
+      const at = list.indexOf(cb)
+      if (at !== -1) list.splice(at, 1)
     }
   },
   openShellWindow: vi.fn(),
 }))
 vi.mock('@lucky/client-runtime/remote/index.js', () => ({ invoke: mocks.invoke }))
 
-const { trayItems, trayMenuConfig } = await import('@lucky/client-runtime/plugins/host.js')
+const { trayClick, trayItems, trayMenuConfig } = await import('@lucky/client-runtime/plugins/host.js')
 const { TrayMenu } = await import('@lucky/ui-window-tray/tray.js')
 
 const disposers: Array<() => void> = []
 
 beforeEach(() => {
   mocks.openListeners.length = 0
+  mocks.activateListeners.length = 0
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 240 })
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 180 })
 })
@@ -145,6 +151,21 @@ describe('TrayMenu', () => {
     await waitFor(() => { expect(screen.queryByTestId('custom-panel')).toBeNull() })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Host' }))
     await waitFor(() => { expect(mocks.invoke).toHaveBeenCalledWith('tray.click', { id: 'p:host' }) })
+  })
+
+  it('runs the plugin-registered tray click action when the shell activates the icon', async () => {
+    const run = vi.fn()
+    disposers.push(trayClick.register('core:agents', { run }))
+    render(<TrayMenu />)
+    await waitFor(() => { expect(mocks.shell.tray.ready).toHaveBeenCalled() })
+    const listeners = mocks.activateListeners
+    expect(listeners.length).toBeGreaterThan(0)
+    listeners.forEach((cb) => { cb({ petVisible: true, visible: { console: true } }) })
+    expect(run).toHaveBeenCalledOnce()
+    const context = run.mock.calls[0]?.[0] as TrayMenuContext
+    expect(context.petVisible).toBe(true)
+    expect(context.isVisible('console')).toBe(true)
+    expect(context.isVisible('agents')).toBe(false)
   })
 
   it('supports fixed width and scale config without changing the rendered rows', async () => {

@@ -189,7 +189,7 @@ export interface TrayMenuProps<C = unknown> {
   onFit?: (width: number, height: number) => void
   /** Dismiss the popup (Escape or a completed non-keepOpen action). */
   onClose: () => void
-  /** Increments per open; remounts panels so motion replays and triggers a fit. */
+  /** Increments per open; remounts panels so stale state clears and refits. */
   openTick?: number
   emptyLabel?: ReactNode
 }
@@ -445,7 +445,7 @@ export function TrayMenu<C = unknown>({
   }
   const rowIconSize = Math.round(14 * (config?.scale ?? 1))
 
-  const renderRow = (row: TrayMenuRow<C>, index: number, reserveIcon: boolean): React.JSX.Element => {
+  const renderRow = (row: TrayMenuRow<C>, reserveIcon: boolean): React.JSX.Element => {
     if (row.kind === 'separator') return <MenuSeparator key={`sep:${row.id}`} />
     const hasPanel = row.panel !== undefined
     const active = hasPanel && activeId === row.id
@@ -453,7 +453,6 @@ export function TrayMenu<C = unknown>({
       <div
         key={`row:${row.id}`}
         className={css.rowEntry}
-        style={{ ['--i' as string]: String(index) }}
         onPointerEnter={() => {
           if (hasPanel) setActiveId(row.id)
           else if (activeId !== null) setActiveId(null)
@@ -497,10 +496,10 @@ export function TrayMenu<C = unknown>({
         {mainEntries.length === 0 ? (
           <div className={css.trayEmpty}>{emptyLabel}</div>
         ) : (
-          mainEntries.map((entry, index) => {
+          mainEntries.map((entry) => {
             if (entry.kind === 'divider') return <MenuSeparator key={entry.key} />
             if (entry.row.kind === 'separator') return <MenuSeparator key={entry.key} />
-            return renderRow(entry.row, index, mainHasIcon)
+            return renderRow(entry.row, mainHasIcon)
           })
         )}
       </MenuPanel>
