@@ -5,12 +5,12 @@ import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { petActions, type PetActionContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 
-/** Panel geometry shared with style.css: slot 44x36, gap 2px, panel padding
- *  4px, and a 14px inset from the bottom and upper safe edge. */
-const ACTION_SLOT_HEIGHT = 36
-const ACTION_SLOT_GAP = 2
-const ACTION_PANEL_PADDING = 4
-const ACTION_PANEL_EDGE = 14
+/** Panel geometry shared with style.css: 44px slots stacked gap-free with a
+ *  4px inset top/bottom so eight rows (six fixed + 更多 + 退出) fill the
+ *  360px pet window without clipping or shrinking the 44px icon targets. */
+const ACTION_SLOT_HEIGHT = 44
+const ACTION_SLOT_GAP = 0
+const ACTION_PANEL_INSET = 4
 
 /** Built-in panel functions stay pinned in the main column; newly registered
  *  plugin actions and visibility-triggered entries (expression stack controls)
@@ -29,7 +29,7 @@ const EXIT_ACTION_ID = 'core:exit'
 /** Slots that fit inside the pet window without scrolling or clipping. */
 function actionPanelCapacity(): number {
   const height = typeof window === 'undefined' ? 360 : window.innerHeight
-  const available = height - ACTION_PANEL_EDGE * 2 - ACTION_PANEL_PADDING * 2
+  const available = height - ACTION_PANEL_INSET * 2
   return Math.max(3, Math.floor((available + ACTION_SLOT_GAP) / (ACTION_SLOT_HEIGHT + ACTION_SLOT_GAP)))
 }
 

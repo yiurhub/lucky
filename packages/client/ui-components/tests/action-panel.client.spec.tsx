@@ -107,6 +107,18 @@ describe('ActionPanel', () => {
     }
   })
 
+  it('hides 更多 when no visible overflow action exists', () => {
+    store.actions = [
+      { id: 'core:persona', value: { label: '角色', icon: 'persona', run: vi.fn() } },
+      { id: 'live2d:expr-restore', value: { label: '撤销上一个叠加', icon: 'undo', run: vi.fn(), visible: () => false } },
+      { id: 'core:exit', value: { label: '退出', icon: 'exit', run: vi.fn() } },
+    ]
+    render(<ActionPanel />)
+    expect(screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label')))
+      .toEqual(['角色', '退出'])
+    expect(screen.queryByRole('menuitem', { name: '更多' })).toBeNull()
+  })
+
   it('keeps the menu open for keepOpen actions and closes on Escape', async () => {
     const speak = vi.fn()
     store.actions = [{ id: 'core:tts', value: { label: '朗读', icon: 'voice-on', run: speak, keepOpen: true } }]
