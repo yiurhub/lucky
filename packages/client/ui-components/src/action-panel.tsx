@@ -105,7 +105,13 @@ function ActionPanelInner(): React.JSX.Element | null {
     personaName: personasState.current?.name ?? null,
     ttsEnabled,
   }
-  const visibleEntries = actions.filter(entry => entry.value.visible?.(context) !== false)
+  const visibleEntries = actions
+    .filter(entry => entry.value.visible?.(context) !== false)
+    .map((entry, index) => ({ entry, index }))
+    .sort((left, right) =>
+      (left.entry.value.order ?? left.entry.order) - (right.entry.value.order ?? right.entry.order)
+      || left.index - right.index)
+    .map(item => item.entry)
   const fixedEntries = visibleEntries.filter(entry => FIXED_ACTION_IDS.has(entry.id))
   const exitEntry = visibleEntries.find(entry => entry.id === EXIT_ACTION_ID)
   const overflowEntries = visibleEntries.filter(entry => !FIXED_ACTION_IDS.has(entry.id) && entry.id !== EXIT_ACTION_ID)

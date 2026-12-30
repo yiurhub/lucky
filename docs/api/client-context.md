@@ -105,7 +105,7 @@ interface PetTool { run: (args: Record<string, unknown>) => unknown }
 ```
 
 - `petSurfaces` 渲染在宠物窗口；`overlay` 在 stage 之上。
-- `petActions` 是宠物右键菜单的唯一注册入口；动作面板只读取注册表，不再硬编码任何按钮。内置菜单的每个功能都是独立 Cordis fiber，Live2D 相关功能集中在 `pet-menu:live2d`。
+- `petActions` 是宠物右键菜单的唯一注册入口；动作面板只读取注册表，不再硬编码任何按钮。内置菜单的每个功能都是独立 Cordis fiber，Live2D 相关功能集中在 `pet-menu:live2d`。内置固定功能与底部 `退出` 常驻主列，条件触发项与第三方注册的新动作收进 `退出` 上方的 `更多` 溢出列（无可见新动作时隐藏）。
 - `petTools` 供 `client-tool:<name>` 流事件调用；返回 JSON 可序列化值。
 
 ```ts

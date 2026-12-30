@@ -24,7 +24,6 @@ ctx.effect(() => ctx.petActions.register('my-plugin:action', {
   order: 50,
   label: 'My action',
   icon: 'nav-plugins',
-  active: context => context.alwaysOnTop,
   visible: context => context.personaId !== null,
   keepOpen: false,
   run: context => { /* ... */ },
@@ -35,8 +34,8 @@ ctx.effect(() => ctx.petActions.register('my-plugin:action', {
 |---|---|
 | `label` | 字符串或 `(context) => string` |
 | `icon` | 现有图标名，或 `(context) => string` |
-| `order` | 菜单顺序；内置项按 10/20/30... 排列 |
-| `visible` / `active` | 打开面板时按当前 store 快照求值 |
+| `order` | 菜单顺序（升序，同值按注册顺序）；内置项按 10/20/30... 排列 |
+| `visible` | 打开面板时按当前 store 快照求值；false 时不参与菜单与「更多」计数 |
 | `keepOpen` | true 表示执行后不关闭面板（toggle） |
 | `run(context)` | 可 async；动作执行后默认关闭面板 |
 
@@ -47,6 +46,8 @@ ctx.effect(() => ctx.petActions.register('my-plugin:action', {
 - `pet-menu:persona`、`pet-menu:tts`
 - `pet-menu:live2d`（动作/表情、撤销叠加、重置叠加 — 共享 Live2D 功能）
 - `pet-menu:pin`、`pet-menu:console`、`pet-menu:agents`、`pet-menu:exit`
+
+内置固定功能（角色 / 语音 / 动作表情 / 置顶 / 控制台 / 智能体）固定在主列显示，`退出` 固定在主列最底部；条件触发项（表达式叠加撤销/重置）以及第三方插件注册的新动作收进 `退出` 上方的 `更多` 按钮展开的溢出列，无可见溢出项时不显示 `更多`。
 
 第三方插件用同一个 `ctx.petActions.register` 注册入口接入菜单。
 

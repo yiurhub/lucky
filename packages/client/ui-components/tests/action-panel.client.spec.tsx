@@ -107,6 +107,17 @@ describe('ActionPanel', () => {
     }
   })
 
+  it('orders entries by their declared action order', () => {
+    store.actions = [
+      { id: 'core:agents', value: { label: '智能体', icon: 'nav-agents', order: 60, run: vi.fn() } },
+      { id: 'core:persona', value: { label: '角色', icon: 'persona', order: 10, run: vi.fn() } },
+      { id: 'core:exit', value: { label: '退出', icon: 'exit', order: 100, run: vi.fn() } },
+    ]
+    render(<ActionPanel />)
+    expect(screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label')))
+      .toEqual(['角色', '智能体', '退出'])
+  })
+
   it('hides 更多 when no visible overflow action exists', () => {
     store.actions = [
       { id: 'core:persona', value: { label: '角色', icon: 'persona', run: vi.fn() } },
