@@ -697,9 +697,18 @@ export class QQBotAdapter implements BasePlatformAdapter {
       },
     )
     await Promise.all(workers)
+    // Completion follows the rich-media merge body (file_type/file_name/
+    // upload_id/srv_send_msg=false): without srv_send_msg=false QQ sends the
+    // media itself, then the explicit msg_type=7 send collides on (msg_id,
+    // msg_seq) with 40054005.
     return await this.withRetries(
       COMPLETE_UPLOAD_RETRIES, COMPLETE_UPLOAD_DELAY_MS, 'complete_upload',
-      () => this.postUpload(this.v2Path(route, 'files'), { upload_id: prep.uploadId }),
+      () => this.postUpload(this.v2Path(route, 'files'), {
+        file_type: fileType,
+        file_name: name,
+        srv_send_msg: false,
+        upload_id: prep.uploadId,
+      }),
     )
   }
 

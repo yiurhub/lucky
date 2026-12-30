@@ -30,7 +30,24 @@ export function distilledFile(sessionId: string): string {
 
 export async function readDistilled(sessionId: string): Promise<DistilledMemory | null> {
   try {
-    return JSON.parse(await readFile(distilledFile(sessionId), 'utf-8')) as DistilledMemory
+    const raw: unknown = JSON.parse(await readFile(distilledFile(sessionId), 'utf-8'))
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const stored = raw as Record<string, unknown>
+    const scenes = Array.isArray(stored.scenes)
+      ? stored.scenes.filter((scene): scene is DistilledScene =>
+        scene !== null && typeof scene === 'object'
+        && typeof (scene as Record<string, unknown>).title === 'string'
+        && typeof (scene as Record<string, unknown>).summary === 'string')
+      : []
+    const profile = Array.isArray(stored.profile)
+      ? stored.profile.filter((line): line is string => typeof line === 'string')
+      : []
+    return {
+      at: typeof stored.at === 'number' && Number.isFinite(stored.at) ? stored.at : 0,
+      model: typeof stored.model === 'string' ? stored.model : '',
+      scenes,
+      profile,
+    }
   } catch {
     return null
   }
