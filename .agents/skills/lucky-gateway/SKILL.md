@@ -189,8 +189,9 @@ pre-split your own text and do not add your own numbering — the split does it.
 
 A picture a user sends reaches you as a real image you can look at. A voice note
 reaches you as its transcript in quoted lines above the rest of the message —
-the gateway transcribes it with the same offline recognizer the desktop's
-dictation uses, when the instance transcribes at all and the note carries no
+the gateway transcribes it through the host's STT service (`ctx.stt`, whose
+default provider plugin is the offline sherpa-onnx recognizer the desktop's
+dictation uses), when the instance transcribes at all and the note carries no
 text of its own (one sent with a caption arrives as a file instead). Treat a
 transcript as what they said, and never answer as if you had heard the audio
 itself.
