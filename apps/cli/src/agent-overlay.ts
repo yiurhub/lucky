@@ -5,8 +5,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import * as nodeModule from 'node:module'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 interface ActiveUpdate {
   readonly id?: unknown
@@ -53,8 +53,8 @@ function newer(left: string, right: string): boolean {
 
 function bundledDshVersion(): string | undefined {
   try {
-    const nodeModules = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-    const manifest = JSON.parse(readFileSync(join(nodeModules, '@deepseek-ai', 'dsh-base', 'package.json'), 'utf8')) as { version?: unknown }
+    const manifestPath = nodeModule.createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/package.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown }
     return typeof manifest.version === 'string' ? manifest.version : undefined
   } catch {
     return undefined
