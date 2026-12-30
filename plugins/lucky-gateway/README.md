@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The bundle patch declares the row (`lucky-gateway` → `@lucky/dsh-gateway`); this package binds the engine it mounts. `apply()` publishes the `gateway` service immediately and, once the credential provider is composed (`ctx.inject(['credentials'])`) and `~/.lucky/gateway.json` exists, boots the engine: every enabled instance connects in the background, so a slow or broken platform delays nothing else. Disposal stops every adapter.
+The bundle patch declares the row (`lucky-gateway` → `@lucky/dsh-gateway`); this package binds the engine it mounts. `apply()` publishes the `gateway` service immediately and, once the credential provider is composed (`ctx.inject(['credentials'])`) and `~/.lucky/gateway.json` exists, boots the engine: every enabled instance connects in the background, so a slow or broken platform delays nothing else. Disposal returns the engine shutdown promise, so Cordis and HMR wait for every adapter to close before the row is replaced and an in-flight connect is discarded rather than published.
 
 ### The dsh ports
 

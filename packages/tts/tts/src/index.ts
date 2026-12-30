@@ -90,7 +90,8 @@ export class TtsService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'tts')
-    this.rebuild()
+    // Provider plugins register after this service exists; each registration
+    // rebuilds the engine map, so the constructor only wires change tracking.
     ctx.effect(() => onConfigChange(() => { this.rebuild() }))
     // Provider models feed the HTTP provider's discovery, and the provider store
     // is written through dsh's settings section — not config.json.

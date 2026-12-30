@@ -202,10 +202,7 @@ function mount(ctx: Context, plugin: Plugin): void {
  * child's disposal (this fiber's disposal) unregisters its tools.
  */
 export function apply(ctx: Context, config: Config): void {
-  ctx.effect(() => {
-    new ToolCatalog(ctx, config)
-    return () => {}
-  }, 'lucky-tools.catalog')
+  new ToolCatalog(ctx, config)
   // The switch field is internal state, not a settings page.
   ctx.inject(['settings'], (scope: Context) => {
     const settings = scope.get('settings') as

@@ -229,6 +229,8 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // The console is event-driven: one coalesced bus event per burst of engine
     // activity (a log line or a config write — an unbound chat's first message
     // creates and binds its session through both). No panel polling.
+    let disposed = false
+    const isDisposed = (): boolean => disposed
     let scheduled = false
     let announceTimer: ReturnType<typeof setTimeout> | undefined
     const announce = (): void => {
@@ -251,18 +253,20 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     ctx.inject(['credentials'], () => {
       void (async () => {
         try {
-          if (!(await gatewayConfigExists())) return
+          if (isDisposed() || !(await gatewayConfigExists())) return
+          if (isDisposed()) return
           await initGateway()
         } catch (e) {
           log.error({ err: errorMessage(e) }, 'initGateway failed — instances offline')
         }
       })()
     })
-    return () => {
+    return async () => {
+      disposed = true
       scheduled = false
       if (announceTimer !== undefined) clearTimeout(announceTimer)
       announceTimer = undefined
-      void shutdownGateway()
+      await shutdownGateway()
     }
   }, 'lucky-gateway.apply()')
 }

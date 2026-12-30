@@ -337,6 +337,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
 
   /** Gateway message: HELLO -> IDENTIFY, DISPATCH -> events, heartbeat (same as Discord). */
   private async onGatewayMessage(payload: QQGatewayFrame, done: (ok: boolean) => void): Promise<void> {
+    if (this.stopped) return
     if (payload.s != null) this.seq = payload.s
     switch (payload.op) {
       case 10: {
@@ -406,6 +407,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  media-only message carries no synthetic text — admitted images become
    *  the turn's content blocks, exactly like a dsh-native image prompt. */
   private async handleInbound(eventType: string, d: QQDispatch): Promise<void> {
+    if (this.stopped) return
     if (d.id) {
       // Hermes adapter `_is_duplicate`: suppress a message id seen inside the
       // window. Reconnects and replacement sockets can deliver one dispatch on

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包绑定它挂载的引擎。`apply()` 立即发布 `gateway` 服务，并在凭据提供方就绪（`ctx.inject(['credentials'])`）且 `~/.lucky/gateway.json` 存在后启动引擎：每个启用的实例在后台连接，因此慢的或坏掉的平台不会拖住别的任何东西。销毁时断开所有适配器。
+bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包绑定它挂载的引擎。`apply()` 立即发布 `gateway` 服务，并在凭据提供方就绪（`ctx.inject(['credentials'])`）且 `~/.lucky/gateway.json` 存在后启动引擎：每个启用的实例在后台连接，因此慢的或坏掉的平台不会拖住别的东西。销毁时返回引擎关闭 Promise，因此 Cordis 与 HMR 会等每个适配器关闭后再替换该行，仍在途的连接也会被丢弃而不是发布。
 
 ### dsh 端口
 

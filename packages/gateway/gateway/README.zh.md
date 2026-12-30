@@ -83,7 +83,7 @@ await initGateway()
 | `typing_indicator` / `typing_status_text` | `true` / — | 传给适配器的按实例输入状态设置；有输入状态接缝的平台会在回合运行期间发送提示 |
 | `auto_tts` | `false` | 用语音消息回复语音消息：回复本身经会话角色自己的引擎（角色卡的 `ttsEngine`，否则当前引擎）用角色卡的 `ttsVoice` 合成，先于文本发出，文本仍然会发（Telegram 把它作为语音消息的说明文字）。无法合成时回复保持普通文本。`/voice` 模式优先于它 |
 | `voice_modes` | 未设 | `/voice` 命令按聊天设置的模式：chat id → `off` / `voice_only` / `all`。不在表中的聊天跟随 `auto_tts` |
-| `stt_enabled` | `true` | 转写入站语音消息，让 agent 读到内容而不是占位符。识别器是桌面端自带的那套（`~/.lucky/voice-models/`），本机没下载过的模型首次使用时拉取，无法转写的片段保留占位符而不是转写 |
+| `stt_enabled` | `true` | 转写入站语音消息，让 agent 读到内容而不是占位符。识别由宿主的 STT 服务回调完成（默认提供方把模型缓存在 `~/.lucky/voice-models/`，首次使用时下载缺失模型）；无法转写的片段保留占位符而不是转写 |
 | `stt_echo_transcripts` | `true` | 把原始转写作为一条短消息回显到聊天，让发送者看到被听到的内容 |
 | `extra` | `{}` | 适配器专属设置。`allow_from` 列出允许驱动本实例的用户 id。Discord 的语音频道还读两个：`voice_channel_inactivity_timeout_seconds`（默认 300，`0` 关闭）与 `voice_playback_timeout_seconds`（默认 120） |
 
@@ -98,7 +98,7 @@ await initGateway()
 
 ### 可观察的成功与失败
 
-一台坏掉的平台从不阻塞其它平台：每次连接在自己的 try/catch 里运行并落进状态表，网关因此保持部分在线，控制台显示哪个实例失败以及原因。声明了引用却没有值的凭据会以警告解析为未设置，而不是让连接失败 —— 但 `resolveCredential` 抛错的宿主会让每个声明了凭据的实例大声失败。开了重启通知的实例在每次冷启动或手动连接成功时，向它最后对话的聊天（否则 home channel）发一行通知；两个聊天都不知道时没有可通知的地方。`allow_from` 不放行的发送者会被记警告并收到一条回绝消息；一分钟内的重复不再作答。回答待决停泊的消息会被吃成裁决（不开启回合）；其它消息开启回合。自行死亡的传输经 `onTransportLost` 上报，把实例从已连接集合中移除 —— 发送因此大声失败而不是落空 —— 并安排重连：指数退避加全抖动，1s 到 60s，刻意静默。手动 `reconnect` 会替换已安排的重连链。无法加载或被平台拒绝的媒体保留文本引用；单条上限 8 MB。
+一台坏掉的平台从不阻塞其它平台：每次连接在自己的 try/catch 里运行并落进状态表，网关因此保持部分在线，控制台显示哪个实例失败以及原因。声明了引用却没有值的凭据会以警告解析为未设置，而不是让连接失败 —— 但 `resolveCredential` 抛错的宿主会让每个声明了凭据的实例大声失败。开了重启通知的实例在每次冷启动或手动连接成功时，向它最后对话的聊天（否则 home channel）发一行通知；两个聊天都不知道时没有可通知的地方。`allow_from` 不放行的发送者会被记警告并收到一条回绝消息；一分钟内的重复不再作答。回答待决停泊的消息会被吃成裁决（不开启回合）；其它消息开启回合。自行死亡的传输经 `onTransportLost` 上报，把实例从已连接集合中移除 —— 发送因此大声失败而不是落空 —— 并安排重连：指数退避加全抖动，1s 到 60s，刻意静默。手动 `reconnect` 会替换已安排的重连链。仍在等待凭据或传输的连接，如果遇到网关关闭或被更新的连接取代，会被断开而不是发布，因此一个实例不会保留两条 socket，也不会把同一条入站分发两次。QQ 的重复消息拒绝属于永久发送失败，永不再重试。无法加载或被平台拒绝的媒体保留文本引用；单条上限 8 MB。
 
 -----
 
@@ -129,7 +129,7 @@ await initGateway()
 | [`src/media.ts`](src/media.ts) | 从回复文本抽取媒体（`MEDIA:<path>` 标签、markdown 图片、裸路径/URL）、扩展名到发送器的划分、带大小上限的字节加载、入站附件拆成回合的 image/file 输入 |
 | [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` —— 每个平台实现的连接器契约、可选的语音频道半边、`PlatformAdapterFactory` |
 | [`src/voice-audio.ts`](src/voice-audio.ts) | 语音频道音频转换：合成片段解码为 48 kHz 立体声 s16le，libopus 编码的唯一形状 |
-| [`src/transcribe.ts`](src/transcribe.ts) | 入站语音 → 文字，走本树自带的识别器，含 hermes 的占位与去重边界 |
+| [`src/transcribe.ts`](src/transcribe.ts) | 入站语音 → 文字，走宿主的 STT 服务回调，含 hermes 的占位与去重边界 |
 | [`src/crypto.ts`](src/crypto.ts) | `secretEquals` —— 回调与 webhook 签名的常量时间比较 |
 | [`src/logger.ts`](src/logger.ts) | 作用域日志：控制台日志查看器读取的 400 条内存环，每条同时转发给规范进程日志 |
 | [`src/platforms/telegram.ts`](src/platforms/telegram.ts) | Bot API 长轮询、带纯文本回退的 MarkdownV2 发送、媒体上传、`editMessageText` 流式编辑 |

@@ -148,8 +148,5 @@ class DshSessions extends Service implements AgentSessionConsoleService {
 
 /** Plugin apply function — publishes the dsh-backed session console service. */
 export function apply(ctx: Context): void {
-  ctx.effect(() => {
-    new DshSessions(ctx)
-    return () => {}
-  }, 'lucky-sessions.apply()')
+  new DshSessions(ctx)
 }

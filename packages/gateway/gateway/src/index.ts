@@ -375,8 +375,9 @@ export function registerPlatform(name: string, factory: PlatformAdapterFactory):
 }
 
 /** Failures a retry cannot fix (hermes `_send_chunk`'s permanent list) and
- *  failures it must not retry — a timeout may already have delivered. */
-const PERMANENT_SEND_ERROR = /invalid|forbidden|not found|bad request|unauthorized/i
+ *  failures it must not retry — a timeout may already have delivered. QQ's
+ *  dedup refusal belongs here: retrying a duplicate reply resends it. */
+const PERMANENT_SEND_ERROR = /invalid|forbidden|not found|bad request|unauthorized|消息被去重|40054005/i
 const TIMEOUT_SEND_ERROR = /timeout|timed out|etimedout|aborted/i
 /** Server-requested backoff — Telegram answers flood control with
  *  "Too Many Requests: retry after N", which beats our own schedule. */
@@ -446,6 +447,30 @@ const reconnectAttempts = new Map<string, number>()
 /** Set while the gateway is being torn down: the close event of an intentional
  *  disconnect is not a transport death and must not arm a reconnect. */
 let stopping = false
+/** Monotonic tree counter: every init/shutdown invalidates connects that were
+ *  awaiting credentials or a transport in the previous tree. Without it a
+ *  late connect publishes an adapter after its tree was disposed (HMR reload,
+ *  config reload), leaving two sockets on one bot and every inbound twice. */
+let lifecycleEpoch = 0
+/** Per-instance connect counter: a newer connect (manual reconnect, reconnect
+ *  timer) supersedes an older in-flight one for the same instance. */
+const connectEpochs = new Map<string, number>()
+
+function nextConnectEpoch(instanceId: string): number {
+  const epoch = (connectEpochs.get(instanceId) ?? 0) + 1
+  connectEpochs.set(instanceId, epoch)
+  return epoch
+}
+
+function invalidateConnect(instanceId: string): void {
+  connectEpochs.set(instanceId, (connectEpochs.get(instanceId) ?? 0) + 1)
+}
+
+/** Read-through helper so checks after an await are not narrowed away by the
+ *  compiler (the tree can be stopped while a connect is waiting). */
+function isStopping(): boolean {
+  return stopping
+}
 
 function backoffMs(attempt: number): number {
   const ceiling = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt)
@@ -479,11 +504,13 @@ function scheduleReconnect(instanceId: string): void {
  *  is gone from the config or was disabled while it was down. */
 async function reestablish(instanceId: string): Promise<void> {
   const pcfg = (await loadGatewayConfig()).platforms[instanceId]
+  if (stopping) return
   if (!pcfg?.enabled) {
     cancelReconnect(instanceId)
     return
   }
   await connectPlatform(instanceId, pcfg, true)
+  if (isStopping()) return
   if (status.get(instanceId)?.state === 'connected') reconnectAttempts.delete(instanceId)
   else scheduleReconnect(instanceId)
 }
@@ -505,6 +532,10 @@ function handleTransportLost(instanceId: string, adapter: BasePlatformAdapter, r
  *  references resolve first, so a bot whose secret is missing reports that
  *  instead of connecting secretless. */
 async function connectPlatform(instanceId: string, config: PlatformConfig, isReconnect = false): Promise<void> {
+  const treeEpoch = lifecycleEpoch
+  const connectEpoch = nextConnectEpoch(instanceId)
+  const current = (): boolean =>
+    !isStopping() && treeEpoch === lifecycleEpoch && connectEpochs.get(instanceId) === connectEpoch
   if (!config.enabled) {
     status.set(instanceId, { platform: config.platform, state: 'disabled' })
     return
@@ -513,10 +544,12 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
   try {
     resolved = await resolveSecrets(host, instanceId, config)
   } catch (e) {
+    if (!current()) return
     status.set(instanceId, { platform: config.platform, state: 'error', error: errorMessage(e) })
     log.error({ err: errorMessage(e) }, `credentials for ${instanceId} unresolved`)
     return
   }
+  if (!current()) return
   const factory = factories.get(config.platform)
   if (!factory) {
     // A route-mounted type receives over HTTP rather than a socket, so having
@@ -536,12 +569,17 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
   if (previous) {
     adapters.delete(instanceId)
     await previous.disconnect().catch(() => undefined)
+    if (!current()) return
   }
   const adapter = factory(resolved, instanceId)
   instrumentOutbound(adapter)
   adapter.onTransportLost = (reason) => { handleTransportLost(instanceId, adapter, reason) }
   try {
     const ok = await adapter.connect({ config: resolved, isReconnect })
+    if (!current()) {
+      await adapter.disconnect().catch(() => undefined)
+      return
+    }
     if (ok) {
       adapters.set(instanceId, adapter)
       status.set(instanceId, { platform: config.platform, state: 'connected' })
@@ -554,9 +592,12 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
         if (chat) void adapter.send(chat, '◐ 网关已重启，连接已恢复。').catch(() => undefined)
       }
     } else {
+      await adapter.disconnect().catch(() => undefined)
       status.set(instanceId, { platform: config.platform, state: 'error', error: 'connect returned false' })
     }
   } catch (e) {
+    await adapter.disconnect().catch(() => undefined)
+    if (!current()) return
     status.set(instanceId, { platform: config.platform, state: 'error', error: errorMessage(e) })
     log.error({ err: errorMessage(e) }, `connect ${instanceId} failed`)
   }
@@ -566,16 +607,20 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
  *  when no config exists or no instance is enabled. */
 export async function initGateway(): Promise<void> {
   stopping = false
+  const epoch = ++lifecycleEpoch
   await registerBundledPlatforms()
+  if (epoch !== lifecycleEpoch || isStopping()) return
   const cfg = await loadGatewayConfig()
+  if (epoch !== lifecycleEpoch || isStopping()) return
   sessionInstances.clear()
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
     if (!pcfg) continue
+    if (epoch !== lifecycleEpoch || isStopping()) return
     if (pcfg.sessionId) sessionInstances.set(pcfg.sessionId, id)
     if (pcfg.lastChatId) lastChat.set(id, pcfg.lastChatId)
     await connectPlatform(id, pcfg)
   }
-  await startSessionReset()
+  if (epoch === lifecycleEpoch && !isStopping()) await startSessionReset()
 }
 
 /** Register every bundled platform adapter (telegram, discord, …). Lazy-imported
@@ -603,12 +648,17 @@ async function registerBundledPlatforms(): Promise<void> {
 /** Disconnect every live adapter (shutdown / config reload). */
 export async function shutdownGateway(): Promise<void> {
   stopping = true
-  for (const instanceId of [...reconnectTimers.keys()]) cancelReconnect(instanceId)
+  lifecycleEpoch += 1
+  for (const instanceId of new Set([...reconnectTimers.keys(), ...connectEpochs.keys()])) {
+    cancelReconnect(instanceId)
+    invalidateConnect(instanceId)
+  }
   stopSessionReset()
-  await Promise.allSettled([...adapters.values()].map(a => a.disconnect()))
+  const live = [...adapters.values()]
   adapters.clear()
   status.clear()
   sessionInstances.clear()
+  await Promise.allSettled(live.map(a => a.disconnect().catch(() => undefined)))
   log.info('gateway stopped')
 }
 
@@ -1067,10 +1117,11 @@ class GatewayEngineImpl implements GatewayEngine {
    *  reconnect replaces any auto-reconnect chain already armed for it. */
   async reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }> {
     cancelReconnect(instanceId)
+    invalidateConnect(instanceId)
     const adapter = adapters.get(instanceId)
     if (adapter) {
-      await adapter.disconnect().catch(() => undefined)
       adapters.delete(instanceId)
+      await adapter.disconnect().catch(() => undefined)
     }
     const cfg = await loadGatewayConfig()
     const pcfg = cfg.platforms[instanceId]

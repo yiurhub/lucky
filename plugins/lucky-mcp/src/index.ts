@@ -297,8 +297,5 @@ class DshMcp extends Service implements AgentMcpService {
  * Plugin apply function — publishes the dsh-backed MCP service on the tree.
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
-  ctx.effect(() => {
-    new DshMcp(ctx)
-    return () => {}
-  }, 'lucky-mcp.apply()')
+  new DshMcp(ctx)
 }

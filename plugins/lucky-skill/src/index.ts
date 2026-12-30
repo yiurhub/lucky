@@ -392,8 +392,5 @@ export async function apply(ctx: Context, _config: ResolvedConfig): Promise<void
       watchFollowSymlinks: true,
     },
   )
-  ctx.effect(() => {
-    new DshSkillStore(ctx)
-    return () => {}
-  }, 'lucky-skill.apply()')
+  new DshSkillStore(ctx)
 }

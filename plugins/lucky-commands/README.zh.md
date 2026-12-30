@@ -124,7 +124,7 @@ hermes 的处理函数没有未知参数分支：`status` 判断之后它直接�
 ### `/voice`
 
 - **背后没有聊天的一行会被拒绝** —— 模式属于某个聊天（与 hermes 相同），因此控制台里输入的 `/voice` 会得到无聊天可切换的错误并且什么都不存；在聊天里输入才是完整的交互。
-- **`channel` 与 `leave` 未移植** —— hermes 的 Discord 语音频道加入/离开，以及其帮助块里的 `**Live voice channels (Discord)**` 段，都没有对应物：lucky 的适配器不加入任何语音频道。
+- **语音频道仅限 Discord** —— `/voice channel` 与 `/voice leave` 走 gateway 服务的 `voiceChannelJoin` / `voiceChannelLeave`；其他平台回答不支持语音频道，只有 Discord 适配器能加入频道并在其中说话。
 - **命令只设置模式** —— hermes 的 `_set_mode` 还会翻动适配器按聊天的自动 TTS 标志；这里存下来的模式就是全部状态，由网关的回复路径读取。
 - **回复在每个平台都是文本** —— 说明块是 markdown，会剥离 markdown 的平台会显示出星号。
 
@@ -134,6 +134,6 @@ hermes 的处理函数没有未知参数分支：`status` 判断之后它直接�
 <details>
 <summary>维护者的工作上下文 —— 点击展开</summary>
 
-`name` 必须等于包名（`@lucky/dsh-commands`），否则 dsh 永不加载该插件；`inject = ['commands']` 就是全部依赖 —— `voice.ts` 在调用时经 `ctx.get` 解析 `luckyGateway`，这正是网关行缺席时命令也不会消失的原因。已安装的 dsh rc 线上，`CommandDefinition` 没有 `definitionId` 字段 —— 工作区 HEAD 才加了它 —— 因此注册只声明 name、description、input 提示与 handler，身份就是名字；这条以及接下来两条都属于 `src/voice.ts`。命令从 `invocation.agent.session.header.id` 读会话 id —— 与工具插件从自己的运行上下文读的是同一个访问器 —— 因为查找以会话为键。那个查找是 `voiceTargetOf`，它回答的是该会话在途网关回合所属的实例与聊天 —— 即 `noteTurn` 写入、停泊中继读取的那份声明 —— 而不是配置里的会话绑定：模式是聊天的，而一个会话只有当它的回合在途时才谈得上对应哪个聊天。`MODE_BY_ARG` 刻意声明为 `Record<string, VoiceMode | undefined>`：一个允许 `undefined` 的索引签名，才让未知参数的回退分支在插件 lint 档案强制的 `typescript/no-unnecessary-condition` 下仍然诚实。几张文案表按 hermes 的键序声明，这样与 `locales/en.yaml` 做 diff 时保持机械可比。
+`name` 必须等于包名（`@lucky/dsh-commands`），否则 dsh 永不加载该插件；`inject = ['commands']` 就是全部依赖 —— `voice.ts` 在调用时经 `ctx.get` 解析 `gateway` 服务，这正是网关行缺席时命令也不会消失的原因。注册在 name、description、input 提示与 handler 之外携带 `definitionId`（`@lucky/dsh-commands`）作为稳定命令身份；这条以及接下来两条都属于 `src/voice.ts`。命令从 `invocation.agent.session.header.id` 读会话 id —— 与工具插件从自己的运行上下文读的是同一个访问器 —— 因为查找以会话为键。那个查找是 `voiceTargetOf`，它回答的是该会话在途网关回合所属的实例与聊天 —— 即 `noteTurn` 写入、停泊中继读取的那份声明 —— 而不是配置里的会话绑定：模式是聊天的，而一个会话只有当它的回合在途时才谈得上对应哪个聊天。`MODE_BY_ARG` 刻意声明为 `Record<string, VoiceMode | undefined>`：一个允许 `undefined` 的索引签名，才让未知参数的回退分支在插件 lint 档案强制的 `typescript/no-unnecessary-condition` 下仍然诚实。几张文案表按 hermes 的键序声明，这样与 `locales/en.yaml` 做 diff 时保持机械可比。
 
 </details>

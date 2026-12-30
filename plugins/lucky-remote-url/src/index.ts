@@ -188,8 +188,5 @@ function writeRefusal(
 
 /** Plugin apply function — publishes the dsh-backed remote URL + auth seam. */
 export function apply(ctx: Context): void {
-  ctx.effect(() => {
-    new DshRemoteUrl(ctx)
-    return () => {}
-  }, 'lucky-remote-url.apply()')
+  new DshRemoteUrl(ctx)
 }

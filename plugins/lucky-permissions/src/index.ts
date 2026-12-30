@@ -231,10 +231,7 @@ export function apply(ctx: Context): void {
     { prepend: true },
   )
   ctx.inject(['permissionPresets'], (scoped: Context) => {
-    scoped.effect(() => {
-      new DshPermissions(scoped)
-      return () => {}
-    }, 'lucky-permissions.preset-service')
+    new DshPermissions(scoped)
   })
   // The browser half's rule write, on dsh's own web server — the one seam both
   // halves reach (the same one the session bridge uses).

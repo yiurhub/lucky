@@ -209,6 +209,12 @@ class DshProviders extends Service implements AgentProvidersService {
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'providers')
     ctx.on('settings/document-updated', () => { this.describedView = undefined })
+    ctx.effect(() => () => {
+      if (this.metaTimer !== undefined) {
+        clearTimeout(this.metaTimer)
+        this.metaTimer = undefined
+      }
+    }, 'lucky-providers.meta-timer')
   }
 
   private described(): SettingsDescriptor[] {
@@ -654,8 +660,5 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
       .configure({ auto: false }, ctx.fiber),
     'lucky-providers.settings',
   )
-  ctx.effect(() => {
-    new DshProviders(ctx, config)
-    return () => {}
-  }, 'lucky-providers.apply()')
+  new DshProviders(ctx, config)
 }
