@@ -114,8 +114,7 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
       skipTaskbar: true,
       alwaysOnTop: true,
       hasShadow: false,
-      // Only the renderer's 160ms flyout-enter motion animates; Windows'
-      // native hidden→shown fade would otherwise play on top of it.
+      // No WS_THICKFRAME: the flyout has no resize edge or shadow.
       thickFrame: false,
       show: false,
       focusable: true,

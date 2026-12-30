@@ -53,10 +53,9 @@ export const PET_CHROME = {
   maximizable: false,
   skipTaskbar: true,
   hasShadow: false,
-  // No WS_THICKFRAME: the pet has no resize edge or shadow anyway, and
-  // leaving thickFrame on makes Windows replay its native hidden→shown fade
-  // when the tray row reveals the window (each recomposition looked like a
-  // second pop). With it off the window appears once, already composed.
+  // No WS_THICKFRAME: the pet has no resize edge or shadow anyway. The
+  // transparent window's native show transition is avoided in main.ts by
+  // parking the hidden pet off-screen instead of hiding it.
   thickFrame: false,
   show: false,
   webPreferences: {

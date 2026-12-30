@@ -38,6 +38,10 @@
       "types": "./src/web-document.ts",
       "default": "./src/web-document.ts"
     },
+    "./window-control.js": {
+      "types": "./src/window-control.ts",
+      "default": "./src/window-control.ts"
+    },
     "./window-options.js": {
       "types": "./src/window-options.ts",
       "default": "./src/window-options.ts"

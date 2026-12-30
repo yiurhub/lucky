@@ -13,7 +13,7 @@ kind: "package-reference"
 
 ## 统一飞窗规范
 
-- **表面与尺寸** —— 同一个 dsh 菜单表面（`MenuSurface` 材质 + `--dsw-elevation-prominent` 阴影 + `--dsw-radius-lg`），卡片固定宽 240px，最大高度 320px 并在内部滚动，卡片内边距 4px，窗口透明留边 10px 用于展示阴影，Windows 原生透明窗口淡入关闭（`thickFrame: false`），只播放这一次入场动画。三类飞窗使用同一外框。
+- **表面与尺寸** —— 同一个 dsh 菜单表面（`MenuSurface` 材质 + `--dsw-elevation-prominent` 阴影 + `--dsw-radius-lg`），卡片固定宽 240px，最大高度 320px 并在内部滚动，卡片内边距 4px，窗口透明留边 10px 用于展示阴影。三类飞窗使用同一外框。
 - **行与排版** —— 行最小高度 34px、内边距 6px/8px、圆角 12px、字号/行高 13px/20px，悬停与焦点填充沿用 dsh 菜单 token；分组标题为 11px/15px 三级文字加等宽数字计数；空态与加载态行高一致，文案居中 13px/20px 三级色。TTS 控制行使用同一几何：弹性标签、32px 数值列和 104px 右对齐控件槽，复用 `Toggle` / `Slider` / `Skeleton` 原语。
 - **位置与显示** —— 渲染层测量自身面板并经 `shell.flyout.resize()` 上报边框尺寸；主进程（`apps/desktop/src/flyout.ts`）在 `ready-to-show` 后按该尺寸显示窗口，以宠物窗口为中心对齐并限制在显示器工作区内；后续尺寸变化（骨架到加载完成）在同一窗口重新居中。同一时间只存在一个飞窗。
 - **动效** —— 共用一次 160ms 淡入 + 4px 上移入场；菜单行与表情叠加按钮使用 120ms 颜色过渡和 0.985 按压反馈；`prefers-reduced-motion` 关闭入场与位移，只保留状态颜色变化。

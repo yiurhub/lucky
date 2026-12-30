@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, Menu, globalShortcut, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, Menu, globalShortcut, session, shell, type Rectangle } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
 import { getApiPort } from '@lucky/settings/store.js'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
@@ -12,7 +12,7 @@ import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
 import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol, setRemoteBaseUrl } from './web-document.js'
 import { startLocalLive2d, stopLocalLive2d } from './local-live2d-server.js'
-import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, keepTopmost } from './window-control.js'
+import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped, keepTopmost, parkWindowOffscreen } from './window-control.js'
 import {
   registerWindow,
   openWindow,
@@ -317,9 +317,11 @@ function createWindow(): void {
   })
   mainWindow.on('ready-to-show', () => {
     if (petHiddenByUser) {
-      // Persisted hide from the tray row: keep the window hidden and throttled
-      // (no rAF/GPU work) until the user chooses 显示角色.
+      // Persisted hide from the tray row: keep the renderer throttled (no
+      // rAF/GPU work) until the user chooses 显示角色. parkPet shows the
+      // window once off-screen, so the later reveal is an instant move.
       mainWindow?.webContents.setBackgroundThrottling(true)
+      if (mainWindow) parkPet(mainWindow)
       log.info('[boot] pet window starts hidden (tray preference)')
       return
     }
@@ -391,7 +393,7 @@ function createWindow(): void {
       // Opening the pet's own flyout/dialog blurs the pet by design; raising
       // it back would put the pet over the very surface the user just opened
       // (the flyout then looks invisible and cannot be clicked).
-      if (pet.isDestroyed() || !pet.isVisible() || pet.isFocused() || surfaceOwnsTopmost()) return
+      if (pet.isDestroyed() || !isPetVisible() || pet.isFocused() || surfaceOwnsTopmost()) return
       petFocusRestorePending = false
       keepTopmost(pet)
     }, 50)
@@ -438,9 +440,8 @@ const CURSOR_POLL_MS = 33 // ~30Hz; the model's focus controller lerps, so this 
 
 /** The windows that carry a stage 鈥?the pet's, and only the pet's. */
 function livePetWindows(): BrowserWindow[] {
-  return mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
-    ? [mainWindow]
-    : []
+  const w = mainWindow
+  return w !== null && isPetVisible() ? [w] : []
 }
 
 
@@ -631,11 +632,37 @@ let petHiddenByUser = settings.petHidden === true
 /** Set when the pet loses focus without an immediate topmost restore (another
  *  surface owns the band); the next focus restores it once. */
 let petFocusRestorePending = false
+/** Screen bounds saved while the pet is parked off-screen. */
+let petBounds: Rectangle | null = null
+/** True while the hidden pet window stays shown at the off-screen park spot. */
+let petParked = false
 
 function persistPetHidden(hidden: boolean): void {
   if (settings.petHidden === hidden) return
   settings = { ...settings, petHidden: hidden }
   saveSettings(settings)
+}
+
+/** Hide the pet without a hidden→shown transition: on Windows the transparent
+ *  window stays shown and parks off-screen because every show() replays the
+ *  native DWM reveal; other platforms hide normally. */
+function parkPet(w: BrowserWindow): void {
+  if (process.platform !== 'win32') {
+    if (w.isVisible()) w.hide()
+    return
+  }
+  if (petParked) return
+  petBounds = parkWindowOffscreen(w)
+  w.setSkipTaskbar(true)
+  petParked = true
+}
+
+/** Move a parked pet back onto the desktop without calling show(). */
+function unparkPet(w: BrowserWindow): void {
+  if (!petParked) return
+  petParked = false
+  if (petBounds) w.setBounds(petBounds)
+  w.setSkipTaskbar(settings.alwaysOnTop)
 }
 
 /** Reveal (or restore) the pet window and schedule one paint frame.
@@ -666,15 +693,16 @@ function showPet(): void {
   w.webContents.setBackgroundThrottling(false)
   const overlay = bubbleOverlayWin
   if (overlay && !overlay.isDestroyed()) overlay.webContents.setBackgroundThrottling(false)
+  unparkPet(w)
   presentPet(w)
   startPetWatchdog()
   startCursorTracker()
 }
 
-/** Hide the Live2D pet window without quitting (tray show/hide row). Mirrors
- *  the hidden console/agents windows: the window stays mounted, but Chromium
- *  pauses rAF and throttles timers so the Live2D stage stops rendering and the
- *  cursor/topmost polling stops until showPet resumes it. */
+/** Hide the Live2D pet window without quitting (tray show/hide row). The
+ *  renderer throttles like the hidden console/agents windows (rAF paused,
+ *  timers throttled) and cursor/topmost polling stops until showPet resumes
+ *  it; on Windows the window parks off-screen instead of hide(). */
 function hidePet(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
@@ -688,7 +716,7 @@ function hidePet(): void {
     overlay.webContents.setBackgroundThrottling(true)
     if (overlay.isVisible()) overlay.hide()
   }
-  if (w.isVisible()) w.hide()
+  parkPet(w)
 }
 
 function setPetVisible(visible: boolean): void {
@@ -697,10 +725,11 @@ function setPetVisible(visible: boolean): void {
 }
 
 /** Whether the live2d pet window is on screen — the tray's pet row hides
- *  while it is visible and returns once it is hidden/minimized. */
+ *  while it is visible and returns once it is hidden/minimized. A parked pet
+ *  still reports isVisible(), so the user's hide choice is part of the state. */
 function isPetVisible(): boolean {
   const w = mainWindow
-  return w !== null && !w.isDestroyed() && w.isVisible() && !w.isMinimized()
+  return w !== null && !w.isDestroyed() && !petHiddenByUser && w.isVisible() && !w.isMinimized()
 }
 
 function registerIpc(): void {

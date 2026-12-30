@@ -1,5 +1,19 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
+
+/** Off-screen point Windows keeps parked (minimized) windows at. */
+export const WINDOW_PARK_POSITION = { x: -32000, y: -32000 } as const
+
+/** Park a transparent window off-screen without hiding it and return the
+ *  bounds it occupied. Windows replays a DWM show transition whenever a
+ *  transparent window goes hidden→shown; a shown window that is only moved
+ *  never triggers one. */
+export function parkWindowOffscreen(win: BrowserWindow): Rectangle {
+  const bounds = win.getBounds()
+  win.setBounds({ ...bounds, x: WINDOW_PARK_POSITION.x, y: WINDOW_PARK_POSITION.y })
+  if (!win.isVisible()) win.showInactive()
+  return bounds
+}
 
 /** Force a fresh composition frame without moving or resizing. `moveTop()` is
  *  SetWindowPos(HWND_TOP, SWP_SHOWWINDOW) on Windows — the SWP_SHOWWINDOW is
