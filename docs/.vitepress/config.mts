@@ -28,6 +28,7 @@ export default defineConfig({
         ] },
         { text: '交付', items: [
           { text: '安装与更新', link: '/guide/installing-and-updating' },
+          { text: '开发与发布流程', link: '/guide/development' },
           { text: '发布', link: '/guide/publishing' },
           { text: '测试', link: '/guide/testing' },
           { text: '安全模型', link: '/guide/security' },

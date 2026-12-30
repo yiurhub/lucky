@@ -75,6 +75,7 @@ Lucky's own user-facing state lives in `~/.lucky/` — `config.json` for models,
 ## Documentation
 
 - `CLAUDE.md` — the working contract: the monorepo layout, the dsh-first law, the conventions, the on-disk layout.
+- `docs/guide/development.md` — the standard development, branch, commit, version and release workflow.
 - A README pair (`README.md` + `README.zh.md`) beside every package's source, describing its surface, implementation map, limits and dev notes.
 - The dsh tree (`deepseek-harness`) is the implementation standard — its `docs/development.md`, `docs/architecture.md` and `AGENTS.md` are required reading before touching anything dsh-facing.
 - The client surface is the provider-layer method RPC (`POST /api/<namespace>/<method>`; namespaces and methods are declared in `@lucky/agent-contract/remote.js`). There is no OpenAPI document.
