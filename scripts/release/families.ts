@@ -389,7 +389,6 @@ export abstract class ReleaseFamily {
 class LuckyFamily extends ReleaseFamily {
   readonly id = 'lucky'
   readonly patterns = [
-    'packages/*/package.json',
     'packages/*/*/package.json',
     'apps/*/package.json',
     'plugins/*/package.json',

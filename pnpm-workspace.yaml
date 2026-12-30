@@ -1,7 +1,6 @@
 packages:
   - apps/*
   # Shared packages, dsh-shaped: packages/<domain>/<name>.
-  - packages/*
   - packages/*/*
   - plugins/*
 

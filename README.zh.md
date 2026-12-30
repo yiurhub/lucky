@@ -28,8 +28,8 @@ apps/cli/       CLI + 后端：启动器入口（src/bin.ts → lib/bin.js）及
 apps/web/       web 应用（包名 "@lucky/web"），由后端提供
 apps/desktop/   web 应用外面的 Live2D Electron 外壳（包名 "lucky-live2d"）
 packages/       每一项能力，按 dsh 的形状组织为 packages/<domain>/<name>
-                （core session settings permissions memory persona skill mcp providers tts
-                  usage live2d registry util boot api client dsh，另有 assets）
+                （agent core session settings permissions memory persona skill mcp
+                  providers tts stt gateway usage live2d registry util boot api client dsh）
 plugins/        lucky-* dsh 插件包（@lucky/*），由 scripts/build-plugins.mjs 构建
 scripts/        build-plugins.mjs
 ```
@@ -56,7 +56,7 @@ pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装
 pnpm test                      # vitest run（packages/*/*/tests、plugins/*/tests、apps/*/tests、scripts/**/*.spec.ts）
 ```
 
-`pnpm release:lucky` 沿用 dsh 的发布族设计（`scripts/release/`）：根 `package.json`、`packages/*/package.json`、`packages/*/*/package.json`、`apps/*/package.json`、`plugins/*/package.json` 共享同一个版本，以 `lucky-v<version>` 标签发布。lucky 的默认 dsh agent 版本只在 `pnpm-workspace.yaml` 的 `catalog:` 中以 `@deepseek-ai/dsh` 声明一次；所有 `@deepseek-ai/dsh*` catalog 项、清单里的字面 pin 与插件的 dsh peer pin 都必须与之相等，`pnpm check:versions` 与 `pnpm release:verify` 都会强制校验。`pnpm release:dsh-agent <x.y.z>` 会把该行连同所有镜像 pin 一起更新并刷新 `pnpm-lock.yaml`（需要访问 registry）；两条 bump 命令都会提交改动并打印打标签/发布步骤。
+`pnpm release:lucky` 沿用 dsh 的发布族设计（`scripts/release/`）：根 `package.json`、`packages/*/*/package.json`、`apps/*/package.json`、`plugins/*/package.json` 共享同一个版本，以 `lucky-v<version>` 标签发布。lucky 的默认 dsh agent 版本只在 `pnpm-workspace.yaml` 的 `catalog:` 中以 `@deepseek-ai/dsh` 声明一次；所有 `@deepseek-ai/dsh*` catalog 项、清单里的字面 pin 与插件的 dsh peer pin 都必须与之相等，`pnpm check:versions` 与 `pnpm release:verify` 都会强制校验。`pnpm release:dsh-agent <x.y.z>` 会把该行连同所有镜像 pin 一起更新并刷新 `pnpm-lock.yaml`（需要访问 registry）；两条 bump 命令都会提交改动并打印打标签/发布步骤。
 
 运行中的开发会话按 dsh 的方式自更新。`vite build --watch` 重写后端所提供的那份文档，后端的 stat 轮询随之宣告重建，于是每个窗口都重载到新 bundle。dsh 自己的 `hmr` 行 —— 由 bundle 补丁指向 `plugins/` 与 `packages/` —— 在监听构建重写出插件 lib 后，把它们重新载入运行中的 host，因此那里的改动无需重启即可生效。后端**进程**本身的代码两者都不是：改动 `apps/cli` 或 `packages/api` 仍需重启。
 

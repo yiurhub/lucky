@@ -32,8 +32,8 @@ apps/cli/       CLI + backend: the launcher entry (src/bin.ts → lib/bin.js) an
 apps/web/       the web application (package "@lucky/web"), served by the backend
 apps/desktop/   Live2D Electron shell around the web application (package "lucky-live2d")
 packages/       every capability, dsh-shaped as packages/<domain>/<name>
-                (core session settings permissions memory persona skill mcp providers tts
-                 usage live2d registry util boot api client dsh, plus assets)
+                (agent core session settings permissions memory persona skill mcp
+                 providers tts stt gateway usage live2d registry util boot api client dsh)
 plugins/        lucky-* dsh plugin packages (@lucky/*), built by scripts/build-plugins.mjs
 scripts/        build-plugins.mjs
 ```
@@ -60,7 +60,7 @@ pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows i
 pnpm test                      # vitest run (packages/*/*/tests, plugins/*/tests, apps/*/tests, scripts/**/*.spec.ts)
 ```
 
-`pnpm release:lucky` uses dsh's release-family design (`scripts/release/`): all lucky manifests — root `package.json`, `packages/*/package.json`, `packages/*/*/package.json`, `apps/*/package.json`, `plugins/*/package.json` — share one version, released under `lucky-v<version>`. Lucky's default dsh agent version is declared once as the `@deepseek-ai/dsh` entry in `pnpm-workspace.yaml`'s `catalog:`; every `@deepseek-ai/dsh*` catalog entry, literal pin in a manifest and plugin dsh peer pin must equal it, which both `pnpm check:versions` and `pnpm release:verify` enforce. `pnpm release:dsh-agent <x.y.z>` updates that line together with the pins and refreshes `pnpm-lock.yaml` (needs registry access); both bump commands commit their changes and print the tag/rollout step.
+`pnpm release:lucky` uses dsh's release-family design (`scripts/release/`): all lucky manifests — root `package.json`, `packages/*/*/package.json`, `apps/*/package.json`, `plugins/*/package.json` — share one version, released under `lucky-v<version>`. Lucky's default dsh agent version is declared once as the `@deepseek-ai/dsh` entry in `pnpm-workspace.yaml`'s `catalog:`; every `@deepseek-ai/dsh*` catalog entry, literal pin in a manifest and plugin dsh peer pin must equal it, which both `pnpm check:versions` and `pnpm release:verify` enforce. `pnpm release:dsh-agent <x.y.z>` updates that line together with the pins and refreshes `pnpm-lock.yaml` (needs registry access); both bump commands commit their changes and print the tag/rollout step.
 
 A running dev session reloads itself, the way dsh's does. `vite build --watch` rewrites the document the backend serves, and the backend's stat-poll announces the rebuild, so every window reloads onto the new bundle. dsh's own `hmr` row — pointed at `plugins/` and `packages/` by the bundle patch — reloads the plugin libs the host loads by name once the watch build rewrites them, so an edit there reaches the running host without a restart. Code of the backend *process* is neither: a change to `apps/cli` or `packages/api` needs a restart.
 

@@ -95,7 +95,7 @@ type VoiceSink = (channel: VoiceChannel, payload?: unknown) => void
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [默认 STT 插件](../../plugin/stt-default/README.zh.md)——sherpa-onnx 识别器、模型目录、下载与镜像规则。
+- [默认 STT 插件](../stt-default/README.zh.md)——sherpa-onnx 识别器、模型目录、下载与镜像规则。
 - [STT 域](../README.zh.md)
 - [`apps/desktop/src/stt.ts`](../../../apps/desktop/src/stt.ts)——Electron IPC 到 sink 的适配器与默认提供方直接注册。
 - [`client/ui-settings-general/src/general/voice-model-row.tsx`](../../client/ui-settings-general/src/general/voice-model-row.tsx)——经 `window.lucky.voice` 列出/下载模型的设置面板。

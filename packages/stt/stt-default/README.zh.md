@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-这是 lucky 的内置 STT 提供插件（位于 `packages/plugin/stt-default`）。`@lucky/stt` 只提供接缝：插件注册表、配置/模型路由、会话控制与模型管理分派，不带识别器与模型目录。本插件声明 `inject = ['stt']`，在 `ctx.effect` 中向 `ctx.stt` 注册默认提供方：离线 sherpa-onnx 提供方 `sherpa-onnx`，包含两类识别器——为中英实时输出片段输出的流式 Zipformer transducer，以及覆盖 90+ 语言的 Whisper tiny/base/small 批量模型。没有 dsh 宿主的桌面主进程在自己的小型 Cordis context 中挂载同一服务与插件。移除本插件后，服务将没有默认识别器，直到另一个 STT 插件注册。
+这是 lucky 的内置 STT 提供插件（位于 `packages/stt/stt-default`）。`@lucky/stt` 只提供接缝：插件注册表、配置/模型路由、会话控制与模型管理分派，不带识别器与模型目录。本插件声明 `inject = ['stt']`，在 `ctx.effect` 中向 `ctx.stt` 注册默认提供方：离线 sherpa-onnx 提供方 `sherpa-onnx`，包含两类识别器——为中英实时输出片段输出的流式 Zipformer transducer，以及覆盖 90+ 语言的 Whisper tiny/base/small 批量模型。没有 dsh 宿主的桌面主进程在自己的小型 Cordis context 中挂载同一服务与插件。移除本插件后，服务将没有默认识别器，直到另一个 STT 插件注册。
 
 ## 使用本包
 

@@ -26,7 +26,6 @@ const CLI_MANIFEST = 'apps/cli/package.json'
 /** Manifest patterns covering every pnpm workspace member including the root. */
 const WORKSPACE_PATTERNS = [
   'package.json',
-  'packages/*/package.json',
   'packages/*/*/package.json',
   'apps/*/package.json',
   'plugins/*/package.json',

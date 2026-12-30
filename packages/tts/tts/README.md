@@ -79,7 +79,7 @@ Streaming is a contract, not a request option: every engine returns a `ReadableS
 | [`src/voices.ts`](src/voices.ts) | `Voice` type and `providerFromEngine` |
 | [`src/pcm.ts`](src/pcm.ts) | `engineStream`, `pcmContentType`, `pcmStream` |
 | [`src/decoders.ts`](src/decoders.ts) | wasm MP3 decoder, ffmpeg resolution/pipe, pinned checksum-verified install |
-| `@lucky/tts-default` (`packages/plugin/tts-default`) | Edge and generic HTTP provider channels and default voice tables |
+| `@lucky/tts-default` (`packages/tts/tts-default`) | Edge and generic HTTP provider channels and default voice tables |
 
 </details>
 
@@ -88,7 +88,7 @@ Streaming is a contract, not a request option: every engine returns a `ReadableS
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Default TTS plugin](../../plugin/tts-default/README.md) — Edge/HTTP channels and JSON request/response options.
+- [Default TTS plugin](../tts-default/README.md) — Edge/HTTP channels and JSON request/response options.
 - [TTS domain](../README.md)
 - [`api/server/src/rpc/media.ts`](../../api/server/src/rpc/media.ts) — `tts.*` RPC methods.
 - [`providers/index.ts`](../../providers/providers/src/index.ts) — merged provider view and keys.

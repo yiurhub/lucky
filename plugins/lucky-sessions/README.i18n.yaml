@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record: the git blob hash of each side as of the
+# last confirmed-consistent state. Both languages carry equal authority; after
+# editing either side, bring the other along and re-record with:
+#   git hash-object plugins/lucky-sessions/README.md plugins/lucky-sessions/README.zh.md
+README.md: 5973829abacedccfb68da911336ccbc7bb20902d
+README.zh.md: 97fd5f5acdfe885553307c75b26ff04c4cfb3966

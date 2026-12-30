@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-这是 lucky 的内置 TTS 提供插件（位于 `packages/plugin/tts-default`）。`@lucky/tts` 只提供接缝：它从插件发现与 JSON 描述符解析引擎，拥有音色/人设解析与 PCM 投递，不带具体引擎。本插件提供默认实现：无需凭据的 Edge 通道（`edge`）、服务 provider TTS 模型行与显式描述符的通用 HTTP 通道（`http`），以及 `edge` 内置音色表。它声明 `inject = ['tts']`，在 `ctx.effect` 中向宿主的 `ctx.tts` 服务注册，卸载与 HMR 时自动撤回。移除本插件后，接缝将没有这些通道，直到另一个 TTS 插件注册。
+这是 lucky 的内置 TTS 提供插件（位于 `packages/tts/tts-default`）。`@lucky/tts` 只提供接缝：它从插件发现与 JSON 描述符解析引擎，拥有音色/人设解析与 PCM 投递，不带具体引擎。本插件提供默认实现：无需凭据的 Edge 通道（`edge`）、服务 provider TTS 模型行与显式描述符的通用 HTTP 通道（`http`），以及 `edge` 内置音色表。它声明 `inject = ['tts']`，在 `ctx.effect` 中向宿主的 `ctx.tts` 服务注册，卸载与 HMR 时自动撤回。移除本插件后，接缝将没有这些通道，直到另一个 TTS 插件注册。
 
 ## 使用本包
 

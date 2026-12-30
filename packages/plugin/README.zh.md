@@ -19,5 +19,3 @@ kind: "package-group"
 | [`agent-sdk/`](agent-sdk/README.md) | 类型化作者契约：宿主服务与浏览器插件表面 |
 | [`host/`](host/README.zh.md) | 在 dsh 宿主树上提供 `ctx.lucky` 并桥接 plugin-manager 事件 |
 | [`cc-switch/`](cc-switch/README.zh.md) | 内置 provider 来源插件：通过 `ctx.lucky.adapters` 注册 cc-switch 预置、目录行、图标与原生用量查询 |
-| [`tts-default/`](tts-default/README.zh.md) | 内置 TTS 提供插件：注入 `tts`，在 `ctx.tts` 上注册 Edge 与通用 HTTP 通道及 Edge 音色表 |
-| [`stt-default/`](stt-default/README.zh.md) | 内置 STT 提供插件：注入 `stt`，在 `ctx.stt` 上注册离线 sherpa-onnx 提供方、模型目录与下载 |

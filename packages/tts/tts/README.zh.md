@@ -79,7 +79,7 @@ lucky bundle 把默认导出的 `TtsService` 挂载为 `lucky-tts` 行，在 Cor
 | [`src/voices.ts`](src/voices.ts) | `Voice` 类型与 `providerFromEngine` |
 | [`src/pcm.ts`](src/pcm.ts) | `engineStream`、`pcmContentType`、`pcmStream` |
 | [`src/decoders.ts`](src/decoders.ts) | wasm MP3 解码器、ffmpeg 解析/管道、固定校验和的安装器 |
-| `@lucky/tts-default`（`packages/plugin/tts-default`） | Edge 与通用 HTTP 提供通道及默认音色表 |
+| `@lucky/tts-default`（`packages/tts/tts-default`） | Edge 与通用 HTTP 提供通道及默认音色表 |
 
 </details>
 
@@ -88,7 +88,7 @@ lucky bundle 把默认导出的 `TtsService` 挂载为 `lucky-tts` 行，在 Cor
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [默认 TTS 插件](../../plugin/tts-default/README.zh.md)——Edge/HTTP 通道与 JSON 请求/响应选项。
+- [默认 TTS 插件](../tts-default/README.zh.md)——Edge/HTTP 通道与 JSON 请求/响应选项。
 - [TTS 域](../README.zh.md)
 - [`api/server/src/rpc/media.ts`](../../api/server/src/rpc/media.ts)——`tts.*` RPC 方法。
 - [`providers/index.ts`](../../providers/providers/src/index.ts)——合并 provider 视图与密钥。

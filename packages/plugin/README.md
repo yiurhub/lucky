@@ -19,5 +19,3 @@ Packages here manage `lucky-agent` plugins — packages that extend Lucky's wind
 | [`agent-sdk/`](agent-sdk/README.md) | The typed authoring contract: host services and the browser plugin surfaces |
 | [`host/`](host/README.md) | Provides `ctx.lucky` on the dsh host tree and bridges plugin-manager events |
 | [`cc-switch/`](cc-switch/README.md) | Builtin provider-source plugin: registers cc-switch presets, catalog rows, icons and native usage queries through `ctx.lucky.adapters` |
-| [`tts-default/`](tts-default/README.md) | Builtin TTS provider plugin: injects `tts` and registers Edge and generic HTTP channels plus the Edge voice table on `ctx.tts` |
-| [`stt-default/`](stt-default/README.md) | Builtin STT provider plugin: injects `stt` and registers the offline sherpa-onnx provider, model catalog and downloads on `ctx.stt` |

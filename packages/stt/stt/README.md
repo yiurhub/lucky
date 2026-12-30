@@ -95,7 +95,7 @@ Each process owns its own Cordis service instance: the backend's lucky bundle mo
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Default STT plugin](../../plugin/stt-default/README.md) — sherpa-onnx recognizers, model catalog, downloads and mirror rules.
+- [Default STT plugin](../stt-default/README.md) — sherpa-onnx recognizers, model catalog, downloads and mirror rules.
 - [STT domain](../README.md)
 - [`apps/desktop/src/stt.ts`](../../../apps/desktop/src/stt.ts) — Electron IPC-to-sink adapter and direct default-provider registration.
 - [`client/ui-settings-general/src/general/voice-model-row.tsx`](../../client/ui-settings-general/src/general/voice-model-row.tsx) — settings panel listing/downloading models over `window.lucky.voice`.

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This is the builtin STT provider plugin (in `packages/plugin/stt-default`). `@lucky/stt` is only the provider seam: plugin registry, config/model routing, session control and model-management dispatch, with no recognizer or model catalog. This plugin declares `inject = ['stt']` and registers the default provider on `ctx.stt` inside `ctx.effect`: the offline sherpa-onnx provider `sherpa-onnx` with two recognizer families — a streaming Zipformer transducer emitting live partials for zh+en, and Whisper tiny/base/small batch models covering 90+ languages. The desktop main process mounts the same service and plugin in its own small Cordis context (it has no dsh host). Removing this plugin leaves the service without its default recognizer until another STT plugin registers.
+This is the builtin STT provider plugin (in `packages/stt/stt-default`). `@lucky/stt` is only the provider seam: plugin registry, config/model routing, session control and model-management dispatch, with no recognizer or model catalog. This plugin declares `inject = ['stt']` and registers the default provider on `ctx.stt` inside `ctx.effect`: the offline sherpa-onnx provider `sherpa-onnx` with two recognizer families — a streaming Zipformer transducer emitting live partials for zh+en, and Whisper tiny/base/small batch models covering 90+ languages. The desktop main process mounts the same service and plugin in its own small Cordis context (it has no dsh host). Removing this plugin leaves the service without its default recognizer until another STT plugin registers.
 
 ## Use this package
 

@@ -46,7 +46,7 @@ function workspaceRepository(
   }
   write('package.json', { name: 'lucky-monorepo', version })
   write('packages/core/session/package.json', { name: '@lucky/session', version: options.sessionVersion ?? version })
-  write('packages/assets/package.json', { name: '@lucky/assets', version })
+  write('packages/util/assets/package.json', { name: '@lucky/assets', version })
   write('apps/web/package.json', { name: '@lucky/web', version })
   write('apps/cli/package.json', { name: 'lucky', version, dependencies: { '@deepseek-ai/dsh': 'catalog:' } })
   write('plugins/lucky-tools/package.json', {
@@ -66,11 +66,11 @@ function workspaceRepository(
 }
 
 describe('released manifests', () => {
-  it('collects the package groups, flat packages, applications and plugins, and nothing deeper or beside them', () => {
+  it('collects the package domains, applications and plugins, and nothing deeper or beside them', () => {
     const root = repository({
       'package.json': '1.0.0',
       'packages/core/session/package.json': '1.0.0',
-      'packages/assets/package.json': '1.0.0',
+      'packages/util/assets/package.json': '1.0.0',
       'packages/README.md': null,
       'apps/cli/package.json': '1.0.0',
       'apps/cli/nested/package.json': '1.0.0',
@@ -81,8 +81,8 @@ describe('released manifests', () => {
     try {
       expect(releasedManifests(root)).toEqual([
         'apps/cli/package.json',
-        'packages/assets/package.json',
         'packages/core/session/package.json',
+        'packages/util/assets/package.json',
         'plugins/lucky-tools/package.json',
       ])
     } finally {
@@ -127,7 +127,7 @@ describe('version synchronization', () => {
     const root = repository({
       'package.json': '3.0.0',
       'packages/core/session/package.json': '3.0.0',
-      'packages/assets/package.json': '3.0.0',
+      'packages/util/assets/package.json': '3.0.0',
       'apps/web/package.json': '3.0.0',
       'plugins/lucky-tools/package.json': '3.0.0',
     })

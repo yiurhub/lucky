@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This is the builtin TTS provider plugin (in `packages/plugin/tts-default`). `@lucky/tts` is only the provider seam: it resolves engines from plugin discovery and JSON descriptors, owns voice/persona resolution and PCM delivery, and ships no concrete engine. This plugin supplies the default implementations: the credential-free Edge channel (`edge`), the generic HTTP channel (`http`) for provider TTS model rows and explicit descriptors, and the built-in `edge` voice table. It declares `inject = ['tts']` and registers them on the host's `ctx.tts` service inside `ctx.effect`, so unload and HMR retract them cleanly. Removing this plugin leaves the seam without those channels until another TTS plugin registers one.
+This is the builtin TTS provider plugin (in `packages/tts/tts-default`). `@lucky/tts` is only the provider seam: it resolves engines from plugin discovery and JSON descriptors, owns voice/persona resolution and PCM delivery, and ships no concrete engine. This plugin supplies the default implementations: the credential-free Edge channel (`edge`), the generic HTTP channel (`http`) for provider TTS model rows and explicit descriptors, and the built-in `edge` voice table. It declares `inject = ['tts']` and registers them on the host's `ctx.tts` service inside `ctx.effect`, so unload and HMR retract them cleanly. Removing this plugin leaves the seam without those channels until another TTS plugin registers one.
 
 ## Use this package
 

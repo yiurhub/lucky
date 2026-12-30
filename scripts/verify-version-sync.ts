@@ -3,9 +3,9 @@
  * them together, so a mismatch means a merge combined two version lines: a pull request that bumps
  * versions merged onto a master that added a package, for instance.
  *
- * The released manifests are the ones the release tooling rewrites: `packages/<group>/<package>`,
- * flat `packages/<package>`, `plugins/<plugin>` and `apps/<application>`. Reading them needs no
- * installed dependency, so the check runs before an install.
+ * The released manifests are the ones the release tooling rewrites: `packages/<domain>/<package>`,
+ * `plugins/<plugin>` and `apps/<application>`. Reading them needs no installed dependency, so the
+ * check runs before an install.
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -33,7 +33,7 @@ export interface VersionReport {
   readonly manifests: ManifestVersion[]
 }
 
-/** Where released manifests live: packages (grouped or flat), apps, and plugins. */
+/** Where released manifests live: grouped packages, apps, and plugins. */
 const PACKAGE_ROOT = 'packages'
 const APPLICATION_ROOT = 'apps'
 const PLUGIN_ROOT = 'plugins'
@@ -116,21 +116,19 @@ function versionOf(path: string): string | undefined {
 }
 
 /**
- * Collect the manifests the release tooling rewrites: `packages/<group>/<package>/package.json`,
- * flat `packages/<package>/package.json`, `plugins/<plugin>/package.json` and
- * `apps/<application>/package.json`. A directory that cannot be read, and a walk that finds
- * nothing, are errors rather than a clean tree, so a narrowed corpus cannot pass the check.
+ * Collect the manifests the release tooling rewrites: `packages/<domain>/<package>/package.json`,
+ * `plugins/<plugin>/package.json` and `apps/<application>/package.json`. A directory that cannot be
+ * read, and a walk that finds nothing, are errors rather than a clean tree, so a narrowed corpus
+ * cannot pass the check.
  * @param root - Repository root.
  * @returns Manifest paths relative to the root, sorted.
  */
 export function releasedManifests(root: string): string[] {
   const paths: string[] = []
-  for (const group of entries(join(root, PACKAGE_ROOT), `${PACKAGE_ROOT}/`)) {
-    const flatPath = `${PACKAGE_ROOT}/${group}/package.json`
-    if (isFile(join(root, flatPath))) paths.push(flatPath)
-    if (!isDirectory(join(root, PACKAGE_ROOT, group))) continue
-    for (const entry of entries(join(root, PACKAGE_ROOT, group), `${PACKAGE_ROOT}/${group}/`)) {
-      const path = `${PACKAGE_ROOT}/${group}/${entry}/package.json`
+  for (const domain of entries(join(root, PACKAGE_ROOT), `${PACKAGE_ROOT}/`)) {
+    if (!isDirectory(join(root, PACKAGE_ROOT, domain))) continue
+    for (const entry of entries(join(root, PACKAGE_ROOT, domain), `${PACKAGE_ROOT}/${domain}/`)) {
+      const path = `${PACKAGE_ROOT}/${domain}/${entry}/package.json`
       if (isFile(join(root, path))) paths.push(path)
     }
   }

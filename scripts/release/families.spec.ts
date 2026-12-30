@@ -36,18 +36,18 @@ afterEach(() => {
 })
 
 describe('release families', () => {
-  it('discovers package groups, flat packages, applications and plugins, excluding private manifests', () => {
+  it('discovers package domains, applications and plugins, excluding private manifests', () => {
     const root = temporaryRoot()
     write(join(root, 'packages/core/library/package.json'), '{"name":"@lucky/library","version":"0.0.1"}\n')
-    write(join(root, 'packages/assets/package.json'), '{"name":"@lucky/assets","version":"0.0.1"}\n')
+    write(join(root, 'packages/util/assets/package.json'), '{"name":"@lucky/assets","version":"0.0.1"}\n')
     write(join(root, 'apps/cli/package.json'), '{"name":"lucky","version":"0.0.1"}\n')
     write(join(root, 'apps/desktop/package.json'), '{"name":"lucky-live2d","version":"0.0.1","private":true}\n')
     write(join(root, 'plugins/lucky-tools/package.json'), '{"name":"@lucky/dsh-tools","version":"0.0.1"}\n')
 
     expect(releaseFamily('lucky').members(root).map(entry => ({ directory: entry.directory, name: entry.name }))).toEqual([
       { directory: 'apps/cli', name: 'lucky' },
-      { directory: 'packages/assets', name: '@lucky/assets' },
       { directory: 'packages/core/library', name: '@lucky/library' },
+      { directory: 'packages/util/assets', name: '@lucky/assets' },
       { directory: 'plugins/lucky-tools', name: '@lucky/dsh-tools' },
     ])
   })
