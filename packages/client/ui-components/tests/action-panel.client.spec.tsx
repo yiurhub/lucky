@@ -47,6 +47,8 @@ describe('ActionPanel', () => {
     render(<ActionPanel />)
     const items = screen.getAllByRole('menuitem')
     expect(items.map(item => item.getAttribute('aria-label'))).toEqual(['复制', '朗读'])
+    // The shared Tooltip supplies the visual tip; no native title may duplicate it.
+    expect(items.map(item => item.getAttribute('title'))).toEqual([null, null])
 
     items[0].focus()
     fireEvent.keyDown(items[0], { key: 'ArrowDown' })

@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useChatSelector, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
@@ -148,22 +149,22 @@ function ActionPanelInner(): React.JSX.Element | null {
     const icon = typeof action.icon === 'function' ? action.icon(context) : action.icon
     return (
       <div key={entry.id} className="action-slot">
-        <button
-          type="button"
-          role="menuitem"
-          className="action-icon"
-          title={label}
-          aria-label={label}
-          onFocus={moreIndex === undefined ? undefined : () => { keepMoreRowVisible(moreIndex) }}
-          onClick={() => {
-            void Promise.resolve(action.run(context)).finally(() => {
-              if (action.keepOpen !== true) close()
-            })
-          }}
-        >
-          <Icon name={icon as IconName} />
-        </button>
-        <span className="action-label" aria-hidden="true">{label}</span>
+        <Tooltip label={label} side="left" delayMs={200} portal>
+          <button
+            type="button"
+            role="menuitem"
+            className="action-icon"
+            aria-label={label}
+            onFocus={moreIndex === undefined ? undefined : () => { keepMoreRowVisible(moreIndex) }}
+            onClick={() => {
+              void Promise.resolve(action.run(context)).finally(() => {
+                if (action.keepOpen !== true) close()
+              })
+            }}
+          >
+            <Icon name={icon as IconName} />
+          </button>
+        </Tooltip>
       </div>
     )
   }
@@ -171,20 +172,20 @@ function ActionPanelInner(): React.JSX.Element | null {
   function moreSlot(label: string, icon: IconName, onClick: () => void, expanded?: boolean): React.JSX.Element {
     return (
       <div key="nav:more" className="action-slot">
-        <button
-          type="button"
-          role="menuitem"
-          className="action-icon"
-          title={label}
-          aria-label={label}
-          {...(expanded === undefined
-            ? {}
-            : { 'aria-haspopup': 'menu' as const, 'aria-expanded': expanded })}
-          onClick={onClick}
-        >
-          <Icon name={icon} />
-        </button>
-        <span className="action-label" aria-hidden="true">{label}</span>
+        <Tooltip label={label} side="left" delayMs={200} portal>
+          <button
+            type="button"
+            role="menuitem"
+            className="action-icon"
+            aria-label={label}
+            {...(expanded === undefined
+              ? {}
+              : { 'aria-haspopup': 'menu' as const, 'aria-expanded': expanded })}
+            onClick={onClick}
+          >
+            <Icon name={icon} />
+          </button>
+        </Tooltip>
       </div>
     )
   }
