@@ -325,9 +325,11 @@ html[data-window='ask'] {
 /* Overflow column opened by 更多: same icon slots, one column to the left of
    the pinned column, bottom-aligned with the fixed 退出 row. */
 .action-panel-more {
+  /* The 44px 退出 row sits below 更多, so a 44px bottom offset anchors the
+     overflow column to the 更多 button's row instead of the panel bottom. */
   position: absolute;
   right: calc(100% + 2px);
-  bottom: 0;
+  bottom: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;

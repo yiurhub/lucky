@@ -115,7 +115,9 @@ function ActionPanelInner(): React.JSX.Element | null {
   const fixedEntries = visibleEntries.filter(entry => FIXED_ACTION_IDS.has(entry.id))
   const exitEntry = visibleEntries.find(entry => entry.id === EXIT_ACTION_ID)
   const overflowEntries = visibleEntries.filter(entry => !FIXED_ACTION_IDS.has(entry.id) && entry.id !== EXIT_ACTION_ID)
-  const morePages = paginateActions(overflowEntries, capacity)
+  // The overflow column is anchored to the 更多 row above 退出, leaving one
+  // exit row and the top inset out of its vertical fit budget.
+  const morePages = paginateActions(overflowEntries, Math.max(2, capacity - 1))
   const safeMorePage = Math.min(morePage, morePages.length - 1)
   const currentMoreEntries = morePages[safeMorePage] ?? []
   const moreVisible = overflowEntries.length > 0 && moreOpen
