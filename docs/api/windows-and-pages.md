@@ -51,7 +51,7 @@
 | 字段 | 说明 |
 |---|---|
 | `id` | 传给窗口 URL 的 `?window=`；也用于 `ctx.windowName` |
-| `title` | 系统标题 |
+| `title` | 系统标题；桌面壳同时以 `?title=` 传给窗口文档，用于共享标题栏文字和 `document.title` |
 | `width` / `height` | 初始尺寸 |
 | `minWidth` / `minHeight` | 最小尺寸 |
 | `alwaysOnTop` | 置顶 |

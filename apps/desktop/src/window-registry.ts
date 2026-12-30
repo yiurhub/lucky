@@ -244,7 +244,9 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
   })
   // A preset with a dedicated entry (ask.html / approval.html) loads that
   // document; the rest share index.html and are picked apart by `?window=`.
-  const url = preset.entryHtml ? appUrl({}, preset.entryHtml) : appUrl({ window: name })
+  // The title rides the document URL so the shared window frame and the
+  // document title show this window's own declared title, not the app default.
+  const url = preset.entryHtml ? appUrl({}, preset.entryHtml) : appUrl({ window: name, title: preset.title })
   void win.loadURL(url)
   log.info(`${name}: ${url}`)
   // DevTools is the main process's, not this registry's: `web-contents-created`

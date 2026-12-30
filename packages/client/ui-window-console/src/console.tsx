@@ -6,8 +6,8 @@
 //            to an icon-only rail via the foot button / Appearance pref.
 //   'top'  — the classic top capsule bar: a home chip on the left and a
 //            row of icon tabs on the right.
-// The OS draws the native title bar (`chrome: 'native'`), so the custom
-// Titlebar stays suppressed via `showTitlebar={false}`.
+// The console's shared window frame draws the standard Titlebar, so the inner
+// WindowShell keeps its own titlebar suppressed via `showTitlebar={false}`.
 //
 // Panels + nav items are registry-driven (../settings/panels); adding a
 // panel is one entry there, not an edit here.
@@ -270,7 +270,6 @@ export function Settings(): React.JSX.Element {
 
   return (
     <WindowShell
-      title="设置"
       onClose={() => { window.close() }}
       showTitlebar={false}
       className="settings-shell"

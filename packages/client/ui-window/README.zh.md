@@ -20,4 +20,4 @@ const Settings = lazy(() => import('@lucky/ui-window/console.js').then(m => ({ d
 ctx.windows.register('console', { render: () => <Suspense fallback={null}><Settings /></Suspense> })
 ```
 
-`frame.js` 是已安装插件窗口得到的默认窗口框；`style-console.css` 和 `style-console-panels.css` 是控制台窗口随文档加载的全局样式。
+`frame.js` 是已安装插件窗口得到的默认窗口框，标题栏显示窗口声明的标题（桌面壳经文档 URL 的 `?title=` 传入）；`style-console.css` 和 `style-console-panels.css` 是控制台窗口随文档加载的全局样式。

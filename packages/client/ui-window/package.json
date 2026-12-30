@@ -27,6 +27,10 @@
     "./mount.js": {
       "types": "./src/mount.tsx",
       "default": "./src/mount.tsx"
+    },
+    "./window-title.js": {
+      "types": "./src/window-title.ts",
+      "default": "./src/window-title.ts"
     }
   },
   "dependencies": {

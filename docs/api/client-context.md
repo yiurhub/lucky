@@ -77,7 +77,7 @@ interface PluginWindow {
 
 - OS 窗口本身由清单 `lucky.windows` 声明，桌面 shell 创建窗口。
 - `render` 收到该窗口的 `URLSearchParams`。
-- `chrome: 'standard'` 使用共享标题栏/提供商；`none` 由插件自己画整个文档（内置窗口使用）。
+- `chrome: 'standard'` 使用共享标题栏/提供商，标题栏显示清单声明的窗口 `title`（桌面壳经文档 URL 的 `?title=` 传入，同时设为 `document.title`）；`none` 由插件自己画整个文档（内置窗口使用）。
 - 安装插件建议使用 `standard`。
 
 ## PetAction / PetSurface / PetTool
