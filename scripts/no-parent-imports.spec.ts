@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest'
 const ROOT = join(import.meta.dirname, '..')
 const SKIP = new Set(['node_modules', '.git', 'dist', 'lib', '.build', '.agents', '.vite'])
 const SOURCE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs|css)$/u
-const PATTERN = /(?:from\s*|import\s*\(\s*|require\s*\(\s*|@import\s*)['"](\.\.(?:\/[^'"]*)?|\.\.)['"]/gu
+const PARENT = '\\.\\.(?:\\/[^\'\"]*)?|\\.\\.'
+const PATTERN = new RegExp(
+  '(?:(?:from\\s*|import\\s*\\(\\s*|require\\s*\\(\\s*|@import\\s*)[\'"]'
+  + '|import\\s*\\(\\s*new\\s+URL\\s*\\(\\s*[\'"])(' + PARENT + ')[\'"]',
+  'gu',
+)
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

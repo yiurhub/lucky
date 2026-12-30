@@ -139,7 +139,7 @@ void test('the 允许始终 button borrows dsh button styling and clicks dsh all
     configurable: true,
   })
 
-  await import(new URL('../client.js', import.meta.url).href)
+  await import('@lucky/dsh-permissions/client')
   assert.ok(bundle)
   assert.equal(bundle.id, '@lucky/dsh-permissions')
 

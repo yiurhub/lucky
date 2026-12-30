@@ -17,7 +17,7 @@ const log = scope('flyout')
 
 /** Unified creation box; the renderer's measured fit replaces it before reveal. */
 const FLYOUT_INITIAL_SIZE = { width: 260, height: 180 } as const
-/** Hard sensor cap for renderer-reported dimensions (the CSS already clamps). */
+/** Hard cap for renderer-reported dimensions (the CSS already clamps). */
 const FLYOUT_MAX_SIZE = { width: 420, height: 600 } as const
 /** Reveal at the initial box if a stalled renderer never reports its fit. */
 const FLYOUT_SHOW_FALLBACK_MS = 800
@@ -144,7 +144,7 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
     win.on('closed', () => {
       clearFallback(current)
       if (session === current) session = null
-      if (!pet.isDestroyed()) pet.webContents.send('flyout:closed', { kind: opts.kind })
+      if (!pet.isDestroyed()) pet.webContents.send('flyout:closed', { kind: current.kind })
     })
 
     // Never show at the unmeasured initial box unless the renderer stalls: the
