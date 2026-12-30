@@ -75,7 +75,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 | File | Role |
 |---|---|
 | [`src/form-modal/`](src/form-modal) | `FormModal`、`Field` 与 `useSaveAction` 的再导出 |
-| [`src/action-panel.tsx`](src/action-panel.tsx) | 宠物的右键菜单，建立在 chat store 与活的 stage 之上 |
+| [`src/action-panel.tsx`](src/action-panel.tsx) | 宠物的右键菜单，读取 UI、角色与 chat store |
 | [`src/bubble-overlay.tsx`](src/bubble-overlay.tsx) | 气泡栈的动画呈现 |
 | [`src/toast.tsx`](src/toast.tsx) / [`src/heartbeat-dot.tsx`](src/heartbeat-dot.tsx) | 瞬时通知；后端存活指示点 |
 | [`src/provider-icon.tsx`](src/provider-icon.tsx) / [`src/icon-picker.tsx`](src/icon-picker.tsx) | provider 图标与可搜索选择器 |
@@ -101,7 +101,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 <a id="model-experience"></a>
 ## Model Experience
 
-间接影响。动作面板暴露用户对模型回复可做的消息级动作，provider 图标渲染在产生该回复的模型旁边 —— 两者都不组装提示文本、不注册工具。
+无。动作面板只是基于 `ctx.petActions` 贡献项的客户端界面，provider 图标渲染既有 provider 元数据；两者都不组装提示文本、不注册工具，也不向模型暴露状态。
 
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work

@@ -75,7 +75,7 @@ The package holds the widgets that sit *between* the kit and a window: they comp
 | File | Role |
 |---|---|
 | [`src/form-modal/`](src/form-modal) | `FormModal`, `Field` and the `useSaveAction` re-export |
-| [`src/action-panel.tsx`](src/action-panel.tsx) | The pet's context menu, over the chat store and the live stage |
+| [`src/action-panel.tsx`](src/action-panel.tsx) | The pet's right-click menu, over the UI, persona and chat stores |
 | [`src/bubble-overlay.tsx`](src/bubble-overlay.tsx) | The bubble stack's animated presentation |
 | [`src/toast.tsx`](src/toast.tsx) / [`src/heartbeat-dot.tsx`](src/heartbeat-dot.tsx) | Transient notice; the backend-liveness dot |
 | [`src/provider-icon.tsx`](src/provider-icon.tsx) / [`src/icon-picker.tsx`](src/icon-picker.tsx) | Provider art and the searchable picker |
@@ -101,7 +101,7 @@ No icon registry is bundled. `IconPicker` receives the catalog returned by the `
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly. The action panel exposes the message-level actions the user takes on a model reply, and the provider icon renders beside the model that produced it — neither composes prompt text or registers a tool.
+No. The action panel is client UI over `ctx.petActions` contributions and the provider icon renders existing provider metadata; neither composes prompt text, registers a tool or exposes state to the model.
 
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work

@@ -8,9 +8,9 @@ import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 /** Panel geometry mirrored from style.css: 40px slots with 4px gaps and 6px
  *  symmetrical insets fit eight rows (six fixed + 更多 + 退出) in the 360px
  *  pet window (8*40 + 7*4 + 2*6 = 360) without clipping. */
-const ACTION_SLOT_HEIGHT = 40
+const ACTION_SLOT_SIZE = 40
 const ACTION_SLOT_GAP = 4
-const ACTION_ROW_PITCH = ACTION_SLOT_HEIGHT + ACTION_SLOT_GAP
+const ACTION_ROW_PITCH = ACTION_SLOT_SIZE + ACTION_SLOT_GAP
 const ACTION_PANEL_INSET = 6
 
 /** Built-in panel functions stay pinned in the main column; newly registered
@@ -103,8 +103,8 @@ function ActionPanelInner(): React.JSX.Element | null {
   const overflowEntries = visibleEntries.filter(entry => !FIXED_ACTION_IDS.has(entry.id) && entry.id !== EXIT_ACTION_ID)
   const moreVisible = overflowEntries.length > 0 && moreOpen
   const moreRows = Math.max(1, capacity - 1)
-  const moreViewportHeight = moreRows * ACTION_SLOT_HEIGHT + (moreRows - 1) * ACTION_SLOT_GAP
-  const moreContentHeight = overflowEntries.length * ACTION_SLOT_HEIGHT
+  const moreViewportHeight = moreRows * ACTION_SLOT_SIZE + (moreRows - 1) * ACTION_SLOT_GAP
+  const moreContentHeight = overflowEntries.length * ACTION_SLOT_SIZE
     + Math.max(0, overflowEntries.length - 1) * ACTION_SLOT_GAP
   const maxMoreOffset = Math.max(0, moreContentHeight - moreViewportHeight)
 
@@ -131,7 +131,7 @@ function ActionPanelInner(): React.JSX.Element | null {
 
   function keepMoreRowVisible(index: number): void {
     const top = index * ACTION_ROW_PITCH
-    const bottom = top + ACTION_SLOT_HEIGHT
+    const bottom = top + ACTION_SLOT_SIZE
     setMoreOffset((offset) => {
       if (top < offset) return top
       if (bottom > offset + moreViewportHeight) return Math.min(maxMoreOffset, bottom - moreViewportHeight)

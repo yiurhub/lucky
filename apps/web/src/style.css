@@ -329,9 +329,9 @@ html[data-window='ask'] {
 .action-icon:active { transform: translateY(0) scale(0.94); }
 
 /* Overflow column opened by 更多: same icon slots, one column to the left of
-   the pinned column, bottom-aligned with the fixed 退出 row. */
+   the pinned column, bottom-aligned with the 更多 row. */
 .action-panel-more {
-  /* The 44px 退出 row sits below 更多, so a 44px bottom offset anchors the
+  /* The 退出 slot plus its gap sits below 更多, so this offset anchors the
      overflow column to the 更多 button's row. The viewport clips vertically
      (top/bottom) while leaving the hover-label space to the left unclipped;
      the wheel handler moves the inner list, so no scrollbar is rendered. */
