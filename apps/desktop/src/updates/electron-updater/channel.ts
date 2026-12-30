@@ -3,9 +3,10 @@ import type { AppUpdater } from 'electron-updater'
 import type { DesktopUpdateChannel, DesktopUpdateSource } from '@lucky/contracts/update.js'
 
 /**
- * Select the operator-managed feed, accepting prereleases while preventing downgrades.
+ * Select the operator-managed feed while preventing downgrades.
  * @param updater - Updater whose prior operations have settled.
  * @param channel - Selected distribution channel.
+ * @param source - Packaged update source; GitHub Releases maps stable to the latest release and nightly to nightly prereleases.
  */
 export function selectUpdateChannel(
   updater: AppUpdater,

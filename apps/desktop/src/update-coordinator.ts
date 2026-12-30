@@ -76,7 +76,7 @@ export class DesktopUpdateCoordinator {
     },
     private readonly source: DesktopUpdateSource = 'default',
   ) {
-    if (updater === autoUpdater && source !== 'github') {
+    if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
       // Real-Electron qualification exercises the pinned dependency integration.
       const transportOwner = updater as AppUpdater & { httpExecutor: DesktopUpdateHttpExecutor }
@@ -84,17 +84,21 @@ export class DesktopUpdateCoordinator {
         Number(process.env.LUCKY_DESKTOP_UPDATE_HTTP_IDLE_TIMEOUT_MS ?? 60_000),
         (authInfo, callback) => { updater.emit('login', authInfo, callback) },
       )
-      installDesktopUpdateProvider(updater, () => {
-        const state = this.feedState?.()
-        const clientVersion = this.currentVersion()
-        return {
-          configVersion: state?.configVersion ?? '0',
-          channel: this.channel,
-          channelSource: state?.unlocked === true ? 'explicit' : 'default',
-          clientVersion,
-          bundledLuckyVersion: state?.bundledLuckyVersion ?? clientVersion,
-        }
-      })
+      // The server feed attaches source-identification headers; GitHub Releases
+      // uses electron-updater's stock GitHubProvider from app-update.yml.
+      if (source !== 'github') {
+        installDesktopUpdateProvider(updater, () => {
+          const state = this.feedState?.()
+          const clientVersion = this.currentVersion()
+          return {
+            configVersion: state?.configVersion ?? '0',
+            channel: this.channel,
+            channelSource: state?.unlocked === true ? 'explicit' : 'default',
+            clientVersion,
+            bundledLuckyVersion: state?.bundledLuckyVersion ?? clientVersion,
+          }
+        })
+      }
     }
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false
