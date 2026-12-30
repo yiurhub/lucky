@@ -5,12 +5,26 @@ import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { petActions, type PetActionContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 
-/** Panel geometry shared with style.css: slot 44px, gap 2px, panel padding 4px,
- *  and a 14px inset from both the bottom and an upper safe edge. */
-const ACTION_SLOT_HEIGHT = 44
+/** Panel geometry shared with style.css: slot 44x36, gap 2px, panel padding
+ *  4px, and a 14px inset from the bottom and upper safe edge. */
+const ACTION_SLOT_HEIGHT = 36
 const ACTION_SLOT_GAP = 2
 const ACTION_PANEL_PADDING = 4
 const ACTION_PANEL_EDGE = 14
+
+/** Built-in panel functions stay pinned in the main column; newly registered
+ *  plugin actions and visibility-triggered entries (expression stack controls)
+ *  fold into the 更多 overflow column. */
+const FIXED_ACTION_IDS = new Set([
+  'core:persona',
+  'core:tts',
+  'live2d:models',
+  'core:pin',
+  'core:console',
+  'core:agents',
+])
+/** Always pinned as the bottom row of the main column. */
+const EXIT_ACTION_ID = 'core:exit'
 
 /** Slots that fit inside the pet window without scrolling or clipping. */
 function actionPanelCapacity(): number {
@@ -19,8 +33,8 @@ function actionPanelCapacity(): number {
   return Math.max(3, Math.floor((available + ACTION_SLOT_GAP) / (ACTION_SLOT_HEIGHT + ACTION_SLOT_GAP)))
 }
 
-/** Split ordered entries into scroll-free pages: every page reserves one slot
- *  for its navigation button (the first/last page one, middle pages two). */
+/** Split ordered entries into scroll-free pages so even a large plugin set
+ *  stays inside the overflow column without scrolling or clipping. */
 function paginateActions<T>(entries: readonly T[], capacity: number): T[][] {
   if (entries.length <= capacity) return [entries.slice()]
   const pages: T[][] = [entries.slice(0, capacity - 1)]
@@ -38,8 +52,8 @@ function paginateActions<T>(entries: readonly T[], capacity: number): T[][] {
  * Right-click action toolbar. It owns no menu functions: every row is a
  * `ctx.petActions` contribution from its own Cordis plugin, and the panel
  * only resolves order/label/icon/visibility against the live store snapshot.
- * Actions beyond the window's fitted slots fold into paged 更多 / 返回 rows
- * instead of overflowing or scrolling.
+ * Built-in functions stay fixed with 退出 pinned at the bottom; 更多 sits
+ * directly above 退出 and opens the overflow column.
  */
 function ActionPanelInner(): React.JSX.Element | null {
   const [uiState, dispatchUI] = useUI()
@@ -48,8 +62,9 @@ function ActionPanelInner(): React.JSX.Element | null {
   const actions = useRegistry(petActions)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const [capacity, setCapacity] = useState(actionPanelCapacity)
-  const [page, setPage] = useState(0)
-  const focusPageFirstRef = useRef(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [morePage, setMorePage] = useState(0)
+  const focusFirstRef = useRef(false)
 
   useEffect(() => {
     const onResize = (): void => { setCapacity(actionPanelCapacity()) }
@@ -59,7 +74,8 @@ function ActionPanelInner(): React.JSX.Element | null {
 
   useEffect(() => {
     if (uiState.showMenu) return
-    setPage(0)
+    setMoreOpen(false)
+    setMorePage(0)
   }, [uiState.showMenu])
 
   useEffect(() => {
@@ -90,15 +106,25 @@ function ActionPanelInner(): React.JSX.Element | null {
     ttsEnabled,
   }
   const visibleEntries = actions.filter(entry => entry.value.visible?.(context) !== false)
-  const pages = paginateActions(visibleEntries, capacity)
-  const safePage = Math.min(page, pages.length - 1)
-  const currentEntries = pages[safePage] ?? []
+  const fixedEntries = visibleEntries.filter(entry => FIXED_ACTION_IDS.has(entry.id))
+  const exitEntry = visibleEntries.find(entry => entry.id === EXIT_ACTION_ID)
+  const overflowEntries = visibleEntries.filter(entry => !FIXED_ACTION_IDS.has(entry.id) && entry.id !== EXIT_ACTION_ID)
+  const morePages = paginateActions(overflowEntries, capacity)
+  const safeMorePage = Math.min(morePage, morePages.length - 1)
+  const currentMoreEntries = morePages[safeMorePage] ?? []
+  const moreVisible = overflowEntries.length > 0 && moreOpen
 
   useEffect(() => {
-    if (!focusPageFirstRef.current) return
-    focusPageFirstRef.current = false
+    if (overflowEntries.length > 0) return
+    setMoreOpen(false)
+    setMorePage(0)
+  }, [overflowEntries.length])
+
+  useEffect(() => {
+    if (!focusFirstRef.current) return
+    focusFirstRef.current = false
     panelRef.current?.querySelector<HTMLButtonElement>('.action-icon')?.focus()
-  }, [safePage])
+  }, [safeMorePage])
 
   if (!uiState.showMenu) return null
 
@@ -106,12 +132,23 @@ function ActionPanelInner(): React.JSX.Element | null {
     dispatchUI({ type: 'set-show-menu', show: false, pos: null })
   }
 
-  function changePage(next: number): void {
-    focusPageFirstRef.current = true
-    setPage(Math.max(0, Math.min(next, pages.length - 1)))
+  function changeMorePage(next: number): void {
+    focusFirstRef.current = true
+    setMorePage(Math.max(0, Math.min(next, morePages.length - 1)))
   }
 
-  function navSlot(key: string, label: string, icon: IconName, onClick: () => void): React.JSX.Element {
+  function toggleMore(): void {
+    setMoreOpen(open => !open)
+    setMorePage(0)
+  }
+
+  function navSlot(
+    key: string,
+    label: string,
+    icon: IconName,
+    onClick: () => void,
+    expanded?: boolean,
+  ): React.JSX.Element {
     return (
       <div key={key} className="action-slot">
         <button
@@ -120,9 +157,37 @@ function ActionPanelInner(): React.JSX.Element | null {
           className="action-icon"
           title={label}
           aria-label={label}
+          {...(expanded === undefined
+            ? {}
+            : { 'aria-haspopup': 'menu' as const, 'aria-expanded': expanded })}
           onClick={onClick}
         >
           <Icon name={icon} />
+        </button>
+        <span className="action-label" aria-hidden="true">{label}</span>
+      </div>
+    )
+  }
+
+  function actionSlot(entry: (typeof visibleEntries)[number]): React.JSX.Element {
+    const action = entry.value
+    const label = typeof action.label === 'function' ? action.label(context) : action.label
+    const icon = typeof action.icon === 'function' ? action.icon(context) : action.icon
+    return (
+      <div key={entry.id} className="action-slot">
+        <button
+          type="button"
+          role="menuitem"
+          className="action-icon"
+          title={label}
+          aria-label={label}
+          onClick={() => {
+            void Promise.resolve(action.run(context)).finally(() => {
+              if (action.keepOpen !== true) close()
+            })
+          }}
+        >
+          <Icon name={icon as IconName} />
         </button>
         <span className="action-label" aria-hidden="true">{label}</span>
       </div>
@@ -134,6 +199,7 @@ function ActionPanelInner(): React.JSX.Element | null {
       ref={panelRef}
       className="action-panel"
       role="menu"
+      aria-label="功能菜单"
       onClick={(e) => { e.stopPropagation() }}
       onKeyDown={(e) => {
         const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('.action-icon') ?? [])
@@ -150,38 +216,22 @@ function ActionPanelInner(): React.JSX.Element | null {
         items[next]?.focus()
       }}
     >
-      {currentEntries.map((entry) => {
-        const action = entry.value
-        const label = typeof action.label === 'function' ? action.label(context) : action.label
-        const icon = typeof action.icon === 'function' ? action.icon(context) : action.icon
-        return (
-          <div key={entry.id} className="action-slot">
-            <button
-              type="button"
-              role="menuitem"
-              className="action-icon"
-              title={label}
-              aria-label={label}
-              onClick={() => {
-                void Promise.resolve(action.run(context)).finally(() => {
-                  if (action.keepOpen !== true) close()
-                })
-              }}
-            >
-              <Icon name={icon as IconName} />
-            </button>
-            <span className="action-label" aria-hidden="true">
-              {label}
-            </span>
-          </div>
-        )
-      })}
-      {safePage > 0
-        ? navSlot('nav:back', '返回', 'arrow-left', () => { changePage(safePage - 1) })
+      {moreVisible ? (
+        <div className="action-panel-more" role="menu" aria-label="更多功能">
+          {currentMoreEntries.map(actionSlot)}
+          {safeMorePage > 0
+            ? navSlot('nav:prev', '上一页', 'arrow-left', () => { changeMorePage(safeMorePage - 1) })
+            : null}
+          {safeMorePage < morePages.length - 1
+            ? navSlot('nav:next', '下一页', 'arrow-right', () => { changeMorePage(safeMorePage + 1) })
+            : null}
+        </div>
+      ) : null}
+      {fixedEntries.map(actionSlot)}
+      {overflowEntries.length > 0
+        ? navSlot('nav:more', '更多', 'more', toggleMore, moreVisible)
         : null}
-      {safePage < pages.length - 1
-        ? navSlot('nav:more', '更多', 'more', () => { changePage(safePage + 1) })
-        : null}
+      {exitEntry === undefined ? null : actionSlot(exitEntry)}
     </div>
   )
 }

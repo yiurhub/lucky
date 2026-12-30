@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 interface TestAction {
   label: string
@@ -40,9 +40,9 @@ describe('ActionPanel', () => {
     const copy = vi.fn()
     const speak = vi.fn()
     store.actions = [
-      { id: 'copy', value: { label: '复制', icon: 'persona', run: copy } },
-      { id: 'speak', value: { label: '朗读', icon: 'voice-on', run: speak, keepOpen: true } },
-      { id: 'hidden', value: { label: '隐藏', icon: 'close', run: vi.fn(), visible: () => false } },
+      { id: 'core:persona', value: { label: '复制', icon: 'persona', run: copy } },
+      { id: 'core:tts', value: { label: '朗读', icon: 'voice-on', run: speak, keepOpen: true } },
+      { id: 'core:pin', value: { label: '隐藏', icon: 'close', run: vi.fn(), visible: () => false } },
     ]
     render(<ActionPanel />)
     const items = screen.getAllByRole('menuitem')
@@ -61,25 +61,47 @@ describe('ActionPanel', () => {
     })
   })
 
-  it('folds actions beyond the fitted slots into 更多 / 返回 pages instead of clipping', async () => {
+  it('pins built-in functions and 退出, puts 更多 above 退出, and opens overflow actions in a column', async () => {
     const originalHeight = window.innerHeight
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 360 })
-    const runs = Array.from({ length: 9 }, () => vi.fn())
-    store.actions = Array.from({ length: 9 }, (_, index) => ({
-      id: `a${index}`,
-      value: { label: `动作${index}`, icon: 'persona', run: runs[index]! },
-    }))
+    const restore = vi.fn()
+    const extra = vi.fn()
+    const exit = vi.fn()
+    store.actions = [
+      { id: 'core:persona', value: { label: '角色', icon: 'persona', run: vi.fn() } },
+      { id: 'core:tts', value: { label: '语音', icon: 'voice-on', run: vi.fn() } },
+      { id: 'live2d:models', value: { label: '动作 / 表情', icon: 'sparkles', run: vi.fn() } },
+      { id: 'live2d:expr-restore', value: { label: '撤销上一个叠加', icon: 'undo', run: restore } },
+      { id: 'live2d:expr-reset', value: { label: '重置叠加回默认', icon: 'reset', run: vi.fn() } },
+      { id: 'core:pin', value: { label: '置顶', icon: 'pin', run: vi.fn(), keepOpen: true } },
+      { id: 'core:console', value: { label: '控制台', icon: 'console', run: vi.fn() } },
+      { id: 'core:agents', value: { label: '智能体', icon: 'nav-agents', run: vi.fn() } },
+      { id: 'plugin:extra', value: { label: '插件动作', icon: 'sparkles', run: extra } },
+      { id: 'core:exit', value: { label: '退出', icon: 'exit', run: exit } },
+    ]
     try {
-      render(<ActionPanel />)
-      expect(screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label')))
-        .toEqual(['动作0', '动作1', '动作2', '动作3', '动作4', '动作5', '更多'])
+      const { container } = render(<ActionPanel />)
+      const labels = (): Array<string | null> =>
+        screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label'))
+      expect(labels()).toEqual(['角色', '语音', '动作 / 表情', '置顶', '控制台', '智能体', '更多', '退出'])
+      const directLabels = (): Array<string | null> =>
+        Array.from(container.querySelectorAll('.action-panel > .action-slot button'))
+          .map(button => button.getAttribute('aria-label'))
+      expect(directLabels()).toEqual(['角色', '语音', '动作 / 表情', '置顶', '控制台', '智能体', '更多', '退出'])
+      expect(screen.queryByRole('menu', { name: '更多功能' })).toBeNull()
+
       fireEvent.click(screen.getByRole('menuitem', { name: '更多' }))
+      const morePanel = screen.getByRole('menu', { name: '更多功能' })
+      expect(within(morePanel).getAllByRole('menuitem').map(item => item.getAttribute('aria-label')))
+        .toEqual(['撤销上一个叠加', '重置叠加回默认', '插件动作'])
+      expect(directLabels().at(-1)).toBe('退出')
+      expect(directLabels().at(-2)).toBe('更多')
+
+      fireEvent.click(within(morePanel).getByRole('menuitem', { name: '插件动作' }))
       await waitFor(() => {
-        expect(screen.getAllByRole('menuitem').map(item => item.getAttribute('aria-label')))
-          .toEqual(['动作6', '动作7', '动作8', '返回'])
+        expect(extra).toHaveBeenCalledOnce()
+        expect(store.dispatchUI).toHaveBeenCalledWith({ type: 'set-show-menu', show: false, pos: null })
       })
-      fireEvent.click(screen.getByRole('menuitem', { name: '动作8' }))
-      await waitFor(() => { expect(runs[8]).toHaveBeenCalledOnce() })
     } finally {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight })
     }
@@ -87,7 +109,7 @@ describe('ActionPanel', () => {
 
   it('keeps the menu open for keepOpen actions and closes on Escape', async () => {
     const speak = vi.fn()
-    store.actions = [{ id: 'speak', value: { label: '朗读', icon: 'voice-on', run: speak, keepOpen: true } }]
+    store.actions = [{ id: 'core:tts', value: { label: '朗读', icon: 'voice-on', run: speak, keepOpen: true } }]
     render(<ActionPanel />)
     fireEvent.click(screen.getByRole('menuitem', { name: '朗读' }))
     await Promise.resolve()

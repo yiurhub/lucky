@@ -298,7 +298,7 @@ html[data-window='ask'] {
   align-items: center;
   justify-content: center;
   width: 44px;
-  height: 44px;
+  height: 36px;
   border: 0;
   background: transparent;
   border-radius: 8px;
@@ -313,13 +313,30 @@ html[data-window='ask'] {
     background var(--t-fast) var(--ease-out),
     transform var(--t-fast) var(--ease-spring);
 }
-.action-icon:hover {
+.action-icon:hover,
+.action-icon[aria-expanded="true"] {
   background: rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   transform: translateY(-1px);
 }
 .action-icon:active { transform: translateY(0) scale(0.94); }
+
+/* Overflow column opened by 更多: same icon slots, one column to the left of
+   the pinned column, bottom-aligned with the fixed 退出 row. */
+.action-panel-more {
+  position: absolute;
+  right: calc(100% + 2px);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 44px;
+  padding: 4px;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
 
 /* Hover label — speech bubble to the LEFT of the icon, appears after a
    200ms hover delay so accidental mouse-overs don't flash tooltips. Pure

@@ -45,7 +45,7 @@ import { parseDiff } from '@lucky/ui-components/diff.js';
 
 - **`form-modal/`** —— `FormModal` 与 `Field`，以及再导出的 `useSaveAction`：带 idle/saving/success/error 外观的模态外壳，与让快速保存仍可感知的最短保持时长。`FormModal` 通过 `onOpenChange` 支持受控 `open` 与非受控 `defaultOpen`、可选 `description`，通过 `aria-labelledby` 命名对话框，在 `saving` 阶段忽略 Enter，并在保存期间阻止 Escape/遮罩/关闭按钮取消。`Field` 会把 `htmlFor` 与单个子控件关联，并用 `role="alert"` 的 `error` 取代 hint。
 - **`toast.tsx`** —— `ToastItem`：单条瞬时通知，进出场有动效且尊重 reduced-motion。
-- **`action-panel.tsx`** —— 宠物的右键菜单：每行都是 `ctx.petActions` 的贡献项；条目支持键盘导航（`menuitem` + ArrowUp/ArrowDown/Home/End），Escape 与点击外部关闭。槽位按宠物窗口高度适配；超出部分折叠为分页的「更多」/「返回」行，不滚动也不裁剪。
+- **`action-panel.tsx`** —— 宠物的右键菜单：每行都是 `ctx.petActions` 的贡献项；条目支持键盘导航（`menuitem` + ArrowUp/ArrowDown/Home/End），Escape 与点击外部关闭。内置功能固定显示，「退出」固定在底部；按条件触发的条目与新注册的插件动作在「退出」上方的「更多」列中展开，不滚动也不裁剪。
 - **`bubble-overlay.tsx`** —— 气泡栈的动画呈现层。
 - **`provider-icon.tsx` / `icon-picker.tsx`** —— 从本机来源目录取出 provider 图标，配一个基于 `SearchInput` 的可搜索选择器；`IconPicker` 支持受控 `value` 与非受控 `defaultValue`，通过 `onValueChange(icon, iconUrl)` 回传，加载本机图标目录时显示自适应中性骨架网格；字母徽章回退会大写化单词名，图片加载失败时回退徽章。
 - **`inspector-seal.tsx`** —— manifest 模态使用的蜡封母题，及其 `InspectorSealState` 词汇（状态联合本身住在 `@lucky/client-runtime`，因此保存阶段机与蜡封不会漂移）。
