@@ -145,12 +145,13 @@ const api = {
     quit: (): Promise<void> => invoke<void>('app:quit'),
   },
   flyout: {
-    // Open a flyout window. Main centers it on the pet window; seed values
+    // Open a flyout window. Main reveals it at its measured panel size,
+    // centered on the pet window and clamped to the work area; seed values
     // travel over the same-origin flyout channel, not IPC.
     open: (opts: { kind: 'personas' | 'tts' | 'models' }): Promise<boolean> =>
       invoke<boolean>('flyout:open', opts),
     close: (): Promise<boolean> => invoke<boolean>('flyout:close'),
-    // Tell the main process to fit the flyout window to its measured content.
+    // Report the measured panel box; the first fit reveals the window.
     resize: (w: number, h: number): Promise<boolean> => invoke<boolean>('flyout:resize', w, h),
   },
   bubble: {

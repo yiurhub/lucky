@@ -1,13 +1,12 @@
-// Transient flyout windows — small frameless transparent panels that pop
-// out beside an action-panel icon. They live in their OWN OS window so
-// their content is never clipped by the pet window's 280×360 rect and
-// never needs scrollbars. Only one flyout exists at a time. Dismissed
-// on blur (click anywhere else), Escape, or selection.
-//
-// TTS preferences are persisted settings; the pet publishes the current
-// values on the same-origin flyout channel before opening the window. The
-// persona flyout is self-sufficient (reads personas via the backend).
-import { BrowserWindow, ipcMain } from 'electron'
+// Transient flyout windows — one shared menu-panel spec for every pet flyout
+// (personas, TTS, models): same card width, max height, inset, motion and
+// placement. Each flyout lives in its own frameless transparent OS window so
+// the pet's 280x360 rect never clips it. The renderer reports its measured
+// panel box; main reveals the window at that exact size, centered on the pet
+// window and clamped to the display work area. Only one flyout exists at a
+// time; dismissed on blur, Escape, or selection.
+import { BrowserWindow, ipcMain, screen } from 'electron'
+import { errorMessage } from '@lucky/util-core/errors.js'
 import { findPreloadScript } from './window-registry.js'
 import { appUrl } from './web-document.js'
 import { scope } from './log.js'
@@ -15,31 +14,48 @@ import { scope } from './log.js'
 /** Every line this module writes carries its own scope, so a desktop
  *  log reads the same shape as the backend's. */
 const log = scope('flyout')
-import { errorMessage } from '@lucky/util-core/errors.js'
 
-// Estimated creation size per kind. The renderer reports its real measured
-// size on mount (flyout:resize) so the window then fits exactly.
-const SIZES: Record<string, { width: number; height: number }> = {
-  personas: { width: 200, height: 220 },
-  tts: { width: 210, height: 210 },
-  models: { width: 220, height: 280 },
+/** Unified creation box; the renderer's measured fit replaces it before reveal. */
+const FLYOUT_INITIAL_SIZE = { width: 260, height: 180 } as const
+/** Hard sensor cap for renderer-reported dimensions (the CSS already clamps). */
+const FLYOUT_MAX_SIZE = { width: 420, height: 600 } as const
+/** Reveal at the initial box if a stalled renderer never reports its fit. */
+const FLYOUT_SHOW_FALLBACK_MS = 800
+
+interface FlyoutFit {
+  readonly width: number
+  readonly height: number
 }
 
-let flyoutWin: BrowserWindow | null = null
-// The pet window the open flyout is anchored to (for re-centering on
-// resize). The flyout's own webContents is not the pet's, so we can't
-// rediscover it from the resize IPC — remember it on open instead.
-let flyoutPet: BrowserWindow | null = null
+interface FlyoutSession {
+  readonly win: BrowserWindow
+  readonly pet: BrowserWindow
+  readonly kind: string
+  ready: boolean
+  shown: boolean
+  fit: FlyoutFit | undefined
+  fallback: NodeJS.Timeout | null
+}
+
+let session: FlyoutSession | null = null
+
+function clearFallback(current: FlyoutSession): void {
+  if (current.fallback === null) return
+  clearTimeout(current.fallback)
+  current.fallback = null
+}
 
 function closeFlyout(): void {
-  if (flyoutWin && !flyoutWin.isDestroyed()) flyoutWin.close()
-  flyoutWin = null
-  flyoutPet = null
+  const current = session
+  session = null
+  if (current === null) return
+  clearFallback(current)
+  if (!current.win.isDestroyed()) current.win.close()
 }
 
 /** Whether a flyout is on screen — the pet's z-order watchdog must not bury it. */
 export function isFlyoutOpen(): boolean {
-  return flyoutWin !== null && !flyoutWin.isDestroyed()
+  return session !== null && !session.win.isDestroyed()
 }
 
 interface OpenOpts {
@@ -47,32 +63,49 @@ interface OpenOpts {
 }
 
 export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): void {
-  // Center the flyout on the pet (live2d) character window — both axes —
-  // so it overlays the character dead-center. Every flyout (personas / tts /
-  // models) goes through this one path, so they all land at the same spot.
-  // `flyout:resize` re-runs it after the renderer reports the real measured
-  // size so the centering holds (a flyout larger than the window stays
-  // centered and overflows symmetrically — that's by design, it's its own
-  // OS window).
+  // Every flyout shares one placement: centered on the pet window on both
+  // axes, clamped so a flyout near a screen edge stays inside the work area.
   function placeFlyout(win: BrowserWindow, pet: BrowserWindow): void {
     const [w, h] = win.getSize()
     const [px, py] = pet.getPosition()
     const [pw, ph] = pet.getSize()
-    const fx = Math.round(px + pw / 2 - w / 2)
-    const fy = Math.round(py + ph / 2 - h / 2)
+    const { workArea } = screen.getDisplayMatching(pet.getBounds())
+    const maxX = Math.max(workArea.x, workArea.x + workArea.width - w)
+    const maxY = Math.max(workArea.y, workArea.y + workArea.height - h)
+    const fx = Math.round(Math.min(Math.max(px + pw / 2 - w / 2, workArea.x), maxX))
+    const fy = Math.round(Math.min(Math.max(py + ph / 2 - h / 2, workArea.y), maxY))
     win.setPosition(fx, fy)
+  }
+
+  function reveal(current: FlyoutSession): void {
+    if (current.shown || !current.ready || current.fit === undefined) return
+    if (current.win.isDestroyed() || current.pet.isDestroyed()) return
+    current.shown = true
+    clearFallback(current)
+    current.win.setSize(current.fit.width, current.fit.height)
+    placeFlyout(current.win, current.pet)
+    current.win.show()
+    current.win.focus()
+    // Dismiss when focus leaves the flyout. Attached after a short delay so the
+    // initial focus handshake does not trip an instant close; the pet and the
+    // flyout are both always-on-top, so ignore a blur during the settle window.
+    const shownAt = Date.now()
+    setTimeout(() => {
+      if (current.win.isDestroyed()) return
+      current.win.on('blur', () => {
+        if (Date.now() - shownAt < 400) return
+        if (session === current) closeFlyout()
+      })
+    }, 150)
   }
 
   const open = (opts: OpenOpts, pet: BrowserWindow | null): boolean => {
     if (!pet) return false
     closeFlyout() // one flyout at a time
-    flyoutPet = pet
-
-    const size = SIZES[opts.kind] ?? { width: 200, height: 200 }
 
     const win = new BrowserWindow({
-      width: size.width,
-      height: size.height,
+      width: FLYOUT_INITIAL_SIZE.width,
+      height: FLYOUT_INITIAL_SIZE.height,
       transparent: true,
       frame: false,
       resizable: false,
@@ -91,38 +124,42 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
       },
     })
     placeFlyout(win, pet)
-    flyoutWin = win
 
+    const current: FlyoutSession = {
+      win,
+      pet,
+      kind: opts.kind,
+      ready: false,
+      shown: false,
+      fit: undefined,
+      fallback: null,
+    }
+    session = current
     void win.loadURL(appUrl({ window: 'flyout', kind: opts.kind }))
 
+    win.once('ready-to-show', () => {
+      current.ready = true
+      reveal(current)
+    })
     win.on('closed', () => {
-      // A replaced flyout closes after the next one is already open; only the
-      // current window may clear the anchor state.
-      if (flyoutWin === win) {
-        flyoutWin = null
-        flyoutPet = null
-      }
+      clearFallback(current)
+      if (session === current) session = null
       if (!pet.isDestroyed()) pet.webContents.send('flyout:closed', { kind: opts.kind })
     })
 
-    win.once('ready-to-show', () => {
-      if (win.isDestroyed()) return
-      win.show()
-      win.focus()
-      // Dismiss when focus leaves the flyout. Attached after a short delay
-      // so the initial focus handshake doesn't trip an instant close. The
-      // pet and the flyout are BOTH always-on-top, so the OS can bounce
-      // focus once while settling — ignore any blur that lands within the
-      // settle window after show, then close on blur normally.
-      const shownAt = Date.now()
-      setTimeout(() => {
-        if (win.isDestroyed()) return
-        win.on('blur', () => {
-          if (Date.now() - shownAt < 400) return
-          closeFlyout()
-        })
-      }, 150)
-    })
+    // Never show at the unmeasured initial box unless the renderer stalls: the
+    // first fit from the renderer reveals the window at its real menu size.
+    current.fallback = setTimeout(() => {
+      current.fallback = null
+      if (current.shown || win.isDestroyed()) return
+      if (!current.ready || win.webContents.isLoading()) {
+        log.warn(`flyout ${opts.kind} did not report a fit; staying hidden`)
+        return
+      }
+      log.warn(`flyout ${opts.kind} fit timed out; showing the initial size`)
+      current.fit ??= { ...FLYOUT_INITIAL_SIZE }
+      reveal(current)
+    }, FLYOUT_SHOW_FALLBACK_MS)
 
     return true
   }
@@ -132,9 +169,8 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
       if (!opts || typeof opts !== 'object' || typeof (opts as OpenOpts).kind !== 'string') {
         throw new Error('flyout:open requires { kind }')
       }
-      // Anchor to the window that opened the flyout (the action panel's
-      // own window — correct for per-agent pet windows too), falling back
-      // to the main pet window when the sender can't be resolved.
+      // Anchor to the window that opened the flyout (the pet window), falling
+      // back to the main pet window when the sender cannot be resolved.
       const senderWin = BrowserWindow.fromWebContents(e.sender)
       const pet = senderWin && !senderWin.isDestroyed() ? senderWin : getPetWindow()
       return open(opts as OpenOpts, pet)
@@ -149,18 +185,22 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
     return true
   })
 
-  // The flyout measures its own content and asks to be resized to fit
-  // (e.g. a persona list whose height depends on count). Re-place it
-  // against the pet window it opened on so it stays centered. The resize
-  // IPC's sender is the flyout's own webContents, so we use the pet window
-  // remembered at open time rather than getPetWindow().
+  // The flyout measures its own panel and reports the border-box; the first
+  // fit reveals the window at that size, later fits re-center after content
+  // changes (loading skeleton -> loaded list). Only the current flyout's
+  // renderer may resize it.
   ipcMain.handle('flyout:resize', (e, w: unknown, h: unknown) => {
-    const win = BrowserWindow.fromWebContents(e.sender)
-    if (!win || win.isDestroyed()) return true
-    if (!Number.isFinite(w) || !Number.isFinite(h) || (w as number) <= 0 || (h as number) <= 0) return true
-    win.setSize(Math.round(w as number), Math.round(h as number))
-    const pet = flyoutPet
-    if (pet && !pet.isDestroyed()) placeFlyout(win, pet)
+    const current = session
+    if (current === null || current.win.isDestroyed() || current.win.webContents !== e.sender) return true
+    if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h)) return true
+    if (w <= 0 || h <= 0) return true
+    const width = Math.min(Math.round(w), FLYOUT_MAX_SIZE.width)
+    const height = Math.min(Math.round(h), FLYOUT_MAX_SIZE.height)
+    if (current.fit !== undefined && current.fit.width === width && current.fit.height === height) return true
+    current.fit = { width, height }
+    current.win.setSize(width, height)
+    if (!current.pet.isDestroyed()) placeFlyout(current.win, current.pet)
+    reveal(current)
     return true
   })
 }

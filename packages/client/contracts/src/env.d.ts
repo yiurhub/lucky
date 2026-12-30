@@ -88,6 +88,7 @@ export interface LuckyAPI {
   flyout: {
     open(opts: { kind: 'personas' | 'tts' | 'models' }): Promise<boolean>
     close(): Promise<boolean>
+    /** Report the measured panel border-box; the first fit reveals the flyout. */
     resize(w: number, h: number): Promise<boolean>
   }
   bubble: {

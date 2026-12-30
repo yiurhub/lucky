@@ -1,0 +1,192 @@
+/* Unified pet flyout surface. Every flyout renders into one dsh menu panel:
+   window inset 10px, card width 240px, max height 320px, card padding 4px,
+   34px rows with 6px/8px padding and 12px radius, 13px/20px type, section
+   labels 11px/15px, and one 160ms fade + 4px rise entrance. */
+/* The scrollable viewport sits inside the surface so the material and shadow
+   stay fixed while long lists scroll. */
+.root {
+  box-sizing: border-box;
+  width: fit-content;
+  padding: 10px;
+  animation: flyout-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes flyout-enter {
+  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.panel.panel {
+  width: 240px;
+  min-width: 240px;
+  max-width: 240px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+.viewport {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 312px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panel :global(button[role="menuitem"]) {
+  transition:
+    background-color 120ms var(--lucky-ease-in-out, ease),
+    color 120ms var(--lucky-ease-in-out, ease),
+    transform 120ms var(--lucky-ease-in-out, ease);
+}
+
+.panel :global(button[role="menuitem"]:not(:disabled):not([aria-disabled="true"]):active) {
+  transform: scale(0.985);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--lucky-alias-label-tertiary);
+}
+
+.sectionCount {
+  font-variant-numeric: tabular-nums;
+  color: var(--lucky-alias-label-secondary);
+}
+
+.empty {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--lucky-alias-label-tertiary);
+}
+
+.skeletonRow {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 8px;
+}
+
+.controlRow {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-md, var(--r-md));
+  color: var(--lucky-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  transition: background-color 120ms var(--lucky-ease-in-out, ease);
+}
+
+.controlRow:hover {
+  background: var(--lucky-alias-interactive-bg-hover);
+}
+
+.controlLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.controlValue {
+  flex: none;
+  min-width: 32px;
+  text-align: right;
+  font-family: var(--lucky-font-family-code, ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace);
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lucky-alias-label-secondary);
+}
+
+.controlSlot {
+  flex: none;
+  width: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.controlSlot :global(.ui-slider) {
+  width: 100%;
+  gap: 0;
+}
+
+.controlSlot :global(.ui-slider-val) {
+  display: none;
+}
+
+.splitRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.splitRow > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trailingAction {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, var(--r-sm));
+  background: transparent;
+  color: var(--lucky-alias-label-secondary);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--lucky-ease-in-out, ease),
+    color 120ms var(--lucky-ease-in-out, ease),
+    transform 120ms var(--lucky-ease-in-out, ease);
+}
+
+.trailingAction:hover {
+  background: var(--lucky-alias-interactive-bg-hover);
+  color: var(--lucky-alias-label-primary);
+}
+
+.trailingAction:focus-visible {
+  outline: 1px solid var(--lucky-alias-state-business-primary);
+  outline-offset: -1px;
+}
+
+.trailingAction:active {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root { animation: none; }
+  .panel :global(button[role="menuitem"]),
+  .controlRow,
+  .trailingAction { transition: none; }
+  .panel :global(button[role="menuitem"]:active),
+  .trailingAction:active { transform: none; }
+}
