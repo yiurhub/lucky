@@ -60,14 +60,25 @@ pnpm --filter lucky-live2d purge:latest            # refresh production fixed in
 
 `--build-version` (or `LUCKY_DESKTOP_BUILD_VERSION`) publishes a test build extending the manifest version without editing manifests; production releases use the manifest version. Upload commands exist for `win-x64`, `mac-arm64` and `mac-x64`; production `--latest` requires the stable channel and `DOWNLOAD_PROD_EO_ZONE_ID` for the EdgeOne cache purge.
 
+### GitHub Releases update source
+
+`LUCKY_DESKTOP_UPDATE_SOURCE` selects the update source sealed into the installer at packaging time (`default` by default, or `github`; it is not a runtime switch). With `github`, electron-builder writes a `github` publish configuration into `app-update.yml` for `LUCKY_DESKTOP_UPDATE_GITHUB_REPO` (default `yiurhub/lucky`), no `DOWNLOAD_*_ORIGIN` is required, and the COS upload commands reject the build:
+
+```bash
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm package:desktop:win:x64
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1   pnpm package:desktop:win:x64
+```
+
+Upload the generated installer, its `.blockmap`, and the channel metadata (`latest.yml` for stable, `nightly.yml` for nightly) to a GitHub Release in that repository. electron-updater discovers the stable channel from the repository's latest release (`latest.yml`; tag example `desktop-v1.0.0`) and the nightly channel from prerelease tags whose semver prerelease identifier is `nightly` (`nightly.yml`; tag example `v1.0.0-nightly.20261230.1`, marked as a prerelease). GitHub nightly builds therefore use the `nightly` build-version prefix, while stable and server-feed builds keep the `test` prefix.
+
 Release settings follow dsh's security model. `apps/desktop/.env.<platform>` is Git ignored and never enters a package; it is the local convenience file (keep COS secret keys out of it when practical). For shared machines, `LUCKY_PACKAGING_PRESET` (`test` or `production`) + `LUCKY_PACKAGING_CONFIG_DIR` (absolute directory outside the checkout) read `presets/<preset>.env` with a public-only whitelist — credentials are rejected there — starting from `config/windows-packaging/*.env.example`. On Windows, COS keys can stay DPAPI-encrypted in an external CLIXML file and be injected only into the upload child process by `scripts/upload-with-credentials.ps1 -CredentialFile <file> -Environment test -Target win-x64 -Bucket <bucket> -Upload`; without `-Upload` it only verifies decryption and environment injection. Upload plans, records and logs carry env names and hashes, never credential values.
 
 ## Known limitations
 
 - **macOS signing and notarization are not implemented.** `electron-builder.config.mjs` declares the mac targets and their icon, but there is no keychain setup, no two-channel notarization, and no signature verification step.
-- **Auto-update follows dsh desktop's design.** The coordinator, schedule, channel selection, feed headers, stale-target discard and settings storage come from dsh: feed-discovered versions are semver-compared after channel selection (`allowPrerelease` on, downgrades refused), checked at launch/focus/resume with exponential backoff, downloaded and installed only on explicit user action through the gated handoff (request admission locked and the backend stopped gracefully first; an unclean stop refuses installation). The configured agent adapter's own update provider is checked alongside the desktop feed: an agent-only update is offered and installed the same way, and when both exist one action installs both. `electron-builder` is always invoked with `--publish never`, so an installer is uploaded deliberately rather than as a side effect of packing it, and an unsigned build resolves no feed at all (`publish` is `null`) and can only offer agent-layer updates.
+- **Auto-update follows dsh desktop's design.** The coordinator, schedule, channel selection, feed headers, stale-target discard and settings storage come from dsh: feed-discovered versions are semver-compared after channel selection (server feeds allow prereleases with downgrades refused; GitHub stable follows the latest release and nightly follows `nightly` prerelease tags), checked at launch/focus/resume with exponential backoff, downloaded and installed only on explicit user action through the gated handoff (request admission locked and the backend stopped gracefully first; an unclean stop refuses installation). The configured agent adapter's own update provider is checked alongside the desktop feed: an agent-only update is offered and installed the same way, and when both exist one action installs both. `electron-builder` is always invoked with `--publish never`, so an installer is uploaded deliberately rather than as a side effect of packing it, and an unsigned build resolves no feed at all (`publish` is `null`) and can only offer agent-layer updates.
 - **Windows signing is environment-driven only.** The unsigned path is wired (`package:win:x64:unsigned` strips `CSC_*` and disables identity discovery); the certificate path is not.
-- **No tests.** The shell is covered by running it; there is no suite for the window registry or the IPC surface.
+- **Limited tests.** Pure configuration, update-settings, build-version, window and tray-position helpers have unit tests under `tests/`; the Electron window registry and IPC surface are covered by running the shell.
 
 ## Dev Note
 

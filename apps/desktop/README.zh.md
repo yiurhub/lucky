@@ -60,14 +60,25 @@ pnpm --filter lucky-live2d purge:latest            # 通过 EdgeOne 刷新生产
 
 `--build-version`（或 `LUCKY_DESKTOP_BUILD_VERSION`）允许发布扩展自 manifest 版本的测试构建而不改 manifest；生产发布使用 manifest 版本。上传命令覆盖 `win-x64`、`mac-arm64`、`mac-x64`；生产 `--latest` 要求 stable 通道与 `DOWNLOAD_PROD_EO_ZONE_ID`（用于 EdgeOne 缓存刷新）。
 
+### GitHub Releases 更新来源
+
+`LUCKY_DESKTOP_UPDATE_SOURCE` 在打包时选择封进安装包的更新来源（默认 `default`，可选 `github`；不是运行时开关）。选择 `github` 时，electron-builder 会把 `github` 发布配置写进 `app-update.yml`，仓库取 `LUCKY_DESKTOP_UPDATE_GITHUB_REPO`（默认 `yiurhub/lucky`），不需要 `DOWNLOAD_*_ORIGIN`，COS 上传命令也会拒绝这种构建：
+
+```bash
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm package:desktop:win:x64
+LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1   pnpm package:desktop:win:x64
+```
+
+把生成的安装包、`.blockmap` 和通道元数据（stable 用 `latest.yml`，nightly 用 `nightly.yml`）上传到该仓库的 GitHub Release。electron-updater 从仓库最新正式 Release 发现 stable 通道（`latest.yml`，tag 示例 `desktop-v1.0.0`），从 semver 预发布标识为 `nightly` 的预发布 tag 发现 nightly 通道（`nightly.yml`，tag 示例 `v1.0.0-nightly.20261230.1`，发布为 prerelease）。因此 GitHub nightly 构建使用 `nightly` 构建版本前缀，stable 与服务器 feed 构建继续使用 `test` 前缀。
+
 发布设置有 dsh 同款的安全模型。`apps/desktop/.env.<platform>` 被 Git 忽略且不会进入安装包，是本地便捷文件（尽量不把 COS SecretKey 写进去）。共享机器上用 `LUCKY_PACKAGING_PRESET`（`test` 或 `production`）加 `LUCKY_PACKAGING_CONFIG_DIR`（仓库外的绝对目录）读取 `presets/<preset>.env`，白名单只允许公开设置、拒绝凭据，模板见 `config/windows-packaging/*.env.example`。Windows 上 COS 密钥可以保持为仓库外的 DPAPI 加密 CLIXML 文件，由 `scripts/upload-with-credentials.ps1 -CredentialFile <文件> -Environment test -Target win-x64 -Bucket <bucket> -Upload` 只注入上传子进程；不带 `-Upload` 时只验证解密与环境注入。上传 plan、记录和日志只保存环境变量名与哈希，不保存凭据值。
 
 ## Known limitations
 
 - **macOS 签名与公证没有实现。** `electron-builder.config.mjs` 声明了 mac 目标及其图标，但没有 keychain 设置、没有双通道公证、也没有验签步骤。
-- **自动更新沿用 dsh desktop 的设计。** 协调器、调度、通道选择、feed 元数据头、旧目标清理与设置存储都来自 dsh：feed 版本经通道选择后做 semver 比较（允许预发布、拒绝降级），在启动/聚焦/恢复时按指数退避检查；下载与安装只在用户明确操作后经带门禁的交接执行（先锁住请求准入、优雅停掉后端；停止不整洁则拒绝安装）。配置的 agent 适配器自身的更新 provider 会与桌面 feed 一同检查：只有 agent 层有新版本时同样提供并可安装；两者都有时一次操作一起安装。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），只可能提供 agent 层更新。
+- **自动更新沿用 dsh desktop 的设计。** 协调器、调度、通道选择、feed 元数据头、旧目标清理与设置存储都来自 dsh：feed 版本经通道选择后做 semver 比较（服务器 feed 允许预发布、拒绝降级；GitHub stable 跟最新正式 release，nightly 跟 `nightly` 预发布 tag），在启动/聚焦/恢复时按指数退避检查；下载与安装只在用户明确操作后经带门禁的交接执行（先锁住请求准入、优雅停掉后端；停止不整洁则拒绝安装）。配置的 agent 适配器自身的更新 provider 会与桌面 feed 一同检查：只有 agent 层有新版本时同样提供并可安装；两者都有时一次操作一起安装。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），只可能提供 agent 层更新。
 - **Windows 签名只接了环境驱动的那条路。** unsigned 路径已接好（`package:win:x64:unsigned` 剥掉 `CSC_*` 并关闭身份自动发现）；证书那条路没接。
-- **没有测试。** 外壳靠实跑覆盖；窗口注册表与 IPC 面没有测试套件。
+- **测试有限。** 纯配置、更新设置、构建版本、窗口与托盘位置等辅助逻辑在 `tests/` 下有单元测试；Electron 窗口注册表与 IPC 面靠实跑覆盖。
 
 ## Dev Note
 

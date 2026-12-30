@@ -15,6 +15,22 @@ export interface DesktopAutoUpdateConfig {
   readonly binaryKeyPrefix: string
 }
 
+/** Packaged Desktop update source: configured server feed or GitHub Releases. */
+export type DesktopUpdateSource = 'default' | 'github'
+
+/** GitHub Releases publication settings for one release target. */
+export interface DesktopGithubUpdateConfig {
+  readonly source: 'github'
+  readonly channel: 'nightly' | 'stable'
+  readonly target: DesktopAutoUpdateTarget
+  readonly owner: string
+  readonly repo: string
+  readonly slug: string
+  readonly releaseType: 'prerelease' | 'release'
+  readonly feedChannel: 'nightly' | 'latest'
+  readonly publicUrl: string
+}
+
 /** The feed location plus the private COS destination it is uploaded to. */
 export interface DesktopUploadConfig extends DesktopAutoUpdateConfig {
   readonly bucket: string
@@ -69,6 +85,39 @@ export function resolveDesktopUpdateChannel(env: NodeJS.ProcessEnv): 'nightly' |
  * @returns Channel metadata filename emitted for the target.
  */
 export function desktopUpdateMetadataFilename(version: string, platform: NodeJS.Platform, channel?: 'nightly' | 'stable'): string
+
+/** Environment variable selecting the packaged update source. */
+export const DESKTOP_UPDATE_SOURCE_ENV: string
+
+/** Environment variable naming the GitHub repository (`owner/repo`) for the `github` source. */
+export const DESKTOP_GITHUB_REPO_ENV: string
+
+/**
+ * Resolve the packaged update source, defaulting omitted settings to `default`.
+ * @param env - Packaging settings.
+ * @returns Validated update source.
+ */
+export function resolveDesktopUpdateSource(env: NodeJS.ProcessEnv): DesktopUpdateSource
+
+/**
+ * Resolve the GitHub repository used by the `github` update source, defaulting to lucky's repository.
+ * @param env - Packaging settings.
+ * @returns Validated owner/repo pair and slug.
+ */
+export function resolveDesktopGithubRepo(env: NodeJS.ProcessEnv): { owner: string; repo: string; slug: string }
+
+/**
+ * Resolve GitHub Releases publication settings for one release target.
+ * @param env - Packaging settings.
+ * @param platform - Target Node.js platform.
+ * @param arch - Target Node.js architecture.
+ * @returns Resolved GitHub update configuration.
+ */
+export function resolveDesktopGithubUpdateConfig(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  arch: string,
+): DesktopGithubUpdateConfig
 
 /**
  * Resolve the public updater URL for one release target.

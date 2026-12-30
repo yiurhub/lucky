@@ -6,9 +6,17 @@
   "main": "lib/main.js",
   "exports": {
     "./package.json": "./package.json",
+    "./desktop-build-version.js": {
+      "types": "./scripts/desktop-build-version.d.mts",
+      "default": "./scripts/desktop-build-version.mjs"
+    },
     "./electron-builder.config.mjs": {
       "types": "./electron-builder.config.d.mts",
       "default": "./electron-builder.config.mjs"
+    },
+    "./updates/electron-updater/channel.js": {
+      "types": "./src/updates/electron-updater/channel.ts",
+      "default": "./src/updates/electron-updater/channel.ts"
     },
     "./settings.js": {
       "types": "./src/settings.ts",

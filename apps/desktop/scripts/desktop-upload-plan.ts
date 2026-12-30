@@ -13,6 +13,7 @@ import {
   desktopLatestInstallerFilename,
   desktopUpdateMetadataFilename,
   resolveDesktopAutoUpdateConfig,
+  resolveDesktopUpdateSource,
   resolveDesktopUploadConfig,
 } from './desktop-auto-update-environment.mjs'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
@@ -163,7 +164,11 @@ export async function createDesktopUploadPlan(
   options: DesktopUploadPlanOptions = {},
 ): Promise<DesktopUploadPlan> {
   const target = TARGETS[targetName]
-  const update = resolveDesktopUploadConfig(options.environment ?? process.env, target.platform, target.arch)
+  const environment = options.environment ?? process.env
+  if (resolveDesktopUpdateSource(environment) === 'github') {
+    throw new Error('desktop upload: github update source publishes through GitHub Releases; COS upload is unavailable')
+  }
+  const update = resolveDesktopUploadConfig(environment, target.platform, target.arch)
   const release = await validateDesktopUploadFiles(targetName, options)
   return { ...release, bucket: update.bucket, secretIdEnvName: update.secretIdEnvName, secretKeyEnvName: update.secretKeyEnvName }
 }
@@ -186,6 +191,9 @@ export async function validateDesktopUploadFiles(targetName: DesktopPackageTarge
     throw new Error(`desktop upload: desktop version ${desktopVersion} does not match current lucky version ${luckyVersion}`)
   }
 
+  if (resolveDesktopUpdateSource(environment) === 'github') {
+    throw new Error('desktop upload: github update source publishes through GitHub Releases; COS upload is unavailable')
+  }
   const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
   const buildRecord = await jsonFile(
     join(artifactsRoot, desktopBuildRecordFilename(targetName)),

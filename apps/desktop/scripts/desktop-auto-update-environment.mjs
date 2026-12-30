@@ -1,4 +1,5 @@
-/** Resolve the Desktop auto-update channel and its Tencent COS destination.
+/** Resolve the Desktop auto-update channel, source and its destination
+ *  (the configured Tencent COS server feed or GitHub Releases).
  *
  *  dsh desktop's `desktop-auto-update-environment`, with the two names that are
  *  Lucky's: the selector variable carries Lucky's prefix, and both deployments
@@ -9,6 +10,15 @@ import { valid } from 'semver'
 
 /** Environment variable that selects the Desktop update deployment. */
 export const DESKTOP_AUTO_UPDATE_ENV = 'LUCKY_DESKTOP_AUTO_UPDATE_ENV'
+
+/** Environment variable selecting the packaged update source: `default` (configured server feed) or `github` (GitHub Releases). */
+export const DESKTOP_UPDATE_SOURCE_ENV = 'LUCKY_DESKTOP_UPDATE_SOURCE'
+
+/** Environment variable naming the GitHub repository (`owner/repo`) for the `github` update source. */
+export const DESKTOP_GITHUB_REPO_ENV = 'LUCKY_DESKTOP_UPDATE_GITHUB_REPO'
+
+/** GitHub repository lucky publishes desktop releases to when the environment does not override it. */
+const DEFAULT_GITHUB_REPO = 'yiurhub/lucky'
 
 /**
  * Resolve the channel embedded in the installer; omitted local settings default to nightly.
@@ -144,6 +154,63 @@ function httpsOrigin(value, name) {
     throw new Error(`desktop auto-update: ${name} must be an absolute HTTPS origin without a path, credentials, query, or fragment`)
   }
   return parsed.origin
+}
+
+/**
+ * Resolve the packaged update source.
+ * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
+ * @returns {'default' | 'github'} Validated update source.
+ */
+export function resolveDesktopUpdateSource(env) {
+  const value = env[DESKTOP_UPDATE_SOURCE_ENV]?.trim() || 'default'
+  if (value !== 'default' && value !== 'github') {
+    throw new Error(`desktop auto-update: ${DESKTOP_UPDATE_SOURCE_ENV} must be "default" or "github"`)
+  }
+  return value
+}
+
+/**
+ * Resolve the GitHub repository used by the `github` update source.
+ * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
+ * @returns {{ owner: string, repo: string, slug: string }} Validated owner/repo pair.
+ */
+export function resolveDesktopGithubRepo(env) {
+  const slug = env[DESKTOP_GITHUB_REPO_ENV]?.trim() || DEFAULT_GITHUB_REPO
+  const parts = slug.split('/')
+  if (parts.length !== 2
+    || parts.some(part => part === '.' || part === '..')
+    || !/^[A-Za-z0-9_.-]+$/u.test(parts[0])
+    || !/^[A-Za-z0-9_.-]+$/u.test(parts[1])) {
+    throw new Error(`desktop auto-update: ${DESKTOP_GITHUB_REPO_ENV} must be "owner/repo", got ${JSON.stringify(slug)}`)
+  }
+  return { owner: parts[0], repo: parts[1], slug }
+}
+
+/**
+ * Resolve GitHub Releases publication settings for the `github` update source.
+ * Nightly builds publish as prereleases with the `nightly` channel file;
+ * stable builds publish as releases with electron-updater's `latest` channel.
+ * @param {NodeJS.ProcessEnv} env Packaging settings.
+ * @param {NodeJS.Platform} platform Target Node.js platform.
+ * @param {string} arch Target Node.js architecture.
+ * @returns {{ source: 'github', channel: 'nightly' | 'stable', target: 'mac-arm64' | 'mac-x64' | 'win-x64', owner: string, repo: string, slug: string, releaseType: 'prerelease' | 'release', feedChannel: 'nightly' | 'latest', publicUrl: string }} Resolved GitHub update configuration.
+ */
+export function resolveDesktopGithubUpdateConfig(env, platform, arch) {
+  const channel = resolveDesktopUpdateChannel(env)
+  const target = resolveDesktopAutoUpdateTarget(platform, arch)
+  const { owner, repo, slug } = resolveDesktopGithubRepo(env)
+  const nightly = channel === 'nightly'
+  return {
+    source: 'github',
+    channel,
+    target,
+    owner,
+    repo,
+    slug,
+    releaseType: nightly ? 'prerelease' : 'release',
+    feedChannel: nightly ? 'nightly' : 'latest',
+    publicUrl: `https://github.com/${slug}/releases`,
+  }
 }
 
 /**

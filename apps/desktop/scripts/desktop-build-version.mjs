@@ -23,6 +23,7 @@
  */
 
 import { parse } from 'semver'
+import { resolveDesktopUpdateChannel, resolveDesktopUpdateSource } from './desktop-auto-update-environment.mjs'
 
 /** Environment variable that carries the build version through one packaging and upload run. */
 export const DESKTOP_BUILD_VERSION_ENV = 'LUCKY_DESKTOP_BUILD_VERSION'
@@ -49,32 +50,36 @@ function parseVersion(version, label) {
 /**
  * The prerelease fields every build version for one product version starts with.
  * @param {import('semver').SemVer} product - Parsed product version.
+ * @param {{ channel?: 'nightly' | 'stable', source?: 'default' | 'github' }} options - Update source and channel.
  * @returns {readonly (string | number)[]} Fields a build version must repeat before its date.
  */
-function requiredFields(product) {
-  return product.prerelease.length === 0 ? [STABLE_TEST_FIELD] : product.prerelease
+function requiredFields(product, options) {
+  if (product.prerelease.length > 0) return product.prerelease
+  // GitHubProvider resolves nightly releases by their semver prerelease identifier,
+  // while the configured server feed names its channel in the metadata file.
+  return options.source === 'github' && options.channel === 'nightly' ? ['nightly'] : [STABLE_TEST_FIELD]
 }
 
 /**
  * Validate a build version against the product version it extends.
  * @param {string} buildVersion - Version this build publishes.
  * @param {string} productVersion - Version the manifests declare.
+ * @param {{ channel?: 'nightly' | 'stable', source?: 'default' | 'github' }} [options] - Update source and channel.
  * @returns {string} The version as semver normalizes it, which is what the artifacts will carry.
  */
-export function validateDesktopBuildVersion(buildVersion, productVersion) {
+export function validateDesktopBuildVersion(buildVersion, productVersion, options = {}) {
   const build = parseVersion(buildVersion, 'build version')
   const product = parseVersion(productVersion, 'product version')
   if (build.version === product.version) return build.version
   if (build.compareMain(product) !== 0) {
     throw new Error(`desktop build version: ${buildVersion} must extend product version ${productVersion}`)
   }
-  const required = requiredFields(product)
+  const required = requiredFields(product, options)
   const extendsProduct = build.prerelease.length > required.length
     && required.every((field, index) => build.prerelease[index] === field)
   if (!extendsProduct) {
-    throw new Error(`desktop build version: ${buildVersion} must extend ${productVersion} as ${
-      desktopBuildVersionPrefix(productVersion)}<date>.<sequence> or ${
-      desktopBuildVersionPrefix(productVersion)}<date>.<run>.<attempt>`)
+    const prefix = desktopBuildVersionPrefix(productVersion, options)
+    throw new Error(`desktop build version: ${buildVersion} must extend ${productVersion} as ${prefix}<date>.<sequence> or ${prefix}<date>.<run>.<attempt>`)
   }
   return build.version
 }
@@ -88,16 +93,20 @@ export function validateDesktopBuildVersion(buildVersion, productVersion) {
 export function resolveDesktopBuildVersion(env, productVersion) {
   const buildVersion = env[DESKTOP_BUILD_VERSION_ENV]?.trim()
   if (buildVersion === undefined || buildVersion === '') return productVersion
-  return validateDesktopBuildVersion(buildVersion, productVersion)
+  return validateDesktopBuildVersion(buildVersion, productVersion, {
+    source: resolveDesktopUpdateSource(env),
+    channel: resolveDesktopUpdateChannel(env),
+  })
 }
 
 /**
  * Everything a build version carries before its date, including the trailing separator.
  * @param {string} productVersion - Version the manifests declare.
+ * @param {{ channel?: 'nightly' | 'stable', source?: 'default' | 'github' }} [options] - Update source and channel.
  * @returns {string} The prefix shared by every build version of that product version.
  */
-export function desktopBuildVersionPrefix(productVersion) {
+export function desktopBuildVersionPrefix(productVersion, options = {}) {
   const product = parseVersion(productVersion, 'product version')
   const [release] = product.version.split('-')
-  return `${release}-${requiredFields(product).join('.')}.`
+  return `${release}-${requiredFields(product, options).join('.')}.`
 }

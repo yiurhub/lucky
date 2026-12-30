@@ -14,7 +14,7 @@ import type {
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { apiRpc } from './api-fetch.js'
 import { backendHost, stopBundledBackend } from './backend.js'
-import { packagedUpdateChannel } from './update-channel.js'
+import { packagedUpdateChannel, packagedUpdateSource } from './update-channel.js'
 import { DesktopUpdateCoordinator } from './update-coordinator.js'
 import { DesktopUpdatePreparationError } from './update-error.js'
 import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.js'
@@ -205,6 +205,7 @@ export function startAutoUpdate(options: StartOptions): Promise<() => void> {
   agentLocal = options.localBackend
   agent = { phase: 'idle' }
   const packagedChannel = packagedUpdateChannel()
+  const packagedSource = packagedUpdateSource()
   settings = new DesktopUpdateSettings(app.getPath('userData'), packagedChannel)
   const initial = settings.load()
   if (initial.kind === 'error') {
@@ -230,6 +231,7 @@ export function startAutoUpdate(options: StartOptions): Promise<() => void> {
       channel,
       undefined,
       () => ({ configVersion, unlocked, bundledLuckyVersion: bundledLuckyVersion() }),
+      packagedSource,
     )
     if (initial.kind === 'error') updates.suspendConfiguration(initial.error.message, 'startup')
     coordinator = updates

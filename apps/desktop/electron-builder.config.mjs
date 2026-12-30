@@ -11,7 +11,13 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { faviconPath, iconPath } from '@lucky/assets'
 import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
-import { resolveDesktopAutoUpdateConfig, resolveDesktopUpdateChannel } from './scripts/desktop-auto-update-environment.mjs'
+import {
+  resolveDesktopAutoUpdateConfig,
+  resolveDesktopGithubRepo,
+  resolveDesktopGithubUpdateConfig,
+  resolveDesktopUpdateChannel,
+  resolveDesktopUpdateSource,
+} from './scripts/desktop-auto-update-environment.mjs'
 import { resolveDesktopBuildCommit } from './scripts/desktop-build-commit.mjs'
 import { resolveDesktopBuildVersion } from './scripts/desktop-build-version.mjs'
 import { readInstallerLocales, renderInstallerStrings } from './scripts/installer-locales.mjs'
@@ -39,7 +45,13 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
-  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  const updateSource = resolveDesktopUpdateSource(env)
+  const githubRepo = resolveDesktopGithubRepo(env)
+  const update = unsigned
+    ? undefined
+    : updateSource === 'github'
+      ? resolveDesktopGithubUpdateConfig(env, resolvedPlatform, resolvedArch)
+      : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
   const updateChannel = update?.channel ?? resolveDesktopUpdateChannel(env)
   // electron-builder merges extraMetadata into the packaged manifest, so a
   // build version here reaches artifact names, the update feed, and the
@@ -55,6 +67,8 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     asar: true,
     extraMetadata: {
       luckyDesktopUpdateChannel: updateChannel,
+      luckyDesktopUpdateSource: updateSource,
+      luckyDesktopUpdateGithubRepo: githubRepo.slug,
       ...(buildVersion === productVersion ? {} : { version: buildVersion }),
       ...(packaged === undefined ? {} : { luckyBuildCommit: packaged.commit, luckyBuildDirty: packaged.dirty }),
     },
@@ -150,11 +164,19 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
       icon: iconPath,
       category: 'public.app-category.productivity',
     },
-    // The channel is named here, not detected from the version: every Lucky
-    // release publishes to `nightly`, and `detectUpdateChannel` would rename it
-    // to `latest` for a version electron-updater considers stable.
+    // The channel is named by the publish row instead of detected from the
+    // version: server feeds keep `nightly`/`stable`, GitHub Releases maps them
+    // to `latest`/`nightly` files.
     detectUpdateChannel: false,
-    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: updateChannel }],
+    publish: update === undefined ? null : updateSource === 'github'
+      ? [{
+          provider: 'github',
+          owner: update.owner,
+          repo: update.repo,
+          releaseType: update.releaseType,
+          channel: update.feedChannel,
+        }]
+      : [{ provider: 'generic', url: update.publicUrl, channel: updateChannel }],
     afterPack: async context => {
       // The staged trees were verified before packing; this checks what actually
       // landed in the app, so a mis-declared row cannot ship a backend that

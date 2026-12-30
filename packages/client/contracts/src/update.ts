@@ -11,6 +11,9 @@ export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-changed
 /** The operator channels an installation can follow. */
 export type DesktopUpdateChannel = 'nightly' | 'stable'
 
+/** Where the Desktop application fetches releases from. */
+export type DesktopUpdateSource = 'default' | 'github'
+
 /** One agent implementation layer's update state, reported beside the desktop release. */
 export type DesktopAgentUpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'
 

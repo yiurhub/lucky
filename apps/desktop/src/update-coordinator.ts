@@ -9,7 +9,7 @@ import type { DesktopUpdateState } from '@lucky/contracts/update.js'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.js'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.js'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.js'
-import type { DesktopUpdateChannel } from '@lucky/contracts/update.js'
+import type { DesktopUpdateChannel, DesktopUpdateSource } from '@lucky/contracts/update.js'
 import type { DesktopUpdateConfigVersion } from './update-settings.js'
 import { selectUpdateChannel } from './updates/electron-updater/channel.js'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.js'
@@ -74,8 +74,9 @@ export class DesktopUpdateCoordinator {
       readonly unlocked: boolean
       readonly bundledLuckyVersion?: string
     },
+    private readonly source: DesktopUpdateSource = 'default',
   ) {
-    if (updater === autoUpdater) {
+    if (updater === autoUpdater && source !== 'github') {
       // electron-updater omits this internal transport property from its public declarations.
       // Real-Electron qualification exercises the pinned dependency integration.
       const transportOwner = updater as AppUpdater & { httpExecutor: DesktopUpdateHttpExecutor }
@@ -97,7 +98,7 @@ export class DesktopUpdateCoordinator {
     }
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false
-    selectUpdateChannel(this.updater, channel)
+    selectUpdateChannel(this.updater, channel, source)
     this.updater.on('download-progress', this.onProgress)
     this.updater.on('update-downloaded', this.onDownloaded)
     this.updater.on('error', this.onError)
@@ -158,7 +159,7 @@ export class DesktopUpdateCoordinator {
         throw error
       }
       this.channel = channel
-      selectUpdateChannel(this.updater, channel)
+      selectUpdateChannel(this.updater, channel, this.source)
       this.configurationError = undefined
       this.setState({ phase: 'checking' })
       const result = await this.doCheck()

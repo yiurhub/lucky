@@ -8,7 +8,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
-import { desktopBuildRecordFilename, resolveDesktopAutoUpdateConfig } from './desktop-auto-update-environment.mjs'
+import {
+  desktopBuildRecordFilename,
+  resolveDesktopAutoUpdateConfig,
+  resolveDesktopGithubUpdateConfig,
+  resolveDesktopUpdateSource,
+} from './desktop-auto-update-environment.mjs'
 import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
 import { resolveDesktopBuildVersion, validateDesktopBuildVersion } from './desktop-build-version.mjs'
 import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
@@ -231,16 +236,23 @@ function writeReleaseRecord(
   }
   const buildVersion = resolveDesktopBuildVersion(environment, luckyVersion)
   const packaged = resolveDesktopBuildCommit(environment)
-  const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+  const source = resolveDesktopUpdateSource(environment)
+  const destination = source === 'github'
+    ? (() => {
+      const update = resolveDesktopGithubUpdateConfig(environment, target.platform, target.arch)
+      return { source: 'github', githubRepo: update.slug, channel: update.channel, publicUrl: update.publicUrl }
+    })()
+    : (() => {
+      const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+      return { source: 'default', environment: update.environment, channel: update.channel, publicUrl: update.publicUrl }
+    })()
   const recordPath = join(artifactsRoot, desktopBuildRecordFilename(target.name))
   const temporaryPath = `${recordPath}.tmp`
   writeFileSync(temporaryPath, `${JSON.stringify({
     schemaVersion: 1,
     target: target.name,
     version: buildVersion,
-    environment: update.environment,
-    channel: update.channel,
-    publicUrl: update.publicUrl,
+    ...destination,
     // Upload reads this to tag the commit a production release was packaged from.
     ...packaged === undefined ? {} : { commit: packaged.commit, dirty: packaged.dirty },
   }, null, 2)}\n`)
