@@ -1,5 +1,5 @@
 /* Unified pet flyout surface. Every flyout renders into one dsh menu panel:
-   window inset 10px, card width 240px, max height 440px, card padding 4px,
+   window inset 10px, card width 240px, max height 320px, card padding 4px,
    34px rows with 6px/8px padding and 12px radius, 13px/20px type, section
    labels 11px/15px, and one 160ms fade + 4px rise entrance. */
 /* The scrollable viewport sits inside the surface so the material and shadow
@@ -30,7 +30,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: 432px;
+  max-height: 312px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
