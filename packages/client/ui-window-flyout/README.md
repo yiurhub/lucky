@@ -13,7 +13,7 @@ The `flyout` window plugin renders the pet window's transient menu panels (`pers
 
 ## Unified flyout spec
 
-- **Surface and size** — one dsh menu surface (`MenuSurface` material + `--dsw-elevation-prominent` shadow + `--dsw-radius-lg`), 240px fixed card width, max height 320px with an internal scroll viewport, 4px card padding and a 10px transparent window inset for the shadow. All three flyouts use the same box.
+- **Surface and size** — one dsh menu surface (`MenuSurface` material + `--dsw-elevation-prominent` shadow + `--dsw-radius-lg`), 240px fixed card width, max height 440px with an internal scroll viewport, 4px card padding and a 10px transparent window inset for the shadow. All three flyouts use the same box.
 - **Rows and typography** — 34px minimum row height, 6px/8px row padding, 12px row radius, 13px/20px type, dsh hover/focus fill; section labels are 11px/15px tertiary text with a tabular count; empty and loading states share the same row height and centered 13px/20px tertiary copy. TTS control rows use the same geometry: flexible label, 32px value column and a 104px right-aligned control slot, with shared `Toggle` / `Slider` / `Skeleton` primitives.
 - **Placement and reveal** — the renderer measures its own panel and reports the border box through `shell.flyout.resize()`. Main (`apps/desktop/src/flyout.ts`) reveals the window at that exact size after `ready-to-show`, centered on the pet window on both axes and clamped to the display work area; later fits (skeleton to loaded content) re-center the same window. Only one flyout exists at a time.
 - **Motion** — one shared 160ms fade + 4px rise entrance; menu rows and the expression stack action use 120ms color transitions and a 0.985 active press. `prefers-reduced-motion` removes the entrance and movement while keeping state color changes.
@@ -31,4 +31,4 @@ The `flyout` window plugin renders the pet window's transient menu panels (`pers
 ## Known limitations
 
 - Content is measured in CSS pixels and centered over the pet window; it does not anchor to the individual action-panel icon that opened it.
-- Model and persona rows do not have type-ahead search; long lists scroll within the 320px maximum height.
+- Model and persona rows do not have type-ahead search; long lists scroll within the 440px maximum height.
