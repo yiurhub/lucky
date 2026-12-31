@@ -99,6 +99,7 @@ None; the package never alters a model request.
 - **The cc-switch app must be installed locally** — with no readable app, searches, presets, icons and catalog rows come back empty and the usage hooks answer `undefined`; a failed read is retried after 30 seconds.
 - **It is a read-only mirror** — nothing is persisted in the repo; the extraction cache lives under the OS temp directory keyed by the executable's mtime and is refreshed on the next read after an app update.
 - **Search and catalog cover presets only** — `search` returns all presets for queries shorter than two characters and otherwise matches preset id, name, base URL and model ids; `detail` caps sibling models at 50.
+- **A preset's wire protocol is cc-switch's own declaration** — its `apiFormat`, else the pi-ai protocol id in `settingsConfig.api`, kept verbatim. Rows of cc-switch's own app families declare neither and take that family's default, told by the env they configure; the extractor does not record the source family, so those rows are inferred rather than declared.
 - **Native usage queries only cover detected providers** — `usageQuery` answers only when the extracted detector tables recognize the provider; otherwise it returns `undefined`.
 - **Removing the plugin empties the built-in source** — the provider console falls back to a clear adapter error.
 

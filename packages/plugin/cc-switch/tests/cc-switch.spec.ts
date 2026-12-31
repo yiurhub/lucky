@@ -60,6 +60,28 @@ void test('extracts and maps env, baseUrl and escaped-quote presets without secr
   assert.ok(!dump.includes('API_KEY":"'))
 })
 
+void test('a declared wire format is kept verbatim and beats the env-based family default', () => {
+  const source = `
+    const presets=[
+      {name:"Responses Declared",apiFormat:"openai_responses",settingsConfig:{env:{ANTHROPIC_BASE_URL:"https://resp.example",ANTHROPIC_AUTH_TOKEN:"${SECRET}"}}},
+      {name:"Gemini Declared",apiFormat:"gemini_native",settingsConfig:{baseUrl:"https://gemini.example",apiKey:"${SECRET}"}},
+      {name:"Chat Declared",apiFormat:"openai_chat",settingsConfig:{env:{ANTHROPIC_BASE_URL:"https://chat.example"}}},
+      {name:"Pi Responses",settingsConfig:{baseUrl:"https://pi.example/v1",api:"openai-responses"}},
+      {name:"Pi Gemini",settingsConfig:{baseUrl:"https://pigraphy.example",api:"google-generative-ai"}},
+      {name:"Claude Family Default",settingsConfig:{env:{ANTHROPIC_BASE_URL:"https://fam.example",ANTHROPIC_AUTH_TOKEN:"${SECRET}"}}},
+    ]
+  `
+  const byId = Object.fromEntries(mapCcSwitchPresets(extractPresetsFromJs(source)).map(p => [p.id, p.api]))
+  assert.deepEqual(byId, {
+    'responses-declared': 'openai_responses',
+    'gemini-declared': 'gemini_native',
+    'chat-declared': 'openai_chat',
+    'pi-responses': 'openai_responses',
+    'pi-gemini': 'gemini_native',
+    'claude-family-default': 'anthropic',
+  })
+})
+
 void test('merges model ids from same-name rows across app families', () => {
   const source = `
     const dshModels=()=>[y("openai/gpt-5",{id:"gpt-5"}),y("openai/gpt-5-mini",{id:"gpt-5-mini"})]

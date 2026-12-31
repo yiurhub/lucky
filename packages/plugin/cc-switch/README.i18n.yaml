@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/plugin/cc-switch/README.md packages/plugin/cc-switch/README.zh.md
-README.md: 3d7e549c03c210534dee518de986fab694410be2
-README.zh.md: afe26e998a6ddc678d61fd68b669747333069e74
+README.md: 27116a10f9ae2efd0c1ee39f5b78bb3e4f3b8bdf
+README.zh.md: 7d5e4eab3741c7a567111dccac27d7228a5a2be5

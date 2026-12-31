@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
 import { parse } from 'acorn'
-import type { ProviderPresetItem } from '@lucky/providers/presets.js'
+import { wireApi, type ProviderPresetItem } from '@lucky/providers/presets.js'
 import type {
   ProviderIconItem,
   ProviderUsageConfig,
@@ -439,10 +439,11 @@ function mapPreset(p: Record<string, unknown>): Omit<ProviderPresetItem, 'id'> |
     str(cfg.baseURL) ?? str(cfg.baseUrl) ?? str(cfg.base_url) ??
     str(env?.ANTHROPIC_BASE_URL) ?? str(env?.OPENAI_BASE_URL) ?? str(env?.GEMINI_BASE_URL)
   if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) return null
-  const hint = str(p.apiFormat) ?? str(cfg.api)
-  const api: ProviderPresetItem['api'] = hint
-    ? hint.toLowerCase().includes('anthropic') ? 'anthropic' : 'openai_chat'
-    : env && (str(env.ANTHROPIC_BASE_URL) || str(env.ANTHROPIC_AUTH_TOKEN)) ? 'anthropic' : 'openai_chat'
+  // cc-switch states the wire format on the row (`apiFormat`, or the pi-ai
+  // protocol id in `settingsConfig.api`). Rows of its own app families carry
+  // neither and speak that family's format, told by the env it configures.
+  const api = wireApi(str(p.apiFormat) ?? str(cfg.api))
+    ?? (env && (str(env.ANTHROPIC_BASE_URL) || str(env.ANTHROPIC_AUTH_TOKEN)) ? 'anthropic' : 'openai_chat')
   const icon = str(p.icon)
   const iconColor = str(p.iconColor)
   const category = str(p.category)
@@ -1167,7 +1168,7 @@ interface Extracted {
 }
 
 /** Bumped whenever the cached extract JSON gains a field. */
-const CACHE_VERSION = 3
+const CACHE_VERSION = 4
 
 let cached: Extracted | null = null
 let lastFailure: { key: string; at: number } | null = null
