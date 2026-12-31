@@ -155,5 +155,12 @@ export function deriveBubbleStack(
     if (b.kind === 'thinking' || b.kind === 'tool') rowIdx.push(i)
   })
   const hiddenRows = new Set(rowIdx.slice(0, Math.max(0, rowIdx.length - CHAT_LIMITS.maxVisible)))
-  return hiddenRows.size > 0 ? capped.filter((_, i) => !hiddenRows.has(i)) : capped
+  const kept = hiddenRows.size > 0 ? capped.filter((_, i) => !hiddenRows.has(i)) : capped
+  // The sounding prose bubble owns the primary slot — last in the stack, which
+  // the overlay renders nearest the model head with full opacity and the trail
+  // — regardless of newer Think/tool rows behind it.
+  const speakingIdx = kept.findIndex(b => b.kind === undefined && bubbleIsSpeaking(b))
+  if (speakingIdx === -1 || speakingIdx === kept.length - 1) return kept
+  const speaking = kept[speakingIdx]
+  return [...kept.filter((_, i) => i !== speakingIdx), speaking]
 }
