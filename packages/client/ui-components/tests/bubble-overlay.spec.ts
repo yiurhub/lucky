@@ -59,6 +59,47 @@ describe('bubble overlay reducer', () => {
   })
 })
 
+describe('bubble absence is not destruction', () => {
+  it('keeps a prose placeholder that a Think row temporarily supersedes and revives it with text', () => {
+    const placeholder: BubbleMessage = { id: 'a', text: '', speech: { revealTo: 0, current: null } }
+    const think: BubbleMessage = { id: 't', text: 'Thinking', kind: 'thinking', think: 'hmm', running: true }
+    let state = overlayReducer(emptyState(), { type: 'set-messages', next: [placeholder] })
+    expect(state.bubbles.map(b => b.id)).toEqual(['a'])
+    // The live Think row supersedes the empty placeholder: absent, not dead.
+    state = overlayReducer(state, { type: 'set-messages', next: [think] })
+    expect(state.bubbles.map(b => b.id)).toEqual(['t'])
+    expect(state.dead.has('a')).toBe(false)
+    // The prose row returns with the same id once text arrives.
+    const prose: BubbleMessage = { id: 'a', text: 'Hello world.', speech: { revealTo: 6, current: 'Hello' } }
+    state = overlayReducer(state, { type: 'set-messages', next: [think, prose] })
+    expect(state.bubbles.map(b => b.id)).toEqual(['t', 'a'])
+    expect(state.bubbles[1]?.text).toBe('Hello world.')
+  })
+
+  it('shows a queued prose bubble after the speaking bubble releases it (absent then back)', () => {
+    const speaking: BubbleMessage = { id: 'a', text: 'First.', speech: { revealTo: 3, current: 'First.' } }
+    const second: BubbleMessage = { id: 'b', text: 'Second.', speech: { revealTo: 0, current: null } }
+    let state = overlayReducer(emptyState(), { type: 'set-messages', next: [speaking, second] })
+    // The projection queues B behind the speaking A: B left the payload.
+    state = overlayReducer(state, { type: 'set-messages', next: [speaking] })
+    expect(state.dead.has('b')).toBe(false)
+    const released: BubbleMessage = { id: 'a', text: 'First.', speech: { revealTo: 6, current: null } }
+    state = overlayReducer(state, { type: 'set-messages', next: [released, second] })
+    expect(state.bubbles.map(b => b.id)).toEqual(['a', 'b'])
+  })
+
+  it('does not revive a bubble that finished its exit and was dropped', () => {
+    const msg: BubbleMessage = { id: 'a', text: 'Hi' }
+    let state = overlayReducer(emptyState(), { type: 'set-messages', next: [msg] })
+    state = overlayReducer(state, { type: 'mark-retiring', ids: ['a'] })
+    state = overlayReducer(state, { type: 'retire', id: 'a' })
+    state = overlayReducer(state, { type: 'drop', id: 'a' })
+    expect(state.dead.has('a')).toBe(true)
+    state = overlayReducer(state, { type: 'set-messages', next: [msg] })
+    expect(state.bubbles).toEqual([])
+  })
+})
+
 describe('speaking bubble hold', () => {
   it('keeps a still-sounding prose bubble out of retiring until its TTS finishes', () => {
     const speaking: BubbleMessage = { id: 'a', text: 'hello world', speech: { revealTo: 5, current: 'hello' } }
