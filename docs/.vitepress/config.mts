@@ -5,6 +5,7 @@ export default defineConfig({
   title: 'Lucky 插件开发',
   description: 'lucky-agent Cordis 插件开发指南 — 客户端、宿主、托盘、主题与发布',
   base: '/plugin-docs/',
+  srcExclude: ['agents/**'],
   lastUpdated: true,
   themeConfig: {
     nav: [

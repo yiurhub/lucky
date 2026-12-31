@@ -8,3 +8,5 @@
 - 修改 markdown 后运行 `pnpm build:docs && pnpm --filter @lucky/web build`。
 
 API 的状态与已知缺口见 `reference/maturity.md`；不要把实验 API 当稳定契约。
+
+面向仓库自身的 agent 开发/设计文档在 `docs/agents/`（VitePress 通过 `srcExclude` 排除，不进入文档站）：入口见根 `AGENTS.md`。

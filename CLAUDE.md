@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Agent-facing reference set (dsh-shaped): [`AGENTS.md`](AGENTS.md) and [`docs/agents/`](docs/agents/AGENTS.md) — architecture.md, development.md, testing.md, web-styling.md, cordis-primer.md, core-guidelines/, defensive-patterns/, cookbook/.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Monorepo layout (pnpm workspaces)
