@@ -34,11 +34,12 @@ export interface OverlayState {
   retiring: Set<string>
   /** Ids running the anime.js exit; dropped the moment it completes. */
   fading: Set<string>
-  /** Ids already destroyed, newest last. A payload that re-carries one must
-   *  not revive it: the pet's bubble window shifts on its own (a thinking
-   *  phase opening, the tool-row cap, the store's message cap), and a bubble
-   *  the user watched die must not come back on the next reshuffle. Bounded —
-   *  beyond DEAD_MAX the oldest ids fall off, which only frees an id no live
+  /** Ids that finished their exit and were dropped. A payload that re-carries
+   *  one must not revive it. Only an actual teardown records an id here: a
+   *  bubble missing from one push because the projection hid it (the live
+   *  Think row superseding the empty prose placeholder, or a spoken bubble
+   *  holding the queue) is merely absent and returns on a later push. Bounded
+   *  — beyond DEAD_MAX the oldest ids fall off, which only frees an id no live
    *  bubble can still carry. */
   dead: Set<string>
   anchor: Anchor | null
@@ -69,12 +70,12 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
   switch (action.type) {
     case 'set-messages': {
       // Hard display cap: only the newest CHAT_LIMITS.maxVisible entries are
-      // ever in the stack. Anything that leaves the window — pushed out by a
-      // newer bubble, dropped from the payload, or already destroyed — is
-      // destroyed here and stays dead for the rest of the round.
+      // in the stack. A bubble absent from the payload is only hidden by the
+      // projection (thinking row superseding the placeholder, speech queue) —
+      // it is not destroyed and may return on a later push; the dead set is
+      // recorded by `drop` alone.
       const windowed = action.next.slice(-CHAT_LIMITS.maxVisible)
-      const dead = new Set(state.dead)
-      const capped = windowed.filter(m => !dead.has(m.id))
+      const capped = windowed.filter(m => !state.dead.has(m.id))
       // The pet re-pushes the whole stack on every stream frame; when not a
       // single bubble changed, reuse the previous entries and skip the
       // re-render (the overlay must not churn every frame).
@@ -89,8 +90,6 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
         return capped.length === 0 ? { ...state, pushes: state.pushes + 1 } : state
       }
       const keep = new Set(capped.map(m => m.id))
-      for (const b of state.bubbles) if (!keep.has(b.id)) markDead(dead, b.id)
-      for (const m of action.next) if (!keep.has(m.id)) markDead(dead, m.id)
       const retiring = new Set([...state.retiring].filter(id => keep.has(id)))
       const fading = new Set([...state.fading].filter(id => keep.has(id)))
       // Every survivor that just lost the newest slot starts its countdown.
@@ -103,11 +102,11 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
         if (bubbleIsSpeaking(m)) retiring.delete(m.id)
         else retiring.add(m.id)
       }
-      const bubbles = capped.map((m, index) => {
-        const prior = state.bubbles.at(index)
-        return prior !== undefined && prior.id === m.id && sameBubbleMessage(prior, m) ? prior : m
+      const bubbles = capped.map((m) => {
+        const prior = state.bubbles.find(b => b.id === m.id)
+        return prior !== undefined && sameBubbleMessage(prior, m) ? prior : m
       })
-      return { ...state, pushes: state.pushes + 1, bubbles, retiring, fading, dead }
+      return { ...state, pushes: state.pushes + 1, bubbles, retiring, fading }
     }
     case 'set-anchor': {
       const anchor = action.anchor

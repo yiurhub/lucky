@@ -206,7 +206,7 @@ describe('SkillsTab', () => {
     const updateBtn = await screen.findByRole('button', { name: '更新 pdf' })
     expect(updateBtn.querySelector('svg')).toBeTruthy()
     expect(api.checkSkillUpdates).toHaveBeenNthCalledWith(1, ['pdf'], false)
-    expect(screen.getByText('1 个可用更新').className).toContain('hit-tag')
+    expect(screen.getByText('1 个可用更新').getAttribute('data-tone')).toBe('info')
 
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => {
@@ -219,9 +219,8 @@ describe('SkillsTab', () => {
     api.checkSkillUpdates.mockRejectedValue(new Error('network down'))
     render(<SkillsTab />)
     const status = await screen.findByText('更新检查失败')
-    expect(status.getAttribute('title')).toContain('network down')
-    expect(status.className).toContain('hit-tag')
-    expect(status.className).not.toContain('danger')
+    expect(status.parentElement?.getAttribute('title')).toContain('network down')
+    expect(status.getAttribute('data-tone')).toBe('outline')
     expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
   })
 })

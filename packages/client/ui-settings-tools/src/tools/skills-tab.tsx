@@ -1,6 +1,7 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -321,21 +322,25 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
               : t('skills.countOfTotal', { visible: visibleSkills.length, total: skills.length })}
           </span>
           {checkingUpdates ? (
-            <span className="hit-tag" role="status">
-              <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
-              {t('skills.checkingUpdates')}
+            <span role="status">
+              <Tag tone="outline" className={m('skills-update-tag')}>
+                <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
+                {t('skills.checkingUpdates')}
+              </Tag>
             </span>
           ) : null}
           {!checkingUpdates && updateCount > 0 ? (
-            <span className={m('hit-tag hit-tag--accent')} role="status">
-              {t('skills.updatesAvailable', { count: updateCount })}
+            <span role="status">
+              <Tag tone="info">{t('skills.updatesAvailable', { count: updateCount })}</Tag>
             </span>
           ) : null}
           {updateErrorText ? (
-            <span className="hit-tag" role="status" title={updateErrorText}>
-              {updateCheckFailed
-                ? t('skills.updateCheckFailedShort')
-                : t('skills.updateCheckFailedCount', { count: updateErrorCount })}
+            <span role="status" title={updateErrorText}>
+              <Tag tone="outline">
+                {updateCheckFailed
+                  ? t('skills.updateCheckFailedShort')
+                  : t('skills.updateCheckFailedCount', { count: updateErrorCount })}
+              </Tag>
             </span>
           ) : null}
           {skills !== null && skills.length > 0 ? (
