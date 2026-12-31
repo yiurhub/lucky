@@ -5,6 +5,15 @@
 // (same storage key + tag id); the entry's own later apply is idempotent.
 (function () {
   try {
+    var query = new URLSearchParams(location.search);
+    var title = query.get('title');
+    if (title) document.title = title;
+    var mode = localStorage.getItem('dsh:theme-mode');
+    var dark = mode === 'dark'
+      || ((mode === null || mode === 'system')
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     var mirror = localStorage.getItem('lucky:theme-active-css');
     if (mirror) {
       var t = document.createElement('style');

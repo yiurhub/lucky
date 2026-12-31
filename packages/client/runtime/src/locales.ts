@@ -45,6 +45,12 @@ const zh = {
   'tool.done': '完成',
   'voice.startFailed': '语音识别启动失败：{msg}',
   'voice.micFailed': '无法开启麦克风：{msg}',
+  'window.console': '控制台',
+  'window.ask': '问一问',
+  'window.approval': '审批',
+  'window.agents': 'Lucky Agents',
+  'window.tray': 'Lucky',
+  'window.pet': 'Lucky Live2D',
 } as const
 
 const en = {
@@ -90,6 +96,12 @@ const en = {
   'tool.done': 'Done',
   'voice.startFailed': 'Voice recognition failed to start: {msg}',
   'voice.micFailed': 'Could not open microphone: {msg}',
+  'window.console': 'Console',
+  'window.ask': 'Ask',
+  'window.approval': 'Approval',
+  'window.agents': 'Lucky Agents',
+  'window.tray': 'Lucky',
+  'window.pet': 'Lucky Live2D',
 } satisfies Record<keyof typeof zh, string>
 
 registerMessages(NS, { zh, en })

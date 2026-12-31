@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { bootClientPlugins, clientWindows, setBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
-import { windowTitle } from '@lucky/ui-window/window-title.js'
+import { resolveWindowTitle } from '@lucky/ui-window/window-title.js'
+import { subscribeLocale } from '@lucky/client-runtime/i18n.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
@@ -21,10 +22,13 @@ const StandardWindowFrame = React.lazy(() =>
 
 const params = new URLSearchParams(window.location.search)
 const winName = params.get('window') ?? ''
-// The shell passes each standard window's declared title in the URL; the
-// document title (OS taskbar/Alt-Tab) follows it instead of the app default.
-const title = windowTitle(window.location.search)
-if (title !== undefined) document.title = title
+// Each window documents its own title: the shell passes it in ?title=, and a
+// browser tab without one falls back to the localized window name.
+const applyWindowTitle = (): void => {
+  document.title = resolveWindowTitle(window.location.search, winName)
+}
+applyWindowTitle()
+subscribeLocale(applyWindowTitle)
 // Stamp the html element so per-window CSS (pointer-events, user-select)
 // can target this document. The pet window leaves it blank so the global
 // passthrough `pointer-events: none` applies; secondary windows opt back in

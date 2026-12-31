@@ -6,6 +6,8 @@ import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
 import '@lucky/web/style.css'
 import '@lucky/ui-window/style-console.css'
+import { resolveWindowTitle } from '@lucky/ui-window/window-title.js'
+document.title = resolveWindowTitle(window.location.search, 'approval')
 
 document.documentElement.dataset.window = 'approval'
 applyDshTheme()
