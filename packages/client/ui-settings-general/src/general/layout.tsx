@@ -6,6 +6,7 @@
 // 离线模型 download rows). Presentational only — all state lives in the
 // orchestrator (../general-panel.tsx).
 import { Icon } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -77,10 +78,13 @@ export function GroupRow({
       </div>
       <div className={m('command-row-right')}>
         {status ? (
-          <span className={m(`command-row-pill is-${statusTone ?? 'muted'}`)}>
+          <Tag
+            tone={statusTone === 'live' ? 'info' : statusTone === 'tech' ? 'neutral' : 'outline'}
+            className={m('command-row-pill')}
+          >
             <HeartbeatDot className={m('command-row-pill-dot')} />
             {status}
-          </span>
+          </Tag>
         ) : null}
         <div className={m('command-row-control')}>{children}</div>
       </div>

@@ -1,6 +1,7 @@
 // 角色 tab — current character card + persona grid.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { animate } from 'animejs'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
@@ -283,10 +284,7 @@ function PersonaCard({
           <span className={m('persona-card-id')}>{persona.id}</span>
         </div>
         {active ? (
-          <span className={m('persona-card-active-pill')}>
-            <span className={m('persona-card-active-dot')} />
-            {t('persona.active')}
-          </span>
+          <Tag tone="solid">{t('persona.active')}</Tag>
         ) : (
           // Activate is its own button — stop-bubbles so the card
           // click (which opens edit) doesn't fire.

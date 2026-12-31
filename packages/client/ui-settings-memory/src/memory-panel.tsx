@@ -5,6 +5,7 @@
 // same hierarchy with traceable membership edges, and the right rail exposes
 // the blocks without opening the graph canvas.
 import { useEffect, useMemo, useState } from 'react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { animate } from 'animejs'
 import { useQuery } from '@tanstack/react-query'
@@ -121,11 +122,13 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
   return (
     <aside className={m('memory-side')}>
       <div className={m('memory-side-head')}>
-        <span className={m(`memory-side-badge is-l${detail.layer}`)}>
-          <i className={m('memory-side-badge-dot')} aria-hidden />
+        <Tag
+          tone={detail.layer === 3 ? 'info' : detail.layer === 2 ? 'neutral' : 'outline'}
+          className={m('memory-side-badge')}
+        >
           <Icon name={KIND_ICON[detail.kind] ?? 'info'} size={11} />
           {LAYER_META[detail.layer].label} · {KIND_LABEL[detail.kind]}
-        </span>
+        </Tag>
         <button type="button" className="ui-modal-close" onClick={onClose} aria-label={t('detail.close')}>
           <Icon name="close" size={14} />
         </button>
