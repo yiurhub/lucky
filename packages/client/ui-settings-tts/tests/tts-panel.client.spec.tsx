@@ -131,7 +131,8 @@ describe('TtsPanel', () => {
     expect(openaiCard?.querySelector('img.provider-icon')).toBeTruthy()
     const edgeCard = view.container.querySelector('[data-engine="edge/edge-tts"]')
     expect(edgeCard?.textContent).toContain('整段播放')
-    expect(edgeCard?.querySelector('.provider-icon')).toBeTruthy()
+    expect(edgeCard?.querySelector('.provider-icon')).toBeNull()
+    expect(edgeCard?.querySelector('svg')).toBeTruthy()
     expect(await screen.findAllByText('晓晓')).toBeTruthy()
 
     fireEvent.click(screen.getByTitle('openai'))
