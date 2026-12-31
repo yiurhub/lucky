@@ -366,7 +366,6 @@
   height: 56px;
   color: var(--lucky-alias-label-tertiary);
 }
-.ui-empty-loading .ui-loading-glyph { font-size: 32px; line-height: 1; }
 .ui-empty-error .ui-empty-icon { color: var(--lucky-alias-state-error-primary); }
 .ui-empty-title {
   font-size: 14px;
@@ -3441,14 +3440,6 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 
 .manifest-confirm-content { display: inline-flex; align-items: center; gap: 6px; }
-.manifest-confirm-dots {
-  display: inline-flex;
-  align-items: center;
-  font-style: normal;
-  font-family: var(--lucky-font-family-code);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-}
-.manifest-confirm-dots::before { content: '✶'; font-style: normal; }
 
 /* ---- Card beats: stamp flash on success, seal shake on error -------- */
 .ui-modal-backdrop[data-phase="success"] .ui-modal {

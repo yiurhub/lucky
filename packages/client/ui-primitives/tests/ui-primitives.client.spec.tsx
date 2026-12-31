@@ -218,7 +218,8 @@ describe('Button', () => {
     const button = screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.getAttribute('aria-busy')).toBe('true')
-    expect(button.querySelector('[data-loading-indicator]')).toBeTruthy()
+    expect(button.querySelector('.ui-loading-glyph')?.textContent).toBe('✶')
+    expect(button.querySelector('[data-loading-indicator]')).toBeNull()
     fireEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
   })

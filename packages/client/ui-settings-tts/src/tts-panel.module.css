@@ -10,118 +10,92 @@
   color: var(--lucky-alias-label-tertiary);
 }
 
-/* One calm card family for the two technical zones, sitting above the candy
-   voice grid: layer-1 glass, hairline border, 14px radius and a shared
-   selection treatment (primary-tinted fill, soft outer halo, live equalizer
-   mark). No hue roulette, no side bars. */
-.decoder-grid {
+/* Decoder switcher — one recessed tray with two raised segments, like a
+   hardware source selector. No separate cards, no side bars. */
+.decoder-tray {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--lucky-alias-bg-layer-2);
+  border: 1px solid var(--lucky-alias-border-l2);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent);
 }
-.engine-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
-}
-
-.tts-card {
-  position: relative;
+.decoder-option {
   display: flex;
-  gap: 12px;
-  width: 100%;
-  min-height: 72px;
-  padding: 12px 14px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
   font: inherit;
   text-align: left;
   color: var(--lucky-alias-label-primary);
-  background: var(--lucky-alias-bg-layer-1);
-  border: 1px solid var(--lucky-alias-border-l2);
-  border-radius: 14px;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 45%, transparent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
   transition:
     transform 180ms var(--ease-out),
-    border-color 180ms var(--ease-out),
     background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out),
     box-shadow 220ms var(--ease-out);
 }
-.tts-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--lucky-alias-border-l3);
-  box-shadow:
-    0 8px 18px -10px color-mix(in srgb, var(--lucky-static-neutral-1000) 24%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 52%, transparent);
-}
-.tts-card:active { transform: translateY(0) scale(0.993); }
-.tts-card:focus-visible {
+.decoder-option:hover { background: color-mix(in srgb, var(--lucky-alias-bg-layer-1) 55%, transparent); }
+.decoder-option:active { transform: scale(0.994); }
+.decoder-option:focus-visible {
   outline: 2px solid var(--lucky-alias-state-business-primary);
   outline-offset: 2px;
 }
-.tts-card.is-selected {
-  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 52%, var(--lucky-alias-border-l2));
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--lucky-alias-state-business-primary) 8%, var(--lucky-alias-bg-layer-1)),
-    var(--lucky-alias-bg-layer-1) 62%
-  );
+.decoder-option.is-selected {
+  background: var(--lucky-alias-bg-layer-1);
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, var(--lucky-alias-border-l2));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--lucky-alias-state-business-primary) 20%, transparent),
-    0 10px 24px -14px color-mix(in srgb, var(--lucky-alias-state-business-primary) 48%, transparent);
-  animation: tts-card-pop 0.34s var(--ease-spring);
+    0 2px 6px -2px color-mix(in srgb, var(--lucky-static-neutral-1000) 26%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
+  animation: option-select-pop 0.32s var(--ease-spring);
 }
-
-.choice-card { align-items: flex-start; cursor: pointer; }
-.engine-card { align-items: center; }
-
-.card-icon {
+.option-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   color: var(--lucky-alias-label-secondary);
-  background: var(--lucky-alias-bg-layer-2);
+  background: var(--lucky-alias-bg-layer-1);
   border: 1px solid var(--lucky-alias-border-l2);
   transition:
     color 180ms var(--ease-out),
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out);
 }
-.tts-card.is-selected .card-icon {
+.decoder-option.is-selected .option-icon {
   color: var(--lucky-alias-state-business-primary);
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, var(--lucky-alias-bg-layer-1));
-  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 28%, var(--lucky-alias-border-l2));
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 11%, var(--lucky-alias-bg-layer-1));
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 26%, var(--lucky-alias-border-l2));
 }
-.choice-card.is-missing .card-icon { border-style: dashed; }
-.card-icon :global(.provider-icon) { flex: none; }
-.card-icon :global(.provider-icon-fallback) { border-radius: 6px; }
-
-.card-body {
+.decoder-option.is-missing .option-icon { border-style: dashed; }
+.option-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   flex: 1;
 }
-.card-title {
+.option-title {
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
   color: var(--lucky-alias-label-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.card-desc {
+.option-desc {
   font-size: 11.5px;
   line-height: 16px;
   color: var(--lucky-alias-label-secondary);
 }
-.card-status {
+.option-status {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -130,7 +104,89 @@
   line-height: 15px;
   color: var(--lucky-alias-label-tertiary);
 }
-.card-sub {
+
+/* Engine list — one grouped surface; rows carry the provider identity and a
+   single meta line. The active row gets a soft primary wash and the live
+   equalizer mark, never a side border. */
+.engine-list {
+  background: var(--lucky-alias-bg-layer-1);
+  border: 1px solid var(--lucky-alias-border-l2);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 45%, transparent);
+}
+.engine-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 11px 14px;
+  transition: background-color 160ms var(--ease-out);
+}
+.engine-row + .engine-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 60px;
+  right: 14px;
+  height: 1px;
+  background: var(--lucky-alias-border-l2);
+}
+.engine-row:hover { background: var(--lucky-alias-interactive-bg-hover); }
+.engine-row.is-active {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 8%, var(--lucky-alias-bg-layer-1)),
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 2%, var(--lucky-alias-bg-layer-1)) 72%
+  );
+}
+.engine-row.is-active:hover {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 11%, var(--lucky-alias-bg-layer-1)),
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 4%, var(--lucky-alias-bg-layer-1)) 72%
+  );
+}
+.engine-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--lucky-alias-bg-layer-2);
+  border: 1px solid var(--lucky-alias-border-l2);
+  transition:
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+.engine-row.is-active .engine-icon {
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 11%, var(--lucky-alias-bg-layer-1));
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 26%, var(--lucky-alias-border-l2));
+}
+.engine-icon :global(.provider-icon) { flex: none; }
+.engine-icon :global(.provider-icon-fallback) { border-radius: 6px; }
+.engine-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.engine-name {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--lucky-alias-label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.engine-sub {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -139,7 +195,7 @@
   line-height: 16px;
   color: var(--lucky-alias-label-secondary);
 }
-.card-id {
+.engine-id {
   font-family: var(--lucky-font-family-code, ui-monospace, "Cascadia Code", Consolas, monospace);
   font-size: 10.5px;
   line-height: 15px;
@@ -150,39 +206,31 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-.card-dot { flex: none; color: var(--lucky-alias-border-l3); }
-.card-meta {
+.engine-dot { flex: none; color: var(--lucky-alias-border-l3); }
+.engine-meta {
   flex: 0 1 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.card-aside {
+.engine-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: none;
-  align-self: center;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
 }
-/* Unselected choice affordance: a quiet radio ring. */
-.radio-ring {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  corner-shape: round;
-  border: 1.5px solid var(--lucky-alias-border-l3);
-  transition: border-color 160ms var(--ease-out);
-}
-.choice-card:hover .radio-ring { border-color: var(--lucky-alias-label-tertiary); }
+.engine-row:hover .engine-actions,
+.engine-row:focus-within .engine-actions { opacity: 1; }
 
-/* Selected mark: a tiny live equalizer — the voice engine / decoder is the
-   active channel. Three compositor-animated bars in the primary tint. */
+/* Active-channel mark: three small equalizer bars in the primary tint. */
 .live-mark {
   display: inline-flex;
   align-items: flex-end;
   justify-content: center;
+  flex: none;
   gap: 2px;
   width: 24px;
   height: 20px;
@@ -211,28 +259,39 @@
   50% { transform: scaleY(1); }
 }
 
-.card-actions {
+/* Skeletons — same geometry as the loaded tray and list. */
+.decoder-tray.is-skeleton,
+.engine-list[role="status"] { pointer-events: none; }
+.option-skeleton {
   display: flex;
   align-items: center;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 160ms var(--ease-out);
-}
-.engine-card:hover .card-actions,
-.engine-card:focus-within .card-actions { opacity: 1; }
-
-/* Skeleton — same surface and geometry as the real cards. */
-.decoder-grid[role="status"],
-.engine-grid[role="status"] { pointer-events: none; }
-.tts-card.is-skeleton {
-  align-items: center;
-  pointer-events: none;
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  position: relative;
   overflow: hidden;
-  transform: none;
-  box-shadow: none;
 }
-.tts-card.is-skeleton:hover { transform: none; border-color: var(--lucky-alias-border-l2); box-shadow: none; }
-.tts-card.is-skeleton::after {
+.engine-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 11px 14px;
+  position: relative;
+  overflow: hidden;
+}
+.engine-skeleton + .engine-skeleton::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 60px;
+  right: 14px;
+  height: 1px;
+  background: var(--lucky-alias-border-l2);
+}
+.option-skeleton::after,
+.engine-skeleton::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -248,9 +307,9 @@
 }
 .skeleton-tile {
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--lucky-alias-label-primary) 8%, var(--lucky-alias-bg-layer-1));
 }
 .skeleton-lines {
@@ -266,20 +325,12 @@
   border-radius: 5px;
   background: color-mix(in srgb, var(--lucky-alias-label-primary) 8%, var(--lucky-alias-bg-layer-1));
 }
-.skeleton-check {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: color-mix(in srgb, var(--lucky-alias-label-primary) 7%, var(--lucky-alias-bg-layer-1));
-}
 .w40 { width: 40%; }
 .w60 { width: 60%; }
 .w70 { width: 70%; }
-.w85 { width: 85%; }
+.w90 { width: 90%; }
 
-@keyframes tts-card-pop {
+@keyframes option-select-pop {
   from { transform: scale(0.985); }
   62% { transform: scale(1.006); }
   to { transform: scale(1); }
@@ -294,13 +345,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tts-card,
-  .tts-card:hover,
-  .tts-card:active,
-  .tts-card.is-selected,
-  .card-icon,
-  .card-actions,
-  .radio-ring,
+  .decoder-option,
+  .decoder-option:hover,
+  .decoder-option:active,
+  .decoder-option.is-selected,
+  .option-icon,
+  .engine-row,
+  .engine-icon,
+  .engine-actions,
   .live-mark,
   .live-mark i {
     animation: none;
@@ -308,5 +360,6 @@
     transform: none;
   }
   .live-mark i { transform: scaleY(0.72); }
-  .tts-card.is-skeleton::after { animation: none; }
+  .option-skeleton::after,
+  .engine-skeleton::after { animation: none; }
 }
