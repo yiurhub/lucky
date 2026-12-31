@@ -196,3 +196,25 @@ void test('a hydrated transcript shows notices only', () => {
   assert.deepEqual(stack.map(b => b.id), ['n1'])
   assert.equal(stack[0]?.kind, 'notice')
 })
+
+void test('display cap keeps the sounding prose bubble and evicts the oldest other row', () => {
+  const state = reduce(
+    { type: 'push-user', text: 'hi' },
+    { type: 'ai-start', id: 'a1' },
+    { type: 'ai-token', token: 'Hello world.' },
+    { type: 'ai-bubble-end' },
+    { type: 'tool-start', toolName: 'read', toolCallId: 'k1' },
+    { type: 'tool-start', toolName: 'grep', toolCallId: 'k2' },
+    { type: 'tool-start', toolName: 'edit', toolCallId: 'k3' },
+  )
+  const meta = new Map<string, BubbleSpeechMeta>([['a1', { base: 0, speak: true }]])
+  // TTS midway through the prose bubble: it is still sounding and older than
+  // the three tool rows, yet must keep its slot on the three-bubble stack.
+  const toolIds = state.messages.filter(m => m.kind === 'tool').map(m => m.id)
+  const speaking = deriveBubbleStack(state, { revealTo: 5, current: 'Hello' }, true, meta)
+  assert.deepEqual(speaking.map(b => b.id), ['a1', toolIds[1], toolIds[2]])
+  // Once the voice drains, the cap is pure newest-three again.
+  const done = deriveBubbleStack(state, { revealTo: 12, current: null }, true, meta)
+  assert.deepEqual(done.map(b => b.id), toolIds)
+  assert.ok(!done.some(b => b.id === 'a1'))
+})
