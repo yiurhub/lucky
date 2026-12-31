@@ -66,7 +66,7 @@ describe('TtsPanel', () => {
     const cards = view.container.querySelectorAll('[aria-busy="true"] > div')
     expect(cards.length).toBeGreaterThan(0)
     const voices = view.container.querySelectorAll('.voice-card.is-skeleton')
-    expect(voices.length).toBeGreaterThanOrEqual(2)
+    expect(voices).toHaveLength(2)
     for (const bone of [...cards, ...voices]) {
       const style = bone.getAttribute('style') ?? ''
       expect(bone.getAttribute('aria-hidden')).toBe('true')
@@ -113,9 +113,9 @@ describe('TtsPanel', () => {
     expect(view.container.querySelectorAll('[data-engine]')).toHaveLength(2)
     expect(view.container.querySelectorAll('[data-decoder]')).toHaveLength(2)
     expect(view.container.querySelector('[data-decoder][data-selected]')?.textContent).toContain('JS/WASM')
-    expect(view.container.querySelector('[data-decoder][data-selected] .voice-card-picked.is-check')).toBeTruthy()
+    expect(view.container.querySelector('[data-decoder][data-selected] [title="当前启用"]')).toBeTruthy()
     expect(view.container.querySelector('[data-engine][data-active]')?.textContent).toContain('Edge TTS')
-    expect(view.container.querySelector('[data-engine][data-active] .voice-card-picked.is-check')).toBeTruthy()
+    expect(view.container.querySelector('[data-engine][data-active] [title="当前启用"]')).toBeTruthy()
     expect(view.container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-skeleton')).toHaveLength(0)
 

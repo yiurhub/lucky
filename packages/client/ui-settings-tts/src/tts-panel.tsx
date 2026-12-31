@@ -45,9 +45,17 @@ import type { BackendEnvelope } from '@lucky/contracts/types.js'
 import { VoiceRegistryCard } from './tts/voice-registry'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
-const TTS_CARD_PX = 73
+const TTS_CARD_PX = 72
 
 const m = makeScoped(css)
+
+/** Stable cool-rack hue (190–275) per engine id so engine cards sit beside the
+ *  warm-to-violet voice wheel without copying its candy identity. */
+function rackHue(seed: string): number {
+  let hash = 0
+  for (const ch of seed) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) % 360
+  return 190 + (hash % 86)
+}
 
 export function TtsPanel(): React.JSX.Element {
   const t = useT(NS)
@@ -280,18 +288,18 @@ export function TtsPanel(): React.JSX.Element {
             rowHeight={TTS_CARD_PX}
             min={2}
             max={2}
-            className={`voice-grid ${m('decoder-grid')}`}
-            itemClassName="voice-card is-skeleton"
+            className={`${m('rack-grid')} ${m('decoder-grid')}`}
+            itemClassName={m('rack-card is-skeleton')}
           />
         ) : (
-          <div className={`voice-grid ${m('decoder-grid')}`} data-stagger>
-            {decoderRows.map((d, index) => {
+          <div className={`${m('rack-grid')} ${m('decoder-grid')}`} data-stagger>
+            {decoderRows.map((d) => {
               const isSelected = decoders.selected === d.value
               return (
                 <div
                   key={d.value}
-                  className={`voice-card is-decoder${isSelected ? ' is-current' : ''}`}
-                  style={{ '--i': index } as React.CSSProperties}
+                  className={m(`rack-card rack-decoder${isSelected ? ' is-active' : ''}${d.available ? '' : ' is-missing'}`)}
+                  style={{ '--rack-hue': d.value === 'wasm' ? 205 : 265 } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
@@ -307,28 +315,29 @@ export function TtsPanel(): React.JSX.Element {
                     }
                   }}
                 >
-                  <div className="voice-card-body">
-                    <div className={`voice-card-name ${m('card-name')}`}>
-                      <span className={m('card-icon')} aria-hidden="true">
-                        <Icon name={d.value === 'wasm' ? 'terminal' : 'play'} size={13} />
-                      </span>
-                      <span>{d.label}</span>
-                    </div>
-                    <div className="voice-card-desc">{d.desc}</div>
+                  <span className={m('rack-icon')} aria-hidden="true">
+                    <Icon name={d.value === 'wasm' ? 'terminal' : 'play'} size={18} />
+                    <span className={m('rack-led')} />
+                  </span>
+                  <span className={m('rack-body')}>
+                    <span className={m('rack-title-row')}>
+                      <span className={m('rack-name')}>{d.label}</span>
+                    </span>
+                    <span className={m('rack-desc')}>{d.desc}</span>
                     {d.available ? null : (
-                      <div className={m('card-meta')}>
+                      <span className={m('rack-status')}>
                         {decoders.installing ? <LoadingIndicator size={11} /> : <Icon name="download" size={11} />}
                         {decoders.installing ? t('decoder.downloading') : t('decoder.selectDownload')}
-                      </div>
+                      </span>
                     )}
-                  </div>
-                  <div className="voice-card-actions">
+                  </span>
+                  <span className={m('rack-actions')}>
                     {isSelected ? (
-                      <span className="voice-card-picked is-check" title={t('panel.activeTag')}>
-                        <Icon name="check" size={12} />
+                      <span className={m('rack-picked')} title={t('panel.activeTag')}>
+                        <Icon name="check" size={11} />
                       </span>
                     ) : null}
-                  </div>
+                  </span>
                 </div>
               )
             })}
@@ -346,8 +355,8 @@ export function TtsPanel(): React.JSX.Element {
             rowHeight={TTS_CARD_PX}
             staggerMs={35}
             share={2}
-            className="voice-grid"
-            itemClassName="voice-card is-skeleton"
+            className={m('rack-grid')}
+            itemClassName={m('rack-card is-skeleton')}
           />
         ) : allEngines.length === 0 ? (
           <EmptyState
@@ -356,8 +365,8 @@ export function TtsPanel(): React.JSX.Element {
             hint={t('engines.emptyHint')}
           />
         ) : (
-          <div className="voice-grid" data-stagger>
-            {allEngines.map((e, index) => {
+          <div className={m('rack-grid')} data-stagger>
+            {allEngines.map((e) => {
               const isActive = e.id === activeEngine
               const provider = providerRows.find(p => p.id === e.providerId)
               const providerName = provider?.displayName ?? providers.find(p => p.id === e.providerId)?.id ?? e.providerId
@@ -369,29 +378,32 @@ export function TtsPanel(): React.JSX.Element {
               return (
                 <div
                   key={e.id}
-                  className={`voice-card is-engine${isActive ? ' is-current' : ''}`}
-                  style={{ '--i': index } as React.CSSProperties}
+                  className={m(`rack-card rack-engine${isActive ? ' is-active' : ''}`)}
+                  style={{ '--rack-hue': rackHue(e.id) } as React.CSSProperties}
                   data-engine={e.id}
                   data-active={isActive ? '' : undefined}
                 >
-                  <div className="voice-card-body">
-                    <div className={`voice-card-name ${m('card-name')}`}>
-                      <ProviderIcon
-                        icon={provider?.icon}
-                        iconUrl={provider?.iconUrl}
-                        name={providerName}
-                        color={provider?.iconColor}
-                        size={18}
-                      />
-                      <span>{e.displayName}</span>
+                  <span className={m('rack-icon')} aria-hidden="true">
+                    <ProviderIcon
+                      icon={provider?.icon}
+                      iconUrl={provider?.iconUrl}
+                      name={providerName}
+                      color={provider?.iconColor}
+                      size={24}
+                    />
+                    <span className={m('rack-led')} />
+                  </span>
+                  <div className={m('rack-body')}>
+                    <div className={m('rack-title-row')}>
+                      <span className={m('rack-name')}>{e.displayName}</span>
                     </div>
-                    <div className="voice-card-id"><code>{e.id}</code></div>
-                    <div className="voice-card-desc" title={e.url ?? t('engines.builtinNoUrl')}>{meta}</div>
+                    <code className={m('rack-id')} title={e.id}>{e.id}</code>
+                    <div className={m('rack-meta')} title={e.url ?? t('engines.builtinNoUrl')}>{meta}</div>
                   </div>
-                  <div className="voice-card-actions">
+                  <div className={m('rack-actions')}>
                     {isActive ? (
-                      <span className="voice-card-picked is-check" title={t('panel.activeTag')}>
-                        <Icon name="check" size={12} />
+                      <span className={m('rack-picked')} title={t('panel.activeTag')}>
+                        <Icon name="check" size={11} />
                       </span>
                     ) : (
                       <Button
