@@ -5,14 +5,15 @@
 //
 // The host fields (`baseUrl`, `alwaysOnTop`) are not preferences: the
 // desktop shell owns them and a browser has neither, so they are read from and
-// written to the host bridge while the preference half stays local.
+// written to the host bridge while the preference half stays local to this
+// origin's storage.
 import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
-import type { Settings } from '@lucky/contracts/types.js'
+import type { Settings, ShellSettings } from '@lucky/contracts/types.js'
 import { shell } from '@lucky/client-runtime/host.js'
 import { invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** The half of `Settings` this store owns. */
-export type ClientSettings = Omit<Settings, 'sessionId' | 'baseUrl' | 'alwaysOnTop'>
+export type ClientSettings = Omit<Settings, keyof ShellSettings>
 
 const KEY = 'lucky:settings'
 /** A browser has no shell settings file, so its base origin lives here. */
@@ -109,12 +110,12 @@ export function subscribeClientSettings(cb: () => void): () => void {
   }
 }
 
-let hostCached: Partial<Settings> | null = null
+let hostCached: ShellSettings | null = null
 let hostSubscribed = false
 
 /** The host's half, or nothing in a browser. Cached: `getBackendUrl` runs on
  *  every request, and the host's own broadcast is what invalidates it. */
-async function hostSettings(): Promise<Partial<Settings>> {
+async function hostSettings(): Promise<Partial<ShellSettings>> {
   if (shell === null) return {}
   if (!hostSubscribed) {
     hostSubscribed = true
@@ -123,16 +124,6 @@ async function hostSettings(): Promise<Partial<Settings>> {
     })
   }
   if (hostCached === null) hostCached = await shell.settings.get()
-  // One-time migration: the preferences that used to live in the desktop's
-  // `live2d-config.json`. Read them once into this origin's storage, so an
-  // existing install keeps its presets; afterwards the store is the owner.
-  if (localStorage.getItem(KEY) === null) {
-    const { sessionId, baseUrl, alwaysOnTop, ...prefs } = hostCached
-    void sessionId
-    void baseUrl
-    void alwaysOnTop
-    if (Object.keys(prefs).length > 0) write({ ...defaultClientSettings(), ...prefs })
-  }
   return hostCached
 }
 
@@ -212,12 +203,8 @@ export async function getSettings(): Promise<Settings> {
   const host = await hostSettings()
   const baseUrl = await getBackendUrl()
   return {
-    // Only the host's own half comes from the host. Everything else the shell
-    // reports (its file's copy of the TTS presets, voice input, chat idle
-    // delay) is a stale snapshot of what this store owns — a browser is handed
-    // none of it, so reading it here left the two hosts on different values.
-    // `hostSettings()` reads that copy once, for an existing install's
-    // migration into this origin's storage, and never as the answer.
+    // Only the host's own half comes from the host; every preference is this
+    // origin's client store, never a copy of the shell's file.
     alwaysOnTop: host.alwaysOnTop ?? false,
     ...clientSettings(),
     // Resolved last: the backend's active session outranks the host's record.
@@ -229,8 +216,9 @@ export async function getSettings(): Promise<Settings> {
 /** Persist a patch. Preference keys stay local; `alwaysOnTop` is the window's,
  *  so it goes to the host bridge — a browser has no window to pin. */
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const { alwaysOnTop, sessionId, baseUrl, ...prefs } = patch
+  const { alwaysOnTop, sessionId, baseUrl, petHidden, ...prefs } = patch
   void sessionId
+  void petHidden
   if (Object.keys(prefs).length > 0) write({ ...clientSettings(), ...prefs })
   // Host-owned fields: the window pin, and the backend origin the shell talks
   // to. A browser has neither — its own origin is the backend it is served by,

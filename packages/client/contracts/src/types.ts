@@ -136,7 +136,10 @@ export interface ProviderIconOption extends ProviderIconItem {
   iconUrl?: string
 }
 
-export interface Settings {
+/** Host-owned fields the desktop shell persists in `~/.lucky/live2d-config.json`.
+ *  Everything else in {@link Settings} is client preference and lives in the
+ *  window origin's own storage. */
+export interface ShellSettings {
   sessionId: string
   /** The one address this client talks to: the backend's origin. The shell
    *  resolves it once — a configured remote origin, else the bundled backend's
@@ -150,6 +153,11 @@ export interface Settings {
   /** Desktop shell: the Live2D pet window was hidden from the tray menu —
    *  kept hidden across launches until shown again. */
   petHidden?: boolean
+}
+
+/** The settings view every panel renders: client preferences over the host's
+ *  fields. */
+export interface Settings extends ShellSettings {
   // TTS preferences live ENTIRELY on the renderer side — the backend's
   // ~/.lucky/config.json carries the engines, the voice registry and each
   // engine's voice, none of which are per-window preferences. What a window
