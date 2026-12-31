@@ -57,8 +57,11 @@
       locale = Array.prototype.some.call(langs, function (l) { return /^zh\b/i.test(l || ''); }) ? 'zh' : 'en';
     }
   } catch (e) { /* storage unavailable — English default */ }
-  var hideZh = locale === 'en' ? '#lucky-boot .lucky-boot-label--zh,#lucky-boot .lucky-boot-text--zh{display:none}' : '';
-  var hideEn = locale === 'zh' ? '#lucky-boot .lucky-boot-label--en,#lucky-boot .lucky-boot-text--en{display:none}' : '';
+  var hideZh = locale === 'en' ? '#lucky-boot .lucky-boot-label--zh{display:none}' : '';
+  var hideEn = locale === 'zh' ? '#lucky-boot .lucky-boot-label--en{display:none}' : '';
+  var hoverBg = dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,17,21,0.06)';
+  var dangerBg = dark ? 'rgba(255,110,110,0.16)' : 'rgba(220,38,38,0.10)';
+  var dangerFg = dark ? '#f87171' : '#dc2626';
   var font = '-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif';
   addStyle('lucky-critical-css', base
     + '#lucky-boot{position:fixed;inset:0;display:flex;flex-direction:column;background:' + bg
@@ -70,6 +73,11 @@
     + '#lucky-boot .ui-titlebar-dot{width:6px;height:6px;border-radius:50%;background:' + accent
     + ';box-shadow:0 0 0 3px ' + accentRing + ';flex-shrink:0;}'
     + '#lucky-boot .ui-titlebar-title{font-size:13px;font-weight:600;letter-spacing:0.2px;line-height:1.2;color:' + fg + ';white-space:nowrap;}'
+    + '#lucky-boot .app-window-controls{margin-left:auto;display:flex;align-items:stretch;align-self:stretch;-webkit-app-region:no-drag;}'
+    + '#lucky-boot .app-window-controls__button{width:40px;height:100%;padding:0;line-height:0;border:0;background:transparent;color:' + fgSubtle + ';display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}'
+    + '#lucky-boot .app-window-controls__button:hover{background:' + hoverBg + ';color:' + fg + ';}'
+    + '#lucky-boot .app-window-controls__button:active{background:' + (dark ? 'rgba(255,255,255,0.12)' : 'rgba(15,17,21,0.10)') + ';}'
+    + '#lucky-boot .app-window-controls__button--close:hover,#lucky-boot .app-window-controls__button--close:active{background:' + dangerBg + ';color:' + dangerFg + ';}'
     + '#lucky-boot .lucky-boot-body{flex:1;min-height:0;}'
     + '#lucky-boot .agents-shell-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;}'
     + '#lucky-boot .agents-shell-placeholder h1{font-size:18px;font-weight:600;margin:0 0 8px;color:' + fg + ';}'
@@ -82,7 +90,9 @@
     + '@keyframes lucky-boot-spin{to{transform:rotate(360deg)}}'
     + '@media (prefers-reduced-motion:reduce){#lucky-boot .lucky-boot-spinner{animation:none;will-change:auto;border-top-color:color-mix(in srgb,currentColor 45%,transparent);}}');
   // The shell passes the window's declared title in the URL; stamp it onto the
-  // boot screen once the body is parsed (before the module bundle runs).
+  // boot screen once the body is parsed (before the module bundle runs). With
+  // no title (plain browser console) the placeholder shows only the brand icon
+  // and the generic starting line — no invented window name.
   function fillBootTitle() {
     if (document.readyState === 'loading') return;
     var boot = document.getElementById('lucky-boot');
@@ -90,10 +100,49 @@
     if (!title) return;
     var nodes = boot.querySelectorAll('.ui-titlebar-title, .agents-shell-placeholder h1');
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = title;
+    var heading = boot.querySelector('.agents-shell-placeholder h1');
+    if (heading) heading.removeAttribute('hidden');
     var zhLabel = boot.querySelector('.lucky-boot-label--zh');
     var enLabel = boot.querySelector('.lucky-boot-label--en');
     if (zhLabel) zhLabel.textContent = '正在启动 ' + title;
     if (enLabel) enLabel.textContent = 'Starting ' + title;
   }
   document.addEventListener('readystatechange', fillBootTitle);
+
+  // Wire the preload's native window controls so the loading frame already
+  // carries working minimize / maximize-restore / close buttons.
+  function bindBootControls() {
+    var boot = document.getElementById('lucky-boot');
+    if (!boot) return;
+    var box = boot.querySelector('.app-window-controls');
+    if (!box) return;
+    var api = window.lucky && window.lucky.window && window.lucky.window.windowControls;
+    if (!api) { box.style.display = 'none'; return; }
+    var zh = locale === 'zh';
+    var minBtn = box.querySelector('[data-win="minimize"]');
+    var maxBtn = box.querySelector('[data-win="maximize"]');
+    var closeBtn = box.querySelector('[data-win="close"]');
+    if (minBtn) { minBtn.setAttribute('aria-label', zh ? '最小化' : 'Minimize'); minBtn.title = zh ? '最小化' : 'Minimize'; minBtn.addEventListener('click', function () { void api.minimize(); }); }
+    if (closeBtn) { closeBtn.setAttribute('aria-label', zh ? '关闭' : 'Close'); closeBtn.title = zh ? '关闭' : 'Close'; closeBtn.addEventListener('click', function () { void api.close(); }); }
+    var maximized = false;
+    var paintMax = function () {
+      if (!maxBtn) return;
+      var label = maximized ? (zh ? '还原' : 'Restore') : (zh ? '最大化' : 'Maximize');
+      maxBtn.setAttribute('aria-label', label);
+      maxBtn.title = label;
+      var maxIcon = maxBtn.querySelector('[data-win-icon="maximize"]');
+      var restoreIcon = maxBtn.querySelector('[data-win-icon="restore"]');
+      if (maxIcon) maxIcon.toggleAttribute('hidden', maximized);
+      if (restoreIcon) restoreIcon.toggleAttribute('hidden', !maximized);
+    };
+    if (maxBtn) {
+      paintMax();
+      maxBtn.addEventListener('click', function () { void (maximized ? api.unmaximize() : api.maximize()); });
+    }
+    if (api.isMaximized) { void api.isMaximized().then(function (v) { maximized = !!v; paintMax(); }).catch(function () {}); }
+    if (api.maximizedChanged && api.maximizedChanged.on) {
+      api.maximizedChanged.on(function (p) { maximized = !!(p && p.is_maximized); paintMax(); });
+    }
+  }
+  document.addEventListener('readystatechange', bindBootControls);
 })();
