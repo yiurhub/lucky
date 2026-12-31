@@ -323,7 +323,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           </span>
           {checkingUpdates ? (
             <span role="status">
-              <Tag tone="outline" className={m('skills-update-tag')}>
+              <Tag tone="outline" className={m('tag-gap')}>
                 <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
                 {t('skills.checkingUpdates')}
               </Tag>
@@ -521,12 +521,16 @@ function InstalledCard({
         </div>
         <div className="hit-card-desc">{skill.description || t('common.noDescription')}</div>
         <div className="hit-card-tags">
-          <span className={`hit-tag hit-card-status${skill.enabled ? ' hit-tag--ok' : ''}`}>
-            {skill.enabled ? (<><Icon name="check" size={12} /> {t('common.enabled')}</>) : t('common.disabled')}
-          </span>
+          {skill.enabled ? (
+            <Tag tone="success" className={m('tag-gap')}>
+              <Icon name="check" size={12} /> {t('common.enabled')}
+            </Tag>
+          ) : (
+            <Tag tone="outline">{t('common.disabled')}</Tag>
+          )}
           {readOnly ? (
-            <span className="hit-tag" title={t('skills.readOnlySource', { source: skill.provider ?? skill.source })}>
-              {t('common.readOnly')}
+            <span title={t('skills.readOnlySource', { source: skill.provider ?? skill.source })}>
+              <Tag tone="outline">{t('common.readOnly')}</Tag>
             </span>
           ) : null}
         </div>

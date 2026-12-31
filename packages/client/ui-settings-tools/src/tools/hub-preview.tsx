@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { AsyncContent, Button, Modal, Skeleton } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import { md } from '@lucky/client-runtime/utils/markdown.js'
@@ -163,29 +164,29 @@ export function PreviewModal({
   if (reg) {
     if (reg.transport) {
       badges.push(
-        <span key="tp" className={`hit-tag ${tp('hit-tag--accent')}`}>
+        <Tag key="tp" tone="info">
           {reg.transport}
-        </span>,
+        </Tag>,
       )
     }
     if (reg.trust === 'trusted') {
       badges.push(
-        <span key="tr" className="hit-tag" title={t('preview.trustedTitle')}>
-          <Icon name="check" size={12} /> {t('preview.trusted')}
+        <span key="tr" title={t('preview.trustedTitle')}>
+          <Tag tone="outline" className={tp('tag-gap')}><Icon name="check" size={12} /> {t('preview.trusted')}</Tag>
         </span>,
       )
     } else if (reg.trust === 'builtin') {
       badges.push(
-        <span key="tr" className="hit-tag" title={t('preview.builtinTitle')}>
-          <Icon name="sparkles" size={12} /> {t('preview.builtin')}
+        <span key="tr" title={t('preview.builtinTitle')}>
+          <Tag tone="outline" className={tp('tag-gap')}><Icon name="sparkles" size={12} /> {t('preview.builtin')}</Tag>
         </span>,
       )
     }
   } else if (cat?.category) {
     badges.push(
-      <span key="ct" className="hit-tag">
+      <Tag key="ct" tone="outline">
         {cat.category}
-      </span>,
+      </Tag>,
     )
   }
 
@@ -540,51 +541,53 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
   if (model) {
     if (model.contextWindow) {
       pills.push(
-        <span key="ctx" className="hit-tag">
+        <Tag key="ctx" tone="outline">
           {t('preview.pillCtx', { value: formatCtx(model.contextWindow) })}
-        </span>,
+        </Tag>,
       )
     }
     if (model.maxTokens) {
       pills.push(
-        <span key="out" className="hit-tag">
+        <Tag key="out" tone="outline">
           {t('preview.pillOut', { value: formatCtx(model.maxTokens) })}
-        </span>,
+        </Tag>,
       )
     }
     if (model.toolCall) {
       pills.push(
-        <span key="tools" className={`hit-tag ${tp('hit-tag--accent')}`}>
+        <Tag key="tools" tone="info">
           {t('preview.pillTools')}
-        </span>,
+        </Tag>,
       )
     }
     if (model.input?.includes('image')) {
       pills.push(
-        <span key="vision" className="hit-tag">
+        <Tag key="vision" tone="outline">
           {t('preview.pillVision')}
-        </span>,
+        </Tag>,
       )
     }
     if (model.input?.includes('audio') && !model.input.includes('tts')) {
       pills.push(
-        <span key="aud-in" className="hit-tag">
+        <Tag key="aud-in" tone="outline">
           {t('preview.pillAudioIn')}
-        </span>,
+        </Tag>,
       )
     }
     for (const out of model.output ?? []) {
       if (out === 'text' || out === 'embedding') continue
       pills.push(
-        <span key={`out-${out}`} className={`hit-tag ${tp('hit-tag--accent')}`}>
+        <Tag key={`out-${out}`} tone="info">
           {out}
-        </span>,
+        </Tag>,
       )
     }
     if (model.cost) {
       pills.push(
-        <span key="cost" className="hit-tag" title={t('preview.pillCostTitle')}>
-          {money(model.cost.input)} / {money(model.cost.output)} $/M
+        <span key="cost" title={t('preview.pillCostTitle')}>
+          <Tag tone="outline">
+            {money(model.cost.input)} / {money(model.cost.output)} $/M
+          </Tag>
         </span>,
       )
     }
@@ -636,7 +639,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
               <li key={s.id}>
                 <code>{s.id}</code>
                 {s.name && s.name !== s.id ? <span className={m('pv-sib-name')}>{s.name}</span> : null}
-                {s.contextWindow ? <span className="hit-tag">{t('preview.pillCtx', { value: formatCtx(s.contextWindow) })}</span> : null}
+                {s.contextWindow ? <Tag tone="outline">{t('preview.pillCtx', { value: formatCtx(s.contextWindow) })}</Tag> : null}
               </li>
             ))}
           </ul>

@@ -50,7 +50,7 @@ import { CodeEditor } from '@lucky/ui-primitives/code-editor.js';
 - **浮层** —— 负责进出场过渡的 `Modal`、`ModalShell`、`useModalPresence`。`Modal`/`ModalShell` 支持 `open`/`defaultOpen`/`onOpenChange`，把 Tab 焦点锁在最顶层对话框内、关闭时把焦点还给打开者、挂载期间锁定页面滚动，通过 `aria-labelledby`/`aria-label` 命名对话框，支持 `description` 与 `confirmLoading`/`confirmDisabled`；内部控件已处理或输入法组合中的按键不会被越过，嵌套下拉框与编辑器可以保留自己的 Enter/Escape。
 - **下拉与搜索** —— `Dropdown`（单选/多选、可搜索、自定义值、portal 定位且视口内翻转、供表单提交的隐藏 input）与 `SearchableSelect` 支持受控/非受控选择与展开状态，将 `aria-expanded`/`aria-controls`/`aria-activedescendant` 关联到 listbox，支持方向键/Enter/Escape 键盘导航（跳过禁用项）、点击外部关闭，并把高亮项滚动到可视区域。`SearchInput` 是共享搜索框（前置图标、清除按钮、可选 `LoadingIndicator` 圆环与尾部 `actions`、`aria-busy`、`sm`/`md` 尺寸）。`LoadingIndicator` 是共享圆环加载指示器（合成器旋转、reduced-motion 下静止），供按钮、加载占位与行内状态标签复用。
 - **窗口外框** —— `Titlebar` 与 `WindowControls`（无边框窗口按钮，走 `shell.window.windowControls`）、用于拖动移动区域的 `useDragWindow`，以及 `TITLEBAR_HEIGHT_VAR` —— 挂载中的标题栏把实测高度发布到 `--ui-titlebar-h` 自定义属性下，供任何需要避开外框的布局读取，而不是假定一个偏移量。
-- **状态占位** —— `EmptyState`、`Skeleton`、`AsyncContent`（一个包装里同时给 loading/error/empty）、`Badge`。错误占位使用 `role="alert"` 播报；加载占位设置 `aria-busy`。
+- **状态占位** —— `EmptyState`、`Skeleton`、`AsyncContent`（一个包装里同时给 loading/error/empty）。错误占位使用 `role="alert"` 播报；加载占位设置 `aria-busy`。
 - **图标集** —— `Icon` 与 `IconName` 联合类型，基于 `icon.tsx` 里内联的 `paths` 映射；也可通过子路径 `@lucky/ui-primitives/icon.js` 导入，让轻量窗口跳过整个套件 barrel。
 - **`code-editor.js`** —— CodeMirror 编辑器，仅子路径可用；支持受控 `value` / 非受控 `defaultValue`，编辑通过 `onValueChange` 回传。
 

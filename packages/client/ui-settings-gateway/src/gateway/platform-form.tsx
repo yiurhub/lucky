@@ -21,7 +21,8 @@ import {
   IconRefreshOutlineRegular,
   IconTrashOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Badge, Button, Dropdown, Modal, Skeleton, TextArea, TextInput, Toggle } from '@lucky/ui-primitives'
+import { Button, Dropdown, Modal, Skeleton, TextArea, TextInput, Toggle } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   gatewayCredential,
   reconnectGatewayInstance,
@@ -148,9 +149,9 @@ async function readSecrets(instanceId: string, slots: string[]): Promise<Record<
 
 const StateBadge = ({ state }: { state?: string }): React.JSX.Element | null => {
   const t = useT(NS)
-  if (state === 'connected') return <Badge variant="success">{t('status.connected')}</Badge>
-  if (state === 'error') return <Badge variant="error">{t('status.error')}</Badge>
-  if (state === 'disabled') return <Badge variant="neutral">{t('status.disabled')}</Badge>
+  if (state === 'connected') return <Tag tone="success">{t('status.connected')}</Tag>
+  if (state === 'error') return <Tag tone="danger">{t('status.error')}</Tag>
+  if (state === 'disabled') return <Tag tone="neutral">{t('status.disabled')}</Tag>
   return null
 }
 
@@ -515,7 +516,7 @@ export function PlatformForm({
               {platformMeta(current.platform).label}
             </span>
             <StateBadge state={st?.state} />
-            {missingCredential && <Badge variant="warn">{t('credentials.missing')}</Badge>}
+            {missingCredential && <Tag tone="warning">{t('credentials.missing')}</Tag>}
             <div className={m('gw-editor-actions')}>
               <Toggle checked={current.enabled} onCheckedChange={(v) => { patchCurrent({ enabled: v }) }} label={t('instance.enabled')} />
               <Button

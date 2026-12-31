@@ -403,26 +403,6 @@
    no rotating border, no giant circle, no flashing text. The
    colour reads from --lucky-alias-label-secondary so it harmonises with every
    surface that mounts an EmptyState. */
-/* ---- Badge ---- */
-.ui-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 10px;
-  font-weight: 500;
-  padding: 1px 7px;
-  border-radius: 999px;
- corner-shape: round;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  border: 1px solid transparent;
-  flex-shrink: 0;
-}
-.ui-badge-success { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent); color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, transparent); }
-.ui-badge-warn    { background: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 18%, transparent); color: var(--lucky-alias-state-warn-label); border-color: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 30%, transparent); }
-.ui-badge-error   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 70%, var(--lucky-alias-label-primary)); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 30%, transparent); }
-.ui-badge-info    { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 18%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 30%, transparent); }
-.ui-badge-neutral { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 15%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 30%, transparent); }
-
 /* ---- Modal (dsh Modal primitive) ----
    Copy of the dsh primitives' Modal.module.css: full-viewport mask
    (--lucky-alias-bg-mask-1 + --lucky-mask-blur), r24 layer-2 dialog with
@@ -1066,21 +1046,6 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   margin-top: auto;
   padding-top: 10px;
 }
-/* dsh rowTag — an annotation beside the name: caption size, hairline box,
-   secondary tone. Never competes with the row title. */
-.hit-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--lucky-alias-border-l3);
-  background: transparent;
-  font: 400 11px/16px var(--lucky-font-family);
-  color: var(--lucky-alias-label-secondary);
-  white-space: nowrap;
-}
-
 /* Provider meta strip — de-chromed spec line replacing the old grey
    chips: uppercase tracked micro-labels joined by interpuncts, so the
    card's only chip-shaped things are the interactive model pills. */
@@ -1210,18 +1175,6 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   align-items: center;
   gap: 4px;
 }
-/* Status tag tints — enabled / connected / error annotations. */
-.hit-tag--ok { color: var(--lucky-alias-state-success-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-success-primary) 40%, transparent); }
-
-/* The toggle's status annotation — the tint fades between ON and OFF
-   instead of snapping, so the flip reads as one gesture with the row's
-   own pop. */
-.hit-card-status {
-  transition:
-    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hit-card { animation: none; transition: none; }
   .hit-card-icon { transition: none; }

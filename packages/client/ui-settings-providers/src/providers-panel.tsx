@@ -12,7 +12,8 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
+import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
@@ -518,7 +519,7 @@ function ProviderCard({
       <div className="hit-card-info">
         <div className="hit-card-name-line">
           <span className="hit-card-name">{provider.displayName}</span>
-          {!isLocal ? <Badge variant="neutral">{provider.source === 'default' ? t('card.dshDefault') : t('card.locked')}</Badge> : null}
+          {!isLocal ? <Tag tone="neutral">{provider.source === 'default' ? t('card.dshDefault') : t('card.locked')}</Tag> : null}
         </div>
         <div className="hit-card-byline" title={provider.baseUrl}>
           <Icon name="globe" size={10} /> {provider.baseUrl}
