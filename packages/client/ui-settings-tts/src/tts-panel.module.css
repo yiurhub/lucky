@@ -158,13 +158,16 @@
   width: 34px;
   height: 34px;
   border-radius: 9px;
+  color: var(--lucky-alias-label-secondary);
   background: var(--lucky-alias-bg-layer-2);
   border: 1px solid var(--lucky-alias-border-l2);
   transition:
+    color 180ms var(--ease-out),
     background-color 180ms var(--ease-out),
     border-color 180ms var(--ease-out);
 }
 .engine-row.is-active .engine-icon {
+  color: var(--lucky-alias-state-business-primary);
   background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 11%, var(--lucky-alias-bg-layer-1));
   border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 26%, var(--lucky-alias-border-l2));
 }
@@ -225,35 +228,42 @@
 .engine-row:hover .engine-actions,
 .engine-row:focus-within .engine-actions { opacity: 1; }
 
-/* Active-channel mark: three small equalizer bars in the primary tint. */
+/* Active-channel mark: three equalizer bars aligned to the 28px icon-button
+   footprint (no pill, no tag) so it sits in the same slot as the switch button. */
+.mark-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+}
 .live-mark {
   display: inline-flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
   flex: none;
   gap: 2px;
-  width: 24px;
-  height: 20px;
-  padding: 4px 5px;
-  border-radius: 999px;
-  corner-shape: round;
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 13%, var(--lucky-alias-bg-layer-1));
-  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 28%, var(--lucky-alias-border-l2));
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent);
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  color: var(--lucky-alias-state-business-primary);
   animation: live-mark-in 0.36s var(--ease-spring);
 }
 .live-mark i {
   display: block;
   width: 2px;
-  height: 10px;
+  height: 12px;
   border-radius: 1px;
-  background: var(--lucky-alias-state-business-primary);
-  transform-origin: bottom;
+  background: currentColor;
+  transform-origin: center;
   transform: scaleY(0.5);
   animation: live-bar 0.9s var(--lucky-ease-in-out) infinite;
 }
-.live-mark i:nth-child(2) { animation-delay: 0.14s; }
-.live-mark i:nth-child(3) { animation-delay: 0.28s; }
+.live-mark i:nth-child(1) { height: 9px; }
+.live-mark i:nth-child(2) { height: 14px; animation-delay: 0.14s; }
+.live-mark i:nth-child(3) { height: 10px; animation-delay: 0.28s; }
 @keyframes live-bar {
   0%, 100% { transform: scaleY(0.38); }
   50% { transform: scaleY(1); }

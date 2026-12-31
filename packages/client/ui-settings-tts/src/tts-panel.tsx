@@ -311,11 +311,13 @@ export function TtsPanel(): React.JSX.Element {
                       </span>
                     )}
                   </span>
-                  {isSelected ? (
-                    <span className={m('live-mark')} title={t('panel.activeTag')} aria-hidden="true">
-                      <i /><i /><i />
-                    </span>
-                  ) : null}
+                  <span className={m('mark-slot')}>
+                    {isSelected ? (
+                      <span className={m('live-mark')} title={t('panel.activeTag')} aria-hidden="true">
+                        <i /><i /><i />
+                      </span>
+                    ) : null}
+                  </span>
                 </button>
               )
             })}
@@ -365,13 +367,17 @@ export function TtsPanel(): React.JSX.Element {
                   data-active={isActive ? '' : undefined}
                 >
                   <span className={m('engine-icon')} aria-hidden="true">
-                    <ProviderIcon
-                      icon={provider?.icon}
-                      iconUrl={provider?.iconUrl}
-                      name={providerName}
-                      color={provider?.iconColor}
-                      size={24}
-                    />
+                    {provider?.iconUrl ?? provider?.icon ? (
+                      <ProviderIcon
+                        icon={provider.icon}
+                        iconUrl={provider.iconUrl}
+                        name={providerName}
+                        color={provider.iconColor}
+                        size={24}
+                      />
+                    ) : (
+                      <Icon name="voice-on" size={18} />
+                    )}
                   </span>
                   <div className={m('engine-body')}>
                     <div className={m('engine-name')}>{e.displayName}</div>
