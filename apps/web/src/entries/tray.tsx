@@ -9,6 +9,8 @@ import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
 import { BUILTIN_PLUGINS } from 'virtual:lucky-client-plugins'
+import { resolveWindowTitle } from '@lucky/ui-window/window-title.js'
+document.title = resolveWindowTitle(window.location.search, 'tray')
 
 document.documentElement.dataset.window = 'tray'
 // Paint the persisted theme before the plugin fibers settle; the theme plugin

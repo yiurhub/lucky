@@ -8,7 +8,7 @@ import { Titlebar } from '@lucky/ui-primitives'
 import { shell } from '@lucky/client-runtime/host.js'
 import appIcon from '@lucky/assets/favicon.ico'
 import { WindowProviders } from './providers.js'
-import { windowTitle } from './window-title.js'
+import { resolveWindowTitle } from './window-title.js'
 import './style-console.css'
 
 export function StandardWindowFrame({ children }: { children: ReactNode }): React.JSX.Element {
@@ -18,7 +18,7 @@ export function StandardWindowFrame({ children }: { children: ReactNode }): Reac
         {shell === null ? null : (
           <Titlebar
             variant="standard"
-            title={windowTitle(window.location.search)}
+            title={resolveWindowTitle(window.location.search, new URLSearchParams(window.location.search).get('window') ?? '')}
             icon={<img src={appIcon} alt="Lucky" draggable={false} />}
           />
         )}
