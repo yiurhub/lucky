@@ -20,7 +20,10 @@ vi.mock('@lucky/client-runtime/apis/events.js', () => ({ connectEvents: () => ()
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import { PluginsPanel } from '@lucky/ui-settings-plugins/plugins-panel.js'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 const mockPluginBackend = (): void => {
   vi.mocked(invoke).mockImplementation(async (endpoint: string) => {
@@ -51,6 +54,13 @@ const mockPluginBackend = (): void => {
 
 void test('lists only lucky plugins and renders dsh native detail for installed and built-in entries', async () => {
   mockPluginBackend()
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      en: '# @lucky/demo-builtin\n\nReal English README body.',
+      zh: '# @lucky/demo-builtin\n\n真实中文文档正文。',
+    }),
+  })))
   render(<PluginsPanel />)
 
   expect(await screen.findByText('@lucky/demo-plugin')).toBeTruthy()
@@ -78,7 +88,8 @@ void test('lists only lucky plugins and renders dsh native detail for installed 
   expect(screen.queryByText('无法读取详细介绍')).toBeNull()
 
   fireEvent.click(screen.getByText('概述'))
-  expect(await screen.findByText('这是随 Lucky 一起发布的内置插件，只读，无需安装或配置。')).toBeTruthy()
+  expect(await screen.findByText('真实中文文档正文。')).toBeTruthy()
+  expect(screen.queryByText('这是随 Lucky 一起发布的内置插件，只读，无需安装或配置。')).toBeNull()
   expect(screen.queryByText('无法读取详细介绍')).toBeNull()
 })
 

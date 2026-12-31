@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-bridge",
   "version": "1.0.0",
-  "description": "Session navigation bridge — a take-and-clear route on the dsh web server plus the browser half that opens the session it hands back",
+  "description": "Session-navigation bridge: a client-only dsh plugin that exposes dsh's own session navigation as a page global for the desktop shell.",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

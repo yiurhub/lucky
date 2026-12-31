@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-knowledge` 注入一个会话所扮演角色的知识库。它注册 `lucky:knowledge` 动态上下文，其文本是 lucky 自己的知识渲染器为该角色产出的 `<knowledge>` 块：facts 文档的内容，外加一行提示，列出目录里其余每个文档的名字与该模型读取它所用的路径。`<charId>` 就是该会话的人格绑定，解析方式与角色卡相同，因此扮演另一个角色的会话渲染那个角色的库。库本身是 `~/.lucky/knowledge/<charId>/` 下的 flat-file 存储，本插件不拥有其中任何东西 —— 它在知识树或 `~/.lucky/config.json` 发生变化时经由 lucky 的渲染器重读，因此磁盘上的一次编辑抵达下一个回合，而没有第二份副本需要保持同步。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -69,7 +69,7 @@ kind: "package-reference"
 - **经其拥有者读取存储。** 渲染走 lucky 的知识渲染器，这正是让面板、启动播种与本提示词共用同一种块定义的原因。
 - **失败保留上一份好文本。** 门面不可达或库不可读只记一条 warn 且什么都不改，因此一次瞬时的读错误损失的是新鲜度，不是内容。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -84,7 +84,7 @@ kind: "package-reference"
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 包级契约不够用时，读这些。
 
@@ -114,7 +114,7 @@ facts 文档的完整文本，每个回合都如此，外加一行文档名。�
 
 dsh 把上下文承载为运行时上下文快照而非 system-prompt 段落，因此库的一次编辑移动的是那份快照的文本，system prompt 前缀不受影响。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -129,7 +129,7 @@ dsh 把上下文承载为运行时上下文快照而非 system-prompt 段落，�
 - **默认角色由一个探针 id 解析** —— 未绑定的会话，以及每一次部署级装配，得到的是内置默认角色的库而不是空。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

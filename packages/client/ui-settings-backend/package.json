@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings-backend",
   "version": "1.0.0",
-  "description": "Console page plugin: 配置",
+  "description": "The console's Config page: an editable form for the frontend Live2D preferences and a read-only structured view of the backend config.json.",
   "type": "module",
   "private": true,
   "files": [

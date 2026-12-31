@@ -1,7 +1,7 @@
 {
   "name": "@lucky/plugin-manager",
   "version": "1.0.0",
-  "description": "@lucky/plugin-manager — reads lucky-agent faces from dsh's active profile and searches the npm lucky-agent channel",
+  "description": "@lucky/plugin-manager — reads lucky-agent plugin faces from dsh's active profile, searches npm for lucky-agent packages, and reads built-in package READMEs",
   "type": "module",
   "exports": {
     ".": {

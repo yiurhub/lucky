@@ -15,7 +15,7 @@ import { createStreamCoalescer } from '@lucky/client-runtime/events/bubble-api.j
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
 import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js'
 import type { BubbleMessage } from '@lucky/chat/bubble.js'
-import { deriveBubbleStack } from '@lucky/chat/bubble-stack.js'
+import { deriveBubbleStack, type BubbleSpeechMetaMap } from '@lucky/chat/bubble-stack.js'
 import { getSessionId, windowSessionId } from '@lucky/client-runtime/apis/base.js'
 import { bindSessionPersona, getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
@@ -139,10 +139,10 @@ function sameBubbles(a: readonly BubbleMessage[], b: readonly BubbleMessage[]): 
  *  subscribes to the chat slice: streamed commits re-render only this
  *  null-rendering bridge, which coalesces one push per frame to the overlay.
  *  The window root and its slots stay out of the token path. */
-function BubbleSync({ speech, speechActive, speechBase }: {
+function BubbleSync({ speech, speechActive, speechMeta }: {
   speech: TtsSpeechState | null
   speechActive: boolean
-  speechBase: number
+  speechMeta: BubbleSpeechMetaMap
 }): null {
   const [chatState] = useChat()
   // Push the current round's "active" AI messages to the overlay whenever
@@ -186,7 +186,7 @@ function BubbleSync({ speech, speechActive, speechBase }: {
     // Also re-runs on every peerStreaming update (delegate events), so
     // multi-agent parallel streaming lands in the same coalesced push.
     const raf = requestAnimationFrame(() => {
-      const visibleBubbles = deriveBubbleStack(chatState, speech, speechActive, speechBase)
+      const visibleBubbles = deriveBubbleStack(chatState, speech, speechActive, speechMeta)
       if (sameBubbles(latestBubbles, visibleBubbles)) return
       const prevNewestId = latestBubbles.length > 0 ? latestBubbles[latestBubbles.length - 1]?.id : undefined
       const newestId = visibleBubbles.length > 0 ? visibleBubbles[visibleBubbles.length - 1]?.id : undefined
@@ -208,7 +208,7 @@ function BubbleSync({ speech, speechActive, speechBase }: {
     chatState.autoPlayTTS,
     speech,
     speechActive,
-    speechBase,
+    speechMeta,
     chatState.surface,
     chatState.hydrated,
   ])
@@ -290,9 +290,10 @@ export default function App(): React.JSX.Element {
    *  sentence). Drives the loading bubble from send, not from ai-start, and
    *  turns off once the speech has played out — no trailing empty bubble. */
   const [speechActive, setSpeechActive] = useState(false)
-  /** The queue's raw offset where the current bubble's text starts. The queue
-   *  spans the whole turn; each bubble reveal is sliced relative to this. */
-  const [speechBase, setSpeechBase] = useState(0)
+  /** Each spoken prose bubble's raw range in the turn's TTS stream, keyed by
+   *  chat message id so an older bubble keeps revealing while the next one
+   *  waits behind it. */
+  const speechMetaRef = useRef<Map<string, { base: number; speak: boolean }>>(new Map())
   /** The bound session this window follows. The event socket carries it so the
    *  backend drops other sessions' frames; the client re-checks anyway. */
   const [eventSessionId, setEventSessionId] = useState('')
@@ -890,17 +891,21 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     return bus.on('chat:ai-start', (p) => {
-      dispatchChat({ type: 'ai-start' })
       // The facade marks one-shot system notices (cron/task/background
       // results) as display-only, so another session's result never speaks.
       const speak = (p as { speak?: boolean } | null)?.speak === true
       speakRef.current = speak
-      if (speak) {
-        // Each bubble's reveal is relative to where its text begins in the
-        // turn's TTS stream — a multi-bubble reply otherwise revealed the last
-        // bubble's whole text because the queue's offsets were turn-global.
-        setSpeechBase(ttsQueue.rawOffset)
+      // Record where this bubble starts in the turn's TTS stream before the
+      // new message exists; the reducer stamps the id so the projection slices
+      // each bubble's reveal from its own raw base.
+      const id = randomUUID()
+      const meta = speechMetaRef.current
+      meta.set(id, { base: ttsQueue.rawOffset, speak })
+      if (meta.size > 64) {
+        const oldest = meta.keys().next().value
+        if (oldest !== undefined) meta.delete(oldest)
       }
+      dispatchChat({ type: 'ai-start', id })
       // A turn whose first frame arrived without the local send path (a
       // resume/approval): hold the bubble at the loading dots until the
       // voice reaches its first segment.
@@ -1188,7 +1193,7 @@ export default function App(): React.JSX.Element {
 
   return (
     <div className="root" onContextMenu={onContextMenu} onDoubleClick={onDoubleClick} onClick={onWindowClick}>
-      <BubbleSync speech={speech} speechActive={speechActive} speechBase={speechBase} />
+      <BubbleSync speech={speech} speechActive={speechActive} speechMeta={speechMetaRef.current} />
       <PetViewContext.Provider value={petView}>
         <Slot name="pet.stage" />
 

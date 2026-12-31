@@ -44,6 +44,18 @@ function markTableRow(body: string, from: number, to: number): string {
   return out
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+
+/** Mark a range inside a fenced code block: only code content lines take
+ *  sentinels, never the fence delimiters (a sentinel on a delimiter breaks
+ *  the fence and stops markdown-it rendering a code block at all). */
+function markCodeLine(body: string, from: number, to: number): string {
+  const trimmed = trimRange(body, from, to)
+  const [s, e] = trimmed
+  if (s >= e) return body
+  return body.slice(0, s) + SPEECH_OPEN + body.slice(s, e) + SPEECH_CLOSE + body.slice(e)
+}
+
 function markLine(body: string, from: number, to: number): string {
   if (TABLE_DELIMITER.test(body) || HR_LINE.test(body)) return body
   if (TABLE_ROW.test(body)) return markTableRow(body, from, to)
@@ -73,13 +85,35 @@ export function markSounding(source: string, start: number, end: number): string
   if (to <= from) return source
   let out = ''
   let pos = 0
+  let fence: { char: string; length: number } | null = null
   while (pos < source.length) {
     const nl = source.indexOf('\n', pos)
     const lineEnd = nl === -1 ? source.length : nl
     const line = source.slice(pos, lineEnd)
     const a = Math.max(from, pos)
     const b = Math.min(to, lineEnd)
-    out += a < b ? markLine(line, a - pos, b - pos) : line
+    const fenceMatch = FENCE.exec(line)
+    const marker = fenceMatch?.[1]
+    if (fence === null) {
+      if (marker !== undefined) {
+        // Opening delimiter: keep it verbatim so the code block still parses.
+        fence = { char: marker.charAt(0), length: marker.length }
+        out += line
+      } else {
+        out += a < b ? markLine(line, a - pos, b - pos) : line
+      }
+    } else {
+      const closing = marker !== undefined
+        && marker.charAt(0) === fence.char
+        && marker.length >= fence.length
+        && (fenceMatch?.[2] ?? '').trim() === ''
+      if (closing) {
+        fence = null
+        out += line
+      } else {
+        out += a < b ? markCodeLine(line, a - pos, b - pos) : line
+      }
+    }
     if (nl === -1) break
     out += '\n'
     pos = nl + 1

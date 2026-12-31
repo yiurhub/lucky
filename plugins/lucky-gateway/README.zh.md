@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-gateway` 是 lucky 消息网关的 dsh 侧。引擎 —— 平台适配器、入站分发、投递、流式、媒体、停泊机制、会话重置时钟与语音模式 —— 位于 [`@lucky/gateway`](../../packages/gateway/gateway/README.zh.md)，不导入任何 agent 引擎。本包提供 dsh 的那一半：驱动回合的 `GatewayHostPort`（经后端的 `agentBridge`，与聊天路由同一条接缝）、经 `ctx.sessionQuery` 读取绑定会话的最后事件、经 `ctx.credentials` 解析与存储凭据，以及前置在 dsh `approval/request` 与 `user-questions/request` 瀑布上的监听器，把问题送进 gateway 回合发起的聊天。它把引擎发布为后端 API 路由读取的 `gateway` ctx 服务，并在 `~/.lucky/gateway.json` 存在时启动引擎。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -61,7 +61,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 - **每进程一个引擎。** 引擎的适配器注册表、指标与定时器是模块状态；`createGateway(host)` 在每次（重）启动时替换端口并返回服务面，因此宿主重启会重建 dsh 绑定，而引擎状态照旧延续。
 - **快照属于引擎。** `status` 与 `logs` 读取引擎自己的表与日志环；插件不留副本。
 
-### 源文件地图
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -74,7 +74,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`packages/gateway/gateway/README.zh.md`](../../packages/gateway/gateway/README.zh.md) —— 引擎、宿主端口、配置与平台适配器。
 - [`packages/dsh/core/src/gateway-bridge.ts`](../../packages/dsh/core/src/gateway-bridge.ts) —— `agentBridge`：本适配器端口调用的会话创建与回合驱动。
@@ -88,7 +88,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 
 本包不贡献任何提示词段落、不注册任何工具。模型看到 gateway 对话的方式与任何回合相同：入站文本及其附件块，以及 agent 自己的停泊裁决。引擎 README 完整记录了媒体与停泊模型。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -99,7 +99,7 @@ bundle patch 声明该行（`lucky-gateway` → `@lucky/dsh-gateway`）；本包
 - **引擎记录的所有限制** —— 按实例（不按聊天）的对话、每实例同时一个停泊、自动重连静默、流式取决于平台、发送者准入可选开启、语音出站仅限 Discord。见 [`@lucky/gateway` 的限制](../../packages/gateway/gateway/README.zh.md#known-limitations-and-deferred-work)。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>供维护者参考的工作上下文 —— 点击展开</summary>

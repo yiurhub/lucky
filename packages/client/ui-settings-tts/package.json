@@ -1,7 +1,8 @@
 {
   "name": "@lucky/ui-settings-tts",
   "version": "1.0.0",
-  "description": "Console page plugin: 语音",
+  "description": "Console page plugin: the Speech page for the audio decoder, TTS engines and the per-provider voice library.",
+
   "type": "module",
   "private": true,
   "files": [
@@ -32,6 +33,7 @@
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
+    "@lucky/ui-components": "workspace:*",
     "@lucky/ui-settings": "workspace:*",
     "react": "^18.3.1"
   },

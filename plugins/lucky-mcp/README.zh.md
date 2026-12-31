@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## 摘要
+## 概述
 
 `@lucky/dsh-mcp` 是 `AgentMcpService` 的 dsh 实现。dsh 本来就掌管 MCP 全链路：web profile 挂载 `@deepseek-ai/dsh-mcp-manager`，由它为每个已配置 server 挂载一个 `dsh-mcp-client`，通过 settings 服务（profile patch）持久化条目，把工具以 `mcp__<serverName>__<tool>` 注册到 `ctx.tools`，并用 authorization/credentials 服务跑 OAuth。本插件只把这支机队发布为 `ctx.mcp`，让 lucky 控制台（以及未来 agent 适配器的消费者）读写同一个引擎中立形状。它不持有连接、不存 server、不存 token，也没有自己的探针或 OAuth 流程。
 
 ## 目录
 
 - [使用本包](#use-this-package)
-- [实现说明](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
-- [模型侧体验](#model-experience)
-- [已知限制与后续工作](#known-limitations-and-deferred-work)
-- [维护者注记](#dev-note)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -44,7 +44,7 @@ OAuth 条目会自动带上 dsh 要求的稳定 `oauth.credentialKey`（`mcp-cli
 -----
 
 <a id="understand-the-implementation"></a>
-## 实现说明
+## 理解实现
 
 <details>
 <summary>实现内部 —— 点击展开</summary>
@@ -59,7 +59,7 @@ OAuth 条目会自动带上 dsh 要求的稳定 `oauth.credentialKey`（`mcp-cli
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) —— 本包实现的 `AgentMcpService` 契约。
 - [`@lucky/mcp`](../../packages/mcp/mcp/src/index.ts) —— 同一 seam 之上的控制台侧 facade。
@@ -67,11 +67,11 @@ OAuth 条目会自动带上 dsh 要求的稳定 `oauth.credentialKey`（`mcp-cli
 -----
 
 <a id="model-experience"></a>
-## 模型侧体验
+## 模型体验
 
 间接生效：manager 挂载 server，其工具以 `mcp__<serverName>__<tool>` 到达模型。本插件不添加工具或提示词。
 
-## 已知限制与后续工作
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -79,7 +79,7 @@ OAuth 条目会自动带上 dsh 要求的稳定 `oauth.credentialKey`（`mcp-cli
 - **插件注册的 server 在这里只读。** 生命周期归其所属插件。
 
 <a id="dev-note"></a>
-### 维护者注记
+### 开发备注
 
 <details>
 <summary>维护上下文 —— 点击展开</summary>

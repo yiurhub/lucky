@@ -97,7 +97,7 @@ function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPh
 
 export type ChatAction =
   | { type: 'push-user'; text: string }
-  | { type: 'ai-start' }
+  | { type: 'ai-start'; id?: string }
   | { type: 'ai-token'; token: string }
   | { type: 'ai-bubble-end' }
   | { type: 'ai-end' }
@@ -161,7 +161,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'ai-start': {
       const msg: ChatMessage = {
-        id: randomUUID(),
+        id: action.id ?? randomUUID(),
         role: 'ai',
         text: '',
         createdAt: Date.now(),

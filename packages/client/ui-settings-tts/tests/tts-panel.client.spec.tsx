@@ -21,6 +21,15 @@ const events = vi.hoisted(() => ({
 }))
 
 vi.mock('@lucky/client-runtime/apis/tts.js', () => api)
+vi.mock('@lucky/client-runtime/apis/providers.js', () => ({
+  listProviders: async () => ({
+    defaultModel: '',
+    providers: [
+      { id: 'edge', displayName: 'Edge', baseUrl: '', api: 'openai', models: [] },
+      { id: 'openai', displayName: 'OpenAI', baseUrl: 'https://api.openai.com/v1', api: 'openai', iconUrl: 'data:image/png;base64,AA==', models: [{ id: 'tts-1', name: 'TTS 1' }] },
+    ],
+  }),
+}))
 vi.mock('@lucky/client-runtime/apis/events.js', () => ({
   connectEvents: (onEvent: (event: string, payload: unknown) => void) => {
     events.handler = onEvent
@@ -54,11 +63,11 @@ describe('TtsPanel', () => {
     const view = render(<TtsPanel />)
 
     expect(screen.getByRole('heading', { name: '语音' })).toBeTruthy()
-    const rows = view.container.querySelectorAll('.ui-data-row.is-skeleton')
-    expect(rows).toHaveLength(3)
+    const cards = view.container.querySelectorAll('[aria-busy="true"] > div')
+    expect(cards.length).toBeGreaterThan(0)
     const voices = view.container.querySelectorAll('.voice-card.is-skeleton')
     expect(voices).toHaveLength(2)
-    for (const bone of [...rows, ...voices]) {
+    for (const bone of [...cards, ...voices]) {
       const style = bone.getAttribute('style') ?? ''
       expect(bone.getAttribute('aria-hidden')).toBe('true')
       expect(style).not.toContain('--i')
@@ -101,23 +110,35 @@ describe('TtsPanel', () => {
 
     expect(await screen.findByText('Edge TTS')).toBeTruthy()
     expect(screen.getByText('OpenAI TTS')).toBeTruthy()
-    expect(view.container.querySelector('.ui-data-row-value')?.textContent).toBe('JS/WASM（默认）')
+    expect(view.container.querySelectorAll('[data-engine]')).toHaveLength(2)
+    expect(view.container.querySelectorAll('[data-decoder]')).toHaveLength(2)
+    expect(view.container.querySelector('[data-decoder][data-selected]')?.textContent).toContain('JS/WASM（默认）')
     expect(screen.getByText('内置 WASM')).toBeTruthy()
-    expect(screen.getByText('当前启用')).toBeTruthy()
-    expect(view.container.querySelectorAll('.ui-data-row.is-skeleton')).toHaveLength(0)
+    expect(screen.getAllByText('当前启用').length).toBeGreaterThanOrEqual(2)
+    expect(await screen.findByText('TTS 1')).toBeTruthy()
+    expect(view.container.querySelector('[data-engine][data-active]')?.textContent).toContain('Edge TTS')
+    expect(view.container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-skeleton')).toHaveLength(0)
 
     const voices = view.container.querySelectorAll('.voice-card.is-voice')
     expect(voices).toHaveLength(1)
-    expect(screen.getByText('晓晓')).toBeTruthy()
+    expect(screen.getAllByText('晓晓').length).toBeGreaterThan(0)
     expect(screen.getByText('温暖女声')).toBeTruthy()
     expect(screen.getByText('zh-CN-XiaoxiaoNeural')).toBeTruthy()
-    expect(view.container.textContent).toContain('https://api.openai.com/v1 · voice: alloy')
-    expect(await screen.findByText('晓晓')).toBeTruthy()
+    const openaiCard = view.container.querySelector('[data-engine="openai/tts-1"]')
+    expect(openaiCard?.textContent).toContain('https://api.openai.com/v1')
+    expect(openaiCard?.textContent).toContain('Alloy')
+    expect(openaiCard?.querySelector('img.provider-icon')).toBeTruthy()
+    const edgeCard = view.container.querySelector('[data-engine="edge/edge-tts"]')
+    expect(edgeCard?.textContent).toContain('整段播放')
+    expect(await screen.findAllByText('晓晓')).toBeTruthy()
 
     fireEvent.click(screen.getByTitle('openai'))
-    expect(await screen.findByText('Alloy')).toBeTruthy()
-    expect(screen.queryByText('晓晓')).toBeNull()
+    expect((await screen.findAllByText('Alloy')).length).toBeGreaterThan(0)
+    await vi.waitFor(() => {
+      expect(view.container.querySelector('.voice-card.is-voice')?.textContent).toContain('Alloy')
+    })
+    expect(view.container.querySelector('.voice-card.is-voice')?.textContent ?? '').not.toContain('晓晓')
     expect(view.container.querySelectorAll('.voice-card.is-voice')).toHaveLength(1)
   })
 
@@ -129,10 +150,10 @@ describe('TtsPanel', () => {
 
     expect(await screen.findByText('还没有引擎')).toBeTruthy()
     expect(screen.getByText('该服务商还没有音色')).toBeTruthy()
-    expect(view.container.querySelector('.ui-data-row-value')?.textContent).toBe('JS/WASM（默认）')
+    expect(view.container.querySelector('[data-decoder][data-selected]')?.textContent).toContain('JS/WASM（默认）')
     const addVoice = screen.getByRole('button', { name: '+ 添加音色' })
     expect(addVoice.hasAttribute('disabled')).toBe(true)
-    expect(view.container.querySelectorAll('.ui-data-row.is-skeleton')).toHaveLength(0)
+    expect(view.container.querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-skeleton')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-voice')).toHaveLength(0)
   })

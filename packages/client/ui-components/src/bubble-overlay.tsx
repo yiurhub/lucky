@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useReducer, useRef } from 'react'
 import { Bubble, sameBubbleMessage, type BubbleMessage } from '@lucky/chat/bubble.js'
+import { bubbleIsSpeaking } from '@lucky/chat/bubble-stack.js'
 import { CHAT_LIMITS } from '@lucky/client-runtime/core/config.js'
 import overlayCss from './bubble-overlay.module.css'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
@@ -93,10 +94,14 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
       const retiring = new Set([...state.retiring].filter(id => keep.has(id)))
       const fading = new Set([...state.fading].filter(id => keep.has(id)))
       // Every survivor that just lost the newest slot starts its countdown.
-      // One already counting keeps the remainder of its own window.
+      // One already counting keeps the remainder of its own window. A prose
+      // bubble whose TTS is still sounding stays until its speech finishes,
+      // then starts the same countdown.
       const newest = capped.length === 0 ? null : capped[capped.length - 1].id
       for (const m of capped) {
-        if (m.id !== newest && !fading.has(m.id)) retiring.add(m.id)
+        if (m.id === newest || fading.has(m.id)) continue
+        if (bubbleIsSpeaking(m)) retiring.delete(m.id)
+        else retiring.add(m.id)
       }
       const bubbles = capped.map((m, index) => {
         const prior = state.bubbles.at(index)
@@ -114,12 +119,14 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
     case 'mark-retiring': {
       // Intersect with currently-rendered ids: callers snapshot refs that can
       // be one batch behind a drop, and a countdown without a rendered bubble
-      // would linger as a dead entry in state.
-      const rendered = new Set(state.bubbles.map(m => m.id))
+      // would linger as a dead entry in state. A still-sounding bubble is
+      // left to its speech completion push instead of fading mid-sentence.
+      const rendered = new Map(state.bubbles.map(m => [m.id, m]))
       let changed = false
       const retiring = new Set(state.retiring)
       for (const id of action.ids) {
-        if (rendered.has(id) && !retiring.has(id)) {
+        const bubble = rendered.get(id)
+        if (bubble !== undefined && !retiring.has(id) && !bubbleIsSpeaking(bubble)) {
           retiring.add(id)
           changed = true
         }

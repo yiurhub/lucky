@@ -1,7 +1,7 @@
 {
   "name": "@lucky/theme-sync",
   "version": "1.0.0",
-  "description": "Theme preference backend sync",
+  "description": "Built-in client plugin that syncs the shared light/dark/system theme preference between Lucky windows and the backend theme RPC.",
   "type": "module",
   "private": true,
   "files": [

@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings-gateway",
   "version": "1.0.0",
-  "description": "Console page plugin: 网关",
+  "description": "The console's Gateway page: multi-platform messaging gateway status, traffic metrics, instance configuration and in-memory logs from the gateway plugin.",
   "type": "module",
   "private": true,
   "files": [

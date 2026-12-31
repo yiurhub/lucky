@@ -7,12 +7,13 @@ vi.mock('@lucky/client-runtime/remote/index.js', () => ({ invoke: vi.fn() }))
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import {
   builtinBundle,
-  builtinDetailMarkdown,
+  clientDetailSlug,
   builtinSectionSnapshot,
   createPluginsBridge,
   dshLocaleId,
   dshTranslator,
   mergeBuiltins,
+  pickClientDetail,
   resolveLocalizedText,
 } from '@lucky/ui-settings-plugins/bridge.js'
 
@@ -92,17 +93,20 @@ void test('built-ins become read-only dsh bundles with a component row and a wor
   assert.deepEqual(section.ownedPackages, ['@lucky/cc-switch', '@lucky/ui-window-pet'])
 })
 
-void test('built-in detail markdown is localized and never empty', () => {
-  const zh = builtinDetailMarkdown({ id: '@lucky/demo-builtin', version: '0.1.0', description: 'A built-in' }, 'zh-CN')
+void test('client built-in detail resolves the real localized README asset', () => {
+  assert.equal(clientDetailSlug('@lucky/ui-settings-plugins'), 'lucky-ui-settings-plugins')
+  assert.equal(clientDetailSlug('@lucky/client-plugins-hmr'), 'lucky-client-plugins-hmr')
+  const asset = { en: '# English README', zh: '# 中文 README' }
+  const zh = pickClientDetail(asset, 'zh-CN')
   assert.equal(zh.status, 'found')
-  assert.equal(zh.origin, 'readme')
-  assert.ok(zh.markdown.includes('# @lucky/demo-builtin'))
-  assert.ok(zh.markdown.includes('A built-in'))
-  assert.ok(zh.markdown.includes('版本：`0.1.0`'))
-  assert.ok(zh.markdown.includes('lucky 内置插件'))
-  const en = builtinDetailMarkdown({ id: '@lucky/demo-builtin' }, 'en')
-  assert.ok(en.markdown.includes('Version') === false)
-  assert.ok(en.markdown.includes('built-in lucky plugin'))
+  assert.equal(zh.path, 'README.zh.md')
+  assert.equal(zh.markdown, '# 中文 README')
+  const en = pickClientDetail(asset, 'en')
+  assert.equal(en.path, 'README.md')
+  assert.equal(en.markdown, '# English README')
+  const fallback = pickClientDetail({ en: '# English README' }, 'zh-CN')
+  assert.equal(fallback.path, 'README.md')
+  assert.deepEqual(pickClientDetail({}, 'en'), { status: 'none' })
 })
 
 void test('bridge drives dsh plugin-manager controller through lucky pluginManager RPC', async () => {

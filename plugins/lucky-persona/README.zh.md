@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-persona` 把一个回合所属会话的角色卡送到模型面前。它通过 lucky 的人格门面解析绑定 —— `config.json` 的 `personas` 映射，以 `getSessionPersona(sid)` 读取 —— 把角色卡渲染成 `lucky:persona` system-prompt 段落，并追加卡片携带的 Live2D 词汇表：人格的表情名与其情感向量标签，因此无论提示词是否提到，形象的词汇表都在上下文里。它在磁盘上不拥有任何角色卡 —— `~/.lucky/characters/<id>/persona.json` 是 lucky 的人格文件，本插件只读它，并在监视回调里重新解析，使一次编辑落到下一次装配上。操作者自己的指令不归本插件：dsh 自己加载 `$DSH_HOME/AGENTS.md` 并渲染进每个会话的上下文。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -66,7 +66,7 @@ kind: "package-reference"
 - **监视并防抖。** `fs.watch` 让一次编辑在事件之后很快重渲染（由短暂防抖合并事件）；`~/.lucky` 的监视器放行 `config.json` 与其原子写入的临时文件名，因为 Windows 报告临时名的次数与报告目标名一样多。
 - **失败保持柔软。** 门面不可达时只记一条 warn 并让插件停在兜底角色卡上，因此无宿主的 dsh 启动仍然渲染一个人格，而不是让整棵树失败。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -83,7 +83,7 @@ kind: "package-reference"
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`@lucky/persona`](../../packages/persona/persona/src/index.ts) —— 本插件据此渲染的门面：`getSessionPersona`、`listPersonaBindings`，以及仅在文件缺失时播种的默认人格。
 - [`plugins/lucky-tools/src/persona.ts`](../lucky-tools/src/persona.ts) —— `edit_persona` 的 dsh 原生注册，即模型修改自己当前所运行角色卡的方式。
@@ -110,7 +110,7 @@ kind: "package-reference"
 
 该段落每一步都从同样的来源重新装配，因此未变的角色卡产出相同的文本。一次人格编辑或绑定切换会改动 system prompt 靠前处的文本，从而使缓存前缀从那一点起失效。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -123,7 +123,7 @@ kind: "package-reference"
 - **点击反应不进入提示词** —— 渲染端在客户端触摸时触发它们；模型既不看到也不编写它们。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

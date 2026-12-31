@@ -1,5 +1,5 @@
 ---
-description: "Lucky's dsh composition bundle — the official --patch overlay that mounts every lucky-owned dsh row (tools, permissions, knowledge, persona, mcp, memory, skills, gateway, bridge) and the ACP subagent providers."
+description: "Lucky's dsh composition bundle — the official --patch overlay that mounts lucky's host services, built-in provider plugins, prompt sections, seams, tools, commands and the session bridge, plus the ACP subagent providers."
 kind: "package-reference"
 ---
 
@@ -39,13 +39,26 @@ Add the package to a profile whenever that profile should run lucky's dsh surfac
 
 | Row id | Package | Surface it opens |
 |---|---|---|
+| `lucky-host` | `@lucky/plugin-host` | `ctx.lucky` (config, events, agent, sessions, personas, adapters, tray) for lucky-agent plugin rows, and the plugin-manager event relay |
+| `lucky-cc-switch` | `@lucky/cc-switch` | The built-in provider source: presets, model catalog, icons and native usage queries from the local cc-switch app |
+| `lucky-tts` | `@lucky/tts` | The `tts` Cordis service (`ctx.tts`) |
+| `lucky-tts-default` | `@lucky/tts-default` | The Edge and generic HTTP TTS channels and the built-in `edge` voice table |
+| `lucky-stt` | `@lucky/stt` | The `stt` Cordis service (`ctx.stt`) |
+| `lucky-stt-default` | `@lucky/stt-default` | The offline sherpa-onnx recognizer and its model catalog |
 | `lucky-tools` | `@lucky/dsh-tools` | Lucky's builtin tools, registered into `ctx.tools` |
+| `lucky-permissions` | `@lucky/dsh-permissions` | The permission rule gate on dsh's approval waterfall and the `ctx.permissions` preset seam |
 | `lucky-knowledge` | `@lucky/dsh-knowledge` | The knowledge base (facts and doc listing) as a system-prompt section |
 | `lucky-persona` | `@lucky/dsh-persona` | The session's character card as a prompt section, re-assembled every turn |
 | `lucky-mcp` | `@lucky/dsh-mcp` | Publishes dsh's own `mcp-manager` fleet as the engine-neutral `ctx.mcp` seam |
-| `lucky-memory` | `@lucky/dsh-memory` | The notes layer (`MEMORY.md` / `USER.md`) as a prompt section plus a management tool |
-| `lucky-skill` | `@lucky/dsh-skill` | The skill catalog mounted on dsh's own filesystem skill provider |
-| `lucky-gateway` | `@lucky/dsh-gateway` | The messaging gateway engine and the `luckyGateway` service |
+| `lucky-sessions` | `@lucky/dsh-sessions` | Publishes the dsh session-log facade as `ctx.sessionConsole` |
+| `lucky-theme` | `@lucky/dsh-theme` | Publishes dsh's `ui-theme` setting as `ctx.themeSync` |
+| `lucky-locale` | `@lucky/dsh-locale` | Publishes dsh's `locale` setting as `ctx.localeSync` |
+| `lucky-remote-url` | `@lucky/dsh-remote-url` | Publishes dsh's tokened entry URL and browser-session auth as `ctx.remoteUrl` |
+| `lucky-providers` | `@lucky/dsh-providers` | Publishes dsh's model profiles, credential store and llm routes as `ctx.providers` |
+| `lucky-memory` | `@lucky/dsh-memory` | The notes layer (`MEMORY.md` / `USER.md`) as a prompt section plus the `memory` tool |
+| `lucky-skill` | `@lucky/dsh-skill` | The skill catalog mounted on dsh's own filesystem skill provider, plus `ctx.skillStore` |
+| `lucky-gateway` | `@lucky/dsh-gateway` | The messaging gateway engine, the `gateway` ctx service and the approval/question park relay |
+| `lucky-commands` | `@lucky/dsh-commands` | Lucky's slash commands on dsh's `ctx.commands` registry (`/voice` today) |
 | `lucky-bridge` | `@lucky/dsh-bridge` | The session-navigation bridge to the dsh web client |
 | `subagent-claude` / `subagent-codex` | `@deepseek-ai/dsh-subagent-acp` | External CLI agents as subagent backends (`claude --acp`, `codex acp`, `permission: allow`) |
 
@@ -56,13 +69,13 @@ The one row that is not an insert addresses a row dsh-web-app already declared:
 ```yaml
 - id: web-runtime
   config:
+    publicUrl: !!js ctx.webStartup.publicUrl
     openBrowser: false
     printUrl: true
     surfaceContext: true
-    trustedHosts: !!js ctx.webStartup.trustedHosts
 ```
 
-A row-addressing patch **replaces the whole config object** — there is no key merge — so dsh-web-app's own `web-runtime` keys are restated here verbatim; a key left out would be a key lost. `openBrowser: false` is the embedder's stance: lucky runs the host in-process and the Electron frontend is the surface, so no default browser is handed off. `printUrl: true` keeps dsh's upstream URL line, so a browser session can still do the official token exchange — browser auth has no disable seam, and the token is what fences loopback against DNS-rebinding pages. `surfaceContext` keeps its upstream value, and `trustedHosts` flows through the same `!!js` binding dsh's own row uses, so the trust list keeps coming from `webStartup`.
+A row-addressing patch **replaces the whole config object** — there is no key merge — so dsh-web-app's own `web-runtime` keys are restated here verbatim; a key left out would be a key lost. `publicUrl` flows through the same `!!js` binding dsh's own row uses, so the public URL keeps coming from `ctx.webStartup.publicUrl`. The trusted-host list is no longer a `web-runtime` key — dsh's connection row reads `ctx.webStartup` directly — so the patch does not restate it. `openBrowser: false` is the embedder's stance: lucky runs the host in-process and the Electron frontend is the surface, so no default browser is handed off. `printUrl: true` keeps dsh's upstream URL line, so a browser session can still do the official token exchange — browser auth has no disable seam, and the token is what fences loopback against DNS-rebinding pages. `surfaceContext` keeps its upstream value.
 
 -----
 

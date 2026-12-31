@@ -200,9 +200,7 @@ export function builtinBundle(row: BuiltinPlugin): BuiltinBundle {
   }
 }
 
-/** dsh `BundleDetail` answer for a built-in whose README the backend could
- *  not read (client-only built-ins carry metadata only): a short markdown
- *  document rendered by dsh's own DetailDocument. */
+/** dsh `BundleDetail` answer carrying a package's real README document. */
 export interface BuiltinDetail {
   readonly status: 'found'
   readonly origin: 'readme'
@@ -210,20 +208,58 @@ export interface BuiltinDetail {
   readonly markdown: string
 }
 
-export function builtinDetailMarkdown(row: BuiltinPlugin, language: string): BuiltinDetail {
+/** Build-time document bundle for one client package: its English and Chinese
+ *  READMEs without front matter (emitted by apps/web's client-plugin build). */
+export interface ClientDetailAsset {
+  readonly en?: string
+  readonly zh?: string
+}
+
+/** Asset file name for a client package id (`@lucky/ui-tools` → `lucky-ui-tools`). */
+export function clientDetailSlug(id: string): string {
+  return id.replace(/^@/u, '').replace(/\//gu, '-')
+}
+
+/** Resolve a client package's localized README document; dsh renders it
+ *  through its own DetailDocument. */
+export function pickClientDetail(
+  detail: ClientDetailAsset,
+  language: string,
+): BuiltinDetail | { readonly status: 'none' } {
   const zh = language.toLowerCase().startsWith('zh')
-  const lines = [
-    `# ${row.id}`,
-    '',
-    ...(row.description === undefined || row.description === '' ? [] : [row.description, '']),
-    ...(row.version === undefined || row.version === '' ? [] : [zh ? `- 版本：\`${row.version}\`` : `- Version: \`${row.version}\``]),
-    zh ? '- 来源：lucky 内置插件' : '- Source: built-in lucky plugin',
-    '',
-    zh
-      ? '这是随 Lucky 一起发布的内置插件，只读，无需安装或配置。'
-      : 'This built-in plugin ships with Lucky; it is read-only and needs no installation or configuration.',
-  ]
-  return { status: 'found', origin: 'readme', path: 'README.md', markdown: lines.join('\n') }
+  let markdown: string | undefined
+  let path: string
+  if (zh) {
+    markdown = detail.zh ?? detail.en
+    path = detail.zh !== undefined ? 'README.zh.md' : 'README.md'
+  } else {
+    markdown = detail.en ?? detail.zh
+    path = detail.en !== undefined ? 'README.md' : 'README.zh.md'
+  }
+  return markdown === undefined || markdown === ''
+    ? { status: 'none' }
+    : { status: 'found', origin: 'readme', path, markdown }
+}
+
+const clientDetailCache = new Map<string, Promise<ClientDetailAsset | null>>()
+
+/** Load a client built-in's README asset on demand; the backend cannot see
+ *  browser-only packages, so the web build ships their READMEs beside dist. */
+function fetchClientDetail(id: string): Promise<ClientDetailAsset | null> {
+  const cached = clientDetailCache.get(id)
+  if (cached !== undefined) return cached
+  const pending = (async (): Promise<ClientDetailAsset | null> => {
+    try {
+      const url = new URL(`client-plugin-details/${clientDetailSlug(id)}.json`, document.baseURI)
+      const response = await fetch(url)
+      if (!response.ok) return null
+      return await response.json() as ClientDetailAsset
+    } catch {
+      return null
+    }
+  })()
+  clientDetailCache.set(id, pending)
+  return pending
 }
 
 /** One entry of a contributed Installed workspace section (dsh's shape). */
@@ -334,8 +370,8 @@ const optionsOf = (options: unknown): Record<string, unknown> =>
  *  positional signatures mirror the generated dsh remote client. `listBundles`
  *  / `listPlugins` append lucky's client-side built-ins as read-only bundles
  *  and active rows (the backend lists profile lucky plugins plus the host
- *  built-ins); `readBundleDetail` falls back to a built-in's metadata markdown
- *  when the backend has no README document for it. */
+ *  built-ins); `readBundleDetail` serves a client package's real README asset
+ *  when the backend cannot read that browser-only package. */
 function createRemote(builtins: () => readonly BuiltinPlugin[]): Record<string, unknown> {
   return {
     pluginManager: {
@@ -371,7 +407,9 @@ function createRemote(builtins: () => readonly BuiltinPlugin[]): Record<string, 
         const answer = await call<BuiltinDetail | { readonly status: 'none' }>('pluginManager.readBundleDetail', { name, language, ...optionsOf(options) })
         if (answer.ok && answer.value.status === 'found') return answer
         const row = builtins().find(item => item.id === name)
-        return row === undefined ? answer : { ok: true, value: builtinDetailMarkdown(row, language) }
+        if (row === undefined) return answer
+        const detail = await fetchClientDetail(row.id)
+        return detail === null ? answer : { ok: true, value: pickClientDetail(detail, language) }
       },
     },
     pluginInventory: { list: () => call('pluginInventory.list') },

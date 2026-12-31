@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-bridge` 只搬运一件事 —— "打开这个会话" —— 从 lucky 控制台的一次点击到 dsh Web UI，别的什么都不做。导航状态住在 dsh 页面内部：`uiWorkspace` 是页面自己的 cordis 上下文里的服务，宿主进程摸不到，别的窗口也摸不到。所以本插件的全部载荷就是它的浏览器半 —— 因为包声明了 `dsh.client` 而被装进 dsh Web 客户端 —— 它把 dsh 自己的 `ctx.uiWorkspace.openSession` 暴露成一个页面全局。桌面 shell 是 agents 窗口的主人，控制台的点击到达时用 Electron 的 `executeJavaScript` 调这个全局：调用在页面内部、跑在 dsh 自己的服务上。没有路由、没有轮询、没有落盘状态。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -65,7 +65,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 - **磁盘上不留，网络上不走。** 不挂路由、不发请求；插件完全无状态。
 - **客户端半是静态 bundle，不是构建产物。** 包的 `exports` 映射把 `./client` 指向 `client.js`，因为 dsh Web 客户端就是原样加载它的；它不从 dsh 的客户端模块里取任何东西，这正是工厂的 `require` 参数用不上的原因。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -81,13 +81,13 @@ dsh 插件行由 bundle patch 声明，而非本包：
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 包级契约不够用时，读这些：
 
 - [`apps/desktop/src/agents-dsh.ts`](../../apps/desktop/src/agents-dsh.ts) —— `registerDshOpenSession`，持有重试的 shell 半。
 - [`packages/client/runtime/src/apis/sessions.ts`](../../packages/client/runtime/src/apis/sessions.ts) —— `openSessionInDsh`，点击的入口。
-- [`packages/client/ui-settings/src/sessions-panel.tsx`](../../packages/client/ui-settings/src/sessions-panel.tsx) —— 那次点击本身。
+- [`packages/client/ui-settings-sessions/src/sessions-panel.tsx`](../../packages/client/ui-settings-sessions/src/sessions-panel.tsx) —— 那次点击本身。
 - [`plugins/lucky-bundle/cordis.patch.yml`](../lucky-bundle/cordis.patch.yml) —— 挂载本插件的那一行。
 - [根 README](../../README.md) —— 后端、桌面客户端与 dsh 宿主如何关联。
 
@@ -98,7 +98,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 
 无 —— 没有提示词面、没有工具、没有任何模型可见的文本。桥在两个用户界面之间搬运一个会话 id，回合从不参与其中。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -111,7 +111,7 @@ dsh 插件行由 bundle patch 声明，而非本包：
 - **客户端半需要 dsh 的 Web 客户端** —— 它通过 `window.__ModuleLoader__` 注册并注入 `uiWorkspace`，在任何其它宿主里都不起作用。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

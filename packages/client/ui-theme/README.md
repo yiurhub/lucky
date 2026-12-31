@@ -1,5 +1,5 @@
 ---
-description: "The windows' theme: the dsh design-token stylesheet every window loads, the light/dark/system runtime behind ctx.theme, and the bridge that mirrors the dsh page's token overrides."
+description: "Global design-token stylesheet built on dsh tokens, the light/dark/system theme runtime behind ctx.theme, and the bridge that mirrors dsh page token overrides."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/ui-theme` owns Lucky's global style-token layer. Every window paints from the `--lucky-*` vocabulary; `dsh-tokens.ts` holds the readable `LUCKY_TOKEN_MAP` table (one row per Lucky token → the default dsh token) and emits the alias sheet the web build prepends to `dsh-theme.css`, so dsh's design system is the default implementation and a community dsh theme's inline overrides still flow through. `tokens.ts` is the extension seam: a client plugin or another agent integration stacks token layers with dsh's own `overrideTokens` shape (source id + `--token` → light/dark values); the default dsh sheet is the fallback. `theme.ts` is the document-wide runtime: one light/dark/system preference, resolved through `prefers-color-scheme`, projected onto `body[data-ds-dark-theme]` and `html[data-ds-theme-source]`, and kept in step across windows; a local palette change drops the prior-mode inline token sample and stale samples from the other mode are ignored. `plugin.ts` is the Cordis face: a built-in client plugin that provides `ctx.theme` (including `overrideTokens`) and owns those listeners for its fiber's lifetime. the `theme.set` RPC persists the preference and mirrors it into dsh's own `ui-theme` settings, so a change in either UI follows in the other.
+`@lucky/ui-theme` owns the global style-token layer and theme runtime loaded by every Lucky window. Components paint from the `--lucky-*` vocabulary, whose default values alias dsh's `--dsw-*` and `--ds-*` design tokens, so dsh's token sheets and community dsh themes supply the palette. The package also provides the light/dark/system preference runtime behind `ctx.theme`, a layered token-override seam, the bridge that mirrors alias token overrides sampled from the dsh page, and a global icon-press motion.
 
 ## Table of Contents
 
@@ -25,34 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-```ts
-import { applyDshTheme, connectDshThemeBridge, useOptionalTheme } from '@lucky/ui-theme/theme.js';
-import '@lucky/ui-theme/dsh-theme.css';
-
-applyDshTheme();            // once per window, before first paint
-connectDshThemeBridge();    // subscribe to the token overrides the agents window samples
-
-const { mode, tokens } = useOptionalTheme();   // inside React, if the window needs them
-```
-
-The stylesheet import is not optional and not lazy: every component in `@lucky/ui-primitives` resolves `--lucky-*` variables, so a window that skips it renders unstyled rather than merely plain.
-
-### When to choose it
-
-Every Lucky window loads it — pet, console, ask, approval, flyout, bubbles. There is no partial adoption: the token map is global by design, and a window that wanted a different theme would override alias tokens on `body` (the way a dsh community theme does) rather than fork this package.
-
-### What `@lucky/ui-theme` gives you
-
-- **`dsh-theme.css`** — the token sheets (base, corner-shape, design-platform, focus, onboarding, scrollbar, gradient-shadow-text, shiki) plus Lucky's compatibility map for `--ink-*`, `--mac-*` and the typography/motion aliases.
-- **`applyDshTheme()`** — read the stored mode (`system` follows `prefers-color-scheme`), set or clear `body[data-ds-dark-theme]`, set `color-scheme` so form controls follow, and publish `html[data-ds-theme-source]` for Electron's native theme mirror.
-- **`plugin.ts`** — the built-in client plugin behind `ctx.theme`: `get()`, `set(mode)`, `subscribe(fn)`. It starts the OS-preference and cross-window listeners as fiber effects; `@lucky/theme-sync` installs the backend read/write face.
-- **`connectDshThemeBridge()`** — subscribe to the overrides the main process relays from the dsh page and re-apply them inline on this window's `body`.
-- **`applyDshTokenOverrides(tokens)` / `clearDshTokenOverrides()`** — the apply/clear halves of that bridge, for a caller that already has the values.
-- **`useOptionalTheme()`** — the React face: the current mode and token record, without requiring a provider.
-
-### Observable success and failures
-
-A window that loads the stylesheet but skips `applyDshTheme()` renders in light mode regardless of the preference — the dark selector is an attribute, not a media query. The bridge is idempotent: a token override applied twice sets the same inline value, and `clearDshTokenOverrides()` removes exactly what the bridge added, so a theme turned off in the dsh UI does not leave values stranded on `body`.
+Every window imports `@lucky/ui-theme/dsh-theme.css` (plus `@lucky/ui-theme/system.css` for root layout and effect tokens), calls `applyDshTheme()` before first paint, then `connectDshThemeBridge()`; both live in `@lucky/ui-theme/theme.js`. The web build composes the package's `./client` plugin (`src/plugin.ts`) for every window (`lucky.client`: `platform: "web"`, `windows: ["*"]`), which starts the document listeners and provides `ctx.theme`: `get()` returns a `ThemeSnapshot` (`mode`, `resolved`, `revision`), `set(mode)` switches and persists the preference, `subscribe(fn)` returns a disposer, and `overrideTokens(source, tokens)` stacks a token layer of `--token` → `{ light, dark }` values and returns a disposer. `theme.js` also exports `useThemeMode()`, `useOptionalTheme()`, `initTheme()`, `setThemeMode()`, `adoptRemoteMode()`, and `setThemeRemote()`; `tokens.js` exports `overrideThemeTokens()` and `applyThemeTokenLayers()`; build consumers import `tokenSheets()` and `dshTokenSheets()` from `dsh-tokens.js`; the package exports `./dsh-theme.css`, `./system.css`, `./theme.js`, `./tokens.js`, `./client`, `./dsh-tokens.js`, and `./icon-feedback.js`. No configuration is required.
 
 -----
 
@@ -62,22 +35,19 @@ A window that loads the stylesheet but skips `applyDshTheme()` renders in light 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The observable behavior is fully covered in [Use this package](#use-this-package); this section explains how it is produced.
+Declaration and application are separate. `src/dsh-tokens.ts` holds the readable `LUCKY_TOKEN_MAP` table (one row per `--lucky-*` token and its default `--dsw-*` / `--ds-*` source, grouped into surfaces, labels, borders, states, brand, tooltip, scrollbar, typography, motion, radius/shadow, layout specifics, and static palette). `tokenAliases()` emits `body { --lucky-X: var(--dsw-X) }` for aliased rows and, for pinned rows with a Lucky-owned `value`, declares the lucky token and feeds the dsh token from it on both `body` and `body[data-ds-dark-theme]`. `dshTokenSheets()` reads the dsh sheet texts out of the installed `@deepseek-ai/dsh-client-ui-theme/lib/client.js` bundle in dsh's import order (`base`, `corner-shape`, `design-platform`, `focus`, `onboarding`, `scrollbar`, `gradient-shadow-text`, `shiki`, plus any new sheets), substituting the inlined `OVERRIDES.scrollbar` rules; `tokenSheets()` appends `tokenAliases()`. The web build prepends `tokenSheets().css` to `dsh-theme.css`, while the desktop shell's `tsdown` pass inlines `dshTokenSheets().css` for the hosted dsh page.
 
-### Design concept
+`src/theme.ts` owns mode state under `localStorage` key `dsh:theme-mode`, resolves `system` through `prefers-color-scheme`, and writes dsh's document contract on every publish: toggles `body[data-ds-dark-theme]`, sets `documentElement.style.colorScheme` and `html[data-ds-theme-source]`, and calls `applyThemeTokenLayers(resolved)`. Switching the resolved palette clears inline dsh token overrides; `applyDshTokenOverrides()` drops a sample whose `data-ds-dark-theme` flag does not match the current resolved palette, then applies the other properties inline on `body`. `initTheme()` wires the media-query and cross-window `storage` listeners; `connectDshThemeBridge()` subscribes once to the `dsh:theme-tokens` channel on `window.lucky.events`; `applyDshTheme()` applies persisted attributes and installs `installIconFeedback()`.
 
-The package separates *declaration* from *application*. `dsh-theme.css` only declares tokens and the map onto Lucky's names; nothing in it is stateful, and the cascade does the work. `theme.ts` only applies state — an attribute, an inline variable — and never restyles. That is what lets a community dsh theme reach these windows: the alias tokens are consumed by reference, so an override on the dsh page's `body`, relayed as an inline variable, flows through every `var()` in every panel without an edit.
-
-### Source map
+`src/plugin.ts` provides `ctx.theme` and owns `initTheme()` as a fiber effect, `src/tokens.ts` renders registered layers in registration order into one `<style id="lucky-theme-tokens">` block on `body` for the resolved mode (removing a layer restores the default sheet), `src/icon-feedback.ts` plays a 320 ms spring scale pop on a pressed control's icon through one delegated `pointerdown` listener per document (Web Animations API with CSS class fallback, skipping disabled, inert, sprite, and reduced-motion cases), `src/dsh-theme.css` holds the alias compatibility indirections for console/ask/approval/agents documents plus body reset and transparent pet/bubbles backgrounds, and `src/system.css` holds root layout and effect tokens such as blur, chart, bubble, toast, motion, radius, and fallback font stacks.
 
 | File | Role |
 |---|---|
-| [`src/dsh-theme.css`](src/dsh-theme.css) | The token sheets (prepended by the build) plus the Lucky compatibility map and the pet's transparent-background rules |
-| [`src/theme.ts`](src/theme.ts) | Mode resolution, the dark attribute, the override bridge and the React face |
-
-### Why the sheets are prepended
-
-dsh ships no token stylesheets a consumer could link — `ui-theme/src/client/styles.ts` imports each sheet, and the client build compiles them into its bundle's module-resource registry as CSS text. `dsh-tokens.js` (`src/dsh-tokens.ts`) reads them back out of that bundle for both builds: the web app's vite config prepends the text to `dsh-theme.css`, and the desktop shell's `tsdown` pass inlines it into the main process, which injects it into the dsh page it hosts. A sheet whose installed bundle revision lags dsh's source is overridden by an entry in that module's own `OVERRIDES` table, keyed by sheet name.
+| [`src/theme.ts`](src/theme.ts) | Mode state, document attributes, override bridge, and React face |
+| [`src/tokens.ts`](src/tokens.ts) | Layered token overrides injected on `body` in registration order |
+| [`src/plugin.ts`](src/plugin.ts) | Cordis client plugin providing `ctx.theme` |
+| [`src/dsh-tokens.ts`](src/dsh-tokens.ts) | `LUCKY_TOKEN_MAP`, alias sheet emission, dsh sheet extraction |
+| [`src/dsh-theme.css`](src/dsh-theme.css) / [`src/system.css`](src/system.css) | Window token CSS, compatibility indirections, layout and effect tokens |
 
 </details>
 
@@ -86,26 +56,30 @@ dsh ships no token stylesheets a consumer could link — `ui-theme/src/client/st
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [client/ family](../README.md) — the domain.
-- [ui-primitives package](../ui-primitives/README.md) — the components that consume these tokens.
-- [main process's theme bridge](../../../apps/desktop/src/agents-dsh.ts) — where the overrides are sampled from the dsh page.
+- [ui-primitives package](../ui-primitives/README.md) — the components and CSS that consume the `--lucky-*` tokens.
+- [theme-sync package](../theme-sync/README.md) — the built-in plugin that binds the backend theme preference to this runtime.
+- [ui-window package](../ui-window/README.md) — the shared window frame and console styles that load these sheets.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-None — this package is presentation. It composes no prompt text and registers no tool.
+None, as this package contributes no model context.
 
-<a id="known-limitations-and-deferred-work"></a>
+#### KV Cache effect
+
+None; theme styles and token layers change rendering only and never affect model requests or cached prefixes.
+
 ## Known Limitations and Deferred Work
 
-These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
+<a id="known-limitations-and-deferred-work"></a>
 
-- **The compatibility map is a migration scar** — `--ink-*` and `--mac-*` exist because panels predate the dsh tokens. Every entry is a name that should eventually be rewritten to the `--lucky-*` token it aliases.
-- **Mode lives in `localStorage` per window** — every window reads and writes the same key, and the storage event is what keeps them in step. A window that fails to read it silently falls back to `system`.
-- **The bridge depends on the agents window** — the overrides are sampled from the dsh page's computed style, so a community theme reaches Lucky's windows only while that window exists.
-- **Token typos are silent** — a misspelled `--lucky-*` name resolves to nothing and renders unstyled; nothing validates the names against the sheets.
+These limits define when the package needs special care. They are current constraints, not a task backlog.
+
+- The preference lives in `localStorage` under `dsh:theme-mode`; windows stay in step through the `storage` event, and a window that cannot read storage falls back to `system`.
+- Community-theme overrides reach Lucky windows only through the desktop main process sampling the dsh page in the agents window; samples whose dark flag does not match the resolved palette are discarded, and the overrides are inline on `body`.
+- Token names are not validated: a misspelled `--lucky-*` name resolves to nothing and renders unstyled; legacy compatibility indirections (`--ink-*`, `--font-*`, `--t-*`, `--ease-out`) remain for console, ask, approval, and agents documents.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -113,6 +87,6 @@ These limits define when the package is a poor fit or needs operational care. Th
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This was `apps/desktop/renderer/ui/theme.ts` plus a `renderer/dsh-theme.css` that the renderer's build plugin targeted by path. It became a package when the console moved out of the renderer and needed the theme without reaching back into an app tree. The stylesheet moved with it, which is why the build plugin now matches `/ui-theme/src/dsh-theme.css` — the one place the plugin and the package are coupled.
+None.
 
 </details>

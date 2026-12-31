@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings-memory",
   "version": "1.0.0",
-  "description": "Console page plugin: 记忆",
+  "description": "The console's Memory page: an L1/L2/L3 memory graph, readable index, detail sidebar, budget meters and a consolidate action over the backend memory.graph data.",
   "type": "module",
   "private": true,
   "files": [

@@ -201,7 +201,7 @@
   outline-offset: 2px;
 }
 .ui-tabs--capsule.ui-tabs--sm {
-  gap: 2px;
+  gap: 4px;
   height: 32px;
   padding: 2px;
   border: 1px solid var(--lucky-alias-border-l1);
@@ -210,7 +210,7 @@
 }
 .ui-tabs--capsule.ui-tabs--sm .ui-tab {
   height: 26px;
-  padding: 0 14px;
+  padding: 0 16px;
   border-radius: 999px;
   corner-shape: round;
   font-size: 11px;

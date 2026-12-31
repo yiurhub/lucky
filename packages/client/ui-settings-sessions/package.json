@@ -1,7 +1,8 @@
 {
   "name": "@lucky/ui-settings-sessions",
   "version": "1.0.0",
-  "description": "Console page plugin: 会话",
+  "description": "Console page plugin: the Sessions page for listing, binding, creating, switching and deleting sessions.",
+
   "type": "module",
   "private": true,
   "files": [

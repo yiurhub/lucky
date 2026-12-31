@@ -6,9 +6,47 @@ import type { TtsSpeechState } from '@lucky/client-runtime/tts/queue.js'
 import type { ChatState } from '@lucky/client-runtime/stores/index.js'
 import type { BubbleMessage } from './bubble.js'
 
+/** Raw TTS stream range of one spoken prose bubble. */
+export interface BubbleSpeechMeta {
+  /** Raw offset where this bubble's text starts in the turn's TTS stream. */
+  readonly base: number
+  /** False for display-only bubbles (system notices) that never enter TTS. */
+  readonly speak: boolean
+}
+
+export type BubbleSpeechMetaMap = ReadonlyMap<string, BubbleSpeechMeta>
+
+/** Whether a prose bubble still owes TTS playback: more text to reveal, or
+ *  its last sounding segment is still playing (`current` only survives on the
+ *  bubble that owns the sounding segment). */
+export function bubbleIsSpeaking(msg: BubbleMessage): boolean {
+  if (msg.kind !== undefined || msg.speech === undefined) return false
+  return msg.speech.revealTo < msg.text.length || msg.speech.current !== null
+}
+
+/** Per-bubble voice state: reveal is relative to the bubble's own raw base,
+ *  and `current` belongs only to the bubble whose range ends at the sounding
+ *  segment's raw end. */
+function bubbleSpeech(
+  id: string,
+  text: string,
+  speech: TtsSpeechState | null,
+  speechActive: boolean,
+  speechMeta: BubbleSpeechMetaMap,
+): BubbleMessage['speech'] {
+  const meta = speechMeta.get(id)
+  if (meta === undefined || !meta.speak || !speechActive) return undefined
+  const absolute = speech?.revealTo ?? 0
+  const end = meta.base + text.length
+  const revealTo = Math.min(text.length, Math.max(0, absolute - meta.base))
+  const ownsCurrent = text.length > 0 && absolute > meta.base && absolute <= end
+  return { revealTo, current: ownsCurrent ? (speech?.current ?? null) : null }
+}
+
 /** Build the visible-overlay stack for the active round: AI prose, committed
- *  think/tool rows, per-peer streams, and the live reasoning phase. The voice
- *  is the clock for the newest prose bubble while a turn is spoken. */
+ *  think/tool rows, per-peer streams, and the live reasoning phase. While a
+ *  spoken prose bubble is still sounding, later prose bubbles queue behind it
+ *  and appear as soon as its TTS finishes. */
 export function deriveBubbleStack(
   chatState: Pick<
     ChatState,
@@ -16,7 +54,7 @@ export function deriveBubbleStack(
   >,
   speech: TtsSpeechState | null,
   speechActive: boolean,
-  speechBase: number,
+  speechMeta: BubbleSpeechMetaMap,
 ): BubbleMessage[] {
   // "Active" = AI messages after the last user message; older rows are history.
   let lastUserIdx = -1
@@ -54,19 +92,22 @@ export function deriveBubbleStack(
     if (m.kind === undefined) lastProseIdx = i
   })
   const bubbles: BubbleMessage[] = [
-    ...visibleAI.map((m, i) => ({
-      id: m.id,
-      text: i === lastProseIdx ? m.text + streaming : m.text,
-      anime: m.anime,
-      think: m.think,
-      kind: m.kind,
-      // The voice is the clock: the live prose bubble paints only what has
-      // been spoken; once the turn's speech ends the field drops so the full
-      // reply paints and no empty bubble trails it.
-      speech: i === lastProseIdx && ttsActive && speechActive
-        ? { revealTo: Math.max(0, (speech?.revealTo ?? 0) - speechBase), current: speech?.current ?? null }
-        : undefined,
-    })),
+    ...visibleAI.map((m, i) => {
+      const text = i === lastProseIdx ? m.text + streaming : m.text
+      return {
+        id: m.id,
+        text,
+        anime: m.anime,
+        think: m.think,
+        kind: m.kind,
+        // The voice is the clock: every spoken prose bubble paints only what
+        // has been spoken; once the turn's speech ends the fields drop so the
+        // full reply paints and no empty bubble trails it.
+        speech: m.kind === undefined && ttsActive
+          ? bubbleSpeech(m.id, text, speech, speechActive, speechMeta)
+          : undefined,
+      }
+    }),
     ...peerBubbles,
   ]
   // The LIVE Think bubble is appended last — it IS the newest activity while
@@ -81,11 +122,21 @@ export function deriveBubbleStack(
       running: true,
     })
   }
-  // Cap only tool rows; prose / thinking / peer bubbles are unaffected.
+  // Queue prose bubbles behind a still-speaking prose bubble: it keeps the
+  // stage until its TTS finishes, then the queued bubble shows immediately.
+  // Tool/thinking/peer rows keep their own slots; TTS-off bubbles have no
+  // speech field and pass straight through. Cap only tool rows.
+  const visible: BubbleMessage[] = []
+  let speechBlocked = false
   const toolIdx: number[] = []
-  bubbles.forEach((b, i) => {
-    if (b.kind === 'tool') toolIdx.push(i)
+  bubbles.forEach((b) => {
+    if (b.kind === undefined) {
+      if (speechBlocked) return
+      if (bubbleIsSpeaking(b)) speechBlocked = true
+    }
+    if (b.kind === 'tool') toolIdx.push(visible.length)
+    visible.push(b)
   })
   const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
-  return hiddenTools.size > 0 ? bubbles.filter((_, i) => !hiddenTools.has(i)) : bubbles
+  return hiddenTools.size > 0 ? visible.filter((_, i) => !hiddenTools.has(i)) : visible
 }

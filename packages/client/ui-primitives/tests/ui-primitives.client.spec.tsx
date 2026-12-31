@@ -820,6 +820,36 @@ describe('Tabs and NavTabs', () => {
     expect(screen.getByRole('tab', { name: 'X' }).getAttribute('aria-selected')).toBe('true')
   })
 
+  it('exposes capsule variant and density on the shared tab bar', () => {
+    const { container, rerender } = render(
+      <Tabs
+        variant="capsule"
+        size="sm"
+        className="config-tabs"
+        itemClassName="config-tab-item"
+        items={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]}
+        defaultValue="a"
+      />,
+    )
+    const list = container.querySelector('[role="tablist"]')
+    expect(list?.className).toContain('ui-tabs--capsule')
+    expect(list?.className).toContain('ui-tabs--sm')
+    expect(list?.className).toContain('config-tabs')
+    expect(list?.querySelectorAll('.ui-tab.config-tab-item')).toHaveLength(2)
+
+    rerender(
+      <Tabs
+        variant="capsule"
+        size="md"
+        items={[{ value: 'a', label: 'A' }]}
+        defaultValue="a"
+      />,
+    )
+    const mdList = container.querySelector('[role="tablist"]')
+    expect(mdList?.className).toContain('ui-tabs--md')
+    expect(mdList?.className).not.toContain('ui-tabs--sm')
+  })
+
   it('supports NavTabs uncontrolled null and keyboard walk', () => {
     const onValueChange = vi.fn()
     const { rerender } = render(

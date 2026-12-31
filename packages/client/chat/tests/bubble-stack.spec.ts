@@ -3,40 +3,51 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { chatReducer, initialChat, type ChatAction, type ChatState } from '@lucky/client-runtime/stores/index.js'
-import { deriveBubbleStack } from '@lucky/chat/bubble-stack.js'
+import { bubbleIsSpeaking, deriveBubbleStack, type BubbleSpeechMeta } from '@lucky/chat/bubble-stack.js'
 
 function reduce(...actions: ChatAction[]): ChatState {
   return actions.reduce(chatReducer, initialChat)
 }
 
+function lastAIId(state: ChatState): string {
+  const last = state.messages.at(-1)
+  assert.ok(last && last.role === 'ai')
+  return last.id
+}
+
+function metaFor(state: ChatState, base = 0, speak = true): Map<string, BubbleSpeechMeta> {
+  return new Map([[lastAIId(state), { base, speak }]])
+}
+
 void test('pending turn shows the loading placeholder; live thinking or tool activity supersedes it', () => {
   const pending = reduce(
     { type: 'push-user', text: 'hi' },
-    { type: 'ai-start' },
+    { type: 'ai-start', id: 'a1' },
   )
-  const waiting = deriveBubbleStack(pending, null, true, 0)
+  const meta = new Map<string, BubbleSpeechMeta>([['a1', { base: 0, speak: true }]])
+  const waiting = deriveBubbleStack(pending, null, true, meta)
   assert.equal(waiting.length, 1)
   assert.equal(waiting[0]?.text, '')
   assert.deepEqual(waiting[0]?.speech, { revealTo: 0, current: null })
 
   const thinking = reduce(
     { type: 'push-user', text: 'hi' },
-    { type: 'ai-start' },
+    { type: 'ai-start', id: 'a1' },
     { type: 'thinking-start', label: 'Thinking' },
     { type: 'thinking-token', token: 'hmm' },
   )
-  const thinkingStack = deriveBubbleStack(thinking, null, true, 0)
+  const thinkingStack = deriveBubbleStack(thinking, null, true, meta)
   assert.deepEqual(thinkingStack.map(b => b.kind), ['thinking'])
   assert.equal(thinkingStack[0]?.running, true)
 
   const toolTurn = reduce(
     { type: 'push-user', text: 'hi' },
-    { type: 'ai-start' },
+    { type: 'ai-start', id: 'a1' },
     { type: 'thinking-start', label: 'Thinking' },
     { type: 'thinking-token', token: 'hmm' },
     { type: 'tool-start', toolName: 'read', toolCallId: 'c1' },
   )
-  const toolStack = deriveBubbleStack(toolTurn, null, true, 0)
+  const toolStack = deriveBubbleStack(toolTurn, null, true, meta)
   assert.ok(toolStack.some(b => b.kind === 'tool'))
   assert.ok(toolStack.some(b => b.kind === 'thinking'))
   assert.ok(!toolStack.some(b => b.kind === undefined && b.text === ''))
@@ -45,43 +56,96 @@ void test('pending turn shows the loading placeholder; live thinking or tool act
 void test('streaming prose keeps the placeholder bubble and paints the merged text', () => {
   const streaming = reduce(
     { type: 'push-user', text: 'hi' },
-    { type: 'ai-start' },
+    { type: 'ai-start', id: 'a1' },
     { type: 'thinking-start', label: 'Thinking' },
     { type: 'thinking-token', token: 'hmm' },
     { type: 'tool-start', toolName: 'read', toolCallId: 'c1' },
     { type: 'tool-end', toolName: 'read', toolCallId: 'c1' },
-    { type: 'ai-start' },
+    { type: 'ai-start', id: 'b1' },
     { type: 'ai-token', token: 'Hello ' },
     { type: 'ai-token', token: 'world.' },
   )
-  const prose = deriveBubbleStack(streaming, { revealTo: 5, current: 'Hello' }, true, 0)
+  const meta = new Map<string, BubbleSpeechMeta>([['b1', { base: 0, speak: true }]])
+  const prose = deriveBubbleStack(streaming, { revealTo: 5, current: 'Hello' }, true, meta)
   const live = prose.at(-1)
   assert.equal(live?.kind, undefined)
   assert.equal(live?.text, 'Hello world.')
   assert.deepEqual(live?.speech, { revealTo: 5, current: 'Hello' })
 
   // Once speech ends the reveal field drops so the full reply paints.
-  const done = deriveBubbleStack(streaming, null, false, 0)
+  const done = deriveBubbleStack(streaming, null, false, meta)
   assert.equal(done.at(-1)?.speech, undefined)
+
+  // Without speech metadata (TTS off / hydrated transcript) the prose is plain.
+  const plain = deriveBubbleStack(streaming, null, true, new Map())
+  assert.equal(plain.at(-1)?.speech, undefined)
+})
+
+void test('a speaking prose bubble holds the stage and queues the next prose bubble', () => {
+  const first = 'First sentence.'
+  const state = reduce(
+    { type: 'push-user', text: 'hi' },
+    { type: 'ai-start', id: 'a1' },
+    { type: 'ai-token', token: first },
+    { type: 'ai-bubble-end' },
+    { type: 'ai-start', id: 'b1' },
+    { type: 'ai-token', token: 'Second reply.' },
+  )
+  const meta = new Map<string, BubbleSpeechMeta>([
+    ['a1', { base: 0, speak: true }],
+    ['b1', { base: first.length, speak: true }],
+  ])
+
+  // A is still revealing / awaiting speech: B stays queued behind it.
+  const early = deriveBubbleStack(state, { revealTo: 5, current: 'First' }, true, meta)
+  assert.deepEqual(early.map(b => b.id), ['a1'])
+  assert.equal(early[0]?.text, first)
+  assert.deepEqual(early[0]?.speech, { revealTo: 5, current: 'First' })
+  assert.equal(bubbleIsSpeaking(early[0]!), true)
+
+  // A's final segment has finished revealing but is still sounding: held.
+  const soundingLast = deriveBubbleStack(state, { revealTo: first.length, current: first }, true, meta)
+  assert.deepEqual(soundingLast.map(b => b.id), ['a1'])
+  assert.deepEqual(soundingLast[0]?.speech, { revealTo: first.length, current: first })
+  assert.equal(bubbleIsSpeaking(soundingLast[0]!), true)
+
+  // Audio finished: A is no longer speaking, B appears immediately.
+  const released = deriveBubbleStack(state, { revealTo: first.length, current: null }, true, meta)
+  assert.deepEqual(released.map(b => b.id), ['a1', 'b1'])
+  assert.equal(bubbleIsSpeaking(released[0]!), false)
+  assert.deepEqual(released[0]?.speech, { revealTo: first.length, current: null })
+  assert.deepEqual(released[1]?.speech, { revealTo: 0, current: null })
+
+  // B now sounds from its own raw base; A's highlight no longer follows it.
+  const second = deriveBubbleStack(state, { revealTo: first.length + 6, current: 'Second' }, true, meta)
+  assert.deepEqual(second.map(b => b.id), ['a1', 'b1'])
+  assert.deepEqual(second[0]?.speech, { revealTo: first.length, current: null })
+  assert.deepEqual(second[1]?.speech, { revealTo: 6, current: 'Second' })
+
+  // TTS off: both bubbles render under the original logic, no speech fields.
+  const off = deriveBubbleStack({ ...state, ttsEnabled: false }, { revealTo: 5, current: 'First' }, true, meta)
+  assert.deepEqual(off.map(b => b.id), ['a1', 'b1'])
+  assert.equal(off[0]?.speech, undefined)
+  assert.equal(off[1]?.speech, undefined)
 })
 
 void test('peer streams supersede the empty placeholder and tool rows stay capped', () => {
   const actions: ChatAction[] = [
     { type: 'push-user', text: 'hi' },
-    { type: 'ai-start' },
+    { type: 'ai-start', id: 'a1' },
     { type: 'peer-start', agent: 'peer-a' },
     { type: 'peer-token', agent: 'peer-a', token: 'working' },
   ]
   const state = reduce(...actions)
-  const stack = deriveBubbleStack(state, null, true, 0)
+  const stack = deriveBubbleStack(state, null, true, new Map())
   assert.ok(stack.some(b => b.id === 'peer:peer-a'))
   assert.ok(!stack.some(b => b.kind === undefined && b.text === ''))
 
-  const tools: ChatAction[] = [{ type: 'push-user', text: 'hi' }, { type: 'ai-start' }]
+  const tools: ChatAction[] = [{ type: 'push-user', text: 'hi' }, { type: 'ai-start', id: 'a1' }]
   for (let i = 0; i < 5; i++) {
     tools.push({ type: 'tool-start', toolName: `t${i}`, toolCallId: `c${i}` })
   }
-  const toolStack = deriveBubbleStack(reduce(...tools), null, true, 0)
+  const toolStack = deriveBubbleStack(reduce(...tools), null, true, new Map())
   const toolRows = toolStack.filter(b => b.kind === 'tool')
   assert.equal(toolRows.length, 3)
   assert.ok(!toolStack.some(b => b.kind === undefined && b.text === ''))
