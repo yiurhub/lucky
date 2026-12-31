@@ -53,6 +53,14 @@ function clientPlugins(): Plugin {
   const resolved = `\0${virtualId}`
   const repo = resolve(import.meta.dirname, '../..')
   let builtinRows: Array<{ id: string; version?: string; description?: string }> = []
+  /** dsh's detail document format: README markdown without BOM or front matter, capped like the backend reader. */
+  const detailSlug = (name: string): string => name.replace(/^@/u, '').replace(/\//gu, '-')
+  const readReadme = (dir: string, file: string): { path: string; markdown: string } | null => {
+    const path = join(dir, file)
+    if (!existsSync(path)) return null
+    const markdown = readFileSync(path, 'utf8').replace(/^\uFEFF/u, '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/u, '').slice(0, 64 * 1024)
+    return { path, markdown }
+  }
   return {
     name: 'lucky:client-plugins',
     resolveId(id) {
@@ -80,6 +88,21 @@ function clientPlugins(): Plugin {
           ? manifest.lucky.client.windows.filter((w): w is string => typeof w === 'string')
           : ['*']
         entries.push(`  { id: ${JSON.stringify(manifest.name)}, windows: ${JSON.stringify(windows)}, load: () => import('${manifest.name}/client') }`)
+        const packageDir = join(root, entry.name)
+        const detail: Record<string, string> = {}
+        for (const [language, file] of [['en', 'README.md'], ['zh', 'README.zh.md']] as const) {
+          const readme = readReadme(packageDir, file)
+          if (readme === null) continue
+          this.addWatchFile(readme.path)
+          detail[language] = readme.markdown
+        }
+        if (Object.keys(detail).length > 0) {
+          this.emitFile({
+            type: 'asset',
+            fileName: `client-plugin-details/${detailSlug(manifest.name)}.json`,
+            source: JSON.stringify(detail),
+          })
+        }
         const version = typeof manifest.version === 'string' ? `, version: ${JSON.stringify(manifest.version)}` : ''
         const description = typeof manifest.description === 'string'
           ? `, description: ${JSON.stringify(manifest.description)}`

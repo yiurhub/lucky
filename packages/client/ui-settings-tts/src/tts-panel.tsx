@@ -6,16 +6,16 @@
 
 import { useEffect, useState } from 'react'
 import {
-  DataRow,
   Button,
   RefreshButton,
   EmptyState,
   Badge,
-  Dropdown,
   AdaptiveGridSkeleton,
-  type DropdownItem,
+  LoadingIndicator,
 } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
+import { listProviders, type Provider } from '@lucky/client-runtime/apis/providers.js'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
@@ -45,10 +45,8 @@ import type { BackendEnvelope } from '@lucky/contracts/types.js'
 import { VoiceRegistryCard } from './tts/voice-registry'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
-// Row pitch of a real `.ui-data-row` (its measured box — `.ui-group` stacks
-// them with no gap), for the adaptive count until a row is rendered and its
-// real stride can be read off the DOM.
-const TTS_ROW_PX = 61
+const TTS_CARD_PX = 116
+const DECODER_CARD_PX = 92
 
 const m = makeScoped(css)
 
@@ -60,6 +58,7 @@ export function TtsPanel(): React.JSX.Element {
   // configured", which is a different, later state).
   const [allEngines, setAllEngines] = useState<EnginesInfo['engines'] | null>(null)
   const [providers, setProviders] = useState<TtsProviderInfo[]>([])
+  const [providerRows, setProviderRows] = useState<Provider[]>([])
   const [voices, setVoices] = useState<TtsVoices>({})
   // Decoder row — null until the first read lands, like the engine list.
   const [decoders, setDecoders] = useState<TtsDecoders | null>(null)
@@ -79,18 +78,27 @@ export function TtsPanel(): React.JSX.Element {
   // room the name needs.
   /** How the two decoders read in the picker. `wasm` is the built-in default;
    *  `ffmpeg` has to be downloaded before the backend will accept it. */
-  const decoderItems: DropdownItem<'wasm' | 'ffmpeg'>[] = [
+  const decoderItems: { value: 'wasm' | 'ffmpeg'; label: string }[] = [
     { value: 'wasm', label: t('decoder.wasm') },
     { value: 'ffmpeg', label: t('decoder.ffmpeg') },
   ]
   const decoderRows = decoderItems.map((it) => {
-    const available = decoders?.decoders.find(d => d.id === it.value)?.available ?? it.value === 'wasm'
-    if (available) return { ...it, available }
-    return { ...it, available, sub: decoders?.installing ? t('decoder.downloading') : t('decoder.notInstalled') }
+    const status = decoders?.decoders.find(d => d.id === it.value)
+    const available = status?.available ?? it.value === 'wasm'
+    return {
+      ...it,
+      available,
+      detail: status?.detail,
+      desc: it.value === 'wasm' ? t('decoder.wasmDesc') : t('decoder.ffmpegDesc'),
+    }
   })
-
   async function loadAll(): Promise<void> {
-    await Promise.all([refreshEngines(), ttsVoices().then(setVoices), refreshDecoders()])
+    await Promise.all([
+      refreshEngines(),
+      ttsVoices().then(setVoices),
+      refreshDecoders(),
+      listProviders().then((r) => { setProviderRows(r.providers) }).catch(() => { /* TTS cards fall back to provider id */ }),
+    ])
   }
   function refreshNow(): void {
     setRefreshing(true)
@@ -274,30 +282,49 @@ export function TtsPanel(): React.JSX.Element {
           </span>
         </div>
         {decoders === null ? (
-          // One row is the whole zone, loading or loaded — a filled skeleton
-          // would claim room the row never takes.
           <AdaptiveGridSkeleton
-            rowHeight={TTS_ROW_PX}
-            min={1}
-            max={1}
-            className="ui-group"
-            itemClassName="ui-data-row is-skeleton"
+            rowHeight={DECODER_CARD_PX}
+            min={2}
+            max={2}
+            className={m('tts-decoder-grid')}
+            itemClassName={m('tts-card is-skeleton')}
           />
         ) : (
-          <div className="ui-group">
-            <DataRow
-              label={<strong>{t('decoder.label')}</strong>}
-              value={decoderRows.find(d => d.value === decoders.selected)?.label ?? decoders.selected}
-              hint={decoders.decoders.find(d => d.id === decoders.selected)?.detail}
-              trailing={
-                <Dropdown
-                  size="sm"
-                  value={decoders.selected}
-                  items={decoderRows}
-                  onValueChange={(v) => { void pickDecoder(v) }}
-                />
-              }
-            />
+          <div className={m('tts-decoder-grid')}>
+            {decoderRows.map((d) => {
+              const isSelected = decoders.selected === d.value
+              return (
+                <button
+                  key={d.value}
+                  type="button"
+                  className={m(`tts-card tts-decoder-card${isSelected ? ' is-active' : ''}${d.available ? '' : ' is-missing'}`)}
+                  aria-pressed={isSelected}
+                  data-decoder={d.value}
+                  data-selected={isSelected ? '' : undefined}
+                  onClick={() => { void pickDecoder(d.value) }}
+                >
+                  <span className={m('tts-card-art')} aria-hidden="true">
+                    <Icon name={d.value === 'wasm' ? 'terminal' : 'play'} size={18} />
+                  </span>
+                  <span className={m('tts-card-body')}>
+                    <span className={m('tts-card-title-row')}>
+                      <span className={m('tts-card-name')}>{d.label}</span>
+                      {isSelected ? <Badge variant="success">{t('panel.activeTag')}</Badge> : null}
+                      {d.available ? null : (
+                        <span className={m('tts-card-chip')}>
+                          {decoders.installing ? <LoadingIndicator size={11} /> : <Icon name="download" size={11} />}
+                          {decoders.installing ? t('decoder.downloading') : t('decoder.notInstalled')}
+                        </span>
+                      )}
+                    </span>
+                    <span className={m('tts-card-desc')}>{d.desc}</span>
+                    <span className={m('tts-card-meta')}>
+                      {d.available ? (d.detail ?? t('decoder.ready')) : (decoders.installing ? t('decoder.downloading') : t('decoder.selectDownload'))}
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
 
@@ -309,13 +336,13 @@ export function TtsPanel(): React.JSX.Element {
         </div>
         {allEngines === null ? (
           <AdaptiveGridSkeleton
-            rowHeight={TTS_ROW_PX}
+            rowHeight={TTS_CARD_PX}
             staggerMs={35}
             // Splits the room with the voice zone below, which loads on the
             // same read.
             share={2}
-            className="ui-group"
-            itemClassName="ui-data-row is-skeleton"
+            className={m('tts-engine-grid')}
+            itemClassName={m('tts-card is-skeleton')}
           />
         ) : allEngines.length === 0 ? (
           <EmptyState
@@ -324,56 +351,106 @@ export function TtsPanel(): React.JSX.Element {
             hint={t('engines.emptyHint')}
           />
         ) : (
-          <div className="ui-group">
+          <div className={m('tts-engine-grid')}>
             {allEngines.map((e) => {
               const isActive = e.id === activeEngine
+              const provider = providerRows.find(p => p.id === e.providerId)
+              const providerName = provider?.displayName ?? providers.find(p => p.id === e.providerId)?.id ?? e.providerId
+              const modelName = provider?.models.find(m => m.id === e.modelId)?.name
+              const voiceName = voices[e.providerId]?.find(v => v.id === e.voice)?.name ?? e.voice
               return (
-                <DataRow
+                <article
                   key={e.id}
-                  label={
-                    <>
-                      <strong>{e.displayName}</strong> <code style={{ opacity: 0.6 }}>{e.id}</code>
-                    </>
-                  }
-                  // The stream a row carries is its own, so the list says which
-                  // engines stream (and at what shape) without opening each one.
-                  value={`${e.url ?? t('engines.builtinNoUrl')}${e.voice ? ` · voice: ${e.voice}` : ''}${
-                    e.stream ? ` · stream: ${e.stream} ${e.rate ?? 24000}Hz/${e.channels ?? 1}ch` : ''
-                  }`}
-                  trailing={
-                    <>
-                      {isActive ? (
-                        <Badge variant="success">{t('panel.activeTag')}</Badge>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          iconOnly
-                          aria-label={t('common.switch')}
-                          title={t('common.switch')}
-                          onClick={(ev) => {
-                            ev.stopPropagation()
-                            void promoteEngineToActive(e)
-                          }}
-                        >
-                          <Icon name="arrow-up-right" size={12} />
-                        </Button>
-                      )}
+                  className={m(`tts-card tts-engine-card${isActive ? ' is-active' : ''}`)}
+                  data-engine={e.id}
+                  data-active={isActive ? '' : undefined}
+                >
+                  <div className={m('tts-card-main')}>
+                    <span className={m('tts-card-art')} aria-hidden="true">
+                      <ProviderIcon
+                        icon={provider?.icon}
+                        iconUrl={provider?.iconUrl}
+                        name={providerName}
+                        color={provider?.iconColor}
+                        size={26}
+                      />
+                    </span>
+                    <div className={m('tts-card-body')}>
+                      <div className={m('tts-card-title-row')}>
+                        <span className={m('tts-card-name')}>{e.displayName}</span>
+                        {isActive ? <Badge variant="success">{t('panel.activeTag')}</Badge> : null}
+                      </div>
+                      <code className={m('tts-card-id')} title={e.id}>{e.id}</code>
+                      <div className={m('tts-card-tags')}>
+                        <span className={m('tts-tag')} title={`${t('engines.provider')}: ${providerName}`}>
+                          <Icon name="globe" size={11} />
+                          {providerName}
+                        </span>
+                        {modelName ? (
+                          <span className={m('tts-tag')} title={`${t('engines.model')}: ${e.modelId}`}>
+                            <Icon name="database" size={11} />
+                            {modelName}
+                          </span>
+                        ) : null}
+                        {e.stream ? (
+                          <span className={m('tts-tag')}>
+                            <Icon name="play" size={11} />
+                            {`${e.stream} · ${e.rate ?? 24000}Hz/${e.channels ?? 1}ch`}
+                          </span>
+                        ) : (
+                          <span className={m('tts-tag is-muted')}>
+                            <Icon name="file" size={11} />
+                            {t('engines.noStream')}
+                          </span>
+                        )}
+                        {e.voice ? (
+                          <span className={m('tts-tag')} title={`${t('engines.voice')}: ${e.voice}`}>
+                            <Icon name="voice-on" size={11} />
+                            {voiceName}
+                          </span>
+                        ) : (
+                          <span className={m('tts-tag is-muted')}>
+                            <Icon name="voice-off" size={11} />
+                            {t('engines.noVoice')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className={m('tts-card-actions')}>
+                    {isActive ? null : (
                       <Button
                         variant="ghost"
                         iconOnly
-                        aria-label={t('common.delete')}
-                        title={t('common.delete')}
-                        className="list-del"
+                        aria-label={t('common.switch')}
+                        title={t('common.switch')}
                         onClick={(ev) => {
                           ev.stopPropagation()
-                          void deleteEngine(e.providerId, e.modelId)
+                          void promoteEngineToActive(e)
                         }}
                       >
-                        <Icon name="trash" size={14} />
+                        <Icon name="arrow-up-right" size={12} />
                       </Button>
-                    </>
-                  }
-                />
+                    )}
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      aria-label={t('common.delete')}
+                      title={t('common.delete')}
+                      className="list-del"
+                      onClick={(ev) => {
+                        ev.stopPropagation()
+                        void deleteEngine(e.providerId, e.modelId)
+                      }}
+                    >
+                      <Icon name="trash" size={14} />
+                    </Button>
+                  </div>
+                  <div className={m('tts-card-url')} title={e.url ?? ''}>
+                    <Icon name="globe" size={11} />
+                    <span>{e.url ?? t('engines.builtinNoUrl')}</span>
+                  </div>
+                </article>
               )
             })}
           </div>

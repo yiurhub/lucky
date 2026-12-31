@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-window-bubbles",
   "version": "1.0.0",
-  "description": "Bubbles window plugin",
+  "description": "The bubbles overlay window plugin: renders the pet conversation's streamed bubbles above the character.",
   "type": "module",
   "private": true,
   "files": [

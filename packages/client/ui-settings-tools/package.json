@@ -1,7 +1,8 @@
 {
   "name": "@lucky/ui-settings-tools",
   "version": "1.0.0",
-  "description": "Console page plugin: 工具",
+  "description": "Console page plugin: the Tools page for skills, MCP servers and the tool catalog.",
+
   "type": "module",
   "private": true,
   "files": [

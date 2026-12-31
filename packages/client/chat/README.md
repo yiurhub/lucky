@@ -1,5 +1,5 @@
 ---
-description: "The pet window's conversation surface: the streamed message bubble, the composer and its triggers, the command menu, and the turn client that drives them."
+description: "The pet window's conversation surface: the streamed message bubble, the bubble-stack projection, the composer and its triggers, the command menu, and the turn client that drives them."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/chat` is the pet window's conversation UI and the client that feeds it. `sse-client.ts` opens the turn stream and normalizes its frames into the `BubbleMessage` list the window renders; `bubble.tsx` renders one message — markdown, thinking rows, tool-status chips, file references — and `menu-view.tsx` renders the `/` and `@` menus above the composer; `input.tsx` is the composer itself, with its trigger detection and dictation. The package owns no state: the transcript lives in `@lucky/client-runtime`'s chat store, and the bubble HTML a tool produces rides in as data.
+`@lucky/chat` provides the companion's conversation surface: a safe-markdown bubble with thinking rows, animated tool-status cards and TTS-synced reveal; a pure projection that turns chat state into the visible overlay stack; and a composer with `/` command and `@` file and session menus. Every reply streams into the shared chat store, while tool-generated HTML and speech marks arrive as display data. Its turn client sends and cancels turns, routes streamed frames to the chat store, and guards ask and approval resumes.
 
 ## Table of Contents
 
@@ -28,31 +28,36 @@ English | [中文](README.zh.md)
 ```tsx
 import { Bubble, type BubbleMessage } from '@lucky/chat/bubble.js';
 import { Input } from '@lucky/chat/input.js';
+import { deriveBubbleStack } from '@lucky/chat/bubble-stack.js';
 import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js';
 
-<Bubble message={bubble} onHeightChange={report} />;
-<Input onSubmit={sendMessage} disabled={streaming} />;
+const stack: BubbleMessage[] = deriveBubbleStack(chatState, speech, speechActive, speechMeta);
+<Bubble msg={bubble} indexFromNewest={0} trailSide="right" onDismiss={dismiss} onFadeDone={drop} />;
+<Input />;
+await sendMessage({ message: 'Hello' });
 ```
 
 Every specifier carries `.js` and resolves through the package's `exports` map, which declares only the modules another tree imports — the barrel is not exposed.
 
 ### When to choose it
 
-Reach for it from the pet window, or from a window that renders the same conversation. It is not a general chat component: it assumes the Live2D window's layout (a fixed-width transparent surface, a bubble stack that grows upward), and it drives the `@lucky/client-runtime` chat store rather than taking its state as props. A second conversation view with different chrome would need its own package rather than a parameterised version of this one.
+Reach for it from the pet window, or from a window that renders the same conversation. It is not a general chat component: it assumes the Live2D window's layout (a fixed-width transparent surface, a bubble stack that grows upward), and its composer drives the `@lucky/client-runtime` chat store rather than taking its state as props. A second conversation view with different chrome would need its own package rather than a parameterised version of this one.
 
-The named surface is deliberately small: `bubble.js`, `input.js`, `sse-client.js` and the generated-UI stylesheet are what a *window* needs, and each is one file. Nothing here is a primitive — those live in `@lucky/ui-primitives`.
+The exported surface is deliberately small: `bubble.js`, `bubble-stack.js`, `input.js`, `sse-client.js`, `speech-mark.js`, `locales.js`, the generative-UI types and its stylesheet — the pieces a *window* imports. Nothing here is a primitive — those live in `@lucky/ui-primitives`.
 
 ### What `@lucky/chat` gives you
 
-- **`bubble.js`** — `Bubble` and the `BubbleMessage` shape: markdown body, thinking row, tool-status chip, file-reference chips, and the height callback the window uses to resize itself.
-- **`bubble-stack.js`** — `deriveBubbleStack`: the pure projection of the chat slice onto the overlay's visible bubble stack — active prose, committed think/tool rows, per-peer streams, the live reasoning row and the TTS reveal clock.
-- **`input.js`** — the composer: text entry, the `/` command and `@` mention triggers, voice-dictation wiring and the send/interrupt control.
-- **`sse-client.js`** — `sendMessage`, `cancelActive` and `wasLastStreamInterrupted`: the turn client over `chat.send` / `chat.cancel` RPC and the `/ws` WebSocket, its frame normalization and the reconnect-on-interrupt bookkeeping.
-- **`generative-ui/`** — the card registry: the info, action and key-value cards, `UnknownCard` as the fallback, and the part-merge helpers beside them. `gu.css`, the stylesheet they are styled by, is the one entry the package exports from here, and the windows import it.
+- **`bubble.js`** — `Bubble` and the `BubbleMessage` shape: a markdown body rendered by a linkify-off, HTML-off markdown-it instance that strips `javascript:`, `data:` and `vbscript:` hrefs; the dsh Think row (`kind: 'thinking'`); animated tool-status HTML (`anime`); TTS-synced reveal with the sounding sweep (`speech`); dismiss and exit-animation hooks; and the newest bubble's trail dots. `sameBubbleMessage` and `areBubblePropsEqual` implement its memo comparator.
+- **`bubble-stack.js`** — `deriveBubbleStack` and `bubbleIsSpeaking`: the pure projection of the chat slice onto the overlay's visible bubble stack — active prose after the last user message, committed think and tool rows, per-peer streams, the live reasoning row, the loading-placeholder rule and each spoken prose bubble's own TTS reveal range (`BubbleSpeechMeta` map). A prose bubble whose TTS is still sounding keeps the stage and later prose bubbles queue behind it until its audio ends; `bubbleIsSpeaking` is the shared hold check the overlay uses for retirement. Tool rows cap at `CHAT_LIMITS.maxToolBubbles`.
+- **`input.js`** — `Input()`: the composer, which takes no props and reads the chat and UI stores. Enter or voice auto-send pushes the user bubble and emits `chat:user-sent`; Escape, outside blur or the configured idle delay closes it while the draft persists; the stop button during a turn calls `cancelActive`; voice transcripts replace the field. It wires the `/` command and `@` file and session mention menus from `input-trigger.tsx` and `menu-view.tsx`, and `Shift+Enter` inserts a newline.
+- **`sse-client.js`** — `sendMessage`, `cancelActive` and `wasLastStreamInterrupted`: the turn client over the `chat.send` and `chat.cancel` RPC plus the `/ws` frame channel, its frame normalization, and the interrupted-stream flag used by the pet window's approval and ask resume guard.
+- **`speech-mark.js`** — `markSounding` and the `SPEECH_OPEN` / `SPEECH_CLOSE` sentinels that wrap the currently sounding prose range inside markdown blocks for the sweep.
+- **`generative-ui/`** — the internal card registry: `info`, `action` and `kv` cards, `UnknownCard` as the fallback for unknown names or failed prop validation, `GuCard` as the router, and `mergeGuParts` / `removeGuParts` for part merging. Of this directory the package exports only `generative-ui/gu.css` (the stylesheet the app imports) and `generative-ui/types.js`.
+- **`locales.js`** — the `chat` message namespace in Chinese and English, registered through `@lucky/client-runtime/i18n.js`.
 
 ### Observable success and failures
 
-A failed turn surfaces as an error bubble produced by the stream client, not as a thrown exception — the window stays interactive. `wasLastStreamInterrupted` is what lets the window tell a genuinely dead stream from a turn that is merely slow, and it is the only reason the pet reconnects instead of silently dropping a reply.
+A failed turn surfaces as a `ui:toast` notice with the classified error copy and a retry action — auth errors offer opening the console — rather than a thrown exception, so the window stays interactive. Error and warning `tips` frames render as display-only one-shot bubbles. `wasLastStreamInterrupted` is set when a `permission` or `ask` frame interrupts the stream and cleared on the next `sendMessage` or `cancelActive`; the pet window checks it so only the stream's owner resumes a parked turn instead of another window racing it. A mid-speech interruption prepends the speech-interrupted note to the next model-bound message once.
 
 -----
 
@@ -62,26 +67,28 @@ A failed turn surfaces as an error bubble produced by the stream client, not as 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The observable behavior is fully covered in [Use this package](#use-this-package); this section explains how it is produced.
+The observable behavior is covered in [Use this package](#use-this-package); this section explains how it is produced.
 
 ### Design concept
 
-The split is transport versus presentation. `sse-client.ts` knows the wire — the frame kinds, the interrupt semantics, the reconnect — and it is the only module that talks to the backend. Everything else is a pure render over `BubbleMessage`. That is what lets a card renderer be added without touching the stream, and what keeps the bubble testable by handing it a message object.
+The split is transport versus presentation. `sse-client.ts` owns the wire: it calls `streamChat` from `@lucky/client-runtime`, consumes the backend's frame sequence, maps frames to bus events through the `bubble` facade and the chat store, dispatches `client-tool:<name>` events for renderer-executed tools, and opens the OS approval and ask windows. `bubble-stack.ts` is a pure function over the chat slice plus TTS speech state, so the pet window can derive the overlay payload without any rendering. `bubble.tsx` is a pure render over `BubbleMessage`, which keeps card renderers independent of the stream and lets a bubble be tested from a message object. The composer (`input.tsx`, `input-trigger.tsx`, `menu-view.tsx`) is the one stateful UI leaf, reading the stores and emitting bus events rather than accepting props.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/bubble.tsx`](src/bubble.tsx) | One message: markdown, thinking rows, tool chips, height reporting |
+| [`src/bubble.tsx`](src/bubble.tsx) | One message: safe markdown, Think row, tool-status anime, TTS reveal, trail dots |
 | [`src/bubble-stack.ts`](src/bubble-stack.ts) | Projection of chat state onto the visible overlay stack |
-| [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | The composer and its `/` + `@` trigger detection |
-| [`src/menu-view.tsx`](src/menu-view.tsx) | The command and mention menus above the composer |
-| [`src/sse-client.ts`](src/sse-client.ts) | The turn stream: send, cancel, interrupt detection, frame normalization |
-| [`src/generative-ui/`](src/generative-ui) | The tool-card registry, its merge/render path and its stylesheet |
+| [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | The composer and its `/` + `@` trigger detection and pipeline |
+| [`src/menu-view.tsx`](src/menu-view.tsx) | The command and mention menu view above the composer |
+| [`src/speech-mark.ts`](src/speech-mark.ts) | Markdown-safe sounding-range sentinels and `markSounding` |
+| [`src/sse-client.ts`](src/sse-client.ts) | The turn client: send, cancel, frame normalization, interrupted-stream flag |
+| [`src/generative-ui/`](src/generative-ui) | The tool-card registry, its merge and render path, and its stylesheet |
+| [`src/locales.ts`](src/locales.ts) | The `chat` i18n namespace |
 
 ### The stream contract
 
-The client starts a turn with the `chat.send` RPC and folds frames delivered on the `/ws` WebSocket (`chat.frame` / `chat.done` / `chat.error`, matched by `requestId`). Frames arrive as `client-tool:<name>` / `client-tool-end:<name>` pairs for tools the *renderer* executes (the Live2D stage tools) and as ordinary text deltas otherwise; the client's job is to fold both into one ordered `BubbleMessage` list. A tool's status is not text: `@lucky/client-runtime`'s `tool-anime` builds the `anime` HTML the bubble injects and then animates on mount, and the chat store re-pushes it when the call's end frame arrives.
+The client starts a turn with the `chat.send` RPC and listens on the `/ws` WebSocket for frames delivered for that `requestId` (`chat.frame`, `chat.done` and `chat.error`); the transport lives in `@lucky/client-runtime/apis/chat.js` and `sse-client.ts` consumes the frames. `content` frames push tokens into the active bubble writer; `tool_call` and `tool_group` frames open and close tool bubbles; `thinking` and `thought` frames drive the live reasoning phase and its thought label; `tips` renders error and warning lines; `permission` and `ask` open the OS windows and mark the stream interrupted. Tools the renderer executes (the Live2D stage tools) emit `client-tool:<name>` once per call, paired with `client-tool-end:<name>` when the call completes, while peer streams use `bubble.openAgent(name)` and land in the per-peer buffer. When no live prose exists yet, the stack projects an empty loading bubble; a reasoning row, committed row or peer bubble supersedes it.
 
 </details>
 
@@ -93,23 +100,28 @@ The client starts a turn with the `chat.send` RPC and folds frames delivered on 
 - [client/ family](../README.md) — the domain, and how a window composes these packages.
 - [client-runtime package](../runtime/README.md) — the chat store this package reads and the event bus it publishes on.
 - [ui-primitives package](../ui-primitives/README.md) — the controls the composer is built from.
+- [ui-components package](../ui-components/README.md) — the bubble overlay that composes `Bubble` and `BubbleMessage`.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly and centrally: this is the surface every streamed reply lands on. The bubble renders whatever the model produced — markdown, thinking, tool calls — with a tool's own status drawn as an animated card rather than a line of text.
+Indirectly and centrally: `@lucky/chat` contributes no model context of its own, but it is the surface every streamed reply lands on. The bubble renders whatever the model produced — safe markdown, Think rows, tool-status cards — while the composer sends the user's turns.
+
+#### KV Cache effect
+
+None — the chat surface presents streamed output and sends user turns; it never alters the model prompt or conversation prefix.
+
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
 - **It assumes the pet window** — fixed width, transparent background, a bubble stack anchored to the bottom. Another conversation surface cannot reuse it without forking the layout.
-- **State comes from the store, not props** — a caller cannot render a conversation the store does not hold, which rules out a preview or a diff view.
-- **The chat frame transport is the only path** — a backend without the `chat.*` RPC and `/ws` push channel would need a second client, because the frame vocabulary is baked into `sse-client.ts`.
-- **No tests** — the turn client is covered by running the app; its interrupt bookkeeping has no unit suite.
+- **The composer reads the stores, not props** — `Input()` takes no props and drives the `@lucky/client-runtime` chat store, so it cannot be embedded outside a `StoresProvider` window or rendered against a preview transcript.
+- **The stream vocabulary is fixed** — `sse-client.ts` and `@lucky/client-runtime/apis/chat.js` assume the backend's `chat.send` and `chat.cancel` RPC and `/ws` frame kinds; a different backend would need a second client.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -117,6 +129,6 @@ These limits define when the package is a poor fit or needs operational care. Th
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-These 18 files were `apps/desktop/renderer/chat/`, imported through an `@renderer/chat/*` alias. Two of their neighbours did not move with them: `bubble-api.ts` (the bubble facade) and `tool-anime.ts` went to `@lucky/client-runtime`, because the runtime *depends* on both and the dependency pointed the wrong way — the store produces the animated tool-status HTML the bubble renders. Moving them was the price of making the boundary one-directional, and it is the reason `stores/chat-store.ts` no longer reaches into the renderer.
+None.
 
 </details>

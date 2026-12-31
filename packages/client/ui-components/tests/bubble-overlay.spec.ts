@@ -58,3 +58,35 @@ describe('bubble overlay reducer', () => {
     expect(next.bubbles).toEqual([])
   })
 })
+
+describe('speaking bubble hold', () => {
+  it('keeps a still-sounding prose bubble out of retiring until its TTS finishes', () => {
+    const speaking: BubbleMessage = { id: 'a', text: 'hello world', speech: { revealTo: 5, current: 'hello' } }
+    const next: BubbleMessage = { id: 'b', text: 'next' }
+    let state = overlayReducer(emptyState(), { type: 'set-messages', next: [speaking, next] })
+    expect(state.bubbles.map(b => b.id)).toEqual(['a', 'b'])
+    expect(state.retiring.has('a')).toBe(false)
+
+    // Final segment still sounding after the text is fully revealed.
+    const soundingLast: BubbleMessage = { ...speaking, speech: { revealTo: 11, current: 'world' } }
+    state = overlayReducer(state, { type: 'set-messages', next: [soundingLast, next] })
+    expect(state.retiring.has('a')).toBe(false)
+
+    // Audio ended: the normal countdown begins.
+    const done: BubbleMessage = { ...speaking, speech: { revealTo: 11, current: null } }
+    state = overlayReducer(state, { type: 'set-messages', next: [done, next] })
+    expect(state.retiring.has('a')).toBe(true)
+  })
+
+  it('ai-end leaves a still-sounding bubble to its speech completion', () => {
+    const speaking: BubbleMessage = { id: 'a', text: 'hello world', speech: { revealTo: 5, current: 'hello' } }
+    let state = overlayReducer(emptyState(), { type: 'set-messages', next: [speaking] })
+    state = overlayReducer(state, { type: 'mark-retiring', ids: ['a'] })
+    expect(state.retiring.has('a')).toBe(false)
+    // TTS off / speech dropped: the same ai-end marking retires it immediately.
+    const plain: BubbleMessage = { id: 'a', text: 'hello world' }
+    state = overlayReducer(emptyState(), { type: 'set-messages', next: [plain] })
+    state = overlayReducer(state, { type: 'mark-retiring', ids: ['a'] })
+    expect(state.retiring.has('a')).toBe(true)
+  })
+})

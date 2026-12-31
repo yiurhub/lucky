@@ -3,4 +3,4 @@
 # editing either side, bring the other along and re-record with:
 #   git hash-object plugins/lucky-skill/README.md plugins/lucky-skill/README.zh.md
 README.md: f9d3c7404786368ac53d42634051bccca6935eeb
-README.zh.md: 4562e238acb1faa5e2a0b61d1d4beee64cc42ef7
+README.zh.md: 9c753c4241326e7b8dab753b26d03f0d0ca9b15f

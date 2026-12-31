@@ -7,7 +7,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## 摘要
+## 概述
 
 `@lucky/dsh-locale` 是 `AgentLocaleService` 的 dsh 实现。dsh 的 `locale` 设置就是持久语言偏好；本插件把它发布为 `ctx.localeSync`，并把变化转接到 lucky 的 `locale:changed` 总线事件。控制台的语言路由只面对这个缝，其他 agent 适配器也能把同一偏好映射进自己的语言设置。
 
@@ -15,8 +15,10 @@ kind: "package-reference"
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
-- [已知限制与延后工作](#known-limitations-and-deferred-work)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -51,15 +53,34 @@ bundle patch 把它挂成 `lucky-locale` 行，无需其他配置。它等待 ds
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) —— 本插件实现的 `AgentLocaleService` 契约。
 - [`@lucky/events`](../../packages/util/events/src/index.ts) —— 转接语言变化事件的窗口总线。
 
 -----
 
-## 已知限制与延后工作
+<a id="model-experience"></a>
+## 模型体验
+
+无，因为本包不贡献提示词段、工具定义或任何其他模型可见文本。
+
+#### KV Cache 影响
+
+无；该镜像从不改动模型请求。
+
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **dsh 设置行必须存在。** 没有 web profile 的 `locale` 行时插件不加载（`inject` 等待），`ctx.localeSync` 缺席。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>面向维护者的工作上下文——点击展开</summary>
+
+该接缝镜像一行 dsh 设置：写入立即更新缓存值，并在 150 ms 合并定时器后持久化；在 dsh 自己的设置界面中做出的改动会取消排队中的写入并胜出。
+
+</details>

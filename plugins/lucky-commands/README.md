@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 `@lucky/dsh-commands` is where lucky's slash commands are registered on dsh's own `ctx.commands` registry. It is the commands counterpart of `@lucky/dsh-tools`: one package, one patch row, and each command a module inside it. `/voice` is its first and today only command. Adding another one is adding a module beside `voice.ts` that exports `register(ctx)`, and listing it in `COMMANDS` — never a plugin of its own, never another patch row. A command registered here resolves off-model: dsh parses the line, runs the handler, and appends the `command/run` / `command/done` lifecycle itself, so no caller parses a command and none opens a model turn.
 
-The package also carries a browser half (`client.js`, loaded because the manifest declares `dsh.client`). dsh's host `CommandDescriptor` carries no label or glyph, and dsh's own command UI gives a face only to its built-in commands; the half wraps the menu's candidate synthesis and puts 「语音」 plus the microphone glyph on the `voice` row. The Live2D chat trigger (`packages/client/chat/src/input-trigger.tsx`) supplies the same lucky-owned face because it reads the host catalog through lucky's RPC instead of dsh's `commandUi`. The host descriptor, argument claim and execution stay dsh's.
+The package also carries a browser half (`client.js`, loaded because the manifest declares `dsh.client`). dsh's host `CommandDescriptor` carries no label or glyph, and dsh's own command UI gives a face only to its built-in commands; the half wraps the menu's candidate synthesis and puts the Voice label plus the microphone glyph on the `voice` row. The Live2D chat trigger (`packages/client/chat/src/input-trigger.tsx`) supplies the same lucky-owned face because it reads the host catalog through lucky's RPC instead of dsh's `commandUi`. The host descriptor, argument claim and execution stay dsh's.
 
 ## Table of Contents
 
@@ -33,11 +33,11 @@ The bundle patch declares one row (`lucky-commands` → `@lucky/dsh-commands`). 
 
 ### Where a command works
 
-Both surfaces reach a handler through the backend's command gate (`packages/dsh/core/src/loop.ts:888`): the line is parsed against dsh's registry before a turn is opened, and the handler's result text is what the caller streams back. A chat message that is a command line arrives because the gateway's inbound path rides the same `invoke` (`packages/dsh/core/src/loop.ts:827`), and the console reaches the same registry — so no surface parses a command itself, and a command never opens a model turn.
+Both surfaces reach a handler through the backend's command gate (`packages/dsh/core/src/loop.ts`): the line is parsed against dsh's registry before a turn is opened, and the handler's result text is what the caller streams back. A chat message that is a command line arrives because the gateway's inbound path rides the same `invoke` (`packages/dsh/core/src/loop.ts`), and the console reaches the same registry — so no surface parses a command itself, and a command never opens a model turn.
 
 ### Adding a command
 
-A module beside `voice.ts` exporting `register(ctx: Context): void`, imported into `COMMANDS` in `src/index.ts`. The module owns its grammar and its handler; anything stateful that the command switches belongs to the domain that already owns that state, resolved through `ctx.get` at call time the way `voice.ts` reaches `luckyGateway` — not moved into this package. The name must be free in dsh's registry, which is global: `@lucky/dsh-commands` shares one CommandRuntime with dsh's own plugins.
+A module beside `voice.ts` exporting `register(ctx: Context): void`, imported into `COMMANDS` in `src/index.ts`. The module owns its grammar and its handler; anything stateful that the command switches belongs to the domain that already owns that state, resolved through `ctx.get` at call time the way `voice.ts` reaches the `gateway` service — not moved into this package. The name must be free in dsh's registry, which is global: `@lucky/dsh-commands` shares one CommandRuntime with dsh's own plugins.
 
 ### `/voice`
 
@@ -96,8 +96,8 @@ Hermes' handler has no unknown-argument branch: after the `status` check it fall
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [`../lucky-gateway/src/index.ts`](../lucky-gateway/src/index.ts) — the `luckyGateway` service: `voiceTargetOf`, `voiceModeOf`, `setVoiceMode`, `voiceChannelJoin` / `voiceChannelLeave` / `voiceChannelInfo`, and the `voice_modes` field write behind them.
-- [`../lucky-gateway/src/types.ts`](../lucky-gateway/src/types.ts) — `PlatformConfig.voiceModes` and the `VoiceMode` union `/voice` mirrors structurally.
+- [`../lucky-gateway/src/index.ts`](../lucky-gateway/src/index.ts) — the `gateway` service: `voiceTargetOf`, `voiceModeOf`, `setVoiceMode`, `voiceChannelJoin` / `voiceChannelLeave` / `voiceChannelInfo`, and the `voice_modes` field write behind them.
+- [`../../packages/gateway/gateway/src/types.ts`](../../packages/gateway/gateway/src/types.ts) — `PlatformConfig.voiceModes` and the `VoiceMode` union `/voice` mirrors structurally.
 - [`../lucky-gateway/src/parks.ts`](../lucky-gateway/src/parks.ts) — `noteTurn` / `clearTurn` / `turnTargetOf`, the in-flight turn claim `voiceTargetOf` answers from.
 - [`../../packages/dsh/core/src/loop.ts`](../../packages/dsh/core/src/loop.ts) — `executeCommandGate` and the command reply stream, the throat both surfaces share.
 - [`../lucky-tools/src/index.ts`](../lucky-tools/src/index.ts) — the same single-entry shape for tools, which this package mirrors.

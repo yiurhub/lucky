@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings-about",
   "version": "1.0.0",
-  "description": "Console page plugin: 关于",
+  "description": "The console's About page: client version and runtime facts, a hotkey reference, and a confirmed reset of client preferences.",
   "type": "module",
   "private": true,
   "files": [

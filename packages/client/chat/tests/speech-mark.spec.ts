@@ -44,3 +44,16 @@ void test('mid-paragraph ranges wrap only the sliced words', () => {
   const html = mark(src, start, start + 5)
   assert.match(html, new RegExp(`<p>第一句话。${SPEECH_OPEN}第二句话。${SPEECH_CLOSE}</p>`))
 })
+
+void test('fenced code blocks survive sentinel marking and still render as code', () => {
+  const src = 'Here is code:\n\n```js\nconsole.log(1)\n```\n\nDone.'
+  const marked = markSounding(src, 0, src.length)
+  assert.ok(!marked.split('\n').some(line => line.startsWith(SPEECH_OPEN) && line.includes('```')))
+  const html = md.render(marked)
+  assert.match(html, /<pre><code class="language-js">/)
+  assert.match(html, /console\.log\(1\)/)
+  assert.match(html, /<p>.*Done\./)
+  // Fence delimiters stay verbatim so markdown-it never escapes them into text.
+  const fenceLines = marked.split('\n').filter(line => line.includes('```'))
+  assert.deepEqual(fenceLines, ['```js', '```'])
+})

@@ -1,5 +1,5 @@
 ---
-description: "Lucky 的 dsh 组合 bundle —— 官方 --patch 覆盖层，挂载全部 lucky 自有的 dsh 行（tools、permissions、knowledge、persona、mcp、memory、skills、gateway、bridge）与 ACP 子代理提供方。"
+description: "Lucky 的 dsh 组合 bundle —— 官方 --patch 覆盖层，挂载 lucky 的宿主服务、内置提供方插件、提示词段、各类接缝、工具、命令与会话桥，外加 ACP 子代理提供方。"
 kind: "package-reference"
 ---
 
@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-bundle` 不含任何代码。它是持有 `cordis.patch.yml` 的那个包，那份文件装着 lucky 全部的 dsh 组合面：一行针对 web 运行时的替换行，以及一份 lucky 在 dsh 自有行之上追加的插入列表。挂上一行才让一个插件活起来 —— 循环、权限预设与会话/文件系统栈保持 dsh 原生、这里不碰，而 lucky 的每一行都是它们旁边的追加。读这份文件的有两处：dsh 自己的 bundle 发现 —— 当某个 profile 的 `dsh.profile.bundles` 列出本包、且清单里的 `dsh.bundle` 键指名这份补丁时；以及 lucky 的内嵌宿主 —— 它以官方 `--patch` 覆盖层的形式带着这份文件启动 `web` profile，因为 lucky 不在磁盘上贡献任何 profile 层。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -39,13 +39,26 @@ kind: "package-reference"
 
 | 行 id | 包 | 打开的面 |
 |---|---|---|
+| `lucky-host` | `@lucky/plugin-host` | 为 lucky-agent 插件行提供 `ctx.lucky`（config、events、agent、sessions、personas、adapters、tray），并转发 plugin-manager 事件 |
+| `lucky-cc-switch` | `@lucky/cc-switch` | 内置提供方来源：来自本机 cc-switch 应用的预置、模型目录、图标与原生用量查询 |
+| `lucky-tts` | `@lucky/tts` | `tts` Cordis 服务（`ctx.tts`） |
+| `lucky-tts-default` | `@lucky/tts-default` | Edge 与通用 HTTP TTS 通道，以及内置 `edge` 音色表 |
+| `lucky-stt` | `@lucky/stt` | `stt` Cordis 服务（`ctx.stt`） |
+| `lucky-stt-default` | `@lucky/stt-default` | 离线 sherpa-onnx 识别器及其模型目录 |
 | `lucky-tools` | `@lucky/dsh-tools` | lucky 的内置工具，注册进 `ctx.tools` |
+| `lucky-permissions` | `@lucky/dsh-permissions` | dsh 审批 waterfall 上的权限规则闸门与 `ctx.permissions` 预设接缝 |
 | `lucky-knowledge` | `@lucky/dsh-knowledge` | 知识库（事实与文档列表）作为一个系统提示词段 |
 | `lucky-persona` | `@lucky/dsh-persona` | 会话的角色卡作为提示词段，每回合重新组装 |
-| `lucky-mcp` | `@lucky/dsh-mcp` | 把 dsh 自己的 `mcp-manager` 机队发布为引擎中立的 `ctx.mcp` seam |
-| `lucky-memory` | `@lucky/dsh-memory` | 笔记层（`MEMORY.md` / `USER.md`）作为提示词段加一个管理工具 |
-| `lucky-skill` | `@lucky/dsh-skill` | 技能目录，挂在 dsh 自己的文件系统技能提供方上 |
-| `lucky-gateway` | `@lucky/dsh-gateway` | 消息网关引擎与 `luckyGateway` 服务 |
+| `lucky-mcp` | `@lucky/dsh-mcp` | 把 dsh 自己的 `mcp-manager` 机队发布为引擎中立的 `ctx.mcp` 接缝 |
+| `lucky-sessions` | `@lucky/dsh-sessions` | 把 dsh 会话日志门面发布为 `ctx.sessionConsole` |
+| `lucky-theme` | `@lucky/dsh-theme` | 把 dsh 的 `ui-theme` 设置发布为 `ctx.themeSync` |
+| `lucky-locale` | `@lucky/dsh-locale` | 把 dsh 的 `locale` 设置发布为 `ctx.localeSync` |
+| `lucky-remote-url` | `@lucky/dsh-remote-url` | 把 dsh 带 token 的入口 URL 与浏览器会话认证发布为 `ctx.remoteUrl` |
+| `lucky-providers` | `@lucky/dsh-providers` | 把 dsh 的模型档案、凭据存储与 llm 路由发布为 `ctx.providers` |
+| `lucky-memory` | `@lucky/dsh-memory` | 笔记层（`MEMORY.md` / `USER.md`）作为提示词段加 `memory` 工具 |
+| `lucky-skill` | `@lucky/dsh-skill` | 技能目录，挂在 dsh 自己的文件系统技能提供方上，外加 `ctx.skillStore` |
+| `lucky-gateway` | `@lucky/dsh-gateway` | 消息网关引擎、`gateway` ctx 服务与审批/提问停泊中继 |
+| `lucky-commands` | `@lucky/dsh-commands` | dsh `ctx.commands` 注册表上的 lucky 斜杠命令（今天是 `/voice`） |
 | `lucky-bridge` | `@lucky/dsh-bridge` | 通往 dsh Web 客户端的会话导航桥 |
 | `subagent-claude` / `subagent-codex` | `@deepseek-ai/dsh-subagent-acp` | 外部 CLI agent 作为子代理后端（`claude --acp`、`codex acp`、`permission: allow`） |
 
@@ -56,13 +69,13 @@ kind: "package-reference"
 ```yaml
 - id: web-runtime
   config:
+    publicUrl: !!js ctx.webStartup.publicUrl
     openBrowser: false
     printUrl: true
     surfaceContext: true
-    trustedHosts: !!js ctx.webStartup.trustedHosts
 ```
 
-按行寻址的补丁**替换整个 config 对象** —— 不做键合并 —— 因此 dsh-web-app 自己的 `web-runtime` 键在这里被逐字重述；漏掉一个键就是丢掉一个键。`openBrowser: false` 是嵌入方的立场：lucky 在进程内跑宿主，Electron 前端才是界面，因此不向默认浏览器交接。`printUrl: true` 保留 dsh 上游的 URL 行，好让浏览器会话仍能完成官方令牌交换 —— 浏览器鉴权没有可禁用的接缝，而令牌正是把回环地址与 DNS 重绑定页面隔开的东西。`surfaceContext` 保持上游取值，`trustedHosts` 流过 dsh 自己那一行用的同一个 `!!js` 绑定，于是信任列表仍来自 `webStartup`。
+按行寻址的补丁**替换整个 config 对象** —— 不做键合并 —— 因此 dsh-web-app 自己的 `web-runtime` 键在这里被逐字重述；漏掉一个键就是丢掉一个键。`publicUrl` 流过 dsh 自己那一行用的同一个 `!!js` 绑定，于是公共 URL 仍来自 `ctx.webStartup.publicUrl`。信任主机列表已不再是 `web-runtime` 的键 —— dsh 的 connection 行直接读 `ctx.webStartup` —— 因此这份补丁不再重述它。`openBrowser: false` 是嵌入方的立场：lucky 在进程内跑宿主，Electron 前端才是界面，因此不向默认浏览器交接。`printUrl: true` 保留 dsh 上游的 URL 行，好让浏览器会话仍能完成官方令牌交换 —— 浏览器鉴权没有可禁用的接缝，而令牌正是把回环地址与 DNS 重绑定页面隔开的东西。`surfaceContext` 保持上游取值。
 
 -----
 
@@ -80,7 +93,7 @@ kind: "package-reference"
 - **一份文件就是全部地图。** 因为各行都活在这一份清单里，lucky 给 dsh 加了什么可以在一处读完，而不必在启动时从代码路径里拼出来。
 - **替换是危险源，重述是纪律。** 按行寻址的补丁会替换；这正是文件重述一行完整 config 的原因，也是它自己的文件头把这件事写在明面上的原因。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -100,7 +113,7 @@ kind: "package-reference"
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 bundle 级契约不够用时，读这些：
 
@@ -117,7 +130,7 @@ bundle 级契约不够用时，读这些：
 
 本包不贡献任何东西 —— 一份补丁文件组合的是插件，它自己不产生提示词文本、不提供工具、也不消耗 token。挂载的某一行往提示词或 `ctx.tools` 里加了什么，属于那一行的插件，不属于这里。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -132,7 +145,7 @@ bundle 级契约不够用时，读这些：
 - **bundle 无法移除 dsh 的一行** —— 它插入行并替换 web 运行时的 config；dsh 自己 bundle 挂载的东西仍然挂着。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

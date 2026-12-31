@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-skill` 贡献的是根，不是技能：它把 dsh 自己的 `@deepseek-ai/dsh-skill-filesystem` provider 挂到 lucky 拥有的两个目录上 —— `~/.lucky/skills`（hub 安装落地处）与本树携带的 `.agents/skills` 根 —— 并以 provider 名 `lucky` 注册到 `ctx.skills`。发现、`SKILL.md` frontmatter 解析、调用策略与目录监听全都是 dsh 的，这正是重点：dsh 发现出的目录就是 lucky 的 hub 安装进去的那个，没有第二套扫描器需要保持同步。它还发布 lucky 控制台读写所用的引擎中立技能仓库（`ctx.skillStore`）：lucky 文件系统行与注册表引擎原生行合并成一份目录，且只有 lucky 的行可写。它不携带任何技能内容、没有工具、没有路由，`Config` 为空 —— 根是在代码里解析的。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -89,7 +89,7 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 - **在 TypeScript 里解析，而不是在 patch 里。** 组合 patch 中的 `!!js` 表达式看到的是加载器上下文与 Node 全局，而不是 lucky 自己的家目录辅助函数 —— 在 YAML 里把 `~/.lucky` 再推导一遍，正是本插件要避免的重复。
 - **对全局层做加法。** 该行位于全局层，注册表在这里把它合并到预设自己的 provider 之下；`includeDefaultRoots: false` 让它不去重复注册预设已覆盖的那些根。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -104,7 +104,7 @@ dsh 把它的 project-agents 根解析到会话的工作区上 —— 而对 luc
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 该行的契约不够用时，读这些。
 
@@ -127,7 +127,7 @@ dsh 把它的 project-agents 根解析到会话的工作区上 —— 而对 luc
 
 每个技能一条目录条目，加载某技能时再加其正文。目录是持久投递的，替换是整份追加的，因此只要根没有真正变化，定义就保持稳定；空的根不产生任何开销。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -143,7 +143,7 @@ dsh 把它的 project-agents 根解析到会话的工作区上 —— 而对 luc
 - **监听只靠原生事件** —— 轮询是关的，因此不投递变更事件的文件系统会让目录陈旧到下次重启。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

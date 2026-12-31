@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings-general",
   "version": "1.0.0",
-  "description": "Console page plugin: 通用",
+  "description": "The console's General home page: session routing and reasoning effort, working directory, appearance, language, updates, system prompt, chat input and voice input.",
   "type": "module",
   "private": true,
   "files": [

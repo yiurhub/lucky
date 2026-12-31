@@ -8,3 +8,234 @@
   text-transform: uppercase;
   color: var(--lucky-alias-label-tertiary);
 }
+
+/* TTS cards — decoders and engines share one studio surface: frosted layer-1
+   card, hairline border, 14px radius, lift on hover. The active card gets the
+   business-primary ring. Both lists reuse the voice-card cadence below them
+   instead of plain text rows. */
+.tts-decoder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.tts-engine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.tts-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-bg-layer-1);
+  border: 1px solid var(--lucky-alias-border-l2);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
+  transition:
+    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    transform var(--lucky-transition-duration) var(--ease-spring);
+}
+.tts-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--lucky-alias-border-l3);
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--lucky-static-neutral-1000) 28%, transparent);
+}
+.tts-card.is-active {
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 55%, var(--lucky-alias-border-l2));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--lucky-alias-state-business-primary) 28%, transparent),
+    0 8px 20px -10px color-mix(in srgb, var(--lucky-alias-state-business-primary) 38%, transparent);
+}
+
+.tts-decoder-card {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  appearance: none;
+  width: 100%;
+}
+.tts-decoder-card.is-missing:not(.is-active) {
+  border-style: dashed;
+}
+.tts-decoder-card.is-missing .tts-card-art {
+  color: var(--lucky-alias-label-secondary);
+  background: var(--lucky-alias-bg-layer-2);
+}
+
+.tts-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.tts-card-art {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--lucky-alias-state-business-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, var(--lucky-alias-bg-layer-1));
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, var(--lucky-alias-border-l2));
+}
+.tts-engine-card .tts-card-art {
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  border-color: transparent;
+}
+.tts-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.tts-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.tts-engine-card .tts-card-title-row {
+  padding-right: 58px;
+}
+.tts-card-name {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--lucky-alias-label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tts-card-id {
+  font-family: var(--lucky-font-family-code, ui-monospace, "Cascadia Code", Consolas, monospace);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--lucky-alias-label-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tts-card-desc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--lucky-alias-label-secondary);
+}
+.tts-card-meta {
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--lucky-alias-label-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tts-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--lucky-alias-label-secondary);
+  background: var(--lucky-alias-bg-layer-2);
+  border: 1px solid var(--lucky-alias-border-l2);
+  white-space: nowrap;
+}
+.tts-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+.tts-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--lucky-alias-label-secondary);
+  background: color-mix(in srgb, var(--lucky-alias-bg-layer-2) 80%, transparent);
+  border: 1px solid var(--lucky-alias-border-l2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tts-tag.is-muted {
+  color: var(--lucky-alias-label-tertiary);
+  border-style: dashed;
+}
+.tts-tag svg {
+  flex: none;
+  opacity: 0.8;
+}
+.tts-card-actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tts-card-url {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--lucky-alias-border-l2);
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--lucky-alias-label-tertiary);
+}
+.tts-card-url svg {
+  flex: none;
+  opacity: 0.75;
+}
+.tts-card-url span {
+  font-family: var(--lucky-font-family-code, ui-monospace, "Cascadia Code", Consolas, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Skeleton bones reuse the shared AdaptiveGridSkeleton lines at the real
+   card pitch so the swap does not jump. */
+.tts-card.is-skeleton {
+  pointer-events: none;
+  box-shadow: none;
+  justify-content: center;
+}
+.tts-card.is-skeleton :global(.sk-line) {
+  margin: 0;
+}
+.tts-decoder-grid > .tts-card.is-skeleton { min-height: 92px; }
+.tts-engine-grid > .tts-card.is-skeleton { min-height: 116px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tts-card,
+  .tts-card:hover {
+    transition: none;
+    transform: none;
+  }
+}

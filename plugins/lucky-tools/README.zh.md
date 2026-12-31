@@ -7,20 +7,20 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-tools` 是 lucky 内置工具变得对模型可见所经由的唯一注册点。它是一个插件，每个工具族一个模块 —— [`src/persona.ts`](src/persona.ts)（`edit_persona`）与 [`src/live2d.ts`](src/live2d.ts)（四个 Live2D 舞台工具）—— `apply()` 把每个模块作为子 fiber 挂载在自己的上下文上，于是各自以各自的服务名拥有自己的 `ctx.tools` 行。工具实体留在其归属包里（`@lucky/persona`、`@lucky/live2d`），是真实的模块边，因此后端与桌面渲染器读的是同一份声明；dsh 投影则是一份实现，在本包（`src/dsh.ts`）里。同一个插件还发布 `toolCatalog` —— 控制台所见的工具池视图：工具路由列出与开关的那些行。新增一个工具是在这些模块旁边加一个模块，永远不是一个新插件。聚合插件本身的上下文依赖是 `inject = ['tools']`；每个子插件还注入其父插件发布的 `toolCatalog` 服务。
 
 MCP 不属于这个工具池：已接入的 agent 层掌管 MCP server 与其授权，lucky 不再注册任何自造的 MCP 工具。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -72,7 +72,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 - **注册即可见。** 没有注册的工具就不在回合所绑定的目录里，这就是每个子插件都用“注册与注销”而不是“请求时过滤”来落实设置开关的原因。
 - **失败被隔离。** 挂载不上的子插件意味着少一个工具，而不是后端死掉：本插件记一条日志，其余子插件照常。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -97,7 +97,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`src/dsh.ts`](src/dsh.ts) —— `mountToolSet`、`ToolSet` 与 `toDefinition`：每个子插件所挂载的那份投影。
 - [`../../packages/core/tools/src/index.ts`](../../packages/core/tools/src/index.ts) —— 每个子插件都会读取的 `defineTool` 与 `ToolMeta` 侧表。
@@ -126,7 +126,7 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 
 定义在注册存续期内固定，因此稳定的目录会复现稳定的工具前缀。一次注册或注销（一次开关、一次宿主重启）会改变集合，前缀随之重建一次。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -137,11 +137,10 @@ dsh 按包名解析行，因此目录（`plugins/lucky-tools`）与包名（`@lu
 - **设置开关只够得到向 catalog 注册过的工具集** —— 一个绕过 `mountToolSet`/`track`、直接在 `ctx.tools` 上注册的工具模块既不会被列出也不会被重新同步；因此无论该 profile 设置怎么说，它的工具都会一直保留注册到下次启动。
 - **冲突是静默的** —— 当 dsh 自带定义已占用某个名字时，子插件直接跳过且不告警；该工具保持 dsh 的行为。
 - **投影信任声明自带的 schema** —— `toDefinition` 把 `parameters` 原样交给 dsh 的 `defineTool`，因此一个不合法的 schema 会让 `sync()` 时的 `register` 失败，而不是被修补；该工具集记下失败，它的工具保持未注册。
-- **转换失败的 schema 会退化为开放对象** —— 回退值是 `{ type: 'object', properties: {} }`，因此模型看到的是一个没有任何参数的工具，而不是看不到这个工具。
-- **结果是不受约束的文本** —— `output.schema` 是 `{}`，`render` 把实体返回的任何东西作为单个文本块发出。
+- **结果是不受约束的文本** —— `output.schema` 声明无损 JSON，`render` 把实体返回的任何东西作为单个文本块发出。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

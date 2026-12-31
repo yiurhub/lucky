@@ -7,20 +7,20 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-commands` 是 lucky 所有斜杠命令在 dsh 自己的 `ctx.commands` 注册表上的注册点。它刻意做成 `@lucky/dsh-tools` 的命令版：一个包、一行 patch，命令则是包里的模块。`/voice` 是它的第一条、也是今天唯一一条命令。再加一条命令，就是在 `voice.ts` 旁边加一个导出 `register(ctx)` 的模块并把它列进 `COMMANDS` —— 永远不是自己一个插件，也永远不是再加一行 patch。这里注册的命令都在模型之外解析：dsh 解析这一行、运行处理函数并自己追加 `command/run` / `command/done` 生命周期，因此没有任何调用方自己解析命令，也没有命令会开启模型回合。
 
 这个包还带一个浏览器半（`client.js`，因为 manifest 声明了 `dsh.client` 而被加载）。dsh 主机的 `CommandDescriptor` 不带 label 或图标，dsh 自己的命令 UI 也只给内置命令提供外观；这个半包住菜单的候选项合成，给 `voice` 行补上「语音」和麦克风图标。Live2D 聊天输入触发（`packages/client/chat/src/input-trigger.tsx`）经 lucky RPC 而不是 dsh `commandUi` 读取主机目录，因此也提供同一份 lucky 自有命令外观。主机描述符、参数认领和执行仍然是 dsh 的。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -33,11 +33,11 @@ bundle patch 只声明一行（`lucky-commands` → `@lucky/dsh-commands`）。�
 
 ### 命令在哪两个界面生效
 
-两个界面都经后端的命令闸门（`packages/dsh/core/src/loop.ts:888`）抵达处理函数：这一行在回合开启之前先拿 dsh 的注册表解析，处理函数返回的文本就是调用方回流的文本。聊天里的一句命令能抵达，是因为网关的入站路径走的正是同一个 `invoke`（`packages/dsh/core/src/loop.ts:827`），而控制台走的是同一张注册表 —— 因此没有任何界面自己解析命令，命令也永不开启模型回合。
+两个界面都经后端的命令闸门（`packages/dsh/core/src/loop.ts`）抵达处理函数：这一行在回合开启之前先拿 dsh 的注册表解析，处理函数返回的文本就是调用方回流的文本。聊天里的一句命令能抵达，是因为网关的入站路径走的正是同一个 `invoke`（`packages/dsh/core/src/loop.ts`），而控制台走的是同一张注册表 —— 因此没有任何界面自己解析命令，命令也永不开启模型回合。
 
 ### 添加一条命令
 
-在 `voice.ts` 旁边加一个导出 `register(ctx: Context): void` 的模块，并在 `src/index.ts` 的 `COMMANDS` 里引入它。模块拥有自己的语法与处理函数；命令要切换的任何状态都属于本来拥有该状态的域，像 `voice.ts` 用 `ctx.get` 在调用时取到 `luckyGateway` 那样去取 —— 而不是搬进本包。名字必须在 dsh 注册表里空着，而这张表是全局的：`@lucky/dsh-commands` 与 dsh 自己的插件共用一个 CommandRuntime。
+在 `voice.ts` 旁边加一个导出 `register(ctx: Context): void` 的模块，并在 `src/index.ts` 的 `COMMANDS` 里引入它。模块拥有自己的语法与处理函数；命令要切换的任何状态都属于本来拥有该状态的域，像 `voice.ts` 用 `ctx.get` 在调用时取到 `gateway` 服务那样去取 —— 而不是搬进本包。名字必须在 dsh 注册表里空着，而这张表是全局的：`@lucky/dsh-commands` 与 dsh 自己的插件共用一个 CommandRuntime。
 
 ### `/voice`
 
@@ -78,7 +78,7 @@ bundle patch 只声明一行（`lucky-commands` → `@lucky/dsh-commands`）。�
 - **命令的状态属于它的域。** `/voice` 持有网关若干方法（`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`，以及语音频道那对 `voiceChannelJoin` / `voiceChannelLeave` 加 `voiceChannelInfo`）的结构化接口而不是一条包依赖边 —— 与后端路由读取该服务的方式相同 —— 并且自己什么都不写。频道那件事本身属于适配器：用什么加入、经什么说话、从什么断开，都不过本包的手。
 - **解析与执行分离**，与 `@deepseek-ai/dsh-command-goal` 一致：`parseVoiceCommand` 拥有语法，`executeVoiceCommand` 拥有写入。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -94,10 +94,10 @@ hermes 的处理函数没有未知参数分支：`status` 判断之后它直接�
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
-- [`../lucky-gateway/src/index.ts`](../lucky-gateway/src/index.ts) —— `luckyGateway` 服务：`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin` / `voiceChannelLeave` / `voiceChannelInfo`，以及它们背后的 `voice_modes` 字段写入。
-- [`../lucky-gateway/src/types.ts`](../lucky-gateway/src/types.ts) —— `PlatformConfig.voiceModes` 与 `/voice` 以结构化接口镜像的 `VoiceMode` 联合。
+- [`../lucky-gateway/src/index.ts`](../lucky-gateway/src/index.ts) —— `gateway` 服务：`voiceTargetOf`、`voiceModeOf`、`setVoiceMode`、`voiceChannelJoin` / `voiceChannelLeave` / `voiceChannelInfo`，以及它们背后的 `voice_modes` 字段写入。
+- [`../../packages/gateway/gateway/src/types.ts`](../../packages/gateway/gateway/src/types.ts) —— `PlatformConfig.voiceModes` 与 `/voice` 以结构化接口镜像的 `VoiceMode` 联合。
 - [`../lucky-gateway/src/parks.ts`](../lucky-gateway/src/parks.ts) —— `noteTurn` / `clearTurn` / `turnTargetOf`，`voiceTargetOf` 据以作答的那份在途回合声明。
 - [`../../packages/dsh/core/src/loop.ts`](../../packages/dsh/core/src/loop.ts) —— `executeCommandGate` 与命令回复流，两个界面共用的咽喉。
 - [`../lucky-tools/src/index.ts`](../lucky-tools/src/index.ts) —— 工具的同一套单入口形状，本包正是镜像它。
@@ -110,7 +110,7 @@ hermes 的处理函数没有未知参数分支：`status` 判断之后它直接�
 
 没有。被解析出的命令在模型之外执行 —— 注册表直接跑处理函数，不开启回合 —— 因此模型永远看不到命令这一行、它的回复，以及它切换的状态。dsh 把 `command/run` 与 `command/done` 记为只入日志的会话事件，而会话事件日志本来就会带上它们。本包不贡献提示词段，也不注册工具。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -129,7 +129,7 @@ hermes 的处理函数没有未知参数分支：`status` 判断之后它直接�
 - **回复在每个平台都是文本** —— 说明块是 markdown，会剥离 markdown 的平台会显示出星号。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>维护者的工作上下文 —— 点击展开</summary>

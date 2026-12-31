@@ -16,7 +16,9 @@ English | [中文](README.zh.md)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
 
 -----
 
@@ -54,12 +56,31 @@ Use it whenever dsh is the connected agent — the default. A different agent ad
 ## Further Exploration
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) — the `AgentThemeService` contract this implements.
-- [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) — the `AgentThemeService` contract this implements.
+- [`@lucky/events`](../../packages/util/events/src/index.ts) — the window bus the theme change is relayed on.
 
 -----
+
+<a id="model-experience"></a>
+## Model Experience
+
+None, as this package contributes no prompt section, tool definition, or other model-visible text.
+
+#### KV Cache effect
+
+None; the mirror never alters a model request.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **The dsh settings row must exist.** Without the web profile's `ui-theme` row the plugin stays unloaded (`inject` waits) and `ctx.themeSync` is absent.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+The seam mirrors one dsh settings row: writes update the cached value immediately and persist behind a 150 ms coalesced timer, and a change made in dsh's own settings UI cancels any queued write and wins.
+
+</details>

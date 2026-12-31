@@ -1,7 +1,7 @@
 {
   "name": "@lucky/client-plugins-hmr",
   "version": "1.0.0",
-  "description": "Hot reload of served client artifacts: the browser half of dsh's client-hmr design",
+  "description": "Hot reload of served client artifacts: reconciles installed client plugins and reloads the web document from backend graph and rebuilt events.",
   "type": "module",
   "private": true,
   "files": [

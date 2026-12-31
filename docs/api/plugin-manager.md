@@ -46,7 +46,18 @@
 
 **只允许 lucky 插件**：lucky 插件页只安装/管理 lucky 插件（声明 `lucky` 清单字段或带 `lucky-agent` 关键字的包）。`inspect` 对 registry 与本地路径 spec 校验清单，非 lucky 包返回 `status: "refused"`（`problem: "not-a-bundle"`，`reason` 说明缺少 lucky 声明面）；git/tarball 在 pnpm 安装前没有清单，`installBundle` 在安装成功后用 `listPlugins()` 校验，非 lucky 包会被 dsh 的 `removeBundle` 移除并返回 `application: "failed"`、`error.code: "operation-error"` 的 `ChangeResult`。
 
-`pluginManager.listBundles` 只返回 lucky 插件与 lucky 内置插件：profile 插件来自 dsh 的 bundle listing（浏览器插件或 dsh 未列的包由 lucky 合成只读记录），服务端内置插件（`@lucky/plugin-host` 的 `builtinLuckyPlugins()`）以只读 bundle 返回（`official: false`、`availability: "installation"`、`readOnlyReason: "unaddressable"`、`removable: false`），其 `rows` 来自宿主 inventory 中执行该模块的 Loader 条目（没有条目时给一个合成的运行中组件行）；客户端内置插件由 bridge 在 `listBundles`/`listPlugins` 结果后追加同样的只读 bundle 与合成活动行。`pluginManager.listPlugins` 会把内置插件的 inventory 条目钉成只读（`readOnlyReason: "unaddressable"`），并补齐缺失的合成条目。`pluginManager.readBundleDetail` 对服务端内置插件返回其 README（按语言选 `README.zh.md`/`README.md`，去 BOM 与 YAML front matter，上限 64 KB）；客户端内置插件由 bridge 用内置元数据生成 markdown 作为 `BundleDetail`，交给 dsh 原生 `DetailDocument` 渲染，因此内置插件的 dsh 详情页展示 hero、描述、版本、只读状态、组件行与概述文档。
+`pluginManager.listBundles` 只返回 lucky 插件与 lucky 内置插件：
+
+- **profile 插件**：来自 dsh 的 bundle listing；浏览器插件或 dsh 未列出的包由 bridge 合成只读记录。
+- **服务端内置插件**：`@lucky/plugin-host` 的 `builtinLuckyPlugins()` 以只读 bundle 返回（`official: false`、`availability: "installation"`、`readOnlyReason: "unaddressable"`、`removable: false`）。`rows` 来自宿主 inventory 中执行该模块的 Loader 条目；没有条目时给一个合成的运行中组件行。
+- **客户端内置插件**：后端不可见的浏览器包由 bridge 在 `listBundles` / `listPlugins` 结果后追加同样的只读 bundle 与活动组件行。
+
+`pluginManager.listPlugins` 把内置插件的 inventory 条目钉成只读（`readOnlyReason: "unaddressable"`），并补齐缺失的合成条目。
+
+`pluginManager.readBundleDetail` 返回包的真实 README 文档，由 dsh 原生 `DetailDocument` 渲染：
+
+- 服务端内置插件由后端读取包内 `README.zh.md` / `README.md`（按语言选择，去 BOM 与 YAML front matter，上限 64 KB）。
+- 客户端内置插件由 web 构建把每个浏览器包的 README 对写成 `client-plugin-details/<slug>.json` 资源随 dist 发布，bridge 在打开详情时按语言加载对应 README；没有可读 README 时返回 `{ status: "none" }`，不合成替代文档。
 
 结果里的 `application: "restart-required"` 在 lucky 侧会立即重启 dsh 宿主树（与旧处理器一致）；`"failed"` 作为正常结果返回，由 dsh 的界面读取 `error` / `pendingBuilds` / `packageResult`。
 

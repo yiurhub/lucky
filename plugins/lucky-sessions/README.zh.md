@@ -7,7 +7,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## 摘要
+## 概述
 
 `@lucky/dsh-sessions` 是 `AgentSessionConsoleService` 的 dsh 实现。dsh 拥有持久会话日志——header、`session/title` 事件、模型选择投影和 token meter 都在它的会话存储里——而 `@lucky/session` 已把这份日志折成 lucky 的读模型。本插件把该门面发布为 `ctx.sessionConsole`，会话页的路由因此只面对一个引擎无关的形状，其他 agent 适配器也能在自己的存储上实现同一接缝。
 
@@ -15,9 +15,9 @@ kind: "package-reference"
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与延后工作](#known-limitations-and-deferred-work)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
 - [开发备注](#dev-note)
 
 -----
@@ -57,7 +57,7 @@ bundle patch 把它挂成 `lucky-sessions` 行，无需其他配置。它等待 
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) —— 本插件实现的 `AgentSessionConsoleService` 契约。
 - [`@lucky/session`](../../packages/session/session/src/index.ts) —— 适配器委托的 dsh 会话日志门面。
@@ -69,7 +69,7 @@ bundle patch 把它挂成 `lucky-sessions` 行，无需其他配置。它等待 
 
 没有面向模型的表面：接缝服务于控制台的会话页。回合、工具与提示词段仍归引擎自己的行。
 
-## 已知限制与延后工作
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 

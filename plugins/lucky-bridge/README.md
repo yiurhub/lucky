@@ -87,7 +87,7 @@ Read these when the package-level contract is not enough:
 
 - [`apps/desktop/src/agents-dsh.ts`](../../apps/desktop/src/agents-dsh.ts) — `registerDshOpenSession`, the shell half that owns the retry.
 - [`packages/client/runtime/src/apis/sessions.ts`](../../packages/client/runtime/src/apis/sessions.ts) — `openSessionInDsh`, the click's entry.
-- [`packages/client/ui-settings/src/sessions-panel.tsx`](../../packages/client/ui-settings/src/sessions-panel.tsx) — the click itself.
+- [`packages/client/ui-settings-sessions/src/sessions-panel.tsx`](../../packages/client/ui-settings-sessions/src/sessions-panel.tsx) — the click itself.
 - [`plugins/lucky-bundle/cordis.patch.yml`](../lucky-bundle/cordis.patch.yml) — the row that mounts this plugin.
 - [Root README](../../README.md) — how the backend, the desktop client and the dsh host relate.
 

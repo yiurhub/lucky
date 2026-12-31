@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## 摘要
+## 概述
 
 `@lucky/dsh-providers` 是 `AgentProvidersService` 的 dsh 实现。dsh 本来就掌管持久 provider 事实：web profile 的 `@deepseek-ai/dsh-llm-pi-ai` 行把每个路由的档案存在其 settings section，密钥按约定 ref 存在 credential store，llm registry 注册适配器自带的路由（例如 `deepseek-official`）。本插件把这套状态发布为 `ctx.providers`，并通过同一批接缝写回——先密钥、后 section——让 lucky 控制台（以及未来其它引擎适配器的消费者）读写同一个引擎中立形状。它不持有自己的存储。
 
 ## 目录
 
 - [使用本包](#use-this-package)
-- [实现说明](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
-- [模型侧体验](#model-experience)
-- [已知限制与后续工作](#known-limitations-and-deferred-work)
-- [维护者注记](#dev-note)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -44,7 +44,7 @@ bundle patch 把它挂成 `lucky-providers` 行，无需其它配置。它等待
 -----
 
 <a id="understand-the-implementation"></a>
-## 实现说明
+## 理解实现
 
 <details>
 <summary>实现内部 —— 点击展开</summary>
@@ -60,7 +60,7 @@ bundle patch 把它挂成 `lucky-providers` 行，无需其它配置。它等待
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) —— 本包实现的 `AgentProvidersService` 契约。
 - [`@lucky/providers`](../../packages/providers/providers/README.zh.md) —— 消费该接缝的控制台快照、合并视图与 CRUD。
@@ -69,11 +69,11 @@ bundle patch 把它挂成 `lucky-providers` 行，无需其它配置。它等待
 -----
 
 <a id="model-experience"></a>
-## 模型侧体验
+## 模型体验
 
 间接生效：投影出的档案与密钥正是 pi-ai 适配器在调用时解析的内容。本插件不添加工具或提示词。
 
-## 已知限制与后续工作
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -82,7 +82,7 @@ bundle patch 把它挂成 `lucky-providers` 行，无需其它配置。它等待
 - **自带路由只读。** 它们不存在于任何存储，控制台无法编辑或删除；同 id 的已配置档案会遮蔽它。
 
 <a id="dev-note"></a>
-### 维护者注记
+### 开发备注
 
 <details>
 <summary>维护上下文 —— 点击展开</summary>

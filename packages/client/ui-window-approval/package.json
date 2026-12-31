@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-window-approval",
   "version": "1.0.0",
-  "description": "Approval window plugin",
+  "description": "Approval window client plugin: tool-call decision popup with structured arguments, diff preview, and deny / allow-once / allow-always verdicts.",
   "type": "module",
   "private": true,
   "files": [

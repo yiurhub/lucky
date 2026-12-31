@@ -1,7 +1,7 @@
 {
   "name": "@lucky/chat",
   "version": "1.0.0",
-  "description": "@lucky/chat — the pet window's conversation view: the message bubble, the composer input, its triggers and the SSE turn client",
+  "description": "The pet window's conversation surface: the message bubble, bubble-stack projection, composer input, triggers and turn client.",
   "type": "module",
   "files": [
     "src/**",

@@ -16,6 +16,9 @@ English | [中文](README.zh.md)
 - [Use this package](#use-this-package)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
 
 -----
 
@@ -47,3 +50,42 @@ The adapter does no token logic of its own: dsh's authentication-token plugin al
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `DshRemoteUrl` service, `entryUrl()` over dsh's `webserver/entry-url` |
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [`@lucky/agent-contract`](../../packages/agent/contract/src/index.ts) — the `AgentRemoteUrlService` contract this implements.
+- [`packages/dsh/core/src/host.ts`](../../packages/dsh/core/src/host.ts) — the embedded host that reads the entry URL for the host state and agents frame.
+- [`packages/api/server/src/middleware/web-auth.ts`](../../packages/api/server/src/middleware/web-auth.ts) — the web head's browser-session gate that calls `authorizeIndex` / `isAuthenticated`.
+- [`plugins/lucky-bundle/cordis.patch.yml`](../lucky-bundle/cordis.patch.yml) — the row that mounts this plugin.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+None, as this package contributes no prompt section, tool definition, or other model-visible text.
+
+#### KV Cache effect
+
+None; the adapter never alters a model request.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **The dsh web server and connection must exist.** The plugin injects `webServer`, `connection` and `connection:authentication`; without them it stays unloaded and `ctx.remoteUrl` is absent.
+- **Authentication fails closed** — `authorizeIndex` answers 503 when no token provider is composed, 401 when a tokened request carries no Host header, and relays the token exchange through dsh's own web server without minting a cookie itself.
+- **Only a tokened entry URL is authenticated** — `authenticatedUrl` returns null unless the entry URL carries a `token` query, and `entryUrl` picks the first open contribution, else the first entry.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+The adapter owns no token logic: the entry URL comes from dsh's `webserver/entry-url` contribution and the `?token=` exchange is forwarded to dsh's own `webserver/request` handler with the caller's Host header, so the signed cookie binds lucky's authority. Keep the forwarding and the fail-closed branches intact; a local cookie implementation would drift from dsh's token validator.
+
+</details>

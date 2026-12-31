@@ -31,7 +31,7 @@ import { ToastItem } from '@lucky/ui-components/toast.js';
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js';
 import { parseDiff } from '@lucky/ui-components/diff.js';
 
-<FormModal open={open} title="新建角色" phase={phase} onConfirm={() => void submit()} onOpenChange={setOpen}>…</FormModal>;
+<FormModal open={open} title="New persona" phase={phase} onConfirm={() => void submit()} onOpenChange={setOpen}>…</FormModal>;
 <ProviderIcon name={p.displayName} icon={p.icon} iconUrl={p.iconUrl} size={20} />;
 ```
 

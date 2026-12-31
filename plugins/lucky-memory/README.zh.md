@@ -7,18 +7,18 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-memory` 是 lucky 精选笔记面向模型的那一半。它注册 `lucky:memory` 动态上下文，其文本是一个 `<notes>` 块，装着跨会话的用户画像与该会话自身的笔记 —— 每个都在标题里写明自己的字符预算 —— 并把 `memory` 工具注册到 `ctx.tools`，具备 add / replace / remove 语义以及一个原子批处理。文件**就是**存储：`~/.lucky/memory/USER.md` 存放共享画像，`~/.lucky/memory/<sid>/MEMORY.md` 存放一个会话的笔记，两者都属于 `@lucky/memory` 的笔记存储、都可手改，也正是控制台记忆面板所读的同一批文件 —— 没有任何东西被镜像到第二处而可能漂移。会话身份来自 dsh 自身的接缝：上下文取装配的 agent，工具取发起调用的 agent。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -68,7 +68,7 @@ kind: "package-reference"
 - **单写者假设。** 工具是插件所拥有的唯一写者，因此两次同步之间镜像是权威的；笔记监视器是外部写入变成提示词文本的唯一通路。
 - **失败保持柔软。** 抛异常的笔记读取只记一条 warn 并让镜像保持原样 —— 提示词失去的是新鲜度，绝不是正确性。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -85,7 +85,7 @@ kind: "package-reference"
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 - [`@lucky/memory`](../../packages/memory/memory/src/notes.ts) —— 这里每次读写背后的笔记存储：文件布局、解析器、预算，以及丢弃已删除会话自身笔记的清理。
 - [`@lucky/util-core`](../../packages/util/core/src/scan.ts) —— `hasInjectionPattern`，写入据此被拒、读取出渲染占位符的那次扫描。
@@ -118,7 +118,7 @@ kind: "package-reference"
 
 注册期间每次请求都带一份工具定义，外加每次调用的 JSON 结果。只追加：定义在注册存续期内固定不变，结果作为普通工具输出加入对话。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -132,7 +132,7 @@ kind: "package-reference"
 - **注册是无条件的** —— 每次宿主启动都会注册该工具，而 dsh 拒绝同一层内的重名，因此在同一层里再定义一次 `memory` 会让本插件的 apply 失败，而不是把它遮蔽。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

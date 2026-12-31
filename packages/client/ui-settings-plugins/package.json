@@ -1,7 +1,8 @@
 {
   "name": "@lucky/ui-settings-plugins",
   "version": "1.0.0",
-  "description": "Console page plugin: 插件",
+  "description": "Console page plugin: the Plugins page for installing, updating, enabling and inspecting lucky plugins.",
+
   "type": "module",
   "private": true,
   "files": [

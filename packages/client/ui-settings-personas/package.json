@@ -1,7 +1,8 @@
 {
   "name": "@lucky/ui-settings-personas",
   "version": "1.0.0",
-  "description": "Console page plugin: 角色",
+  "description": "Console page plugin: the Personas page for browsing, editing and switching character cards with Live2D avatar capture.",
+
   "type": "module",
   "private": true,
   "files": [

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `@lucky/dsh-permissions` 把 lucky 的权限规则放到 dsh 审批 waterfall 的前面。命中的规则按它被写下的方向认领请求：`behavior: 'deny'` 在任何交互式 answerer 被咨询之前返回 `rejected`，`behavior: 'allow'` 则不再拉起任何审批面、直接返回 `allowed-once` —— 这样的规则来自人类按下的一次「允许始终」，所以 waterfall 放行的永远是那个人已经放行过的东西。其余未成规则的结果 —— 没有匹配、命中 `ask` —— 都调用 `next()`，抵达这次请求原本就会抵达的那条链。规则本身来自 `@lucky/permissions`，它拥有 `~/.lucky/permissions.json`、它的五层以及匹配语义；本插件只贡献接缝、没有自己的词汇表。
 
@@ -15,14 +15,14 @@ kind: "package-reference"
 
 它的浏览器半边（`client.js`，因为包声明了 `dsh.client` 而被装进 dsh Web 客户端）就是那个判决的第三个入口：dsh 自己的审批卡片。dsh 在这张卡片上没有声明 action 槽 —— 它的槽目录里有 `conversation.plan-review.actions`，审批却没有等价物，两颗按钮是写死的标记、结果词表也是封闭的 —— 因此这半边把一颗按钮追加到卡片已经渲染出的动作行里，用 dsh 自己的按钮类名；点击时先持久化 lucky 审批窗口与 gateway 写下的同一条规则，再按 dsh 自己的允许按钮继续。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
+- [进一步探索](#further-exploration)
 - [模型体验](#model-experience)
-- [已知限制与待办](#known-limitations-and-deferred-work)
-- [开发者注记](#dev-note)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
@@ -84,7 +84,7 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 - **preset 接缝是委派。** `AgentPermissionsService` 不携带任何预设词汇表：id、组合与写入都是 dsh 的。它仅有的自身逻辑是解析顺序（活会话 → 持久日志 → 默认）以及面板订阅的两个变更来源。
 - **构造上无状态。** 没有缓存、请求之间不留状态 —— 规则层在每次判决时从它们的 store 读取，预设答案每次调用都来自 dsh 的活服务，因此手改过的权限文件或一次预设翻转无需重启即可生效。
 
-### 源码导览
+### 源码地图
 
 | 文件 | 职责 |
 |---|---|
@@ -100,7 +100,7 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 -----
 
 <a id="further-exploration"></a>
-## 延伸阅读
+## 进一步探索
 
 该行的契约不够用时，读这些。
 
@@ -124,7 +124,7 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 
 本插件自身没有。被拒绝的调用以一条工具结果取代执行，比它所阻止的输出更短；提示词本身不被这一行触碰。
 
-## 已知限制与待办
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -142,7 +142,7 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 - **匹配语义是间接的** —— 层优先级与内容匹配属于权限模块，因此规则文件的行为可能在本行未被改动的情况下就变了。
 
 <a id="dev-note"></a>
-### 开发者注记
+### 开发备注
 
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>

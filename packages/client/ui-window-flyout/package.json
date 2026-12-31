@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-window-flyout",
   "version": "1.0.0",
-  "description": "Flyout window plugin",
+  "description": "The flyout window plugin: transient persona, voice and Live2D motion/expression menus opened from the pet window.",
   "type": "module",
   "private": true,
   "files": [
