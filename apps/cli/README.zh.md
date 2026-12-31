@@ -35,4 +35,4 @@
 
 ## Dev Note
 
-`src/bin.ts` 刻意只做分派入口。在这里加入入口专属的初始化，是这个应用唯一不能接受的一类改动 —— 共享的启动流程住在 `initCoreServices()` 里，分派器与 `serve()` 都调用它，所以新服务属于 `@lucky/bootstrap`，而不是这个文件里的一个分支。`src/agent-overlay.ts` 仍作为第二个构建入口保留，因为 `apps/desktop` 会用 `--import` 预加载它。
+`src/bin.ts` 刻意只做分派入口。在这里加入入口专属的初始化，是这个应用唯一不能接受的一类改动 —— 共享的启动流程住在 `initCoreServices()` 里，分派器与 `serve()` 都调用它，所以新服务属于 `@lucky/bootstrap`，而不是这个文件里的一个分支。

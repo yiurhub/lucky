@@ -72,7 +72,7 @@ export class DesktopUpdateCoordinator {
     private readonly feedState?: () => {
       readonly configVersion: DesktopUpdateConfigVersion
       readonly unlocked: boolean
-      readonly bundledLuckyVersion?: string
+      readonly bundledDshVersion?: string
     },
     private readonly source: DesktopUpdateSource = 'default',
   ) {
@@ -95,7 +95,7 @@ export class DesktopUpdateCoordinator {
             channel: this.channel,
             channelSource: state?.unlocked === true ? 'explicit' : 'default',
             clientVersion,
-            bundledLuckyVersion: state?.bundledLuckyVersion ?? clientVersion,
+            bundledDshVersion: state?.bundledDshVersion ?? clientVersion,
           }
         })
       }

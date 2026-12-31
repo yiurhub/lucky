@@ -20,7 +20,7 @@ test('provides lucky services directly on the host context, not under a namespac
   const tray = root.get('tray') as { register: (item: { id: string; label: string; order?: number }) => () => void }
   const personas = root.get('personas') as { list: () => Promise<unknown[]>; get: (id: string) => Promise<unknown> }
   const adapters = root.get('adapters') as { register: () => () => void; registerSource: () => () => void }
-  const config = root.get('luckyConfig') as { get: () => { api: { port: number } } }
+  const config = root.get('config') as { get: () => { api: { port: number } } }
   assert.equal(typeof tray.register, 'function')
   assert.equal(typeof personas.list, 'function')
   assert.equal(typeof personas.get, 'function')

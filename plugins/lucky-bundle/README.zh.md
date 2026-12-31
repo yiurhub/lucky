@@ -39,7 +39,7 @@ kind: "package-reference"
 
 | 行 id | 包 | 打开的面 |
 |---|---|---|
-| `lucky-host` | `@lucky/plugin-host` | 为 lucky-agent 插件行在 `ctx` 上直接提供 lucky 宿主服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.luckyConfig`）与 lucky 总线事件桥，并转发 plugin-manager 事件 |
+| `lucky-host` | `@lucky/plugin-host` | 为 lucky-agent 插件行在 `ctx` 上直接提供 lucky 宿主服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.config`）与 lucky 总线事件桥，并转发 plugin-manager 事件 |
 | `lucky-cc-switch` | `@lucky/cc-switch` | 内置提供方来源：来自本机 cc-switch 应用的预置、模型目录、图标与原生用量查询 |
 | `lucky-tts` | `@lucky/tts` | `tts` Cordis 服务（`ctx.tts`） |
 | `lucky-tts-default` | `@lucky/tts-default` | Edge 与通用 HTTP TTS 通道，以及内置 `edge` 音色表 |

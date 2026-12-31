@@ -1,5 +1,5 @@
-/** Core provider-layer RPC handlers: plugin lifecycle, theme preference, model
- *  list, agent host control, desktop tray menu and agent-layer updates. Each
+/** Core provider-layer RPC handlers: plugin lifecycle, theme and locale
+ *  preference, model list, agent host control and desktop tray menu. Each
  *  method delegates to lucky's packages or the agent contract — never the
  *  connected engine's internals. */
 import type {
@@ -15,7 +15,6 @@ import type {
 import {
   getAgentContext,
   getAgentRuntimeInfo,
-  getAgentUpdateProvider,
   isAgentRuntimeReady,
   restartAgentRuntime,
 } from '@lucky/agent-runtime'
@@ -36,13 +35,7 @@ import type {
   AgentLocaleService,
   AgentThemeMode,
   AgentThemeService,
-  AgentUpdatePreparation,
-  AgentUpdateProgress,
 } from '@lucky/agent-contract'
-import {
-  AGENT_UPDATE_PROGRESS_EVENT,
-  type DesktopAgentUpdateProgress,
-} from '@lucky/contracts/update.js'
 
 type Handler = (input: Record<string, unknown>) => unknown
 
@@ -50,7 +43,6 @@ const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : 
 
 const pluginLog = logger('plugin-manager')
 const dshLog = logger('dsh-rpc')
-const agentUpdateLog = logger('agent-update')
 
 // ── Plugins ────────────────────────────────────────────────────────
 
@@ -592,88 +584,6 @@ const dsh: Record<string, Handler> = {
   },
 }
 
-// ── Agent updates ──────────────────────────────────────────────────
-
-function agentUpdateProvider() {
-  const provider = getAgentUpdateProvider()
-  if (provider === undefined) throw new Error('agent update provider unavailable')
-  return provider
-}
-
-/** One staging operation at a time: a repeated prepare joins the running
- *  transfer instead of writing a second copy into the same staging directory. */
-let preparingAgentUpdate: { readonly version: string; readonly promise: Promise<AgentUpdatePreparation> } | undefined
-
-const agentUpdate: Record<string, Handler> = {
-  get() {
-    const provider = getAgentUpdateProvider()
-    if (provider === undefined) return { available: false }
-    const info = provider.info()
-    return { available: true, id: info.id, version: info.version }
-  },
-  async check(input) {
-    const provider = agentUpdateProvider()
-    const channel = typeof input.channel === 'string' && input.channel !== '' ? input.channel : undefined
-    try {
-      return await provider.check(channel === undefined ? {} : { channel })
-    } catch (error) {
-      agentUpdateLog.warn({ err: errorMessage(error) }, 'agent update check failed')
-      throw new Error(errorMessage(error))
-    }
-  },
-  async prepare(input) {
-    const provider = agentUpdateProvider()
-    const version = str(input.version)
-    if (version === '') throw new Error('version required')
-    if (preparingAgentUpdate !== undefined) {
-      if (preparingAgentUpdate.version !== version) {
-        throw new Error(`agent update: ${preparingAgentUpdate.version} is already being prepared`)
-      }
-      return preparingAgentUpdate.promise
-    }
-    const id = provider.info().id
-    let lastPercent = -1
-    let lastEmit = 0
-    const emit = (progress: AgentUpdateProgress): void => {
-      const percent = Math.max(0, Math.min(100, progress.percent))
-      if (percent === lastPercent) return
-      const now = Date.now()
-      if (percent < 100 && now - lastEmit < 100) return
-      lastPercent = percent
-      lastEmit = now
-      const payload: DesktopAgentUpdateProgress = {
-        id,
-        version,
-        percent,
-        ...(progress.done === undefined ? {} : { done: progress.done }),
-        ...(progress.total === undefined ? {} : { total: progress.total }),
-      }
-      bus.emit(AGENT_UPDATE_PROGRESS_EVENT, payload)
-    }
-    const promise = provider.prepare(version, { onProgress: emit }).catch((error: unknown) => {
-      agentUpdateLog.warn({ err: errorMessage(error), version }, 'agent update prepare failed')
-      throw new Error(errorMessage(error))
-    })
-    preparingAgentUpdate = { version, promise }
-    try {
-      return await promise
-    } finally {
-      if (preparingAgentUpdate.promise === promise) preparingAgentUpdate = undefined
-    }
-  },
-  async apply(input) {
-    const provider = agentUpdateProvider()
-    const version = str(input.version)
-    if (version === '') throw new Error('version required')
-    try {
-      return await provider.apply(version)
-    } catch (error) {
-      agentUpdateLog.warn({ err: errorMessage(error), version }, 'agent update apply failed')
-      throw new Error(errorMessage(error))
-    }
-  },
-}
-
 // ── Tray ───────────────────────────────────────────────────────────
 
 const tray: Record<string, Handler> = {
@@ -701,6 +611,5 @@ export const handlers: Record<string, Handler> = {
   ...scoped('locale', locale),
   ...scoped('model', model),
   ...scoped('dsh', dsh),
-  ...scoped('agentUpdate', agentUpdate),
   ...scoped('tray', tray),
 }

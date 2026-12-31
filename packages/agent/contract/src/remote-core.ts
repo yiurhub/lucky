@@ -21,6 +21,5 @@ export const CORE_NAMESPACES: readonly RemoteNamespace[] = [
   { namespace: 'locale', service: 'lucky', methods: ['get', 'set'] },
   { namespace: 'model', service: 'lucky', methods: ['list'] },
   { namespace: 'dsh', service: 'lucky', methods: ['info', 'modelCatalog', 'restart'] },
-  { namespace: 'agentUpdate', service: 'lucky', methods: ['get', 'check', 'prepare', 'apply'] },
   { namespace: 'tray', service: 'lucky', methods: ['menu', 'click'] },
 ]

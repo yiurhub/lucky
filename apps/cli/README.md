@@ -35,4 +35,4 @@ Nothing in this app is packaged directly. `pnpm package:desktop:win:x64` (root) 
 
 ## Dev Note
 
-`src/bin.ts` is deliberately just the dispatch entry. Adding entry-point-specific init here is the one change this app must not take — the shared bring-up lives in `initCoreServices()`, which both this dispatcher and `serve()` call, so a new service belongs in `@lucky/bootstrap`, not in a branch of this file. `src/agent-overlay.ts` stays a second build entry because `apps/desktop` preloads it with `--import`.
+`src/bin.ts` is deliberately just the dispatch entry. Adding entry-point-specific init here is the one change this app must not take — the shared bring-up lives in `initCoreServices()`, which both this dispatcher and `serve()` call, so a new service belongs in `@lucky/bootstrap`, not in a branch of this file. 

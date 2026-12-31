@@ -35,11 +35,11 @@
 ## 宿主入口 `src/index.ts`
 
 ```ts
-import type { LuckyContext } from '@lucky/agent-sdk'
+import type { HostContext } from '@lucky/agent-sdk'
 
 export const name = 'lucky-plugin-example'
 
-export function apply(ctx: LuckyContext): void {
+export function apply(ctx: HostContext): void {
   ctx.effect(() => ctx.tray.register({
     id: 'lucky-plugin-example:ping',
     label: 'Example Ping',

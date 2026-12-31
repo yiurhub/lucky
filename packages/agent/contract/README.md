@@ -31,8 +31,6 @@ export function createProvider(): AgentRuntimeProvider {
 
 An adapter package is selected by `config.json`'s `agent.runtime`: the built-in id `dsh` maps to `@lucky/dsh-core/runtime-provider.js`; any other value is imported as a package name. Installing the package and editing that field adapts lucky to a new engine without touching lucky's source.
 
-The optional `updates` member of `AgentRuntimeProvider` is the agent-generic update provider: an adapter implements `AgentUpdateProvider` (`info` / `check` / `prepare` / `apply`) for its own implementation layer, and lucky's desktop auto-update consumes it through `getAgentUpdateProvider()`. An engine without an update source simply omits `updates`.
-
 Required services are listed in `REQUIRED_SERVICES`; `assertAgentContext` fails the boot loud when an adapter omits one, so a missing capability never surfaces as a mystery `null` in a handler.
 
 ### Remote contract
@@ -47,7 +45,7 @@ import {
 } from '@lucky/agent-contract/remote.js'
 ```
 
-`REMOTE_NAMESPACES` lists every lucky-hosted namespace with its Cordis service key and methods: base (`skillStore`, `mcp`, `toolCatalog`, `providers`, `config`, `registry`, `usage`), core (`plugins`, `pluginManager`, `pluginInventory`, `pluginRegistryProbe`, `theme`, `model`, `dsh`, `agentUpdate`, `tray`), media (`live2d`, `tts` including `synthesize`, `references`), org (`personas`, `permissions`, `memory`, `gateway`) and session (`sessions`, `agents`, `chat` — `send`, `attach`, `cancel`). `createRemoteInfo()` turns that table into the Typert `TypertRemoteInfo` (input as a strict `z.record(string, unknown)` codec, result `unknown`, direct invocation) the client mounts; `createRemoteHostContribution()` / `remoteDescriptors()` publish the same descriptors to the host's `ctx.typert` registry; `bindRemoteService(service, serviceKey, namespace?)` binds a live service instance as a Remote namespace receiver.
+`REMOTE_NAMESPACES` lists every lucky-hosted namespace with its Cordis service key and methods: base (`skillStore`, `mcp`, `toolCatalog`, `providers`, `config`, `registry`, `usage`), core (`plugins`, `pluginManager`, `pluginInventory`, `pluginRegistryProbe`, `theme`, `model`, `dsh`, `tray`), media (`live2d`, `tts` including `synthesize`, `references`), org (`personas`, `permissions`, `memory`, `gateway`) and session (`sessions`, `agents`, `chat` — `send`, `attach`, `cancel`). `createRemoteInfo()` turns that table into the Typert `TypertRemoteInfo` (input as a strict `z.record(string, unknown)` codec, result `unknown`, direct invocation) the client mounts; `createRemoteHostContribution()` / `remoteDescriptors()` publish the same descriptors to the host's `ctx.typert` registry; `bindRemoteService(service, serviceKey, namespace?)` binds a live service instance as a Remote namespace receiver.
 
 ## Remote transport layering
 

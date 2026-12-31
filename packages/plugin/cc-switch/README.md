@@ -75,7 +75,7 @@ This section explains where the data comes from and how it is cached; the observ
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [`@lucky/agent-sdk`](../agent-sdk/README.md) — the lucky host plugin contract (`LuckyContext`) and `ctx.adapters` registration.
+- [`@lucky/agent-sdk`](../agent-sdk/README.md) — the lucky host plugin contract (`HostContext`) and `ctx.adapters` registration.
 - [`@lucky/plugin-host`](../host/README.md) — the host row that provides `ctx.adapters` and lists the built-in lucky packages.
 - [`@lucky/registry`](../../registry/registry/README.md) — the provider source and adapter seam.
 - [`@lucky/providers`](../../providers/providers/README.md) — the provider routes that read the adapter hooks.

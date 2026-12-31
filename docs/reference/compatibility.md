@@ -25,7 +25,7 @@ Lucky 的 dsh 依赖固定在 server 的 rc 线（当前 0.2.2-rc.5）。`plugin
 - 包版本：`0.1.0`（未到 1.0）。
 - 没有插件 API 版本字段；client bundle 直接使用当前 runtime。
 - 升级 Lucky 后请重新构建并安装插件，先跑 smoke。
-- host 产品服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.luckyConfig`）的方法可能增加；减少/改签名属于 breaking，会在发布说明中标注。
+- host 产品服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.config`）的方法可能增加；减少/改签名属于 breaking，会在发布说明中标注。
 
 ## 卸载/回滚
 

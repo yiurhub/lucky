@@ -52,7 +52,6 @@ kind: "package-reference"
   | `theme` | `get`, `set` |
   | `model` | `list` |
   | `dsh` | `info`, `modelCatalog`, `restart` |
-  | `agentUpdate` | `get`, `check`, `prepare`, `apply` |
   | `tray` | `menu`, `click` |
   | `live2d` | `listModels`, `model`, `getPrompt`, `setPrompt`, `dispatch` |
   | `tts` | `listEngines`, `createEngine`, `updateEngine`, `deleteEngine`, `listVoices`, `addVoice`, `updateVoice`, `deleteVoice`, `getDecoders`, `setDecoder`, `installFfmpeg`, `synthesize` |
@@ -112,7 +111,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/middleware/web-auth.ts`](src/middleware/web-auth.ts) | web head 的浏览器会话认证：经 `ctx.remoteUrl` 完成 `?token=` 交换 → 签名 cookie，文档/API 设门，静态媒体匿名 |
 | [`src/rpc/index.ts`](src/rpc/index.ts) | RPC 端点：端点校验、Typert 信封解码、处理器分派与 `server-response` 成帧 |
 | [`src/rpc/handlers.ts`](src/rpc/handlers.ts) | `skillStore`、`mcp`、`toolCatalog`、`providers`、`config`、`registry` 处理器 |
-| [`src/rpc/core.ts`](src/rpc/core.ts) | `plugins`、`theme`、`model`、`dsh`、`agentUpdate`、`tray` 处理器 |
+| [`src/rpc/core.ts`](src/rpc/core.ts) | `plugins`、`theme`、`model`、`dsh`、`tray` 处理器 |
 | [`src/rpc/session.ts`](src/rpc/session.ts) | `sessions` 与 `agents` 处理器，基于 session-console 接缝、agent 注册表与持久化存储 |
 | [`src/rpc/chat.ts`](src/rpc/chat.ts) | `chat.send`、`chat.attach`、`chat.cancel`——后台回合发布 `chat:frame` / `chat:done` / `chat:error` 总线事件 |
 | [`src/rpc/org.ts`](src/rpc/org.ts) | `personas`、`permissions`、`memory`、`gateway` 处理器 |

@@ -35,7 +35,7 @@ The package declares `lucky.client.windows = ["console"]` and registers the `gen
 - **System prompt**: opens a modal markdown editor for the connected agent's user-level instructions file; text is injected verbatim, and the persona plugin appends expression and emotion blocks separately.
 - **Chat input**: idle timeout in seconds (minimum 1); a bubble appearing does not close the input and hiding keeps the draft.
 - **Voice input**: enable toggle, auto-send toggle, hotkey capture (focus the button and press a combination; Esc cancels, Tab leaves) and, under the desktop shell, the offline model list with download, pause, resume, cancel, delete and set-default actions with progress.
-- **Desktop updates** (desktop shell only): the card renders when a desktop or agent update is available and offers the nightly/stable channel plus check, download and install-restart actions.
+- **Desktop updates** (desktop shell only): the card renders when a new release is available and offers the nightly/stable channel plus check, download and install-restart actions. Each release carries its matching agent packages (dsh today), so one update covers both.
 
 -----
 

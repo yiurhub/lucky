@@ -4,7 +4,7 @@
  *  bundle patch (`dsh.bundle.patch`) applied to the profile's Cordis tree.
  *  This row (inserted by `plugins/lucky-bundle/cordis.patch.yml`) provides
  *  lucky's product services directly on `ctx` — `tray`, `personas`,
- *  `adapters`, `luckyConfig` — forwards lucky's process bus events onto the
+ *  `adapters`, `config` — forwards lucky's process bus events onto the
  *  Cordis context, and relays dsh's plugin-manager events onto lucky's bus
  *  for the console. dsh's own services (`tools`, `skills`, `sessionConsole`,
  *  `logger`, …) are already on `ctx`; there is no wrapper namespace. */
@@ -15,7 +15,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {
   AdaptersService,
-  LuckyConfigService,
+  ConfigService,
   PersonasService,
   TrayService,
 } from '@lucky/agent-sdk'
@@ -102,9 +102,9 @@ class Adapters extends Service implements AdaptersService {
   }
 }
 
-class LuckyConfigStore extends Service implements LuckyConfigService {
+class Config extends Service implements ConfigService {
   constructor(ctx: Context) {
-    super(ctx, 'luckyConfig')
+    super(ctx, 'config')
   }
 
   get(): LuckyConfig {
@@ -120,7 +120,7 @@ export function apply(ctx: Context): void {
   new Tray(ctx)
   new Personas(ctx)
   new Adapters(ctx)
-  new LuckyConfigStore(ctx)
+  new Config(ctx)
   // Lucky's process events reach host plugins the dsh way: `ctx.on(name, fn)`.
   ctx.effect(() => bus.onAny((event, payload) => {
     try {

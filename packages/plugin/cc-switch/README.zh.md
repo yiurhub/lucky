@@ -75,7 +75,7 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [`@lucky/agent-sdk`](../agent-sdk/README.zh.md) —— lucky host 插件契约（`LuckyContext`）与 `ctx.adapters` 注册。
+- [`@lucky/agent-sdk`](../agent-sdk/README.zh.md) —— lucky host 插件契约（`HostContext`）与 `ctx.adapters` 注册。
 - [`@lucky/plugin-host`](../host/README.zh.md) —— 提供 `ctx.adapters` 并列出内置 lucky 包的宿主行。
 - [`@lucky/registry`](../../registry/registry/README.zh.md) —— provider 来源与适配器接缝。
 - [`@lucky/providers`](../../providers/providers/README.zh.md) —— 读取适配器钩子的 provider 路由。

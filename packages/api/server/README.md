@@ -52,7 +52,6 @@ Use it when you are the backend entry point, or when you need one of the wire co
   | `theme` | `get`, `set` |
   | `model` | `list` |
   | `dsh` | `info`, `modelCatalog`, `restart` |
-  | `agentUpdate` | `get`, `check`, `prepare`, `apply` |
   | `tray` | `menu`, `click` |
   | `live2d` | `listModels`, `model`, `getPrompt`, `setPrompt`, `dispatch` |
   | `tts` | `listEngines`, `createEngine`, `updateEngine`, `deleteEngine`, `listVoices`, `addVoice`, `updateVoice`, `deleteVoice`, `getDecoders`, `setDecoder`, `installFfmpeg`, `synthesize` |
@@ -112,7 +111,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/middleware/web-auth.ts`](src/middleware/web-auth.ts) | Browser-session auth for the web head: `?token=` exchange → signed cookie through `ctx.remoteUrl`, documents/API gated, static media anonymous |
 | [`src/rpc/index.ts`](src/rpc/index.ts) | The RPC endpoint: endpoint check, Typert envelope decode, handler dispatch and `server-response` framing |
 | [`src/rpc/handlers.ts`](src/rpc/handlers.ts) | `skillStore`, `mcp`, `toolCatalog`, `providers`, `config`, `registry` handlers |
-| [`src/rpc/core.ts`](src/rpc/core.ts) | `plugins`, `theme`, `model`, `dsh`, `agentUpdate`, `tray` handlers |
+| [`src/rpc/core.ts`](src/rpc/core.ts) | `plugins`, `theme`, `model`, `dsh`, `tray` handlers |
 | [`src/rpc/session.ts`](src/rpc/session.ts) | `sessions` and `agents` handlers over the session-console seam and the agent registry/store |
 | [`src/rpc/chat.ts`](src/rpc/chat.ts) | `chat.send`, `chat.attach`, `chat.cancel` — background turns publishing `chat:frame` / `chat:done` / `chat:error` bus events |
 | [`src/rpc/org.ts`](src/rpc/org.ts) | `personas`, `permissions`, `memory`, `gateway` handlers |
