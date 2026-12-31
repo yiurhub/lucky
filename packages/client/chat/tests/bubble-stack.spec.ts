@@ -179,9 +179,9 @@ void test('peer and notice rows pass a speaking prose bubble untouched', () => {
   )
   const meta = new Map<string, BubbleSpeechMeta>([['a1', { base: 0, speak: true }]])
   const stack = deriveBubbleStack(state, { revealTo: 5, current: 'First' }, true, meta)
-  assert.deepEqual(stack.map(b => b.id), ['a1', 'peer:peer-a', 'n1'])
-  assert.equal(stack[0]?.speech?.current, 'First')
-  assert.equal(stack[2]?.kind, 'notice')
+  assert.deepEqual(stack.map(b => b.id), ['peer:peer-a', 'n1', 'a1'])
+  assert.equal(stack.at(-1)?.speech?.current, 'First')
+  assert.equal(stack[1]?.kind, 'notice')
 })
 
 void test('a hydrated transcript shows notices only', () => {
@@ -212,8 +212,10 @@ void test('display cap applies to Think/tool rows only; prose is never evicted',
   // TTS midway through the prose bubble: the prose stays on the stack along
   // with the (capped) newest rows; it is never squeezed out by the row count.
   const speaking = deriveBubbleStack(state, { revealTo: 5, current: 'Hello' }, true, meta)
-  assert.deepEqual(speaking.map(b => b.id), ['a1', ...toolIds])
-  assert.ok(speaking.some(b => b.id === 'a1'))
+  // The sounding prose bubble is the primary (last = newest) bubble even though
+  // the tool rows are newer chronologically.
+  assert.deepEqual(speaking.map(b => b.id), [...toolIds, 'a1'])
+  assert.equal(speaking.at(-1)?.id, 'a1')
   // Once the voice drains, the prose bubble still stays (no cap eviction).
   const done = deriveBubbleStack(state, { revealTo: 12, current: null }, true, meta)
   assert.ok(done.some(b => b.id === 'a1'))
@@ -241,6 +243,7 @@ void test('multi-part turn keeps every part in the store and queues prose behind
   for (const id of ids) assert.ok(state.messages.some(m => m.id === id), `missing ${id}`)
   // While part one sounds, later prose parts stay queued (hidden); part one stays visible.
   const speakingFirst = deriveBubbleStack(state, { revealTo: 4, current: 'part' }, true, meta)
+  assert.equal(speakingFirst.at(-1)?.id, 'a1')
   assert.ok(speakingFirst.some(b => b.id === 'a1'))
   assert.ok(!speakingFirst.some(b => b.id === 'a2'))
   assert.ok(!speakingFirst.some(b => b.id === 'a3'))
@@ -248,6 +251,7 @@ void test('multi-part turn keeps every part in the store and queues prose behind
   // Voice reaches part two: part two is released, part one's speech is done.
   const partTwoBase = (texts[0] ?? '').length
   const speakingSecond = deriveBubbleStack(state, { revealTo: partTwoBase + 4, current: 'part' }, true, meta)
+  assert.equal(speakingSecond.at(-1)?.id, 'a2')
   assert.ok(speakingSecond.some(b => b.id === 'a2'))
   assert.ok(!speakingSecond.some(b => b.id === 'a3'))
   assert.ok(speakingSecond.some(b => b.id === 'a1'))
