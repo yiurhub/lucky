@@ -1239,7 +1239,7 @@ const HubHitCard = memo(function HubHitCard({
               variant="ghost"
               size="sm"
               iconOnly
-              loading={updating}
+              disabled={updating}
               onClick={(e) => {
                 e.stopPropagation()
                 void onUpdate(hit)
@@ -1247,7 +1247,9 @@ const HubHitCard = memo(function HubHitCard({
               title={t('skills.updateNamed', { name: hit.name })}
               aria-label={t('skills.updateNamed', { name: hit.name })}
             >
-              {updating ? null : <Icon name="download" size={14} className={m('skills-update-icon')} />}
+              <span className={m(`skills-update-glyph${updating ? ' is-updating' : ''}`)} aria-hidden="true">
+                <Icon name="download" size={14} />
+              </span>
             </Button>
           ) : (
             <span className="hit-card-installed">

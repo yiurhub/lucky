@@ -35,17 +35,16 @@
 ## 宿主入口 `src/index.ts`
 
 ```ts
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@lucky/agent-sdk'
+import type { LuckyContext } from '@lucky/agent-sdk'
 
 export const name = 'lucky-plugin-example'
 
-export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.lucky.tray.register({
+export function apply(ctx: LuckyContext): void {
+  ctx.effect(() => ctx.tray.register({
     id: 'lucky-plugin-example:ping',
     label: 'Example Ping',
     order: 50,
-  }, () => { ctx.lucky.log.info('example: ping') }))
+  }, () => { ctx.logger('lucky-plugin-example').info('example: ping') }))
 }
 ```
 

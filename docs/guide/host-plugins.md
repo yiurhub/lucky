@@ -5,36 +5,32 @@
 ## 模块
 
 ```ts
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@lucky/agent-sdk'
+import type { LuckyContext } from '@lucky/agent-sdk'
 
 export const name = 'lucky-plugin-example-host'
 
-export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.lucky.tray.register(
+export function apply(ctx: LuckyContext): void {
+  ctx.effect(() => ctx.tray.register(
     { id: 'example:ping', label: 'Example Ping', order: 50 },
-    () => { ctx.lucky.log.info('example: ping') },
+    () => { ctx.logger('lucky-plugin-example-host').info('example: ping') },
   ))
 }
 ```
 
-- `ctx.lucky` 是产品服务面；类型来自 `@lucky/agent-sdk`。
+- `ctx` 就是 Cordis 宿主上下文：lucky 的产品服务直接挂在上面，类型来自 `@lucky/agent-sdk` 的 `LuckyContext`。
 - `ctx.effect` 托管一切注册；树 reload/卸载时回滚。
-- `inject` 可选；`lucky` 由宿主树提供。
+- `inject` 声明需要的服务（如 `['tray']`）；服务由宿主树提供。
 
-## `ctx.lucky` 服务
+## 宿主服务
 
-| 成员 | 说明 |
+| 服务 | 说明 |
 |---|---|
-| `profileDir` | 当前 profile 目录 |
-| `config()` | 实时 lucky 配置（热重载） |
-| `events` | 进程级 typed EventEmitter；`plugins:changed` 等 |
-| `log` | scoped logger |
-| `agent()` | 当前 agent 服务树（dsh agent context） |
-| `sessions()` | durable session id 列表 |
-| `personas()` | 全部角色卡 |
-| `persona(id)` | 单个角色卡 |
-| `tray.register(item, click?)` | 注册托盘右键菜单行 |
+| `ctx.tray.register(item, click?)` | 注册托盘右键菜单行（`inject: ['tray']`） |
+| `ctx.personas.list()` / `get(id)` | 全部角色卡 / 单个角色卡（`inject: ['personas']`） |
+| `ctx.adapters.register(reg)` / `registerSource(source)` | 注册安装来源适配器 / 来源行（`inject: ['adapters']`） |
+| `ctx.luckyConfig.get()` | 实时 lucky 配置（热重载，`inject: ['luckyConfig']`） |
+
+其余直接用 dsh 宿主上下文自带的服务：`ctx.logger`、`ctx.profileContext.dir`、`ctx.on(...)`，以及 agent 服务树（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`……）。
 
 完整签名见 [宿主 Context](/api/host-context)。
 
@@ -59,19 +55,17 @@ host 面孔必须声明：
 ## 事件
 
 ```ts
-ctx.effect(() => {
-  const onChanged = (): void => { ctx.lucky.log.info('plugins changed') }
-  ctx.lucky.events.on('plugins:changed', onChanged)
-  return () => { ctx.lucky.events.off('plugins:changed', onChanged) }
-})
+ctx.effect(() => ctx.on('plugins:changed', () => {
+  ctx.logger('lucky-plugin-example').info('plugins changed')
+}))
 ```
 
-事件总线是 typed EventEmitter；不要在模块顶层订阅。
+lucky 的产品事件（`plugins:changed`、`session:active-changed`、`config:changed`、`personas:changed`、`agent:runtime-changed`）转发到 Cordis 上下文，与 dsh 自己的事件一样用 `ctx.on` 订阅；不要在模块顶层订阅。
 
 ## 托盘
 
 ```ts
-ctx.effect(() => ctx.lucky.tray.register({
+ctx.effect(() => ctx.tray.register({
   id: 'example:hello',
   label: 'Hello',
   order: 50,

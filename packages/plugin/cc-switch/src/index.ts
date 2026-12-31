@@ -2,7 +2,7 @@
  *
  *  Lucky's provider layer is only the seam: sources, adapters and their routes
  *  live in `@lucky/registry` and `@lucky/providers`. This plugin implements the
- *  cc-switch source on the lucky plugin contract (`ctx.lucky.adapters`) —
+ *  cc-switch source on the host context (`ctx.adapters`) —
  *  preset templates, model catalog rows, provider detail and icon bytes come
  *  from the locally installed cc-switch app. Removing this plugin leaves
  *  lucky's provider UI empty of cc-switch data; nothing about cc-switch lives
@@ -23,8 +23,8 @@ import { nativeUsageQuery, usageScriptDefaults } from './usage-query.js'
 /** Plugin name — must match the package name for plugin loading. */
 export const name = '@lucky/cc-switch'
 
-/** The lucky host service (`ctx.lucky`) is the plugin's API surface. */
-export const inject: PluginModule['inject'] = ['lucky']
+/** The host service this plugin contributes to (`ctx.adapters`). */
+export const inject: PluginModule['inject'] = ['adapters']
 
 const SOURCE_ID = 'cc-switch'
 const ADAPTER_ID = 'cc-switch'
@@ -94,7 +94,7 @@ function detail(_src: RegistrySource, providerId: string, modelId?: string): Pro
 /** Register the cc-switch provider source and its adapter through the lucky
  *  host plugin API; effects dispose both on plugin disposal. */
 export const apply: PluginModule['apply'] = (ctx) => {
-  ctx.effect(() => ctx.lucky.adapters.registerSource({
+  ctx.effect(() => ctx.adapters.registerSource({
     id: SOURCE_ID,
     kind: 'provider',
     name: 'cc-switch',
@@ -102,7 +102,7 @@ export const apply: PluginModule['apply'] = (ctx) => {
     builtin: true,
     adapter: ADAPTER_ID,
   }))
-  ctx.effect(() => ctx.lucky.adapters.register({
+  ctx.effect(() => ctx.adapters.register({
     meta: {
       id: ADAPTER_ID,
       kind: 'provider',

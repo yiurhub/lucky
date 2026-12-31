@@ -117,7 +117,7 @@ socket 在任何后台阶段结束前先绑定，之后进程才打印就绪行�
 | [`src/rpc/chat.ts`](src/rpc/chat.ts) | `chat.send`、`chat.attach`、`chat.cancel`——后台回合发布 `chat:frame` / `chat:done` / `chat:error` 总线事件 |
 | [`src/rpc/org.ts`](src/rpc/org.ts) | `personas`、`permissions`、`memory`、`gateway` 处理器 |
 | [`src/rpc/media.ts`](src/rpc/media.ts) | `live2d`、`tts`（含 `synthesize`）与 `references` 处理器 |
-| [`src/rpc/usage.ts`](src/rpc/usage.ts) | `usage` 处理器（`ctx.lucky` 的用量方法） |
+| [`src/rpc/usage.ts`](src/rpc/usage.ts) | `usage` 处理器（`usage` RPC 命名空间） |
 | [`src/rpc/visibility.ts`](src/rpc/visibility.ts) | `isVisibleSession`——控制台会话列表规则，独立于路由导入以供测试使用 |
 | [`src/schemas.ts`](src/schemas.ts) | `ChatRequestSchema`、`TTSRequestSchema`、`CreateEngineSchema`、`UpdateEngineSchema` |
 | [`src/session-console.ts`](src/session-console.ts) | `sessionConsole()`——连接 agent 的 `AgentSessionConsoleService` |

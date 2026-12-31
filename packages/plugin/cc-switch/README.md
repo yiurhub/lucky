@@ -29,8 +29,8 @@ Removing this plugin leaves the provider UI without its built-in source data and
 
 The lucky bundle mounts this plugin as the `lucky-cc-switch` row on the host tree, and `@lucky/plugin-host`'s `builtinLuckyPlugins()` lists it with the other built-in packages for the plugin inventory; there is no configuration. Its registrations are effect-owned, so dsh HMR unregisters and re-registers them cleanly. The plugin registers:
 
-- a provider source (`kind: provider`, id `cc-switch`, builtin, adapter `cc-switch`) through `ctx.lucky.adapters.registerSource`
-- an adapter through `ctx.lucky.adapters.register`: `search` (unified provider search), `presets` (the add-provider quick-fill list), `icon` (icon bytes, served at `/media/providers/:source/:slug`), `icons` (the icon metadata catalog for the `providers.providerIcons` RPC), `catalog` (`providers.providerCatalog` model rows), `detail` (`providers.catalogDetail`), `usageQuery` (native `token_plan` and `balance` queries), `usageScriptDefaults` (the config seeded when a provider is added) and `usageConfig` (the templates, detector tables, defaults and display strings for `providers.providerUsageConfig`)
+- a provider source (`kind: provider`, id `cc-switch`, builtin, adapter `cc-switch`) through `ctx.adapters.registerSource`
+- an adapter through `ctx.adapters.register`: `search` (unified provider search), `presets` (the add-provider quick-fill list), `icon` (icon bytes, served at `/media/providers/:source/:slug`), `icons` (the icon metadata catalog for the `providers.providerIcons` RPC), `catalog` (`providers.providerCatalog` model rows), `detail` (`providers.catalogDetail`), `usageQuery` (native `token_plan` and `balance` queries), `usageScriptDefaults` (the config seeded when a provider is added) and `usageConfig` (the templates, detector tables, defaults and display strings for `providers.providerUsageConfig`)
 
 ### When to choose it
 
@@ -75,8 +75,8 @@ This section explains where the data comes from and how it is cached; the observ
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [`@lucky/agent-sdk`](../agent-sdk/README.md) — the lucky host plugin contract (`ctx.lucky`) and `ctx.lucky.adapters` registration.
-- [`@lucky/plugin-host`](../host/README.md) — the host row that provides `ctx.lucky` and lists the built-in lucky packages.
+- [`@lucky/agent-sdk`](../agent-sdk/README.md) — the lucky host plugin contract (`LuckyContext`) and `ctx.adapters` registration.
+- [`@lucky/plugin-host`](../host/README.md) — the host row that provides `ctx.adapters` and lists the built-in lucky packages.
 - [`@lucky/registry`](../../registry/registry/README.md) — the provider source and adapter seam.
 - [`@lucky/providers`](../../providers/providers/README.md) — the provider routes that read the adapter hooks.
 - [`plugins/lucky-bundle/cordis.patch.yml`](../../../plugins/lucky-bundle/cordis.patch.yml) — the `lucky-cc-switch` row that mounts this plugin.

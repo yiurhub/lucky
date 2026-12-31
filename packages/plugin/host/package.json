@@ -1,7 +1,7 @@
 {
   "name": "@lucky/plugin-host",
   "version": "1.0.0",
-  "description": "@lucky/plugin-host — provides ctx.lucky on the dsh host tree for lucky-agent plugin bundle rows and bridges plugin-manager events",
+  "description": "@lucky/plugin-host — provides lucky's host services (tray, personas, adapters, luckyConfig) on the dsh host context and bridges plugin-manager events",
   "type": "module",
   "exports": {
     ".": {
@@ -23,13 +23,11 @@
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-plugin-manager": "catalog:",
-    "@lucky/agent-runtime": "workspace:*",
     "@lucky/agent-sdk": "workspace:*",
     "@lucky/cc-switch": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@lucky/events": "workspace:*",
     "@lucky/persona": "workspace:*",
-    "@lucky/plugin-manager": "workspace:*",
     "@lucky/registry": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/stt-default": "workspace:*",

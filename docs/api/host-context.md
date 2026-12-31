@@ -1,43 +1,44 @@
 # 宿主 Context
 
-宿主插件由 lucky 的 host tree 加载，`ctx.lucky` 是产品服务面。
+宿主插件由 lucky 的 host tree 加载。`ctx` 就是 Cordis 宿主上下文本身：dsh 的服务（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`、`ctx.logger`……）与 lucky 的产品服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.luckyConfig`）直接挂在上面，没有中间命名空间。类型来自 `@lucky/agent-sdk` 的 `LuckyContext`。
 
 ```ts
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@lucky/agent-sdk'
+import type { LuckyContext, PluginModule } from '@lucky/agent-sdk'
 
-export const inject = ['lucky']
-export function apply(ctx: Context): void { /* ... */ }
+export const inject = ['tray']
+export const apply: PluginModule['apply'] = (ctx: LuckyContext) => { /* ... */ }
 ```
 
-## LuckyHost
+## lucky 的产品服务
 
 ```ts
-interface LuckyHost {
-  readonly profileDir: string
-  config(): LuckyConfig
-  readonly events: EventBus
-  readonly log: Logger
-  agent(): Promise<AgentContext>
-  sessions(): Promise<string[]>
-  personas(): Promise<Persona[]>
-  persona(id: string): Promise<Persona | undefined>
-  readonly tray: {
+interface LuckyContext extends Context {
+  tray: {
     register(item: TrayMenuItem, click?: () => void | Promise<void>): () => void
+  }
+  personas: {
+    list(): Promise<Persona[]>
+    get(id: string): Promise<Persona | undefined>
+  }
+  adapters: {
+    register(registration: RegistryAdapterRegistration): () => void
+    registerSource(source: RegistrySource): () => void
+  }
+  luckyConfig: {
+    get(): LuckyConfig
   }
 }
 ```
 
-- `config()` 读实时配置；没有写入 API，写配置请用既有 HTTP 路由。
-- `events` 是进程级事件总线；订阅用 `ctx.effect` 托管。
-- `agent()` 返回 `@lucky/agent-contract` 的 `AgentContext`；具体服务见 agent contract。
-- `sessions()` / `personas()` 是异步磁盘读取，不要在每个渲染帧调用。
-- `tray.register` 的 disposer 必须由 effect 拥有。
+- `ctx.luckyConfig.get()` 读实时配置（`~/.lucky/config.json`，热重载）；没有写入 API，写配置请用既有路由。
+- `ctx.personas.list()` / `get(id)` 是异步磁盘读取，不要在每个渲染帧调用。
+- `ctx.tray.register` 与 `ctx.adapters.*` 的 disposer 必须由 `ctx.effect` 拥有。
+- 当前 profile 目录、日志、事件和 agent 能力都不在 lucky 的包装里：分别用 `ctx.profileContext.dir`、`ctx.logger`、`ctx.on(...)` 与 `ctx` 上的 dsh 服务（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`……）。
 
 ## Cordis 生命周期
 
 - `apply(ctx)`：注册；可 async。
-- `inject`：声明依赖；未就绪时延迟激活。
+- `inject`：声明依赖的服务名；未就绪时延迟激活。
 - `ctx.effect(fn)`：注册并返回 disposer；树 reload 时逆序清理。
 - `ctx.plugin(...)`：子插件 fiber；随父 fiber 销毁。
 
@@ -45,20 +46,18 @@ interface LuckyHost {
 
 ## 事件
 
+lucky 的产品事件转发到 Cordis 上下文，用 `ctx.on` 订阅（dsh 自己的事件同样走 `ctx.on`，例如 `plugin-manager/changed`、`session/event`）：
+
 ```ts
-ctx.effect(() => {
-  const handler = (): void => { /* ... */ }
-  ctx.lucky.events.on('plugins:changed', handler)
-  return () => { ctx.lucky.events.off('plugins:changed', handler) }
-})
+ctx.effect(() => ctx.on('plugins:changed', () => { /* ... */ }))
 ```
 
-`plugins:changed` 在安装/卸载/更新后触发；host tree 随后 reload。
+已转发的事件：`plugins:changed`、`session:active-changed`、`config:changed`、`personas:changed`、`agent:runtime-changed`。`plugins:changed` 在安装/卸载/更新后触发；host tree 随后 reload。
 
 ## 托盘
 
 ```ts
-ctx.effect(() => ctx.lucky.tray.register({
+ctx.effect(() => ctx.tray.register({
   id: 'example:open',
   label: 'Open example',
   order: 50,

@@ -1,5 +1,5 @@
 // Usage API — the aggregate time-series, request log, and per-provider /
-// per-model breakdowns straight over dsh's Remote gateway (`ctx.lucky`).
+// per-model breakdowns straight over dsh's Remote gateway (the `usage` RPC namespace).
 import type { AggregateBody, ModelStatRow, ProviderStatRow, RequestLogsBody, TrendPoint } from '@lucky/api-types'
 import { invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 

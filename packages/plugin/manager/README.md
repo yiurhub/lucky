@@ -65,7 +65,7 @@ This section covers how the profile and its faces are read; the observable behav
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [`@lucky/plugin-host`](../host/README.md) — provides `ctx.lucky` on the host tree and relays the plugin-manager events the console listens to.
+- [`@lucky/plugin-host`](../host/README.md) — provides lucky's host services on the host context and relays the plugin-manager events the console listens to.
 - [`packages/api/server/src/rpc/core.ts`](../../api/server/src/rpc/core.ts) — the RPC surface over this package and dsh's `PluginManager`.
 - [`packages/client/ui-settings-plugins/src/bridge.ts`](../../client/ui-settings-plugins/src/bridge.ts) — how the plugin page loads client built-ins and their READMEs.
 - [`apps/web/vite.config.ts`](../../../apps/web/vite.config.ts) — the client-plugin build that emits the detail assets.

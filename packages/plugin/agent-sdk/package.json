@@ -22,13 +22,10 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
-    "@lucky/agent-contract": "workspace:*",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",
-    "@lucky/events": "workspace:*",
     "@lucky/registry": "workspace:*",
-    "@lucky/settings": "workspace:*",
-    "@lucky/util-core": "workspace:*"
+    "@lucky/settings": "workspace:*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

@@ -62,9 +62,10 @@
     pollIntervalMs: !!js "process.env.LUCKY_PACKAGED === '1' ? 3600000 : 500"
 
 - insert:
-    # Provides ctx.lucky (config, events, agent, sessions, personas, adapters,
-    # tray) on the dsh host tree — the service lucky-agent plugin bundle rows
-    # inject. Also relays dsh's plugin-manager events onto lucky's bus.
+    # Provides lucky's product services directly on the host context — ctx.tray,
+    # ctx.personas, ctx.adapters, ctx.luckyConfig — and forwards lucky's bus
+    # events onto the Cordis context. Also relays dsh's plugin-manager events
+    # onto lucky's bus.
     - id: lucky-host
       name: '@lucky/plugin-host'
 

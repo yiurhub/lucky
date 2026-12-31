@@ -39,14 +39,16 @@
 
 /* Inline three-dot pulse for text statuses — keeps labels aligned on the
    line box without the breathing ✶ glyph. Sizes ride the copy's em. */
-.ui-loading-dots {
+/* Global-owned: every panel writes `ui-loading-dots` as a plain className
+   next to `ui-loading-inline`, so the module must not hash these tokens. */
+:global(.ui-loading-dots) {
   display: inline-flex;
   align-items: center;
   gap: 0.22em;
   line-height: 1;
   flex-shrink: 0;
 }
-.ui-loading-dots > i {
+:global(.ui-loading-dots) > i {
   display: block;
   width: 0.25em;
   height: 0.25em;
@@ -56,14 +58,14 @@
   opacity: 0.25;
   animation: ui-loading-dot-pulse 1s ease-in-out infinite;
 }
-.ui-loading-dots > i:nth-child(2) { animation-delay: 0.16s; }
-.ui-loading-dots > i:nth-child(3) { animation-delay: 0.32s; }
+:global(.ui-loading-dots) > i:nth-child(2) { animation-delay: 0.16s; }
+:global(.ui-loading-dots) > i:nth-child(3) { animation-delay: 0.32s; }
 @keyframes ui-loading-dot-pulse {
   0%, 100% { opacity: 0.25; transform: scale(0.8); }
   40% { opacity: 1; transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ui-loading-dots > i { animation: none; opacity: 0.7; transform: none; }
+  :global(.ui-loading-dots) > i { animation: none; opacity: 0.7; transform: none; }
 }
 
 .skills-stat {
@@ -990,19 +992,31 @@ aside.manifest-aside {
   .hit-card-install-btn:active:not(:disabled) { transform: none; }
 }
 
-/* Update buttons: hover nudges the download glyph; the click uses the system
-   icon spring; busy swaps it for the spinning ring. Transform only. */
-.skills-update-icon {
+/* Update buttons: the download glyph itself is the progress cue. Hover dips
+   the arrow into its tray once; while updating the dip repeats as a download
+   loop in the brand tone. Transform/opacity only. */
+.skills-update-glyph {
   display: inline-flex;
-  transform-origin: center;
+  transform-origin: 50% 60%;
 }
-button:hover:not(:disabled) .skills-update-icon {
-  animation: skills-update-nudge 680ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) infinite alternate;
+button:hover:not(:disabled) .skills-update-glyph:not(.is-updating) {
+  animation: skills-update-dip 420ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
-@keyframes skills-update-nudge {
-  from { transform: translateY(-1px); }
-  to { transform: translateY(1.5px); }
+.skills-update-glyph.is-updating {
+  color: var(--lucky-alias-state-business-primary);
+  animation: skills-update-loop 900ms var(--lucky-ease-in-out, ease-in-out) infinite;
+}
+@keyframes skills-update-dip {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(2.5px) scale(0.94); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes skills-update-loop {
+  0%, 100% { transform: translateY(0) scale(1); opacity: 1; }
+  40% { transform: translateY(3px) scale(0.92); opacity: 0.7; }
+  72% { transform: translateY(-1px) scale(1.04); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  button:hover:not(:disabled) .skills-update-icon { animation: none; }
+  button:hover:not(:disabled) .skills-update-glyph:not(.is-updating),
+  .skills-update-glyph.is-updating { animation: none; }
 }
