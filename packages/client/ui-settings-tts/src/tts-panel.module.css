@@ -217,6 +217,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.engine-trail {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
 .engine-actions {
   display: flex;
   align-items: center;
