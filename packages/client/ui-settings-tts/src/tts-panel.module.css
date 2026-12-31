@@ -1,5 +1,6 @@
 .tts-panel :global(.panel-page-head) { margin-bottom: 16px; }
-.tts-panel :global(.skills-zone-head) { margin-top: 4px; margin-bottom: 8px; }
+.tts-panel :global(.skills-zone-head) { margin-top: 22px; margin-bottom: 10px; }
+.tts-panel :global(.panel-page-head + .skills-zone-head) { margin-top: 2px; }
 .tts-panel :global(.skills-zone-eyebrow) {
   font-size: 12px;
   line-height: 18px;
@@ -9,252 +10,303 @@
   color: var(--lucky-alias-label-tertiary);
 }
 
-/* Studio rack cards — one family for decoders and engines that sits beside
-   the candy voice-card grid: same 10px cadence, 14px radius, spring lift and
-   glass/specular material, but its own anatomy (cool hue strip, module icon
-   well with status LED, mono id, one meta line, check disc for the active
-   item). Voices stay the colourful cast; hardware stays the cool rack. */
-.rack-grid {
+/* One calm card family for the two technical zones, sitting above the candy
+   voice grid: layer-1 glass, hairline border, 14px radius and a shared
+   selection treatment (primary-tinted fill, soft outer halo, live equalizer
+   mark). No hue roulette, no side bars. */
+.decoder-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 10px;
 }
-.decoder-grid {
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+.engine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
 }
 
-.rack-card {
-  --rack-hue: 212;
+.tts-card {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 10px;
+  gap: 12px;
+  width: 100%;
   min-height: 72px;
-  padding: 12px;
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
   color: var(--lucky-alias-label-primary);
+  background: var(--lucky-alias-bg-layer-1);
+  border: 1px solid var(--lucky-alias-border-l2);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 5%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 45%, transparent);
+  transition:
+    transform 180ms var(--ease-out),
+    border-color 180ms var(--ease-out),
+    background-color 180ms var(--ease-out),
+    box-shadow 220ms var(--ease-out);
+}
+.tts-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--lucky-alias-border-l3);
+  box-shadow:
+    0 8px 18px -10px color-mix(in srgb, var(--lucky-static-neutral-1000) 24%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 52%, transparent);
+}
+.tts-card:active { transform: translateY(0) scale(0.993); }
+.tts-card:focus-visible {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.tts-card.is-selected {
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 52%, var(--lucky-alias-border-l2));
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, hsl(var(--rack-hue) 62% 56%) 9%, var(--lucky-alias-bg-layer-1)),
+    color-mix(in srgb, var(--lucky-alias-state-business-primary) 8%, var(--lucky-alias-bg-layer-1)),
     var(--lucky-alias-bg-layer-1) 62%
   );
-  border: 1px solid color-mix(in srgb, hsl(var(--rack-hue) 50% 55%) 24%, var(--lucky-alias-border-l2));
-  border-radius: 14px;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 6%, transparent);
-  overflow: hidden;
-  transition:
-    transform var(--lucky-transition-duration) var(--ease-spring),
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    box-shadow var(--lucky-transition-duration) var(--ease-spring);
-}
-.rack-card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(150px 84px at 0% 0%, color-mix(in srgb, hsl(var(--rack-hue) 78% 58%) 15%, transparent), transparent 72%);
-  pointer-events: none;
-}
-.rack-card[role="button"] { cursor: pointer; }
-.rack-card:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, hsl(var(--rack-hue) 55% 56%) 46%, var(--lucky-alias-border-l2));
-  box-shadow: 0 8px 20px -8px color-mix(in srgb, hsl(var(--rack-hue) 55% 52%) 38%, transparent);
-}
-.rack-card.is-active {
-  border-color: color-mix(in srgb, hsl(var(--rack-hue) 68% 58%) 58%, var(--lucky-alias-border-l2));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, hsl(var(--rack-hue) 68% 60%) 32%, transparent),
-    0 8px 22px -8px color-mix(in srgb, hsl(var(--rack-hue) 68% 55%) 50%, transparent);
-  animation: rack-select-pop 0.44s var(--ease-spring);
-}
-.rack-card.is-active::before {
-  background: radial-gradient(160px 90px at 0% 0%, color-mix(in srgb, hsl(var(--rack-hue) 82% 60%) 24%, transparent), transparent 74%);
-}
-.rack-card.is-active::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 42%, color-mix(in srgb, var(--lucky-static-neutral-00) 18%, transparent) 50%, transparent 58%);
-  animation: rack-shimmer 4.8s var(--lucky-ease-in-out) 0.6s infinite;
-  pointer-events: none;
+    0 0 0 1px color-mix(in srgb, var(--lucky-alias-state-business-primary) 20%, transparent),
+    0 10px 24px -14px color-mix(in srgb, var(--lucky-alias-state-business-primary) 48%, transparent);
+  animation: tts-card-pop 0.34s var(--ease-spring);
 }
 
-/* Module icon well + status LED. */
-.rack-icon {
-  position: relative;
+.choice-card { align-items: flex-start; cursor: pointer; }
+.engine-card { align-items: center; }
+
+.card-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  color: color-mix(in srgb, hsl(var(--rack-hue) 60% 48%) 70%, var(--lucky-alias-label-primary));
-  background: color-mix(in srgb, hsl(var(--rack-hue) 70% 58%) 15%, var(--lucky-alias-bg-layer-1));
-  border: 1px solid color-mix(in srgb, hsl(var(--rack-hue) 60% 55%) 28%, var(--lucky-alias-border-l2));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 55%, transparent);
-  transition: transform var(--lucky-transition-duration) var(--ease-spring);
-}
-:global(body[data-ds-dark-theme]) .rack-icon {
-  color: color-mix(in srgb, hsl(var(--rack-hue) 70% 72%) 82%, var(--lucky-alias-label-primary));
-}
-.rack-card[role="button"]:hover .rack-icon { transform: translateY(-1px) rotate(-3deg); }
-.rack-icon :global(.provider-icon) { flex: none; }
-.rack-icon :global(.provider-icon-fallback) { border-radius: 7px; }
-.rack-led {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: color-mix(in srgb, hsl(var(--rack-hue) 68% 58%) 50%, var(--lucky-alias-bg-layer-1));
-  border: 1.5px solid var(--lucky-alias-bg-layer-1);
-}
-.rack-card.is-active .rack-led {
-  background: hsl(var(--rack-hue) 74% 58%);
-  box-shadow: 0 0 0 2px color-mix(in srgb, hsl(var(--rack-hue) 74% 60%) 26%, transparent);
-  animation: rack-led-breathe 2.4s var(--lucky-ease-in-out) infinite;
-}
-.rack-card.is-missing .rack-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   color: var(--lucky-alias-label-secondary);
   background: var(--lucky-alias-bg-layer-2);
-  border-style: dashed;
-  box-shadow: none;
+  border: 1px solid var(--lucky-alias-border-l2);
+  transition:
+    color 180ms var(--ease-out),
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
 }
-.rack-card.is-missing .rack-led {
-  background: var(--lucky-alias-border-l3);
+.tts-card.is-selected .card-icon {
+  color: var(--lucky-alias-state-business-primary);
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, var(--lucky-alias-bg-layer-1));
+  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 28%, var(--lucky-alias-border-l2));
 }
+.choice-card.is-missing .card-icon { border-style: dashed; }
+.card-icon :global(.provider-icon) { flex: none; }
+.card-icon :global(.provider-icon-fallback) { border-radius: 6px; }
 
-/* Card copy — names carry a quiet hue tint, ids are mono, metadata is one line. */
-.rack-body {
+.card-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
   flex: 1;
 }
-.rack-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.rack-name {
-  font-size: 12.5px;
-  line-height: 17px;
+.card-title {
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
-  color: color-mix(in srgb, hsl(var(--rack-hue) 58% 48%) 36%, var(--lucky-alias-label-primary));
+  color: var(--lucky-alias-label-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rack-id {
-  font-family: var(--lucky-font-family-code, ui-monospace, "Cascadia Code", Consolas, monospace);
-  font-size: 10px;
-  line-height: 14px;
-  color: var(--lucky-alias-label-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rack-desc {
-  font-size: 10.5px;
-  line-height: 15px;
+.card-desc {
+  font-size: 11.5px;
+  line-height: 16px;
   color: var(--lucky-alias-label-secondary);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
 }
-.rack-meta {
-  font-size: 10.5px;
-  line-height: 15px;
-  color: var(--lucky-alias-label-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rack-status {
+.card-status {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
-  line-height: 14px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--lucky-alias-label-tertiary);
+}
+.card-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--lucky-alias-label-secondary);
+}
+.card-id {
+  font-family: var(--lucky-font-family-code, ui-monospace, "Cascadia Code", Consolas, monospace);
+  font-size: 10.5px;
+  line-height: 15px;
   color: var(--lucky-alias-label-tertiary);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.card-dot { flex: none; color: var(--lucky-alias-border-l3); }
+.card-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Right cluster: check disc for the active card, hover-revealed actions. */
-.rack-actions {
-  position: relative;
-  z-index: 1;
+.card-aside {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  align-self: center;
+}
+/* Unselected choice affordance: a quiet radio ring. */
+.radio-ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  corner-shape: round;
+  border: 1.5px solid var(--lucky-alias-border-l3);
+  transition: border-color 160ms var(--ease-out);
+}
+.choice-card:hover .radio-ring { border-color: var(--lucky-alias-label-tertiary); }
+
+/* Selected mark: a tiny live equalizer — the voice engine / decoder is the
+   active channel. Three compositor-animated bars in the primary tint. */
+.live-mark {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 24px;
+  height: 20px;
+  padding: 4px 5px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 13%, var(--lucky-alias-bg-layer-1));
+  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 28%, var(--lucky-alias-border-l2));
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-alias-state-business-primary) 22%, transparent);
+  animation: live-mark-in 0.36s var(--ease-spring);
+}
+.live-mark i {
+  display: block;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--lucky-alias-state-business-primary);
+  transform-origin: bottom;
+  transform: scaleY(0.5);
+  animation: live-bar 0.9s var(--lucky-ease-in-out) infinite;
+}
+.live-mark i:nth-child(2) { animation-delay: 0.14s; }
+.live-mark i:nth-child(3) { animation-delay: 0.28s; }
+@keyframes live-bar {
+  0%, 100% { transform: scaleY(0.38); }
+  50% { transform: scaleY(1); }
+}
+
+.card-actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
 }
-.rack-actions :global(.ui-btn) { opacity: 0; transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out); }
-.rack-card:hover .rack-actions :global(.ui-btn),
-.rack-card:focus-within .rack-actions :global(.ui-btn) { opacity: 1; }
-.rack-picked {
-  position: relative;
-  display: inline-flex;
+.engine-card:hover .card-actions,
+.engine-card:focus-within .card-actions { opacity: 1; }
+
+/* Skeleton — same surface and geometry as the real cards. */
+.decoder-grid[role="status"],
+.engine-grid[role="status"] { pointer-events: none; }
+.tts-card.is-skeleton {
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
+  pointer-events: none;
+  overflow: hidden;
+  transform: none;
+  box-shadow: none;
+}
+.tts-card.is-skeleton:hover { transform: none; border-color: var(--lucky-alias-border-l2); box-shadow: none; }
+.tts-card.is-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 35%,
+    color-mix(in srgb, var(--lucky-alias-label-primary) 6%, transparent) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  animation: tts-sheen 1.5s var(--lucky-ease-in-out) infinite;
+  pointer-events: none;
+}
+.skeleton-tile {
   flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--lucky-alias-label-primary) 8%, var(--lucky-alias-bg-layer-1));
+}
+.skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+}
+.skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lucky-alias-label-primary) 8%, var(--lucky-alias-bg-layer-1));
+}
+.skeleton-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   corner-shape: round;
-  color: var(--lucky-static-neutral-00);
-  background: linear-gradient(135deg, hsl(var(--rack-hue) 72% 64%), hsl(var(--rack-hue) 68% 52%));
-  box-shadow:
-    0 2px 8px -1px color-mix(in srgb, hsl(var(--rack-hue) 72% 55%) 50%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent);
+  background: color-mix(in srgb, var(--lucky-alias-label-primary) 7%, var(--lucky-alias-bg-layer-1));
 }
-.rack-card.is-active .rack-picked { animation: rack-sticker-in 0.42s var(--ease-spring); }
+.w40 { width: 40%; }
+.w60 { width: 60%; }
+.w70 { width: 70%; }
+.w85 { width: 85%; }
 
-.rack-card.is-skeleton {
-  pointer-events: none;
-  box-shadow: none;
-  animation: none;
-  background: var(--lucky-alias-bg-layer-1);
-  border-color: var(--lucky-alias-border-l2);
-}
-.rack-card.is-skeleton::before,
-.rack-card.is-skeleton::after { content: none; }
-
-@keyframes rack-select-pop {
-  from { transform: scale(0.97); }
-  62% { transform: scale(1.015); }
+@keyframes tts-card-pop {
+  from { transform: scale(0.985); }
+  62% { transform: scale(1.006); }
   to { transform: scale(1); }
 }
-@keyframes rack-shimmer {
-  0%, 52% { transform: translateX(-115%); }
-  88%, 100% { transform: translateX(115%); }
-}
-@keyframes rack-led-breathe {
-  0%, 100% { opacity: 0.65; box-shadow: 0 0 0 2px color-mix(in srgb, hsl(var(--rack-hue) 74% 60%) 18%, transparent); }
-  50% { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, hsl(var(--rack-hue) 74% 60%) 30%, transparent); }
-}
-@keyframes rack-sticker-in {
-  from { transform: scale(0.3); opacity: 0; }
-  70% { transform: scale(1.12); opacity: 1; }
+@keyframes live-mark-in {
+  from { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.1); opacity: 1; }
   to { transform: scale(1); opacity: 1; }
 }
+@keyframes tts-sheen {
+  to { transform: translateX(100%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .rack-card,
-  .rack-card:hover,
-  .rack-card.is-active,
-  .rack-card.is-active::after,
-  .rack-icon,
-  .rack-card[role="button"]:hover .rack-icon,
-  .rack-card.is-active .rack-led,
-  .rack-card.is-active .rack-picked {
+  .tts-card,
+  .tts-card:hover,
+  .tts-card:active,
+  .tts-card.is-selected,
+  .card-icon,
+  .card-actions,
+  .radio-ring,
+  .live-mark,
+  .live-mark i {
     animation: none;
     transition: none;
     transform: none;
   }
-  .rack-actions :global(.ui-btn) { transition: none; }
+  .live-mark i { transform: scaleY(0.72); }
+  .tts-card.is-skeleton::after { animation: none; }
 }

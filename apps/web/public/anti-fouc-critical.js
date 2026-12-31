@@ -57,8 +57,8 @@
       locale = Array.prototype.some.call(langs, function (l) { return /^zh\b/i.test(l || ''); }) ? 'zh' : 'en';
     }
   } catch (e) { /* storage unavailable — English default */ }
-  var hideZh = locale === 'en' ? '#lucky-boot .lucky-boot-label--zh{display:none}' : '';
-  var hideEn = locale === 'zh' ? '#lucky-boot .lucky-boot-label--en{display:none}' : '';
+  var hideZh = locale === 'en' ? '#lucky-boot .lucky-boot-label--zh,#lucky-boot .lucky-boot-text--zh{display:none}' : '';
+  var hideEn = locale === 'zh' ? '#lucky-boot .lucky-boot-label--en,#lucky-boot .lucky-boot-text--en{display:none}' : '';
   var font = '-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif';
   addStyle('lucky-critical-css', base
     + '#lucky-boot{position:fixed;inset:0;display:flex;flex-direction:column;background:' + bg
@@ -90,6 +90,10 @@
     if (!title) return;
     var nodes = boot.querySelectorAll('.ui-titlebar-title, .agents-shell-placeholder h1');
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = title;
+    var zhLabel = boot.querySelector('.lucky-boot-label--zh');
+    var enLabel = boot.querySelector('.lucky-boot-label--en');
+    if (zhLabel) zhLabel.textContent = '正在启动 ' + title;
+    if (enLabel) enLabel.textContent = 'Starting ' + title;
   }
   document.addEventListener('readystatechange', fillBootTitle);
 })();

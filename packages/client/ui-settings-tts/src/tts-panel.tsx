@@ -9,7 +9,6 @@ import {
   Button,
   RefreshButton,
   EmptyState,
-  AdaptiveGridSkeleton,
   LoadingIndicator,
 } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
@@ -45,17 +44,7 @@ import type { BackendEnvelope } from '@lucky/contracts/types.js'
 import { VoiceRegistryCard } from './tts/voice-registry'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
-const TTS_CARD_PX = 72
-
 const m = makeScoped(css)
-
-/** Stable cool-rack hue (190–275) per engine id so engine cards sit beside the
- *  warm-to-violet voice wheel without copying its candy identity. */
-function rackHue(seed: string): number {
-  let hash = 0
-  for (const ch of seed) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) % 360
-  return 190 + (hash % 86)
-}
 
 export function TtsPanel(): React.JSX.Element {
   const t = useT(NS)
@@ -284,61 +273,55 @@ export function TtsPanel(): React.JSX.Element {
           </span>
         </div>
         {decoders === null ? (
-          <AdaptiveGridSkeleton
-            rowHeight={TTS_CARD_PX}
-            min={2}
-            max={2}
-            className={`${m('rack-grid')} ${m('decoder-grid')}`}
-            itemClassName={m('rack-card is-skeleton')}
-          />
+          <div className={m('decoder-grid')} role="status" aria-busy="true" aria-label={t('decoder.zone')}>
+            {[0, 1].map(index => (
+              <div key={index} className={m('tts-card is-skeleton')} aria-hidden="true">
+                <span className={m('skeleton-tile')} />
+                <span className={m('skeleton-lines')}>
+                  <span className={`${m('skeleton-line')} ${m('w60')}`} />
+                  <span className={`${m('skeleton-line')} ${m('w85')}`} />
+                </span>
+                <span className={m('skeleton-check')} />
+              </div>
+            ))}
+          </div>
         ) : (
-          <div className={`${m('rack-grid')} ${m('decoder-grid')}`} data-stagger>
+          <div className={m('decoder-grid')} data-stagger>
             {decoderRows.map((d) => {
               const isSelected = decoders.selected === d.value
               return (
-                <div
+                <button
                   key={d.value}
-                  className={m(`rack-card rack-decoder${isSelected ? ' is-active' : ''}${d.available ? '' : ' is-missing'}`)}
-                  style={{ '--rack-hue': d.value === 'wasm' ? 205 : 265 } as React.CSSProperties}
-                  role="button"
-                  tabIndex={0}
+                  type="button"
+                  className={m(`tts-card choice-card${isSelected ? ' is-selected' : ''}${d.available ? '' : ' is-missing'}`)}
                   aria-pressed={isSelected}
                   data-decoder={d.value}
                   data-selected={isSelected ? '' : undefined}
-                  title={d.desc}
                   onClick={() => { void pickDecoder(d.value) }}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      void pickDecoder(d.value)
-                    }
-                  }}
                 >
-                  <span className={m('rack-icon')} aria-hidden="true">
+                  <span className={m('card-icon')} aria-hidden="true">
                     <Icon name={d.value === 'wasm' ? 'terminal' : 'play'} size={18} />
-                    <span className={m('rack-led')} />
                   </span>
-                  <span className={m('rack-body')}>
-                    <span className={m('rack-title-row')}>
-                      <span className={m('rack-name')}>{d.label}</span>
-                    </span>
-                    <span className={m('rack-desc')}>{d.desc}</span>
+                  <span className={m('card-body')}>
+                    <span className={m('card-title')}>{d.label}</span>
+                    <span className={m('card-desc')}>{d.desc}</span>
                     {d.available ? null : (
-                      <span className={m('rack-status')}>
+                      <span className={m('card-status')}>
                         {decoders.installing ? <LoadingIndicator size={11} /> : <Icon name="download" size={11} />}
                         {decoders.installing ? t('decoder.downloading') : t('decoder.selectDownload')}
                       </span>
                     )}
                   </span>
-                  <span className={m('rack-actions')}>
+                  <span className={m('card-aside')}>
                     {isSelected ? (
-                      <span className={m('rack-picked')} title={t('panel.activeTag')}>
-                        <Icon name="check" size={11} />
+                      <span className={m('live-mark')} title={t('panel.activeTag')} aria-hidden="true">
+                        <i /><i /><i />
                       </span>
-                    ) : null}
+                    ) : (
+                      <span className={m('radio-ring')} aria-hidden="true" />
+                    )}
                   </span>
-                </div>
+                </button>
               )
             })}
           </div>
@@ -351,13 +334,17 @@ export function TtsPanel(): React.JSX.Element {
           </span>
         </div>
         {allEngines === null ? (
-          <AdaptiveGridSkeleton
-            rowHeight={TTS_CARD_PX}
-            staggerMs={35}
-            share={2}
-            className={m('rack-grid')}
-            itemClassName={m('rack-card is-skeleton')}
-          />
+          <div className={m('engine-grid')} role="status" aria-busy="true" aria-label={t('panel.enginesEyebrow')}>
+            {[0, 1].map(index => (
+              <div key={index} className={m('tts-card is-skeleton')} aria-hidden="true">
+                <span className={m('skeleton-tile')} />
+                <span className={m('skeleton-lines')}>
+                  <span className={`${m('skeleton-line')} ${m('w40')}`} />
+                  <span className={`${m('skeleton-line')} ${m('w70')}`} />
+                </span>
+              </div>
+            ))}
+          </div>
         ) : allEngines.length === 0 ? (
           <EmptyState
             variant="empty"
@@ -365,7 +352,7 @@ export function TtsPanel(): React.JSX.Element {
             hint={t('engines.emptyHint')}
           />
         ) : (
-          <div className={m('rack-grid')} data-stagger>
+          <div className={m('engine-grid')} data-stagger>
             {allEngines.map((e) => {
               const isActive = e.id === activeEngine
               const provider = providerRows.find(p => p.id === e.providerId)
@@ -378,12 +365,11 @@ export function TtsPanel(): React.JSX.Element {
               return (
                 <div
                   key={e.id}
-                  className={m(`rack-card rack-engine${isActive ? ' is-active' : ''}`)}
-                  style={{ '--rack-hue': rackHue(e.id) } as React.CSSProperties}
+                  className={m(`tts-card engine-card${isActive ? ' is-selected' : ''}`)}
                   data-engine={e.id}
                   data-active={isActive ? '' : undefined}
                 >
-                  <span className={m('rack-icon')} aria-hidden="true">
+                  <span className={m('card-icon')} aria-hidden="true">
                     <ProviderIcon
                       icon={provider?.icon}
                       iconUrl={provider?.iconUrl}
@@ -391,47 +377,50 @@ export function TtsPanel(): React.JSX.Element {
                       color={provider?.iconColor}
                       size={24}
                     />
-                    <span className={m('rack-led')} />
                   </span>
-                  <div className={m('rack-body')}>
-                    <div className={m('rack-title-row')}>
-                      <span className={m('rack-name')}>{e.displayName}</span>
+                  <div className={m('card-body')}>
+                    <div className={m('card-title')}>{e.displayName}</div>
+                    <div className={m('card-sub')} title={`${e.id} · ${e.url ?? t('engines.builtinNoUrl')}`}>
+                      <code className={m('card-id')}>{e.id}</code>
+                      <span className={m('card-dot')} aria-hidden="true">·</span>
+                      <span className={m('card-meta')}>{meta}</span>
                     </div>
-                    <code className={m('rack-id')} title={e.id}>{e.id}</code>
-                    <div className={m('rack-meta')} title={e.url ?? t('engines.builtinNoUrl')}>{meta}</div>
                   </div>
-                  <div className={m('rack-actions')}>
+                  <div className={m('card-aside')}>
                     {isActive ? (
-                      <span className={m('rack-picked')} title={t('panel.activeTag')}>
-                        <Icon name="check" size={11} />
+                      <span className={m('live-mark')} title={t('panel.activeTag')} aria-hidden="true">
+                        <i /><i /><i />
                       </span>
-                    ) : (
+                    ) : null}
+                    <div className={m('card-actions')}>
+                      {isActive ? null : (
+                        <Button
+                          variant="ghost"
+                          iconOnly
+                          aria-label={t('common.switch')}
+                          title={t('common.switch')}
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            void promoteEngineToActive(e)
+                          }}
+                        >
+                          <Icon name="arrow-up-right" size={12} />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         iconOnly
-                        aria-label={t('common.switch')}
-                        title={t('common.switch')}
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
+                        className="list-del"
                         onClick={(ev) => {
                           ev.stopPropagation()
-                          void promoteEngineToActive(e)
+                          void deleteEngine(e.providerId, e.modelId)
                         }}
                       >
-                        <Icon name="arrow-up-right" size={12} />
+                        <Icon name="trash" size={14} />
                       </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      iconOnly
-                      aria-label={t('common.delete')}
-                      title={t('common.delete')}
-                      className="list-del"
-                      onClick={(ev) => {
-                        ev.stopPropagation()
-                        void deleteEngine(e.providerId, e.modelId)
-                      }}
-                    >
-                      <Icon name="trash" size={14} />
-                    </Button>
+                    </div>
                   </div>
                 </div>
               )

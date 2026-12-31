@@ -3139,27 +3139,8 @@ input[type='number'] { -moz-appearance: textfield; }
   opacity: 0.92;
 }
 [data-phase="saving"]  .ui-btn.primary {
-  position: relative;
-  overflow: hidden;
-}
-/* Real save-in-progress motion: a soft sheen sweeps the busy button while the
-   glyph breathes; compositor-only transform, removed under reduced motion. */
-[data-phase="saving"] .ui-btn.primary::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    105deg,
-    transparent 25%,
-    color-mix(in srgb, var(--lucky-alias-label-primary-foreground) 24%, transparent) 50%,
-    transparent 75%
-  );
-  transform: translateX(-100%);
-  animation: save-btn-sheen 1.15s var(--lucky-ease-in-out) infinite;
-  pointer-events: none;
-}
-@keyframes save-btn-sheen {
-  to { transform: translateX(100%); }
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-label-primary);
 }
 /* Success uses a soft success tint in the theme surface rather than a solid
    bright fill with dark text. */
