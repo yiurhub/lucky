@@ -26,6 +26,8 @@ export interface DesktopGithubUpdateConfig {
   readonly owner: string
   readonly repo: string
   readonly slug: string
+  /** Every GitHub update source in check order; the first is the publish target. */
+  readonly repos: readonly string[]
   readonly releaseType: 'prerelease' | 'release'
   readonly feedChannel: 'nightly' | 'latest'
   readonly publicUrl: string
@@ -92,6 +94,10 @@ export const DESKTOP_UPDATE_SOURCE_ENV: string
 /** Environment variable naming the GitHub repository (`owner/repo`) for the `github` source. */
 export const DESKTOP_GITHUB_REPO_ENV: string
 
+/** Environment variable listing multiple GitHub update sources (`owner/repo`,
+ *  comma- or space-separated; the first is the publish target). */
+export const DESKTOP_GITHUB_REPOS_ENV: string
+
 /**
  * Resolve the packaged update source, defaulting omitted settings to `default`.
  * @param env - Packaging settings.
@@ -100,7 +106,14 @@ export const DESKTOP_GITHUB_REPO_ENV: string
 export function resolveDesktopUpdateSource(env: NodeJS.ProcessEnv): DesktopUpdateSource
 
 /**
- * Resolve the GitHub repository used by the `github` update source, defaulting to lucky's repository.
+ * Resolve every GitHub repository the `github` update source checks, in check order.
+ * @param env - Packaging settings.
+ * @returns Validated owner/repo pairs; the first is the publish target.
+ */
+export function resolveDesktopGithubRepos(env: NodeJS.ProcessEnv): Array<{ owner: string; repo: string; slug: string }>
+
+/**
+ * Resolve the primary GitHub repository (the publish target) used by the `github` update source.
  * @param env - Packaging settings.
  * @returns Validated owner/repo pair and slug.
  */

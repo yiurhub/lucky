@@ -62,7 +62,7 @@ pnpm --filter lucky-live2d purge:latest            # refresh production fixed in
 
 ### GitHub Releases update source
 
-`LUCKY_DESKTOP_UPDATE_SOURCE` selects the update source sealed into the installer at packaging time (`default` by default, or `github`; it is not a runtime switch). With `github`, electron-builder writes a `github` publish configuration into `app-update.yml` for `LUCKY_DESKTOP_UPDATE_GITHUB_REPO` (default `yiurhub/lucky`), no `DOWNLOAD_*_ORIGIN` is required, and the COS upload commands reject the build:
+`LUCKY_DESKTOP_UPDATE_SOURCE` selects the update source sealed into the installer at packaging time (`default` by default, or `github`; it is not a runtime switch). With `github`, electron-builder writes a `github` publish configuration into `app-update.yml` for the first repository, no `DOWNLOAD_*_ORIGIN` is required, and the COS upload commands reject the build. `LUCKY_DESKTOP_UPDATE_GITHUB_REPOS` lists several GitHub update sources (comma- or space-separated `owner/repo`; the first is the publish target); the packaged app checks every listed repository through electron-updater's GitHubProvider and installs the newest applicable release. `LUCKY_DESKTOP_UPDATE_GITHUB_REPO` names the single repository (default `yiurhub/lucky`) when the list is unset:
 
 ```bash
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm package:desktop:win:x64

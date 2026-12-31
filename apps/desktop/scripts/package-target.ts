@@ -240,7 +240,7 @@ function writeReleaseRecord(
   const destination = source === 'github'
     ? (() => {
       const update = resolveDesktopGithubUpdateConfig(environment, target.platform, target.arch)
-      return { source: 'github', githubRepo: update.slug, channel: update.channel, publicUrl: update.publicUrl }
+      return { source: 'github', githubRepo: update.slug, githubRepos: update.repos, channel: update.channel, publicUrl: update.publicUrl }
     })()
     : (() => {
       const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
