@@ -84,3 +84,26 @@ void test('notices stay out of messages and clear when a new round starts', () =
   s = chatReducer(s, { type: 'push-user', text: 'next' })
   assert.deepEqual(s.notices, [])
 })
+
+void test('history trimming never drops rows of the live multi-step round', () => {
+  let s = chatReducer(initialChat, {
+    type: 'reset',
+    messages: [
+      { id: 'h1', role: 'user', text: 'old', createdAt: 0 },
+      { id: 'h2', role: 'ai', text: 'old reply', createdAt: 0 },
+    ],
+  })
+  s = chatReducer(s, { type: 'push-user', text: 'run' })
+  for (let i = 0; i < 4; i++) {
+    s = chatReducer(s, { type: 'thinking-start', label: 'Thinking' })
+    s = chatReducer(s, { type: 'thinking-token', token: `t${i}` })
+    s = chatReducer(s, { type: 'ai-start', id: `a${i}` })
+    s = chatReducer(s, { type: 'ai-token', token: `part ${i}.` })
+    s = chatReducer(s, { type: 'ai-bubble-end' })
+    if (i < 3) s = chatReducer(s, { type: 'tool-start', toolName: 'pwsh', toolCallId: `k${i}` })
+  }
+  assert.equal(s.messages[0]?.role, 'user')
+  assert.equal(s.messages[0]?.text, 'run')
+  for (let i = 0; i < 4; i++) assert.ok(s.messages.some(m => m.id === `a${i}`), `missing a${i}`)
+  assert.ok(!s.messages.some(m => m.id === 'h1' || m.id === 'h2'))
+})

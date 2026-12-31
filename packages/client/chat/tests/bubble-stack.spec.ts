@@ -197,7 +197,7 @@ void test('a hydrated transcript shows notices only', () => {
   assert.equal(stack[0]?.kind, 'notice')
 })
 
-void test('display cap keeps the sounding prose bubble and evicts the oldest other row', () => {
+void test('display cap applies to Think/tool rows only; prose is never evicted', () => {
   const state = reduce(
     { type: 'push-user', text: 'hi' },
     { type: 'ai-start', id: 'a1' },
@@ -208,13 +208,54 @@ void test('display cap keeps the sounding prose bubble and evicts the oldest oth
     { type: 'tool-start', toolName: 'edit', toolCallId: 'k3' },
   )
   const meta = new Map<string, BubbleSpeechMeta>([['a1', { base: 0, speak: true }]])
-  // TTS midway through the prose bubble: it is still sounding and older than
-  // the three tool rows, yet must keep its slot on the three-bubble stack.
   const toolIds = state.messages.filter(m => m.kind === 'tool').map(m => m.id)
+  // TTS midway through the prose bubble: the prose stays on the stack along
+  // with the (capped) newest rows; it is never squeezed out by the row count.
   const speaking = deriveBubbleStack(state, { revealTo: 5, current: 'Hello' }, true, meta)
-  assert.deepEqual(speaking.map(b => b.id), ['a1', toolIds[1], toolIds[2]])
-  // Once the voice drains, the cap is pure newest-three again.
+  assert.deepEqual(speaking.map(b => b.id), ['a1', ...toolIds])
+  assert.ok(speaking.some(b => b.id === 'a1'))
+  // Once the voice drains, the prose bubble still stays (no cap eviction).
   const done = deriveBubbleStack(state, { revealTo: 12, current: null }, true, meta)
-  assert.deepEqual(done.map(b => b.id), toolIds)
-  assert.ok(!done.some(b => b.id === 'a1'))
+  assert.ok(done.some(b => b.id === 'a1'))
+})
+
+void test('multi-part turn keeps every part in the store and queues prose behind the sounding part', () => {
+  // A turn shaped like a tool loop: four steps, each reasoning + prose (+ tool on the first three).
+  let state = reduce({ type: 'push-user', text: 'run four steps' })
+  const meta = new Map<string, BubbleSpeechMeta>()
+  const ids = ['a1', 'a2', 'a3', 'a4']
+  const texts = ['part one.', 'part two.', 'part three.', 'part four.']
+  let base = 0
+  ids.forEach((id, i) => {
+    state = chatReducer(state, { type: 'thinking-start', label: 'Thinking' })
+    state = chatReducer(state, { type: 'thinking-token', token: `think ${i}` })
+    state = chatReducer(state, { type: 'ai-start', id })
+    meta.set(id, { base, speak: true })
+    state = chatReducer(state, { type: 'ai-token', token: texts[i] ?? '' })
+    state = chatReducer(state, { type: 'ai-bubble-end' })
+    base += (texts[i] ?? '').length
+    if (i < 3) state = chatReducer(state, { type: 'tool-start', toolName: 'pwsh', toolCallId: `k${i}` })
+  })
+  // The store never trims the live round: user anchor + every part is present.
+  assert.equal(state.messages[0]?.role, 'user')
+  for (const id of ids) assert.ok(state.messages.some(m => m.id === id), `missing ${id}`)
+  // While part one sounds, later prose parts stay queued (hidden); part one stays visible.
+  const speakingFirst = deriveBubbleStack(state, { revealTo: 4, current: 'part' }, true, meta)
+  assert.ok(speakingFirst.some(b => b.id === 'a1'))
+  assert.ok(!speakingFirst.some(b => b.id === 'a2'))
+  assert.ok(!speakingFirst.some(b => b.id === 'a3'))
+  assert.ok(!speakingFirst.some(b => b.id === 'a4'))
+  // Voice reaches part two: part two is released, part one's speech is done.
+  const partTwoBase = (texts[0] ?? '').length
+  const speakingSecond = deriveBubbleStack(state, { revealTo: partTwoBase + 4, current: 'part' }, true, meta)
+  assert.ok(speakingSecond.some(b => b.id === 'a2'))
+  assert.ok(!speakingSecond.some(b => b.id === 'a3'))
+  assert.ok(speakingSecond.some(b => b.id === 'a1'))
+  // All rows together run past the row cap; the Think rows are capped, no prose is dropped.
+  const thinkRows = speakingSecond.filter(b => b.kind === 'thinking')
+  assert.ok(thinkRows.length <= 3)
+  assert.ok(speakingSecond.filter(b => b.kind === undefined).length >= 2)
+  // Voice drained: every part is visible (queued parts release once speech ends).
+  const drained = deriveBubbleStack(state, null, false, meta)
+  for (const id of ids) assert.ok(drained.some(b => b.id === id), `drained missing ${id}`)
 })

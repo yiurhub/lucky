@@ -7,12 +7,12 @@ export { TTS_DEFAULTS } from '@lucky/contracts/app-config.js'
 export const CHAT_LIMITS = {
   /** Max messages kept in the store (we show fewer visually via CSS). */
   maxMessages: 6,
-  /** Hard cap on bubbles visually shown at once — the overlay caps again
-   *  defensively in case a future push exceeds it. */
+  /** Cap on intermediate (Think/tool) rows shown at once. Prose bubbles are
+   *  not capped: the speech queue holds later prose behind the sounding one
+   *  and the overlay retires finished prose on its own clock. */
   maxVisible: 3,
   /** Cap on tool-status bubbles specifically — a chatty tool round keeps
-   *  only its newest rows on the mascot stack. Independent of maxVisible,
-   *  which still caps ALL bubbles in the overlay. */
+   *  only its newest rows on the mascot stack. */
   maxToolBubbles: 3,
 }
 

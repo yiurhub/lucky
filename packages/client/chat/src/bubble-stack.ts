@@ -147,15 +147,13 @@ export function deriveBubbleStack(
   })
   const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
   const capped = hiddenTools.size > 0 ? visible.filter((_, i) => !hiddenTools.has(i)) : visible
-  // Display cap: at most CHAT_LIMITS.maxVisible bubbles on the stack. A spoken
-  // prose bubble still sounding keeps its slot — later prose queues behind it — so
-  // the cap evicts the oldest other row instead of the bubble the voice is on.
-  const limit = CHAT_LIMITS.maxVisible
-  if (capped.length <= limit) return capped
-  const start = capped.length - limit
-  const pinned = capped.findIndex((b, i) => i < start && bubbleIsSpeaking(b))
-  if (pinned === -1) return capped.slice(start)
-  const dropAt = capped.findIndex((b, i) => i >= start && !bubbleIsSpeaking(b))
-  if (dropAt === -1) return capped.slice(start)
-  return capped.filter((_, i) => (i >= start || i === pinned) && i !== dropAt)
+  // Display cap applies to intermediate rows (Think/tool) only: prose bubbles
+  // are never evicted by a count — the speech queue holds later prose behind
+  // the sounding one and the overlay retires finished prose on its own clock.
+  const rowIdx: number[] = []
+  capped.forEach((b, i) => {
+    if (b.kind === 'thinking' || b.kind === 'tool') rowIdx.push(i)
+  })
+  const hiddenRows = new Set(rowIdx.slice(0, Math.max(0, rowIdx.length - CHAT_LIMITS.maxVisible)))
+  return hiddenRows.size > 0 ? capped.filter((_, i) => !hiddenRows.has(i)) : capped
 }
