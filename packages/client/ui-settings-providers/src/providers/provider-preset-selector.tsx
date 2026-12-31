@@ -24,18 +24,18 @@ type SortMode = 'original' | 'name'
 /** Per-category hint line — cc-switch's getCategoryHint vocabulary, with the
  *  official hint adapted to lucky (no browser-login flow). */
 export const CATEGORY_HINTS: Record<string, string> = {
-  official: '💡 官方服务商 · 直连官方 API',
-  cn_official: '💡 国内官方 · 只需填写 API Key，请求地址已预设',
-  cloud_provider: '💡 云服务商 · 托管账号认证（如 AWS Bedrock），无需 API Key',
-  aggregator: '💡 聚合服务 · 只需填写 API Key 即可使用',
-  third_party: '💡 第三方 · 需要填写 API Key 和请求地址',
-  custom: '💡 自定义配置需手动填写所有必要字段',
-  omo: '💡 OMO 配置管理 Agent 模型分配（oh-my-opencode 兼容）',
-  'omo-slim': '💡 OMO Slim · Oh My OpenCode 精简配置',
+  official: '官方服务商 · 直连官方 API',
+  cn_official: '国内官方 · 只需填写 API Key，请求地址已预设',
+  cloud_provider: '云服务商 · 托管账号认证（如 AWS Bedrock），无需 API Key',
+  aggregator: '聚合服务 · 只需填写 API Key 即可使用',
+  third_party: '第三方 · 需要填写 API Key 和请求地址',
+  custom: '自定义配置需手动填写所有必要字段',
+  omo: 'OMO 配置管理 Agent 模型分配（oh-my-opencode 兼容）',
+  'omo-slim': 'OMO Slim · Oh My OpenCode 精简配置',
 }
 
 function categoryHint(category?: string): string {
-  return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '💡 选择预设后可继续调整下方字段'
+  return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '选择预设后可继续调整下方字段'
 }
 
 /** One real preset row: 26px glyph + 6px padding + 1px border each side, plus

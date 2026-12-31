@@ -461,7 +461,7 @@ export function PlatformForm({
             value={draft.sessionReset.mode}
             items={RESET_MODE_ITEMS}
             onValueChange={(v) => { patchReset({ mode: v as GatewayConfig['sessionReset']['mode'] }) }}
-            size="sm"
+            variant="field"
           />
           {draft.sessionReset.mode !== 'none' && (
             <>
@@ -559,13 +559,13 @@ export function PlatformForm({
                     return result
                   })
                 }
-                size="sm"
+                variant="field"
                 searchable
                 searchPlaceholder="按会话 ID 搜索"
                 disabled={busy !== null}
               />
             ) : (
-              <Skeleton height={28} radius={14} />
+              <Skeleton height={32} radius={8} />
             )}
             <span className={m('gw-field-hint')}>
               留空 = 下一条消息会新建一个会话并绑定到这里；选定一个会话则所有聊天都进它。
@@ -614,6 +614,7 @@ export function PlatformForm({
                     />
                     <Button
                       variant="outline"
+                      size="field"
                       disabled={busy !== null || !secrets[secretKey(selected, f.key)]}
                       onClick={() => void run(selected, 'secret', () => saveSecret(selected, f.key))}
                     >
@@ -648,7 +649,7 @@ export function PlatformForm({
                 value={current.replyToMode}
                 items={REPLY_TO_ITEMS}
                 onValueChange={(v) => { patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] }) }}
-                size="sm"
+                variant="field"
               />
             </label>
           )}

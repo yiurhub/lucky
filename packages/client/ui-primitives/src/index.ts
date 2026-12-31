@@ -16,6 +16,7 @@ export type {
   ToggleProps,
   SliderProps,
   ButtonProps,
+  ButtonSize,
   ButtonVariant,
   LinkProps,
 } from './controls'

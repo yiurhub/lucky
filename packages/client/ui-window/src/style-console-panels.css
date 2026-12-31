@@ -1947,15 +1947,26 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--lucky-alias-border-l1);
   background: var(--lucky-alias-bg-layer-1);
   font-size: 12px;
+  transition:
+    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+/* The focus ring belongs to the rounded shell: a ring painted by the inner
+   unrounded `.cm-editor` box shows square corners over the rounded border. */
+.ui-code-editor:focus-within {
+  border-color: var(--lucky-alias-state-business-primary);
+  box-shadow: inset 0 0 0 1px var(--lucky-alias-state-business-primary);
 }
 .ui-code-editor .cm-editor {
   background: transparent;
   font-family: var(--lucky-font-family-code);
   font-size: 12px;
-}
-.ui-code-editor .cm-editor.cm-focused {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--lucky-alias-state-business-primary);
+}
+.ui-code-editor .cm-editor.cm-focused,
+.ui-code-editor .cm-content:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 .ui-code-editor .cm-scroller { font-family: var(--lucky-font-family-code); line-height: 1.55; }
 .ui-code-editor .cm-gutters {
@@ -2200,6 +2211,7 @@ input[type="range"]::-moz-range-thumb {
   font: inherit;
   font-size: 14px;
   line-height: 22px;
+  text-align: left;
   cursor: pointer;
   box-shadow: none;
   transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
@@ -2227,7 +2239,7 @@ input[type="range"]::-moz-range-thumb {
   line-height: 22px;
 }
 .ui-dropdown.is-field.is-block .ui-dropdown-trigger { min-width: 0; }
-.ui-dropdown-value { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; }
+.ui-dropdown-value { flex: 1 1 auto; display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; }
 .ui-dropdown-value-label { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-dropdown-value-sub { font-size: 10px; color: var(--lucky-alias-label-tertiary); font-family: var(--lucky-font-family-code); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-dropdown-placeholder { color: var(--lucky-alias-label-tertiary); }
@@ -2377,6 +2389,9 @@ input[type="range"]::-moz-range-thumb {
 .ui-dropdown.is-field .ui-dropdown-trigger.is-multi { height: auto; min-height: 32px; padding: 3px 8px; }
 .ui-dropdown-trigger.is-multi .ui-dropdown-input { min-width: 30px; }
 .ui-dropdown-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Single-select triggers render an empty tags slot: without hiding it the
+   three flex children space-between the value into the middle of the box. */
+.ui-dropdown-tags:empty { display: none; }
 .ui-dropdown-tag.is-overflow {
   background: var(--lucky-alias-bg-skeleton);
   color: var(--lucky-alias-label-secondary);
@@ -2676,14 +2691,13 @@ input[type='number'] { -moz-appearance: textfield; }
    `part-id → dual lanes (expressions, params)`. */
 
 /* ============================================================================
-   Create TTS Engine Modal  —  "Patch Bay / Console" redesign
+   Provider modal — "Patch Bay / Console" shell
    ----------------------------------------------------------------------------
    Visual language: a small audio-engineering console split into two
-   columns. LEFT = editable channel strips (Provider / Model / Display /
-   URL + set-active toggle); RIGHT = a sticky live-preview card showing
-   the computed engine id, display name, URL, and a status LED. Cyan is
-   reserved for valid/live states; default rows are dimmed and only the
-   active status pill lights up.
+   columns. LEFT = editable channel strips (provider + model fields);
+   RIGHT = a sticky live-preview card showing the provider's id, name,
+   endpoint and status LED. Cyan is reserved for valid/live states; default
+   rows are dimmed and only the active status pill lights up.
 ============================================================================ */
 
 /* mono variant — for model id + url (technical identifiers) */
@@ -3034,13 +3048,11 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 
 /* ============================================================================
-   Patch bay — shared modal primitives (TTS engine create + provider add)
+   Patch bay — provider modal shell (`.tce-*`)
    ----------------------------------------------------------------------------
-   The two-column "Channel Strip + Live Preview" layout was first designed for
-   the TTS engine create modal (`.tce-*`). The provider add modal reuses the
-   same ChannelStrip primitive + the same `.tce-strip` / `.tce-preview`
-   style family. The `.tce-model-*` rules
-   below are provider-specific (the per-row LLM/TTS model editor).
+   The two-column "Channel Strip + Live Preview" layout: `ChannelStrip`
+   rows on the left, `.tce-preview` on the right, and the `.tce-model-*`
+   rules for the per-row LLM/TTS model editor.
 ============================================================================ */
 
 /* The grid is the scroll container: the modal body has `overflow: hidden`
@@ -3051,32 +3063,25 @@ input[type='number'] { -moz-appearance: textfield; }
 
 /* ---- Models editor (provider-only) --------------------------------- */
 
-/* Kind picker dropped into the head — block layout keeps label + sub
-   on one row; the fixed basis keeps it from starving the remove button. */
-
+/* One card row: two field columns. Every control keeps its primitive size
+   (32px fields/field dropdowns, 28px icon buttons) — panels never restyle
+   primitive geometry (docs/guide/styling.md). */
 .tce-model-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   min-width: 0;
 }
-.tce-model-row:first-of-type { grid-template-columns: 2fr 1fr; }
-.tce-model-row .ui-field { gap: 2px; min-width: 0; }
+.tce-model-row .ui-field { gap: 4px; min-width: 0; }
 .tce-model-row .ui-field-label {
-  font: 500 9px/1 var(--lucky-font-family-code);
-  letter-spacing: .08em;
+  font: 500 11px/14px var(--lucky-font-family);
+  letter-spacing: .02em;
+  color: var(--lucky-alias-label-secondary);
+}
+.tce-model-row .ui-field-hint {
+  font: 400 11px/16px var(--lucky-font-family);
   color: var(--lucky-alias-label-tertiary);
-  text-transform: uppercase;
 }
-.tce-model-row .ui-input {
-  background: transparent;
-  border: 0;
-  padding: 3px 0;
-  font: 400 11px/1.4 inherit;
-  width: 100%;
-  min-width: 0;
-}
-.tce-model-row .ui-input:focus { outline: none; box-shadow: none; border: 0; }
 
 /* ---- Provider icon strip · collapsed big-icon trigger + picker ------ */
 

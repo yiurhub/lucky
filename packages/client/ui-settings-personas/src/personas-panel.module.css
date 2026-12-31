@@ -426,22 +426,9 @@
   gap: 8px;
 }
 .psn-expr-add-cat > :first-child { flex: 1; min-width: 0; }
-.psn-expr-add-cat button:global(.ui-btn) {
-  flex: none;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 18px;
-}
 .psn-expr button:global(.ui-btn).psn-expr-add-cat-btn {
   align-self: flex-start;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
   border-style: dashed;
-  font-size: 12px;
-  line-height: 18px;
   color: var(--lucky-alias-label-secondary);
   background: transparent;
 }

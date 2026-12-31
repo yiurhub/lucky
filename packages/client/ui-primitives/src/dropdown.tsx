@@ -54,7 +54,8 @@ export interface DropdownProps<V extends string = string> {
   /** Trigger density: `md` pill (default) or `sm` compact pill. */
   size?: 'sm' | 'md'
   /** Form-field face (dsh field geometry: border-l2 hairline, r8, 32px)
-   *  instead of the borderless filter pill. */
+   *  instead of the borderless filter pill. Form rows use this so the control
+   *  matches the 32px `dsh-field` beside it. */
   variant?: 'pill' | 'field'
   block?: boolean
   disabled?: boolean

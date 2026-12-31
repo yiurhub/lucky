@@ -213,6 +213,7 @@ export function ProvidersPanel(): React.JSX.Element {
         <div className="panel-page-actions">
           <SearchInput
             className={sc('providers-filter')}
+            size="sm"
             value={filter}
             onValueChange={setFilter}
             placeholder="筛选 provider…"

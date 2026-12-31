@@ -1,8 +1,7 @@
 // Provider add/edit modal — single form for every generator kind.
-// Reuses the same patch-bay primitives as the TTS engine create modal
-// (<ChannelStrip>, .tce-layout, .tce-preview-*). Three entry modes:
-// custom (empty), catalog (pre-filled from CatalogSearch), edit (pre-
-// filled from an existing local provider).
+// Reuses the channel-strip / live-preview shell (ChannelStrip, .tce-layout,
+// .tce-preview-*). Three entry modes: custom (empty), catalog (pre-filled
+// from CatalogSearch) and edit (pre-filled from an existing local provider).
 //
 // Universal generator kinds — every Model declares a `kind` from
 // KIND_OPTIONS; the picker drives both the visible field set AND the
@@ -318,7 +317,7 @@ const CATEGORY_OPTIONS: { value: string; label: string; sub: string }[] = [
 ]
 
 function categoryHint(category?: string): string {
-  return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '💡 分类决定认证字段组合 · 可随时调整'
+  return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '分类决定认证字段组合 · 可随时调整'
 }
 
 /** cc-switch `ClaudeApiKeyField` — the two Anthropic auth slots. Meaningful for
@@ -874,10 +873,10 @@ export function ProviderAddModal({
                   className="is-mono"
                 />
                 <div className={sc('tce-icon-custom-actions')}>
-                  <Button variant="outline" onClick={() => { iconFileRef.current?.click() }}>
+                  <Button variant="outline" size="field" onClick={() => { iconFileRef.current?.click() }}>
                     上传图片
                   </Button>
-                  <Button variant="ghost" onClick={() => { setIcon(''); setIconUrl('') }}>
+                  <Button variant="ghost" size="field" onClick={() => { setIcon(''); setIconUrl('') }}>
                     清除
                   </Button>
                 </div>
@@ -948,7 +947,7 @@ export function ProviderAddModal({
                 </ChannelStrip>
 
                 <ChannelStrip index="04" label="分类" hint={categoryHint(category)} status={category ? 'ok' : 'empty'}>
-                  <Dropdown block value={category || 'custom'} onValueChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
+                  <Dropdown block variant="field" value={category || 'custom'} onValueChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
                 </ChannelStrip>
 
                 <ChannelStrip
@@ -973,6 +972,7 @@ export function ProviderAddModal({
                 >
                   <Dropdown
                     block
+                    variant="field"
                     value={api}
                     onValueChange={setApi}
                     items={API_OPTIONS}
@@ -1001,7 +1001,7 @@ export function ProviderAddModal({
                     hint="anthropic 协议下 API Key 认证槽 · cc-switch 双认证"
                     status="ok"
                   >
-                    <Dropdown block value={apiKeyField} onValueChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
+                    <Dropdown block variant="field" value={apiKeyField} onValueChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
                   </ChannelStrip>
                 ) : null}
 
@@ -1015,13 +1015,14 @@ export function ProviderAddModal({
                       <span className={sc('tce-model-add-group')}>
                         <Button
                           variant="outline"
+                          size="field"
                           disabled={discovering || (!name.trim() && !baseUrl.trim())}
                           title={!name.trim() && !baseUrl.trim() ? '请先填写 API 地址，再获取可用模型' : undefined}
                           onClick={() => { void fetchAvailableModels() }}
                         >
                           {discovering ? '获取中…' : '获取可用模型'}
                         </Button>
-                        <Button variant="outline" onClick={() => {
+                        <Button variant="outline" size="field" onClick={() => {
                           setModels([...models, { ...EMPTY_MODEL }])
                           setModelExpanded(models.length, true)
                         }}>
@@ -1085,9 +1086,10 @@ export function ProviderAddModal({
                           ))}
                         </div>
                         <div className={sc('tce-candidates-actions')}>
-                          <Button variant="outline" onClick={resetDiscovery}>取消</Button>
+                          <Button variant="outline" size="field" onClick={resetDiscovery}>取消</Button>
                           <Button
                             variant="primary"
+                            size="field"
                             disabled={!canAdoptDiscovered}
                             title={!canAdoptDiscovered ? '请至少保留一个模型' : undefined}
                             onClick={adoptDiscoveredModels}
@@ -1374,6 +1376,7 @@ function ModelEditor({
           ) : (
             <Dropdown
               block
+              variant="field"
               value={model.kind}
               onValueChange={setChosenKind}
               items={KIND_OPTIONS}
@@ -1414,13 +1417,12 @@ function ModelEditor({
               >
                 <Icon name="arrow-left" size={14} /> 返回
               </button>
-              <span className={sc('tce-model-back-title')}>请求体模板</span>
               <span className={sc('tce-model-head-spacer')} />
               <span className={sc(`tce-model-back-status${presetFields < 0 ? ' is-err' : ''}`)}>
                 {presetFields < 0 ? '不是合法 JSON 对象' : presetFields > 0 ? `${presetFields} 个字段` : '未设置'}
               </span>
             </div>
-            <div className={sc('tce-model-row tce-preset-fill')}>
+            <div className={sc('tce-model-row tce-model-row-full tce-preset-fill')}>
               <Field
                 label="请求体模板"
                 hint=":text / :voice / :speed / :volume / :pitch 会被替换；留空 = 平铺 body"
@@ -1454,12 +1456,13 @@ function ModelEditor({
                 />
               </Field>
             </div>
-            <div className={sc('tce-model-row tce-model-io')}>
+            <div className="tce-model-row">
               <Field label="input">
                 <Dropdown
                   items={MODALITY_ITEMS}
                   multi
                   block
+                  variant="field"
                   values={model.input}
                   onValuesChange={(next) => { onChange({ ...model, input: next as Modality[] }) }}
                   placeholder="input 模态"
@@ -1470,6 +1473,7 @@ function ModelEditor({
                   items={MODALITY_ITEMS}
                   multi
                   block
+                  variant="field"
                   values={model.output}
                   onValuesChange={(next) => { onChange({ ...model, output: next as Modality[] }) }}
                   placeholder="output 模态"
@@ -1585,6 +1589,7 @@ function ModelEditor({
                       <div className={sc('tce-reasoning-actions')}>
                         <Button
                           variant="outline"
+                          size="field"
                           disabled={reasoningSetup.levels.every(level => usedLevels.has(level))}
                           onClick={addReasoningLevel}
                         >
@@ -1597,7 +1602,7 @@ function ModelEditor({
               </>
             ) : (
               <>
-                <div className="tce-model-row">
+                <div className={sc('tce-model-row tce-model-row-full')}>
                   <Field label="URL" hint="generation endpoint · http(s)://">
                     <TextInput
                       value={model.url}
@@ -1615,6 +1620,7 @@ function ModelEditor({
                       <Field label="流式">
                         <Dropdown
                           block
+                          variant="field"
                           value={model.stream}
                           items={[...STREAM_MODES]}
                           onValueChange={(v) => { onChange({ ...model, stream: v }) }}
@@ -1640,10 +1646,11 @@ function ModelEditor({
                       </Field>
                     </div>
                     {/* The template is a document: its way in spans the row. */}
-                    <div className={sc('tce-model-row tce-preset-row')}>
+                    <div className={sc('tce-model-row tce-model-row-full')}>
                       <Field label="预设（JSON）">
                         <Button
                           variant={presetFields < 0 ? 'danger' : 'outline'}
+                          size="field"
                           onClick={() => { setPresetOpen(true) }}
                         >
                           {presetFields < 0 ? '预设格式有误 · 修正' : '编辑预设（JSON）'}

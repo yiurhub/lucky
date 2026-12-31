@@ -1385,6 +1385,17 @@ html[data-window='ask'] .ui-tab.active::after {
   font-size: 14px;
   line-height: 22px;
 }
+/* In-form action: the 32px dsh field height, so a button in a field row shares
+   the field's box (dsh's add-model / add-level row). The `button` prefix
+   outranks the delegated dsh Button's size class regardless of sheet order. */
+button.ui-btn.is-field,
+.ui-btn.is-field {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
 .ui-btn.primary { background: var(--lucky-alias-button-primary-fill); color: var(--lucky-alias-label-primary-foreground); }
 .ui-btn.primary:hover:not(:disabled) { background: var(--lucky-alias-button-primary-hover); }
 .ui-btn.outline { border: 0.5px solid var(--lucky-alias-border-l3); background: transparent; color: var(--lucky-alias-label-primary); }
@@ -1431,6 +1442,13 @@ button.ui-btn.icon-only {
   border-radius: 18px;
   font-size: 14px;
   line-height: 22px;
+}
+.ui-btn.danger.is-field {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
 }
 .ui-btn.danger:hover:not(:disabled) {
   background: var(--lucky-alias-interactive-bg-hover-danger);

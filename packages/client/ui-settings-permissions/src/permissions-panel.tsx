@@ -271,6 +271,7 @@ export function PermissionsPanel(): React.JSX.Element {
         <div className="panel-page-actions">
           <TextInput
             className={sc('perm-filter')}
+            size="sm"
             clearable
             value={filter}
             onValueChange={setFilter}
@@ -330,13 +331,14 @@ export function PermissionsPanel(): React.JSX.Element {
           aria-label="规则 toolName[:ruleContent]"
         />
         <div className={sc('perm-add-decision')}>
-          <Dropdown value={behavior} items={BEHAVIOR_ITEMS} onValueChange={(v) => { setBehavior(v) }} size="sm" />
+          <Dropdown value={behavior} items={BEHAVIOR_ITEMS} onValueChange={(v) => { setBehavior(v) }} variant="field" />
         </div>
         <div className={sc('perm-add-layer')}>
-          <Dropdown value={layer} items={LAYER_ITEMS} onValueChange={(v) => { setLayer(v) }} size="sm" />
+          <Dropdown value={layer} items={LAYER_ITEMS} onValueChange={(v) => { setLayer(v) }} variant="field" />
         </div>
         <Button
           variant={behavior === 'deny' ? 'danger' : 'primary'}
+          size="field"
           onClick={() => {
             void add()
           }}

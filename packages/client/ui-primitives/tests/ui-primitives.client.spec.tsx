@@ -222,6 +222,26 @@ describe('Button', () => {
     fireEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
   })
+
+  it('maps the field size to the shared 32px in-form class on both variants', () => {
+    render(
+      <Button variant="danger" size="field">
+        删除
+      </Button>,
+    )
+    const danger = screen.getByRole('button', { name: '删除' })
+    expect(danger.className).toContain('is-field')
+    expect(danger.className).not.toContain(' lg')
+    cleanup()
+    render(
+      <Button variant="outline" size="field">
+        编辑
+      </Button>,
+    )
+    const outline = screen.getByRole('button', { name: '编辑' })
+    expect(outline.className).toContain('is-field')
+    expect(outline.className).not.toContain(' lg')
+  })
 })
 
 describe('TextInput', () => {

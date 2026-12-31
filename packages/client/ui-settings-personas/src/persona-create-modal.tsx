@@ -727,6 +727,7 @@ function ExpressionPicker({
           />
           <Button
             variant="primary"
+            size="field"
             onClick={addCategory}
             disabled={!newCatName.trim()}
           >
@@ -734,6 +735,7 @@ function ExpressionPicker({
           </Button>
           <Button
             variant="outline"
+            size="field"
             onClick={() => {
               setAddingCat(false)
               setNewCatName('')
@@ -745,6 +747,7 @@ function ExpressionPicker({
       ) : (
         <Button
           variant="outline"
+          size="field"
           className={sc('psn-expr-add-cat-btn')}
           onClick={() => { setAddingCat(true) }}
         >

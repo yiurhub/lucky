@@ -184,6 +184,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         <div className="panel-page-actions">
           <TextInput
             className={m('skills-filter')}
+            size="sm"
             clearable
             value={filter}
             onValueChange={setFilter}

@@ -375,7 +375,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     // Nothing to offer. An empty dropdown here would read as "there are no
     // directories", which is the one thing we do not know.
     cwdControl = (
-      <Button variant="outline" onClick={loadCwd}>
+      <Button variant="outline" size="md" onClick={loadCwd}>
         重试
       </Button>
     )

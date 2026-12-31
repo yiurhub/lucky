@@ -67,8 +67,6 @@ export function TtsPanel(): React.JSX.Element {
   const [voices, setVoices] = useState<TtsVoices>({})
   // Decoder row — null until the first read lands, like the engine list.
   const [decoders, setDecoders] = useState<TtsDecoders | null>(null)
-  // Engine-modal target — null = create, otherwise edit. Engine identity is
-  // (providerId, modelId); the modal pre-fills displayName + url + preset.
 
   async function refreshEngines(): Promise<void> {
     const info = await ttsEngines()
