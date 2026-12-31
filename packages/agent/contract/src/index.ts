@@ -518,6 +518,15 @@ export interface AgentMcpService {
   watch?(listener: (servers: AgentMcpServer[]) => void): () => void
 }
 
+/** Where an installed skill was fetched from — the fetch id and the registry
+ *  source it resolves through, so an update can re-fetch the same upstream. */
+export interface AgentSkillOrigin {
+  /** Upstream install id (hub id, direct URL). */
+  id: string
+  /** Registry source id that resolves {@link id}. */
+  registryId?: string
+}
+
 /** One skill row as the engine integration reports it to lucky's console.
  *  `managed` marks a skill written through this seam (installed by lucky);
  *  engine-native rows are read-only. */
@@ -532,6 +541,9 @@ export interface AgentSkillRow {
   managed: boolean
   installedAt?: number
   invocation?: { modelInvocable: boolean; userInvocable: boolean }
+  /** Upstream provenance of a managed install; absent for hand-written or
+   *  engine-native skills, which cannot be checked for updates. */
+  upstream?: AgentSkillOrigin
   /** List-time body for managed rows (the console renders it); native rows
    *  leave it empty and load through {@link AgentSkillStoreService.get}. */
   body?: string
@@ -550,7 +562,20 @@ export interface AgentSkillStoreService {
   list(options?: { cwd?: string }): Promise<AgentSkillRow[]>
   get(name: string, options?: { cwd?: string }): Promise<AgentSkillDefinition | undefined>
   /** Write one already-downloaded bundle into the store. */
-  install(name: string, files: Array<{ path: string; contents: string }>, source?: string): Promise<void>
+  install(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: AgentSkillOrigin,
+  ): Promise<void>
+  /** Replace an installed skill's files with a new upstream bundle, keeping
+   *  the recorded install time and enabled state. */
+  update?(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: AgentSkillOrigin,
+  ): Promise<void>
   remove(name: string): Promise<void>
   setEnabled(name: string, enabled: boolean): Promise<void>
   /** Catalog changes as the engine reports them. Returns the disposer. */

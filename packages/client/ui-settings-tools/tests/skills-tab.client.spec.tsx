@@ -7,6 +7,8 @@ const api = vi.hoisted(() => ({
   listSkills: vi.fn<() => Promise<Skill[]>>(),
   toggleSkill: vi.fn<(name: string, enabled: boolean) => Promise<{ ok: boolean; error?: string; status?: number }>>(),
   uninstallSkill: vi.fn<(name: string) => Promise<{ ok: boolean; error?: string; status?: number }>>(),
+  checkSkillUpdates: vi.fn<(names: string[], force?: boolean) => Promise<Record<string, { name: string; updateAvailable: boolean }>>>(),
+  updateSkill: vi.fn<(name: string) => Promise<{ ok: boolean; error?: string; status?: number }>>(),
   readSkill: vi.fn<() => Promise<null>>(),
   searchSkills: vi.fn<() => Promise<null>>(),
   installSkill: vi.fn<() => Promise<{ ok: boolean }>>(),
@@ -120,5 +122,45 @@ describe('SkillsTab', () => {
     render(<SkillsTab />)
     expect(await screen.findByText('还没有安装任何 skill')).toBeTruthy()
     expect(screen.getByText('0/0 个')).toBeTruthy()
+  })
+
+  it('checks updates asynchronously and shows an update button only for updated skills', async () => {
+    api.listSkills.mockResolvedValue([
+      skill({ name: 'alpha', upstream: { id: 'anthropics/skills/alpha', registryId: 'skills.sh' } }),
+      skill({ name: 'beta', upstream: { id: 'anthropics/skills/beta', registryId: 'skills.sh' } }),
+    ])
+    let resolveCheck: (r: Record<string, { name: string; updateAvailable: boolean }>) => void = () => {}
+    api.checkSkillUpdates
+      .mockReturnValueOnce(new Promise((resolve) => { resolveCheck = resolve }))
+      .mockResolvedValue({
+        alpha: { name: 'alpha', updateAvailable: false },
+        beta: { name: 'beta', updateAvailable: false },
+      })
+    api.updateSkill.mockResolvedValue({ ok: true })
+
+    render(<SkillsTab />)
+    expect(await screen.findByRole('button', { name: '关闭 alpha（右键查看详情）' })).toBeTruthy()
+    expect(api.checkSkillUpdates).toHaveBeenCalledWith(['alpha', 'beta'], false)
+    expect(screen.queryByRole('button', { name: '更新 alpha' })).toBeNull()
+
+    await act(async () => {
+      resolveCheck({
+        alpha: { name: 'alpha', updateAvailable: true },
+        beta: { name: 'beta', updateAvailable: false },
+      })
+      await Promise.resolve()
+    })
+    const updateBtn = await screen.findByRole('button', { name: '更新 alpha' })
+    expect(screen.queryByRole('button', { name: '更新 beta' })).toBeNull()
+
+    fireEvent.click(updateBtn)
+    await waitFor(() => {
+      expect(api.updateSkill).toHaveBeenCalledExactlyOnceWith('alpha')
+    })
+    expect(ui.toast).toHaveBeenCalledWith('「alpha」更新成功', 2600, undefined, 'success')
+    await waitFor(() => {
+      expect(api.listSkills.mock.calls.length).toBeGreaterThan(1)
+      expect(screen.queryByRole('button', { name: '更新 alpha' })).toBeNull()
+    })
   })
 })

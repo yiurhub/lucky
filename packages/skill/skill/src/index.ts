@@ -21,14 +21,17 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  * dsh's lives in `@lucky/dsh-skill`); the final write calls that seam's
  * `install()`.
  */
-import { access, mkdir, readdir } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { access, mkdir, readdir, readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import type { AgentSkillStoreService } from '@lucky/agent-contract'
+import { stringify as stringifyYaml } from 'yaml'
+import type { AgentSkillOrigin, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
 import { getLuckyDir } from '@lucky/home-paths'
 import { appAsset } from '@lucky/util-core/app-paths.js'
 import { hasInjectionPattern as scanForInjection } from '@lucky/util-core/scan.js'
 import { sourceBaseUrl } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
+import { parseSkillFrontmatter } from './frontmatter.js'
 
 const log = logger('skill')
 /** Canonical user-installed skills root — the only root the hub
@@ -170,6 +173,7 @@ export interface FetchedSkillBundle {
   name: string
   files: Array<{ path: string; contents: string }>
   source: string
+  registryId: string
 }
 
 /** Resolve a hub id through its source adapter and quarantine the result. The
@@ -181,13 +185,8 @@ export async function fetchSkillBundle(hubId: string, registryId?: string): Prom
   // Resolve the adapter and source (with correct baseUrl) from the registry
   const { resolveSkillAdapter, effectiveSources } = await import('@lucky/registry')
   const sources = await effectiveSources('skill')
-  const src = sources.find(s => s.id === (registryId ?? 'skills.sh')) ?? {
-    id: registryId ?? 'skills.sh',
-    kind: 'skill' as const,
-    name: '',
-    baseUrl: '',
-    builtin: true,
-  }
+  const src = sources.find(s => s.id === (registryId ?? 'skills.sh'))
+  if (!src) throw new Error(`skill source "${registryId ?? 'skills.sh'}" is not enabled`)
   const adapter = await resolveSkillAdapter(src)
   let bundle: { files: Array<{ path: string; contents: string }>; source: string }
   try {
@@ -197,7 +196,7 @@ export async function fetchSkillBundle(hubId: string, registryId?: string): Prom
   }
   if (bundle.files.length === 0) throw new Error(`hub returned no files for "${hubId}"`)
   quarantineBundle(name, bundle.files)
-  return { name, files: bundle.files, source: bundle.source }
+  return { name, files: bundle.files, source: bundle.source, registryId: src.id }
 }
 
 /** Install a skill by hub id (`anthropics/skills/pdf`, etc.). `registryId`
@@ -224,11 +223,121 @@ export async function install(
     return { ok: false, error: errorMessage(e) }
   }
   try {
-    await store.install(bundle.name, bundle.files, bundle.source)
+    await store.install(bundle.name, bundle.files, bundle.source, { id: hubId, registryId: bundle.registryId })
   } catch (e) {
     return { ok: false, error: errorMessage(e) }
   }
   return { ok: true, name: bundle.name }
+}
+
+// ── Update detection ──────────────────────────────────────────
+/** Normalize a bundle path to forward slashes for digest comparison. */
+function normalizeSkillPath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/^\.\//, '')
+}
+
+/** Canonical SKILL.md content: frontmatter keys sorted, `disable-model-invocation`
+ *  dropped (the toggle rewrites it locally and is not upstream content). */
+function canonicalSkillMd(content: string): string {
+  const { data, body } = parseSkillFrontmatter(content)
+  if (!data) return content.replace(/\r\n/g, '\n')
+  const rest: Record<string, unknown> = {}
+  for (const key of Object.keys(data).sort()) {
+    if (key !== 'disable-model-invocation') rest[key] = data[key]
+  }
+  return `---\n${stringifyYaml(rest)}---\n${body.replace(/\r\n/g, '\n')}`
+}
+
+function digestSkillEntries(entries: Array<{ path: string; data: Buffer }>): string {
+  const hash = createHash('sha256')
+  const sorted = entries
+    .map(e => ({ path: normalizeSkillPath(e.path), data: e.data }))
+    .filter(e => e.path !== '.skill-source.json')
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  for (const entry of sorted) {
+    const data = /(^|\/)skill\.md$/i.test(entry.path)
+      ? Buffer.from(canonicalSkillMd(entry.data.toString('utf8')), 'utf8')
+      : entry.data
+    hash.update(entry.path)
+    hash.update('\0')
+    hash.update(String(data.length))
+    hash.update('\0')
+    hash.update(data)
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+/** Content digest of an upstream bundle — what the update check compares. */
+export function skillBundleDigest(files: Array<{ path: string; contents: string }>): string {
+  return digestSkillEntries(files.map(f => ({ path: f.path, data: Buffer.from(f.contents, 'utf8') })))
+}
+
+async function readSkillDirEntries(dir: string, rel = ''): Promise<Array<{ path: string; data: Buffer }>> {
+  const out: Array<{ path: string; data: Buffer }> = []
+  const entries = await readdir(rel ? join(dir, rel) : dir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (entry.name === '.skill-source.json') continue
+    const childRel = rel ? `${rel}/${entry.name}` : entry.name
+    if (entry.isDirectory()) out.push(...await readSkillDirEntries(dir, childRel))
+    else if (entry.isFile()) out.push({ path: childRel, data: await readFile(join(dir, childRel)) })
+  }
+  return out
+}
+
+/** Content digest of an installed skill directory; undefined when unreadable. */
+export async function skillDirDigest(dir: string): Promise<string | undefined> {
+  try {
+    return digestSkillEntries(await readSkillDirEntries(dir))
+  } catch {
+    return undefined
+  }
+}
+
+export interface SkillUpdateCheck {
+  updateAvailable: boolean
+  error?: string
+}
+
+/** Compare a managed skill's local files against its upstream bundle. Skills
+ *  without a recorded origin report no update and make no network call. */
+export async function checkSkillUpdate(
+  row: Pick<AgentSkillRow, 'name' | 'path' | 'upstream'>,
+): Promise<SkillUpdateCheck> {
+  const origin = row.upstream
+  if (!origin?.id || !row.path) return { updateAvailable: false }
+  try {
+    const bundle = await fetchSkillBundle(origin.id, origin.registryId)
+    const local = await skillDirDigest(row.path)
+    if (local === undefined) return { updateAvailable: false }
+    return { updateAvailable: skillBundleDigest(bundle.files) !== local }
+  } catch (e) {
+    return { updateAvailable: false, error: errorMessage(e) }
+  }
+}
+
+/** Re-fetch a skill's upstream bundle and replace its installed files through
+ *  the store seam, preserving install metadata and enabled state. */
+export async function updateSkill(
+  name: string,
+  origin: AgentSkillOrigin,
+  store: AgentSkillStoreService,
+): Promise<InstallResult> {
+  if (!isSafeSkillName(name)) return { ok: false, error: `invalid skill name "${name}"` }
+  if (!store.update) return { ok: false, error: 'skill store does not support updates' }
+  let bundle: FetchedSkillBundle
+  try {
+    bundle = await fetchSkillBundle(origin.id, origin.registryId)
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) }
+  }
+  const originMeta = { id: origin.id, ...(origin.registryId ? { registryId: origin.registryId } : {}) }
+  try {
+    await store.update(name, bundle.files, bundle.source, originMeta)
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) }
+  }
+  return { ok: true, name }
 }
 
 // ── Default init ───────────────────────────────────────────────

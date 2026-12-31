@@ -25,7 +25,7 @@ void test('edit_persona keeps avatar, backstory and live2d_config', async () => 
     backstory: 'a long history',
     voice: 'old',
     avatar: 'avatar.png',
-    live2d_model: 'lucky/model',
+    live2d_model: 'custom/model',
     live2d_config: {
       expressions: { happy: ['smile'] },
       idleMotionGroups: [],

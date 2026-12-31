@@ -34,7 +34,7 @@ Every package lives in exactly one group; a new package joins an existing group,
 | [`core/`](core/README.md) | Agent-facing surface and the shared tool contract |
 | [`dsh/`](dsh/README.md) | Embedded deepseek-harness runtime: host boot, turns, session reads and dsh seams |
 | [`gateway/`](gateway/README.md) | Engine-neutral messaging gateway: platform adapters, dispatch, delivery and parks |
-| [`live2d/`](live2d/README.md) | Live2D persona configuration, actions and the bundled model seed |
+| [`live2d/`](live2d/README.md) | Live2D tool contract, persona model matching and the on-disk model resolver |
 | [`mcp/`](mcp/README.md) | Console side of the agent's MCP seam |
 | [`memory/`](memory/README.md) | Knowledge base, memory notes and the model-callable memory tool |
 | [`permissions/`](permissions/README.md) | Permission rules, layered policy and approval integration |

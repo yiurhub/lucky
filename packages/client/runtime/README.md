@@ -41,7 +41,7 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** — one module per backend resource (`base`, `chat`, `config`, `dsh`, `events`, `gateway`, `input-trigger`, `live2d`, `local-live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over the Remote client (`remote/index.js`) for the provider-layer method RPC, with `events.ts` opening the `/ws` WebSocket and `base.ts` re-exporting the base URL and the session id from `stores/client-settings.ts`.
+- **`apis/`** — one module per backend resource (`base`, `chat`, `config`, `dsh`, `events`, `gateway`, `input-trigger`, `live2d`, `local-live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over the Remote client (`remote/index.js`) for the provider-layer method RPC — `skills` carries the installed catalog, hub search/install, update check and update calls — with `events.ts` opening the `/ws` WebSocket and `base.ts` re-exporting the base URL and the session id from `stores/client-settings.ts`.
 - **`remote/`** — the lazy dsh Client Remote mount: `setRemoteContext` hands the window kernel's cordis Context over, and `invoke` / `invokeOrNull` / `invokeEnvelope` address `namespace.method` endpoints through dsh's Typert gateway client.
 - **`stores/`** — the React context (`StoresProvider`, `useStores`) plus the chat, personas, UI and health stores, their reducers and action hooks, and `init.ts` for the boot fetch.
 - **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble facade the stream feeds).

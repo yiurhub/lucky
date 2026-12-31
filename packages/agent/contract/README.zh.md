@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/agent-contract` 是 lucky 与它运行的 agent 引擎之间的边界。它用结构化类型（不 import 任何引擎）声明 lucky 模块读取的服务树（`sessions`、`sessionController`、`sessionProjections`、`agents`、`workspaceRegistry`、`llm`、`tools`、`commands`、`fs`、`mcp` 等）、订阅的树事件，以及适配器要实现的 provider 生命周期。控制台面向的接入面——`mcp`、`skillStore`、`toolCatalog`、`providers`、`permissions`、`gateway`——是同一棵树上的可选成员：引擎不提供哪一个，对应的控制台面板就自然隐藏。dsh 是默认适配器；另一个 agent 项目就是一个实现同一契约的包。本包还在 `remote.js` 中声明宿主的 **Remote 契约**——建立在 provider 层 RPC（`POST /api/<namespace>/<method>`）之上的客户端可调用命名空间/方法表，基于 dsh 的 Typert 协议，使 provider 服务端与客户端 Remote 栈读同一份声明。
+`@lucky/agent-contract` 是 lucky 与它运行的 agent 引擎之间的边界。它用结构化类型（不 import 任何引擎）声明 lucky 模块读取的服务树（`sessions`、`sessionController`、`sessionProjections`、`agents`、`workspaceRegistry`、`llm`、`tools`、`commands`、`fs`、`mcp` 等）、订阅的树事件，以及适配器要实现的 provider 生命周期。控制台面向的接入面——`mcp`、`skillStore`、`toolCatalog`、`providers`、`permissions`、`gateway`——是同一棵树上的可选成员：引擎不提供哪一个，对应的控制台面板就自然隐藏。dsh 是默认适配器；另一个 agent 项目就是一个实现同一契约的包。技能仓库缝报告每条已安装行记录的上游来源（`AgentSkillOrigin`），并接受可选的原地 `update`；它的 Remote 命名空间在目录方法之外增加了 `checkUpdates` 与 `updateSkill`。本包还在 `remote.js` 中声明宿主的 **Remote 契约**——建立在 provider 层 RPC（`POST /api/<namespace>/<method>`）之上的客户端可调用命名空间/方法表，基于 dsh 的 Typert 协议，使 provider 服务端与客户端 Remote 栈读同一份声明。
 
 ## 使用本包
 

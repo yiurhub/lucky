@@ -951,9 +951,6 @@ importers:
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
-      '@lucky/live2d':
-        specifier: workspace:*
-        version: link:../../live2d/live2d
       '@lucky/mcp':
         specifier: workspace:*
         version: link:../../mcp/mcp
@@ -2098,6 +2095,9 @@ importers:
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
+      '@lucky/live2d':
+        specifier: workspace:*
+        version: link:../../live2d/live2d
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings

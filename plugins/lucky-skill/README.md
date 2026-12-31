@@ -48,9 +48,10 @@ The bundle patch mounts it as the `lucky-skill` row pointing at `@lucky/dsh-skil
 
 | Method | Behavior |
 |---|---|
-| `list(options?)` | Rows straight from dsh's registry (`ctx.skills` under the default preset's standing scope). Rows whose directory lies under `~/.lucky/skills` are `managed: true` (source/installedAt from the `.skill-source.json` sidecar); every other row is `managed: false`. The engine's invocation policy is the enabled flag. |
+| `list(options?)` | Rows straight from dsh's registry (`ctx.skills` under the default preset's standing scope). Rows whose directory lies under `~/.lucky/skills` are `managed: true` (source/installedAt plus the recorded `upstream` id/registry from the `.skill-source.json` sidecar); every other row is `managed: false`. The engine's invocation policy is the enabled flag. |
 | `get(name, options?)` | One row plus `content` — dsh's loaded skill body. Placeholder expansion belongs to the model-load path, not this read. |
-| `install(name, files, source?)` | Writes an already-quarantined bundle — `@lucky/skill`'s `fetchSkillBundle` runs the authoritative path-traversal and prompt-injection gate before any adapter's `install` is called. The write re-checks path containment defensively and writes the `.skill-source.json` sidecar. |
+| `install(name, files, source?, origin?)` | Writes an already-quarantined bundle — `@lucky/skill`'s `fetchSkillBundle` runs the authoritative path-traversal and prompt-injection gate before any adapter's `install` is called. The write re-checks path containment defensively and writes the `.skill-source.json` sidecar (including the upstream id/registry when given). |
+| `update(name, files, source?, origin?)` | Replaces an installed skill from an already-quarantined bundle: stages the files, swaps the directory, keeps the recorded install time, provenance and enabled state, then triggers the catalog refresh. |
 | `remove(name)` | Deletes the skill's directory. |
 | `setEnabled(name, enabled)` | Rewrites the skill's own `disable-model-invocation` frontmatter, preserving every other key. |
 | `watch(listener)` | Subscribes to the registry's `skills/change` and returns the disposer. |
@@ -68,7 +69,7 @@ A skill is a directory bundle `<name>/SKILL.md` or a flat `<name>.md` at the top
 
 ### Observable success and failures
 
-A skill under either root appears in the catalog `ctx.skills` merges, tagged with the `lucky` provider, and loads by name. Editing a skill body needs no invalidation — every load re-reads the file — while adding, renaming or deleting a skill, or editing its frontmatter, triggers a refresh for the next step. A file with invalid frontmatter is skipped with a warning by dsh, so the model catalog shows no per-skill diagnostic. A programmatic write through `ctx.skillStore` changes the file on disk and the watcher is what carries it into the catalog; nothing in this package writes an engine-native skill, and a delete or toggle on one is refused by the route with a read-only message.
+A skill under either root appears in the catalog `ctx.skills` merges, tagged with the `lucky` provider, and loads by name. Editing a skill body needs no invalidation — every load re-reads the file — while adding, renaming or deleting a skill, or editing its frontmatter, triggers a refresh for the next step. A file with invalid frontmatter is skipped with a warning by dsh, so the model catalog shows no per-skill diagnostic. A programmatic write through `ctx.skillStore` changes the file on disk and the watcher is what carries it into the catalog; an update additionally emits the provider's `fs/observed` signal so the next list sees the new files immediately. Nothing in this package writes an engine-native skill, and a delete, toggle or update on one is refused by the route with a read-only message.
 
 -----
 
@@ -83,7 +84,7 @@ This section explains why the roots are resolved where they are; the observable 
 ### Design concept
 
 - **Roots, not a registry.** Everything the model reads about a skill — its frontmatter, its invocation policy, when it is invalidated — belongs to dsh's provider. Duplicating any of that here would give lucky a second catalog to keep synchronized with the one the model actually reads. The store service projects that catalog; it does not scan for skills of its own.
-- **One writable side.** `install`, `remove` and `setEnabled` write `~/.lucky/skills` themselves (the bundle writer is this package's `writeSkillBundle`), so every write reaches the model through the provider's watcher. Engine-native rows are read-only — the service never writes another provider's skill.
+- **One writable side.** `install`, `update`, `remove` and `setEnabled` write `~/.lucky/skills` themselves (the bundle writer is this package's `writeSkillBundle`), so every write reaches the model through the provider's watcher. Engine-native rows are read-only — the service never writes another provider's skill.
 - **Two roots, one provider.** Both directories ride a single provider instance, so they share its watch and its identity; a consumer that needs to tell them apart cannot.
 - **Resolved in TypeScript, not in the patch.** A `!!js` expression in the composition patch sees the loader context and the Node globals, not lucky's own home helper — deriving `~/.lucky` a second time in YAML is exactly the duplicate this plugin exists to avoid.
 - **Additive to the global layer.** The row sits in the global layer, where the registry merges it under the preset's own provider; `includeDefaultRoots: false` is what keeps it from re-registering the roots the preset already covers.
@@ -136,7 +137,7 @@ These limits describe what this row cannot do today and when it needs operationa
 - **The provider name is a contract** — consumers distinguish lucky-owned skills from other providers' by the `lucky` name, so renaming it silently reclassifies every skill it serves.
 - **Nothing is configurable from the patch** — the roots and the watch settings are code, and the row's `Config` is empty; a different root means editing this plugin.
 - **The two roots are indistinguishable downstream** — both are custom roots of the same provider, so a catalog entry does not say which one supplied it.
-- **Only the user root is writable** — `install`, `remove` and `setEnabled` reach `~/.lucky/skills` alone; a skill the tree carries is managed by the deployment, not the panel.
+- **Only the user root is writable** — `install`, `update`, `remove` and `setEnabled` reach `~/.lucky/skills` alone; a skill the tree carries is managed by the deployment, not the panel.
 - **The native snapshot can lag a registry change** — a `skills/change` event drops it, but with no console open nothing subscribes to that event, so a row set can wait out the five-minute TTL before the next read rebuilds it.
 - **The second root is deployment-only** — it is found by walking up from the app package, so a script or a test that is not a deployment carries no tree root at all.
 - **Watching is native-events only** — polling is off, so a filesystem that does not deliver change events leaves the catalog stale until the next restart.

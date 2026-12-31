@@ -4,7 +4,7 @@ import { Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInp
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
-import { listSkills, toggleSkill, uninstallSkill } from '@lucky/client-runtime/apis/skills.js'
+import { listSkills, toggleSkill, uninstallSkill, checkSkillUpdates, updateSkill } from '@lucky/client-runtime/apis/skills.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -26,6 +26,8 @@ interface InstalledSkill {
    *  outside the lucky skills dir, so uninstall and toggle both refuse. */
   managed?: boolean
   provider?: string
+  /** Recorded upstream id/source — absent for hand-written or native rows. */
+  upstream?: { id: string; registryId?: string }
 }
 
 const SKILL_PROMPTS = ['pdf', 'github', 'code review', 'sql', 'image', 'aws', 'figma']
@@ -45,6 +47,10 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   // the list panel doesn't pay for SKILL.md reads it's not showing.
   const [detailName, setDetailName] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // Update availability per skill name, filled asynchronously after the list
+  // renders so a slow hub never blocks the installed rows.
+  const [updates, setUpdates] = useState<Record<string, boolean | undefined>>({})
+  const [updating, setUpdating] = useState<Set<string>>(new Set())
   // True while HubSearch is showing hit rows / the direct-install card —
   // the INSTALLED list below steps aside so the results replace it, and
   // returns once the query is cleared.
@@ -57,8 +63,10 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     void listSkills()
       .then((s) => {
         if (!cancelled) {
-          setSkills(Array.isArray(s) ? s.map(x => ({ ...x, enabled: x.enabled !== false })) : [])
+          const mapped = Array.isArray(s) ? s.map(x => ({ ...x, enabled: x.enabled !== false })) : []
+          setSkills(mapped)
           setLoadError(null)
+          refreshUpdates(mapped)
         }
       })
       .catch((e: unknown) => {
@@ -87,23 +95,58 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     [],
   )
 
-  async function reload(): Promise<InstalledSkill[]> {
+  async function reload(options?: { forceUpdates?: boolean }): Promise<InstalledSkill[]> {
     try {
       const list = await listSkills()
       const mapped: InstalledSkill[] = Array.isArray(list) ? list.map(x => ({ ...x, enabled: x.enabled !== false })) : []
       setSkills(mapped)
       setLoadError(null)
+      refreshUpdates(mapped, Boolean(options?.forceUpdates))
       return mapped
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
       return []
     }
   }
+  function refreshUpdates(list: InstalledSkill[], force = false): void {
+    const names = list.filter(s => s.upstream?.id).map(s => s.name)
+    if (names.length === 0) {
+      setUpdates({})
+      return
+    }
+    void checkSkillUpdates(names, force)
+      .then((statuses) => {
+        const next: Record<string, boolean> = {}
+        for (const name of names) next[name] = Boolean(statuses[name]?.updateAvailable)
+        setUpdates(next)
+      })
+      .catch(() => { /* best-effort: the list stays usable without badges */ })
+  }
   function refreshNow(): void {
     setRefreshing(true)
-    void reload().finally(() => { setRefreshing(false) })
+    void reload({ forceUpdates: true }).finally(() => { setRefreshing(false) })
   }
   useRefreshOnActivate(() => { void reload() })
+
+  async function update(name: string): Promise<void> {
+    if (updating.has(name)) return
+    setUpdating(prev => new Set(prev).add(name))
+    try {
+      const r = await updateSkill(name)
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+      toast(t('hub.updatedToast', { name }), 2600, undefined, 'success')
+      setUpdates(prev => ({ ...prev, [name]: false }))
+      await reload()
+    } catch (e) {
+      toast(t('hub.updateFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }), 4000)
+    } finally {
+      setUpdating((prev) => {
+        const next = new Set(prev)
+        next.delete(name)
+        return next
+      })
+    }
+  }
 
   // Poll the installed list until the just-installed entry appears. The
   // backend writes the skill's sidecar asynchronously, so an immediate
@@ -172,10 +215,24 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     }, 280)
   }
 
-  // Hub ids look like "owner/repo/slug"; an installed skill's
-  // `${source}/${name}` reconstructs that, so HubSearch can badge a
-  // search hit as INSTALLED.
-  const installedKeys = new Set((skills ?? []).map(s => `${s.source}/${s.name}`))
+  // Hub ids look like "owner/repo/slug"; a recorded upstream id matches a
+  // search hit exactly, while `${source}/${name}` remains the fallback for
+  // installs from before provenance was recorded.
+  const installedKeys = useMemo(
+    () => new Set((skills ?? []).flatMap(s => [
+      ...(s.upstream?.id ? [s.upstream.id] : []),
+      `${s.source}/${s.name}`,
+    ])),
+    [skills],
+  )
+  const installedSkillRefs = useMemo(
+    () => (skills ?? []).map(s => ({
+      name: s.name,
+      source: s.source,
+      ...(s.upstream ? { upstream: s.upstream } : {}),
+    })),
+    [skills],
+  )
   const visibleSkills = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase()
     const rows = skills ?? []
@@ -257,6 +314,9 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
               <InstalledCard
                 key={s.name}
                 skill={s}
+                updateAvailable={Boolean(updates[s.name])}
+                updating={updating.has(s.name)}
+                onUpdate={() => { void update(s.name) }}
                 onUninstall={() => { uninstall(s.name) }}
                 onView={() => { setDetailName(s.name) }}
                 onToggle={() => void toggle(s.name, !s.enabled)}
@@ -280,10 +340,12 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         <HubSearch
           kind="skill"
           installedKeys={installedKeys}
+          installedSkills={installedSkillRefs}
           onInstalled={(key) => {
             void reloadUntilFound(key)
             setInstallOpen(false)
           }}
+          onUpdated={() => { void reload() }}
           placeholder={t('skills.searchPlaceholder')}
           prompts={SKILL_PROMPTS}
         />
@@ -295,6 +357,9 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
 
 function InstalledCard({
   skill,
+  updateAvailable,
+  updating,
+  onUpdate,
   onUninstall,
   onView,
   onToggle,
@@ -303,6 +368,9 @@ function InstalledCard({
   delay,
 }: {
   skill: InstalledSkill
+  updateAvailable: boolean
+  updating: boolean
+  onUpdate: () => void
   onUninstall: () => void
   onView: () => void
   onToggle: () => void
@@ -386,6 +454,21 @@ function InstalledCard({
       </div>
       <div className="hit-card-actions">
         <span className="hit-card-source">{t('skills.installedOn', { date: dateStr })}</span>
+        {readOnly ? null : updateAvailable ? (
+          <Button
+            variant="primary"
+            size="sm"
+            loading={updating}
+            disabled={removing}
+            onClick={(e) => {
+              e.stopPropagation()
+              onUpdate()
+            }}
+            aria-label={t('skills.updateNamed', { name: skill.name })}
+          >
+            {updating ? t('common.updating') : t('common.update')}
+          </Button>
+        ) : null}
         {readOnly ? null : (
           <Button
             variant="ghost"

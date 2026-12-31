@@ -41,7 +41,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** —— 每个后端资源一个模块（`base`、`chat`、`config`、`dsh`、`events`、`gateway`、`input-trigger`、`live2d`、`local-live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），provider 层方法 RPC 建立在 Remote 客户端（`remote/index.js`）上，`events.ts` 打开 `/ws` WebSocket，`base.ts` 把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
+- **`apis/`** —— 每个后端资源一个模块（`base`、`chat`、`config`、`dsh`、`events`、`gateway`、`input-trigger`、`live2d`、`local-live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），provider 层方法 RPC 建立在 Remote 客户端（`remote/index.js`）上 —— `skills` 承载已安装目录、hub 搜索/安装、更新检查与更新调用 —— `events.ts` 打开 `/ws` WebSocket，`base.ts` 把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
 - **`remote/`** —— 懒挂载的 dsh Client Remote：`setRemoteContext` 交入窗口内核的 cordis Context，`invoke` / `invokeOrNull` / `invokeEnvelope` 经 dsh 的 Typert gateway 客户端寻址 `namespace.method` 端点。
 - **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
 - **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡门面）。

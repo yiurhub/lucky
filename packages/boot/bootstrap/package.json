@@ -34,7 +34,6 @@
     "@lucky/agent-runtime": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
     "@lucky/home-paths": "workspace:*",
-    "@lucky/live2d": "workspace:*",
     "@lucky/mcp": "workspace:*",
     "@lucky/memory": "workspace:*",
     "@lucky/permissions": "workspace:*",

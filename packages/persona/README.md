@@ -24,7 +24,7 @@ The persona family defines who the agent is playing. `persona/` owns the charact
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`persona/`](persona/README.md) | Character files, the lazy default seed, the mtime-keyed list cache, the session binding map, and the `edit_persona` implementation | — (plain module) |
+| [`persona/`](persona/README.md) | Character files, the lazy default seed with its pixel avatar, the mtime-keyed list cache, the session binding map, and the `edit_persona` implementation | — (plain module) |
 | [`@lucky/dsh-persona`](../../plugins/lucky-persona/src/index.ts) | dsh plugin: the `lucky:persona` card section and the watchers that keep the cache current | registers on `ctx.systemPrompt` |
 | [`@lucky/dsh-tools`](../../plugins/lucky-tools/src/persona.ts) | dsh plugin: registers `edit_persona` (a dsh-shipped definition keeps the slot) and draws its pending-call card from lucky's render hints in `@lucky/tools` | registers on `ctx.tools` |
 

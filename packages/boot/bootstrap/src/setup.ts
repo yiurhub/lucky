@@ -7,7 +7,6 @@
 import type { AgentContext } from '@lucky/agent-contract'
 import { initOnce } from './init.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
-import { initDefaultLive2DModel } from '@lucky/live2d'
 import { initKnowledge, pruneSessionNotes } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
 import { registerAgent } from '@lucky/agent/index.js'
@@ -176,7 +175,6 @@ export async function setup(): Promise<void> {
   const persistedAgents = loadPersistedAgents()
 
   const phases: Array<[string, PhaseFn, string?]> = [
-    ['live2d', () => { initDefaultLive2DModel() }],
     ['knowledge', () => initKnowledge()],
     [
       'agent',

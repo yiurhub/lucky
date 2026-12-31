@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { personaHasLive2dModel, personaModelId } from '@lucky/live2d/persona-model.js'
 
-const models = [{ id: 'lucky/model' }, { id: 'sese' }, { id: 'nested/inner' }]
+const models = [{ id: 'models/alpha' }, { id: 'sese' }, { id: 'nested/inner' }]
 
 function persona(id: string, live2d_model?: string): { id: string; live2d_model?: string } {
   return live2d_model === undefined ? { id } : { id, live2d_model }
@@ -9,15 +9,15 @@ function persona(id: string, live2d_model?: string): { id: string; live2d_model?
 
 describe('persona live2d model matching', () => {
   it('resolves the bound live2d_model first and falls back to the persona id when empty', () => {
-    expect(personaModelId(persona('lucky', 'lucky/model'))).toBe('lucky/model')
+    expect(personaModelId(persona('lucky', 'models/alpha'))).toBe('models/alpha')
     expect(personaModelId(persona('sese', ''))).toBe('sese')
     expect(personaModelId(persona('lucky'))).toBe('lucky')
-    expect(personaModelId(persona('x', '  lucky/model  '))).toBe('lucky/model')
-    expect(personaModelId(persona('x', 'lucky\\model'))).toBe('lucky/model')
+    expect(personaModelId(persona('x', '  models/alpha  '))).toBe('models/alpha')
+    expect(personaModelId(persona('x', 'models\\alpha'))).toBe('models/alpha')
   })
 
   it('matches a bound model only when that model is installed', () => {
-    expect(personaHasLive2dModel(persona('any', 'lucky/model'), models)).toBe(true)
+    expect(personaHasLive2dModel(persona('any', 'models/alpha'), models)).toBe(true)
     expect(personaHasLive2dModel(persona('any', 'missing/model'), models)).toBe(false)
   })
 
@@ -32,8 +32,8 @@ describe('persona live2d model matching', () => {
   })
 
   it('matches a directory whose child holds the manifest, without prefix overreach', () => {
-    expect(personaHasLive2dModel(persona('any', 'lucky'), models)).toBe(true)
-    expect(personaHasLive2dModel(persona('any', 'luc'), models)).toBe(false)
+    expect(personaHasLive2dModel(persona('any', 'models'), models)).toBe(true)
+    expect(personaHasLive2dModel(persona('any', 'mod'), models)).toBe(false)
   })
 
   it('rejects missing personas and empty model lists', () => {

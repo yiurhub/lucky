@@ -132,8 +132,6 @@ async function stageBackend(): Promise<void> {
   await move(join(DEPLOY, 'node_modules'), join(BACKEND, 'node_modules'))
   const app = join(BACKEND, 'node_modules', 'lucky')
   mkdirSync(app, { recursive: true })
-  // No `public/`: the default model seed rides in @lucky/live2d (`seed/**`
-  // is in its package files) and first boot unpacks it into ~/.lucky/live2d.
   for (const name of ['package.json', 'lib']) {
     await move(join(DEPLOY, name), join(app, name))
   }

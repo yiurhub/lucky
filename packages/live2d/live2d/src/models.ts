@@ -94,8 +94,8 @@ export async function listModels(): Promise<Array<{ id: string; name: string }>>
     } catch {
       return
     }
-    // An empty `rel` is the root itself — not a usable binding, since an empty
-    // `live2d_model` is the "default" sentinel.
+    // An empty `rel` is the model root itself — not a binding; a persona with
+    // no `live2d_model` resolves against its own id instead.
     if (rel && entries.some(e => e.isFile() && MODEL3_RE.test(e.name))) out.push({ id: rel, name: rel })
     for (const e of entries) {
       if (!e.isDirectory() || MODEL_SKIP_DIRS.includes(e.name) || e.name.startsWith('.')) continue

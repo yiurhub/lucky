@@ -52,8 +52,12 @@ interface Props {
   sourceId?: string
   /** skill/mcp: install through the search surface's own handler. */
   onInstall?: (hit: RegistryHit) => Promise<void>
+  /** skill: replace the installed copy from its upstream source. */
+  onUpdate?: (hit: RegistryHit) => Promise<void>
   installing?: boolean
+  updating?: boolean
   installed?: boolean
+  updateAvailable?: boolean
   /** provider: hand the hit to the existing add flow (provider-add-modal). */
   onPick?: (hit: CatalogHit) => void
   onClose: () => void
@@ -83,8 +87,11 @@ export function PreviewModal({
   hit,
   sourceId,
   onInstall,
+  onUpdate,
   installing,
+  updating,
   installed,
+  updateAvailable,
   onPick,
   onClose,
 }: Props): React.JSX.Element {
@@ -310,9 +317,20 @@ export function PreviewModal({
         ) : reg && onInstall ? (
           <div className={m('pv-footer')}>
             {installed ? (
-              <span className={m('pv-installed')}>
-                <Icon name="check" size={13} /> {t('preview.installed')}
-              </span>
+              updateAvailable && onUpdate ? (
+                <Button
+                  variant="primary"
+                  disabled={installing || updating}
+                  loading={updating}
+                  onClick={() => void onUpdate(reg)}
+                >
+                  {updating ? t('common.updating') : t('common.update')}
+                </Button>
+              ) : (
+                <span className={m('pv-installed')}>
+                  <Icon name="check" size={13} /> {t('preview.installed')}
+                </span>
+              )
             ) : kind === 'mcp' && !reg.spec ? (
               <span className={m('pv-manual')} title={t('preview.manualConfigHint')}>
                 {t('preview.manualConfig')}

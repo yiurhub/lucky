@@ -28,7 +28,7 @@ import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-se
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { addMcpServer, searchMcp, mcpSources } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalog, providerSources } from '@lucky/client-runtime/apis/providers.js'
-import { installSkill, searchSkills, skillSources } from '@lucky/client-runtime/apis/skills.js'
+import { installSkill, searchSkills, skillSources, checkSkillUpdates, updateSkill } from '@lucky/client-runtime/apis/skills.js'
 import type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
@@ -37,14 +37,26 @@ export type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 const m = makeScoped(css)
 
 // ── Props ───────────────────────────────────────────────────────────
+/** One installed skill row the search surface matches hits against. */
+export interface InstalledSkillRef {
+  name: string
+  source: string
+  upstream?: { id: string }
+}
+
 interface HubSearchProps {
   kind: 'skill' | 'mcp' | 'provider'
   placeholder: string
   /** skill/mcp: installed identifiers for INSTALLED badge. Not used in provider mode. */
   installedKeys?: Set<string>
+  /** skill: installed rows with provenance — lets a hit match its exact
+   *  upstream id and check for updates. */
+  installedSkills?: readonly InstalledSkillRef[]
   /** skill/mcp: called after a successful install. Receives the installed
    *  item's name so the caller can poll the list until the entry lands. */
   onInstalled?: (installedKey?: string) => void
+  /** skill: called after a successful upstream update. */
+  onUpdated?: (name: string) => void
   /** skill: prompt suggestion chips. */
   prompts?: readonly string[]
   /** provider: called when a catalog hit is picked. */
@@ -108,7 +120,9 @@ export function HubSearch({
   kind,
   placeholder,
   installedKeys,
+  installedSkills,
   onInstalled,
+  onUpdated,
   prompts,
   onPick,
   onActiveChange,
@@ -147,6 +161,10 @@ export function HubSearch({
   const [installError, setInstallError] = useState<{ id: string; msg: string } | null>(null)
   const [installedLocal, setInstalledLocal] = useState<Set<string>>(new Set())
   const [justInstalled, setJustInstalled] = useState<string | null>(null)
+  // Skill-only: update state for installed hits, filled asynchronously once
+  // results land so the list never waits on upstream fetches.
+  const [skillUpdates, setSkillUpdates] = useState<Record<string, boolean | undefined>>({})
+  const [updating, setUpdating] = useState<string | null>(null)
 
   // Row-click preview — one full-detail modal for whichever hit row was
   // opened. Provider rows flip from pick-on-click to preview-then-pick:
@@ -413,6 +431,38 @@ export function HubSearch({
   }, [provider, hasMore, hits, searching, loadingMore, trimmedQuery, sourceId, fetchPage, providerError])
 
   // ── Skill/MCP: install ────────────────────────────────────────────
+  const installedSkillOf = useCallback(
+    (hit: RegistryHit): InstalledSkillRef | undefined =>
+      installedSkills?.find(s =>
+        (s.upstream?.id !== undefined && s.upstream.id === hit.id) || `${s.source}/${s.name}` === hit.id),
+    [installedSkills],
+  )
+
+  // Check matched installed hits for upstream changes once the results are
+  // showing; the rows stay interactive while the check is in flight. The
+  // primitive key keeps the effect from rerunning when the host re-renders.
+  const matchedSkillNames = useMemo(() => {
+    if (!isSkill(kind) || installedSkills === undefined || hits === null) return ''
+    const names = new Set<string>()
+    for (const h of hits as RegistryHit[]) {
+      const s = installedSkillOf(h)
+      if (s?.upstream?.id) names.add(s.name)
+    }
+    return [...names].sort().join('\n')
+  }, [kind, hits, installedSkills, installedSkillOf])
+
+  useEffect(() => {
+    if (matchedSkillNames === '') return
+    let cancelled = false
+    void checkSkillUpdates(matchedSkillNames.split('\n')).then((statuses) => {
+      if (cancelled) return
+      const next: Record<string, boolean> = {}
+      for (const [name, status] of Object.entries(statuses)) next[name] = Boolean(status?.updateAvailable)
+      setSkillUpdates(next)
+    })
+    return () => { cancelled = true }
+  }, [matchedSkillNames])
+
   // Stable identity (useCallback) so memoized cards skip re-renders on
   // keystrokes — the callback is the only per-card prop that changes.
   const installHit = useCallback(
@@ -457,6 +507,26 @@ export function HubSearch({
     },
     [kind, installing, onInstalled, toast, t],
   )
+
+  const updateHit = useCallback(async (hit: RegistryHit): Promise<void> => {
+    const skill = installedSkillOf(hit)
+    if (!skill || updating) return
+    setUpdating(hit.id)
+    setInstallError(null)
+    try {
+      const r = await updateSkill(skill.name)
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+      setSkillUpdates(prev => ({ ...prev, [skill.name]: false }))
+      setJustInstalled(hit.id)
+      window.setTimeout(() => { setJustInstalled(cur => (cur === hit.id ? null : cur)) }, 1300)
+      toast(t('hub.updatedToast', { name: hit.name }), 2600, undefined, 'success')
+      onUpdated?.(skill.name)
+    } catch (e) {
+      setInstallError({ id: hit.id, msg: e instanceof Error ? errorMessage(e) : String(e) })
+    } finally {
+      setUpdating(null)
+    }
+  }, [installedSkillOf, updating, onUpdated, toast, t])
 
   const clearSearch = useCallback(() => {
     epochRef.current++
@@ -532,11 +602,17 @@ export function HubSearch({
   // modal's button flips to 已安装 in step with the card behind it.
   const openKey = previewHit ? hitKey(previewHit) : null
   const previewReg = previewHit && 'registryId' in previewHit ? previewHit : null
+  const skillUpdateAvailable = (hit: RegistryHit): boolean => {
+    if (!isSkill(kind)) return false
+    const s = installedSkillOf(hit)
+    return s !== undefined && Boolean(skillUpdates[s.name])
+  }
   const previewInstalled = previewReg
     ? (isSkill(kind)
-      ? (installedKeys?.has(previewReg.id) ?? false)
+      ? installedSkillOf(previewReg) !== undefined || (installedKeys?.has(previewReg.id) ?? false)
       : mcpInstalled(previewReg, installedKeys ?? new Set())) || installedLocal.has(previewReg.id)
     : false
+  const previewUpdateAvailable = previewReg !== null && skillUpdateAvailable(previewReg)
 
   // Report section ownership — hosts hide their installed list while the
   // search view (hit rows or the direct-install card) is showing.
@@ -841,14 +917,19 @@ export function HubSearch({
                       kind={kind as 'skill' | 'mcp'}
                       registryName={registryName(h.registryId)}
                       installed={
-                        (isSkill(kind) ? installedKeys?.has(h.id) : mcpInstalled(h, installedKeys ?? new Set())) ||
+                        (isSkill(kind)
+                          ? installedSkillOf(h) !== undefined || (installedKeys?.has(h.id) ?? false)
+                          : mcpInstalled(h, installedKeys ?? new Set())) ||
                         installedLocal.has(h.id)
                       }
+                      updateAvailable={skillUpdateAvailable(h)}
+                      updating={updating === h.id}
                       installing={installing === h.id}
                       justInstalled={justInstalled === h.id}
                       active={openKey === hitKey(h)}
                       error={installError?.id === h.id ? installError.msg : undefined}
                       onInstall={installHit}
+                      onUpdate={updateHit}
                       onOpen={openPreview}
                       delay={i % REVEAL_CHUNK}
                     />
@@ -895,8 +976,11 @@ export function HubSearch({
           hit={previewHit}
           sourceId={provider ? sourceId : undefined}
           installed={previewInstalled}
+          updateAvailable={previewUpdateAvailable}
           installing={previewReg !== null && installing === previewReg.id}
+          updating={previewReg !== null && updating === previewReg.id}
           onInstall={provider ? undefined : installHit}
+          onUpdate={provider ? undefined : updateHit}
           onPick={onPick}
           onClose={() => { setPreviewHit(null) }}
         />
@@ -1042,11 +1126,14 @@ const HubHitCard = memo(function HubHitCard({
   kind,
   registryName,
   installed,
+  updateAvailable,
+  updating,
   installing,
   justInstalled,
   active,
   error,
   onInstall,
+  onUpdate,
   onOpen,
   delay,
 }: {
@@ -1054,11 +1141,14 @@ const HubHitCard = memo(function HubHitCard({
   kind: 'skill' | 'mcp'
   registryName: string
   installed: boolean
+  updateAvailable: boolean
+  updating: boolean
   installing: boolean
   justInstalled: boolean
   active: boolean
   error?: string
   onInstall: (hit: RegistryHit) => Promise<void>
+  onUpdate: (hit: RegistryHit) => Promise<void>
   onOpen: (hit: RegistryHit) => void
   delay: number
 }): React.JSX.Element {
@@ -1124,9 +1214,30 @@ const HubHitCard = memo(function HubHitCard({
           {registryName}
         </span>
         {installed ? (
-          <span className="hit-card-installed">
-            <Icon name="check" size={13} /> Installed
-          </span>
+          updateAvailable ? (
+            <button
+              type="button"
+              className={m('hit-card-install-btn')}
+              onClick={(e) => {
+                e.stopPropagation()
+                void onUpdate(hit)
+              }}
+              disabled={updating}
+              aria-busy={updating || undefined}
+              aria-label={t('skills.updateNamed', { name: hit.name })}
+            >
+              {updating ? (
+                <span className="ui-loading-inline">
+                  <LoadingIndicator size={12} />
+                  {t('common.updating')}
+                </span>
+              ) : t('common.update')}
+            </button>
+          ) : (
+            <span className="hit-card-installed">
+              <Icon name="check" size={13} /> Installed
+            </span>
+          )
         ) : installable ? (
           <button
             type="button"

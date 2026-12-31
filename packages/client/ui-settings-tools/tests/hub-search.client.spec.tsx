@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   previewSkill: vi.fn(),
   searchSkills: vi.fn(),
   skillSources: vi.fn(),
+  checkSkillUpdates: vi.fn(),
+  updateSkill: vi.fn(),
   providerCatalog: vi.fn(),
   providerSources: vi.fn(),
   providerCatalogDetail: vi.fn(),
@@ -31,6 +33,8 @@ vi.mock('@lucky/client-runtime/apis/skills.js', () => ({
   previewSkill: api.previewSkill,
   searchSkills: api.searchSkills,
   skillSources: api.skillSources,
+  checkSkillUpdates: api.checkSkillUpdates,
+  updateSkill: api.updateSkill,
 }))
 vi.mock('@lucky/client-runtime/apis/providers.js', () => ({
   providerCatalog: api.providerCatalog,
@@ -361,5 +365,69 @@ describe('HubSearch', () => {
     await flush()
     expect(screen.queryByText('model-b')).toBeNull()
     expect(screen.getByText('model-c')).toBeTruthy()
+  })
+
+  it('shows an update action for an installed skill hit with an upstream change and updates it', async () => {
+    api.skillSources.mockResolvedValue([
+      { id: 'skills.sh', kind: 'skill', name: 'skills.sh', baseUrl: 'https://skills.sh', builtin: true, adapter: 'skillsh' },
+    ])
+    api.searchSkills.mockResolvedValue(ok([
+      hit({ id: 'anthropics/skills/pdf', name: 'pdf', registryId: 'skills.sh', source: 'anthropics/skills' }),
+    ]))
+    api.checkSkillUpdates.mockResolvedValue({ pdf: { name: 'pdf', updateAvailable: true } })
+    api.updateSkill.mockResolvedValue({ ok: true })
+    const onUpdated = vi.fn()
+    render(
+      <HubSearch
+        kind="skill"
+        placeholder="搜索 Skill"
+        installedKeys={new Set(['anthropics/skills/pdf'])}
+        installedSkills={[{ name: 'pdf', source: 'anthropics/skills', upstream: { id: 'anthropics/skills/pdf' } }]}
+        onUpdated={onUpdated}
+      />,
+    )
+    await flush()
+    setQuery('pdf')
+    await advance(300)
+    await flush()
+
+    expect(api.checkSkillUpdates).toHaveBeenCalledWith(['pdf'])
+    await flush()
+    const updateBtn = screen.getByRole('button', { name: '更新 pdf' })
+    expect(screen.queryByText('Installed')).toBeNull()
+    await act(async () => {
+      fireEvent.click(updateBtn)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await flush()
+    expect(api.updateSkill).toHaveBeenCalledExactlyOnceWith('pdf')
+    expect(onUpdated).toHaveBeenCalledExactlyOnceWith('pdf')
+    expect(ui.toast).toHaveBeenCalledWith('「pdf」更新成功', 2600, undefined, 'success')
+    expect(screen.getByText('Installed')).toBeTruthy()
+  })
+
+  it('keeps the installed badge when the installed skill is current', async () => {
+    api.skillSources.mockResolvedValue([
+      { id: 'skills.sh', kind: 'skill', name: 'skills.sh', baseUrl: 'https://skills.sh', builtin: true, adapter: 'skillsh' },
+    ])
+    api.searchSkills.mockResolvedValue(ok([
+      hit({ id: 'anthropics/skills/pdf', name: 'pdf', registryId: 'skills.sh', source: 'anthropics/skills' }),
+    ]))
+    api.checkSkillUpdates.mockResolvedValue({ pdf: { name: 'pdf', updateAvailable: false } })
+    render(
+      <HubSearch
+        kind="skill"
+        placeholder="搜索 Skill"
+        installedKeys={new Set(['anthropics/skills/pdf'])}
+        installedSkills={[{ name: 'pdf', source: 'anthropics/skills', upstream: { id: 'anthropics/skills/pdf' } }]}
+      />,
+    )
+    await flush()
+    setQuery('pdf')
+    await advance(300)
+    await flush()
+    expect(screen.getByText('Installed')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
   })
 })

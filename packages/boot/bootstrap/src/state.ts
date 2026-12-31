@@ -38,8 +38,7 @@ export function getBootState(): BootState {
 }
 
 /** Subscribe to every state mutation. The boot screen renders on every
- *  notification; the live2d panel polls getBootState() on settings-open.
- *  Return value is the unsubscribe function. */
+ *  notification. Return value is the unsubscribe function. */
 export function onBootState(fn: (s: BootState) => void): () => void {
   _listeners.add(fn)
   fn(_state)

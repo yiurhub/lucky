@@ -34,7 +34,7 @@ Lucky 的后端、其 dsh 插件与桌面客户端由 `packages/` 下的 npm 包
 | [`core/`](core/README.zh.md) | 面向 agent 的表面与共享工具契约 |
 | [`dsh/`](dsh/README.zh.md) | 内嵌 deepseek-harness 运行时：宿主启动、回合、会话读取与 dsh 接缝 |
 | [`gateway/`](gateway/README.zh.md) | 引擎中立的消息网关：平台适配器、分发、投递与停泊机制 |
-| [`live2d/`](live2d/README.zh.md) | Live2D 人设配置、动作与内置模型种子 |
+| [`live2d/`](live2d/README.zh.md) | Live2D 工具契约、角色模型匹配与磁盘模型解析 |
 | [`mcp/`](mcp/README.zh.md) | agent 的 MCP 接缝在控制台的一侧 |
 | [`memory/`](memory/README.zh.md) | 知识库、记忆笔记与模型可调用的 memory 工具 |
 | [`permissions/`](permissions/README.zh.md) | 权限规则、分层策略与审批集成 |

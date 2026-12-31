@@ -4,8 +4,8 @@
 import type { ModelInfo, Persona } from '@lucky/contracts/types.js'
 
 /** The model directory a persona resolves against: its bound `live2d_model`,
- *  else its own id (the empty-value "default" sentinel). Normalized to the
- *  forward-slash ids `listModels` reports. */
+ *  or its own id when the binding is empty. Normalized to the forward-slash
+ *  ids `listModels` reports. */
 export function personaModelId(persona: Pick<Persona, 'id' | 'live2d_model'>): string {
   const bound = persona.live2d_model?.trim()
   const id = bound || persona.id

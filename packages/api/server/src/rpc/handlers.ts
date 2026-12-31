@@ -146,6 +146,54 @@ async function runInstall(svc: AgentSkillStoreService, source: string, registryI
   }))
 }
 
+const UPDATE_CHECK_TTL_MS = 5 * 60_000
+interface UpdateCacheEntry {
+  at: number
+  key: string
+  result: skillPackage.SkillUpdateCheck
+}
+const updateCheckCache = new Map<string, UpdateCacheEntry>()
+const updateCheckPending = new Map<string, Promise<skillPackage.SkillUpdateCheck>>()
+
+function clearUpdateCheckCache(name?: string): void {
+  if (name === undefined) {
+    updateCheckCache.clear()
+    updateCheckPending.clear()
+  } else {
+    updateCheckCache.delete(name)
+    updateCheckPending.delete(name)
+  }
+}
+
+function updateCheckKey(row: AgentSkillRow): string {
+  return `${row.upstream?.id ?? ''}|${row.upstream?.registryId ?? ''}|${row.path ?? ''}`
+}
+
+/** One upstream comparison per skill per TTL; concurrent callers share the
+ *  in-flight fetch. A skill without a recorded origin never touches the net. */
+function checkRowUpdate(row: AgentSkillRow, force: boolean): Promise<skillPackage.SkillUpdateCheck> {
+  if (!row.upstream?.id) return Promise.resolve({ updateAvailable: false })
+  const key = updateCheckKey(row)
+  if (!force) {
+    const hit = updateCheckCache.get(row.name)
+    if (hit !== undefined && hit.key === key && Date.now() - hit.at < UPDATE_CHECK_TTL_MS) {
+      return Promise.resolve(hit.result)
+    }
+    const pending = updateCheckPending.get(row.name)
+    if (pending !== undefined) return pending
+  }
+  const task = skillPackage.checkSkillUpdate(row).then((result) => {
+    if (result.error) log.warn({ skill: row.name, err: result.error }, 'skill update check failed')
+    else updateCheckCache.set(row.name, { at: Date.now(), key, result })
+    return result
+  })
+  updateCheckPending.set(row.name, task)
+  void task.finally(() => {
+    if (updateCheckPending.get(row.name) === task) updateCheckPending.delete(row.name)
+  })
+  return task
+}
+
 const skills: Record<string, Handler> = {
   async listSkills() {
     return { skills: (await (await skillStore()).list()).map(skillRow) }
@@ -196,6 +244,7 @@ const skills: Record<string, Handler> = {
     if (source.length === 0) throw new Error('Invalid request')
     const registryId = typeof input.registryId === 'string' ? input.registryId : undefined
     const results = await runInstall(await skillStore(), source, registryId)
+    clearUpdateCheckCache()
     log.info({ source, registryId, count: results.length }, 'skill install attempted')
     return { results }
   },
@@ -203,6 +252,7 @@ const skills: Record<string, Handler> = {
     const name = str(input.name)
     const svc = await skillStore()
     await svc.remove(name)
+    clearUpdateCheckCache(name)
     return { ok: true }
   },
   async skillDetail(input) {
@@ -217,6 +267,31 @@ const skills: Record<string, Handler> = {
     log.info({ name, enabled: input.enabled }, 'skill toggled')
     dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: input.enabled })
     return { ok: true }
+  },
+  async checkUpdates(input) {
+    const names = Array.isArray(input.names) ? input.names.filter((n): n is string => typeof n === 'string') : []
+    const force = input.force === true
+    const rows = await (await skillStore()).list()
+    const wanted = names.length > 0 ? rows.filter(r => names.includes(r.name)) : rows
+    const updates = await Promise.all(wanted.map(async row => ({
+      name: row.name,
+      ...(await checkRowUpdate(row, force)),
+    })))
+    return { updates }
+  },
+  async updateSkill(input) {
+    const name = str(input.name)
+    if (name.length === 0) throw new Error('Invalid request')
+    const svc = await skillStore()
+    const row = await svc.get(name)
+    if (!row) throw new Error(`Skill "${name}" not found.`)
+    if (!row.managed) throw new Error(`Skill "${name}" is read-only.`)
+    if (!row.upstream?.id) throw new Error(`Skill "${name}" has no recorded upstream source.`)
+    const result = await skillPackage.updateSkill(name, row.upstream, svc)
+    if (!result.ok) throw new Error(result.error ?? 'Update failed')
+    clearUpdateCheckCache(name)
+    log.info({ name, origin: row.upstream }, 'skill updated')
+    return { ok: true, name }
   },
 }
 

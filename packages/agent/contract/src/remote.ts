@@ -30,7 +30,7 @@ const BASE_NAMESPACES: readonly RemoteNamespace[] = [
   {
     namespace: 'skillStore',
     service: 'skillStore',
-    methods: ['listSkills', 'localSearch', 'search', 'sources', 'preview', 'installSkill', 'uninstallSkill', 'skillDetail', 'toggleSkill'],
+    methods: ['listSkills', 'localSearch', 'search', 'sources', 'preview', 'installSkill', 'uninstallSkill', 'skillDetail', 'toggleSkill', 'checkUpdates', 'updateSkill'],
   },
   {
     namespace: 'mcp',

@@ -25,7 +25,7 @@ import { stringify as stringifyYaml } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { AgentSkillDefinition, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
+import type { AgentSkillDefinition, AgentSkillOrigin, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
 import { PROJECT_SKILLS_DIR, USER_SKILLS_DIR } from '@lucky/skill'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -130,6 +130,7 @@ interface DirMeta {
   source?: string
   installedAt: number
   managed: boolean
+  upstream?: AgentSkillOrigin
 }
 const ZERO_META: DirMeta = { installedAt: 0, managed: false }
 
@@ -146,21 +147,24 @@ function rowFromSummary(s: SkillSummaryFace, dir: string, meta: DirMeta): AgentS
     enabled,
     managed: meta.managed,
     installedAt: meta.installedAt,
+    ...(meta.upstream ? { upstream: meta.upstream } : {}),
     ...(s.invocation ? { invocation: s.invocation } : {}),
     body: '',
   }
 }
 
 /** Hub provenance the skill directory carries (`.skill-source.json`): where
- *  the bundle came from and when it landed. Absent for hand-written skills. */
-const sourceMetaMemo = new Map<string, { mtimeMs: number; meta: { source?: string; installedAt?: number } }>()
-async function readSourceMeta(dir: string): Promise<{ source?: string; installedAt?: number }> {
+ *  the bundle came from, when it landed and the upstream id an update
+ *  re-fetches. Absent for hand-written skills. */
+type SourceMeta = { source?: string; installedAt?: number; id?: string; registryId?: string; updatedAt?: number }
+const sourceMetaMemo = new Map<string, { mtimeMs: number; meta: SourceMeta }>()
+async function readSourceMeta(dir: string): Promise<SourceMeta> {
   const file = join(dir, '.skill-source.json')
   try {
     const mtimeMs = (await stat(file)).mtimeMs
     const hit = sourceMetaMemo.get(file)
     if (hit !== undefined && hit.mtimeMs === mtimeMs) return hit.meta
-    const meta = JSON.parse(await readFile(file, 'utf-8')) as { source?: string; installedAt?: number }
+    const meta = JSON.parse(await readFile(file, 'utf-8')) as SourceMeta
     sourceMetaMemo.set(file, { mtimeMs, meta })
     return meta
   } catch {
@@ -185,6 +189,22 @@ async function writeAtomicText(file: string, contents: string): Promise<void> {
   }
 }
 
+/** The provenance sidecar — where a managed skill came from and when. */
+function sourceSidecar(
+  source: string,
+  installedAt: number,
+  origin: AgentSkillOrigin | undefined,
+  updatedAt?: number,
+): string {
+  return JSON.stringify({
+    source,
+    installedAt,
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
+    ...(origin?.id ? { id: origin.id } : {}),
+    ...(origin?.registryId ? { registryId: origin.registryId } : {}),
+  }, null, 2)
+}
+
 /** Write one already-quarantined bundle into the user root: stage every file
  *  under a dot-directory, drop the provenance sidecar, then rename into place.
  *  The agent layer owns the skill store; the hub only fetches and gates. */
@@ -192,6 +212,7 @@ async function writeSkillBundle(
   name: string,
   files: Array<{ path: string; contents: string }>,
   source: string,
+  origin?: AgentSkillOrigin,
 ): Promise<void> {
   if (!isSafeSkillName(name)) throw new Error(`Invalid skill name "${name}".`)
   await mkdir(USER_SKILLS_DIR, { recursive: true })
@@ -206,7 +227,7 @@ async function writeSkillBundle(
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, f.contents)
     }
-    await writeFile(join(stage, '.skill-source.json'), JSON.stringify({ source, installedAt: Date.now() }, null, 2))
+    await writeFile(join(stage, '.skill-source.json'), sourceSidecar(source, Date.now(), origin))
     await rename(stage, dst)
   } finally {
     await rm(stage, { recursive: true, force: true }).catch(() => undefined)
@@ -254,6 +275,9 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
           installedAt: meta.installedAt ?? await directoryMtime(dir),
           managed,
           ...(meta.source !== undefined ? { source: meta.source } : {}),
+          ...(meta.id !== undefined
+            ? { upstream: { id: meta.id, ...(meta.registryId !== undefined ? { registryId: meta.registryId } : {}) } }
+            : {}),
         }
       })())
     }
@@ -329,9 +353,68 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     name: string,
     files: Array<{ path: string; contents: string }>,
     source?: string,
+    origin?: AgentSkillOrigin,
   ): Promise<void> {
-    await writeSkillBundle(name, files, source ?? 'local')
+    await writeSkillBundle(name, files, source ?? 'local', origin)
     this.resetMeta()
+  }
+
+  /** Replace an installed skill's files with a new upstream bundle: stage the
+   *  replacement, swap it into place, then keep the recorded install time,
+   *  provenance and enabled state across the swap. */
+  async update(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: AgentSkillOrigin,
+  ): Promise<void> {
+    if (!isSafeSkillName(name)) throw new Error(`Invalid skill name "${name}".`)
+    const dst = join(USER_SKILLS_DIR, name)
+    if (!(await pathExists(dst))) throw new Error(`Skill "${name}" is not installed.`)
+    const meta = await readSourceMeta(dst)
+    const oldSkillMd = await readFile(join(dst, 'SKILL.md'), 'utf-8').catch(() => undefined)
+    const oldData = oldSkillMd === undefined ? null : parseSkillFrontmatter(oldSkillMd).data
+    const wasEnabled = oldData === null
+      || (oldData['disable-model-invocation'] !== true && oldData['user-invocable'] !== false)
+    const nextOrigin = origin ?? (meta.id !== undefined
+      ? { id: meta.id, ...(meta.registryId !== undefined ? { registryId: meta.registryId } : {}) }
+      : undefined)
+    await mkdir(USER_SKILLS_DIR, { recursive: true })
+    const stage = join(USER_SKILLS_DIR, `.${name}.stage-${process.pid}-${Date.now()}`)
+    const backup = join(USER_SKILLS_DIR, `.${name}.old-${process.pid}-${Date.now()}`)
+    try {
+      await mkdir(stage, { recursive: true })
+      for (const f of files) {
+        const target = join(stage, f.path)
+        if (!inside(stage, target)) throw new Error(`skill bundle path escapes the install dir: ${f.path}`)
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, f.contents)
+      }
+      await writeFile(
+        join(stage, '.skill-source.json'),
+        sourceSidecar(source ?? meta.source ?? 'local', meta.installedAt ?? await directoryMtime(dst), nextOrigin, Date.now()),
+      )
+      await rename(dst, backup)
+      try {
+        await rename(stage, dst)
+      } catch (e) {
+        await rename(backup, dst).catch(() => undefined)
+        throw e
+      }
+      await rm(backup, { recursive: true, force: true }).catch(() => undefined)
+    } finally {
+      await rm(stage, { recursive: true, force: true }).catch(() => undefined)
+    }
+    this.resetMeta()
+    const skillFile = join(dst, 'SKILL.md')
+    if (await pathExists(skillFile)) await this.setEnabled(name, wasEnabled)
+    else this.emitObserved(skillFile)
+  }
+
+  /** dsh's skill provider invalidates its catalog on the fs/observed seam. */
+  private emitObserved(file: string): void {
+    const events = this.ctx as unknown as { emit(event: string, ...args: unknown[]): void }
+    events.emit('fs/observed', { targetKey: file, displayPath: file }, { kind: 'present', version: '' }, { name: 'write' })
   }
 
   async remove(name: string): Promise<void> {
@@ -363,8 +446,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     // dsh's skill provider invalidates its catalog on the fs/observed seam;
     // without this the registry serves the pre-write catalog until its own
     // watcher settles and the next list reads the old switch back.
-    const events = this.ctx as unknown as { emit(event: string, ...args: unknown[]): void }
-    events.emit('fs/observed', { targetKey: file, displayPath: file }, { kind: 'present', version: '' }, { name: 'write' })
+    this.emitObserved(file)
   }
 
   /** The registry's own invalidation event. */
