@@ -44,30 +44,33 @@ function bubbleSpeech(
 }
 
 /** Build the visible-overlay stack for the active round: AI prose, committed
- *  think/tool rows, per-peer streams, and the live reasoning phase. While a
- *  spoken prose bubble is still sounding, later prose bubbles queue behind it
- *  and appear as soon as its TTS finishes. */
+ *  think/tool rows, per-peer streams, the live reasoning phase and one-shot
+ *  notices. While a spoken prose bubble is still sounding, later prose bubbles
+ *  queue behind it and appear as soon as its TTS finishes. */
 export function deriveBubbleStack(
   chatState: Pick<
     ChatState,
-    'messages' | 'streaming' | 'peerStreaming' | 'thinkingPhase' | 'ttsEnabled' | 'autoPlayTTS'
+    'messages' | 'streaming' | 'peerStreaming' | 'thinkingPhase' | 'notices' | 'hydrated' | 'ttsEnabled' | 'autoPlayTTS'
   >,
   speech: TtsSpeechState | null,
   speechActive: boolean,
   speechMeta: BubbleSpeechMetaMap,
 ): BubbleMessage[] {
+  // A hydrated transcript is history, not a turn in flight: only one-shot
+  // notices (which live apart from `messages`) may reach the overlay.
+  const messages = chatState.hydrated ? [] : chatState.messages
   // "Active" = AI messages after the last user message; older rows are history.
   let lastUserIdx = -1
-  for (let i = chatState.messages.length - 1; i >= 0; i--) {
-    if (chatState.messages[i].role === 'user') {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') {
       lastUserIdx = i
       break
     }
   }
-  const afterLastUser = lastUserIdx >= 0 ? chatState.messages.slice(lastUserIdx + 1) : chatState.messages
+  const afterLastUser = lastUserIdx >= 0 ? messages.slice(lastUserIdx + 1) : messages
   const activeAI = afterLastUser.filter(m => m.role === 'ai')
-  const streaming = chatState.streaming
-  const peerEntries = Object.entries(chatState.peerStreaming).filter(([, text]) => text.length > 0)
+  const streaming = chatState.hydrated ? '' : chatState.streaming
+  const peerEntries = chatState.hydrated ? [] : Object.entries(chatState.peerStreaming).filter(([, text]) => text.length > 0)
   const peerBubbles: BubbleMessage[] = peerEntries.map(([agent, text]) => ({
     id: `peer:${agent}`,
     text: `@${agent} — ${text}`,
@@ -122,15 +125,20 @@ export function deriveBubbleStack(
       running: true,
     })
   }
-  // Queue prose bubbles behind a still-speaking prose bubble: it keeps the
-  // stage until its TTS finishes, then the queued bubble shows immediately.
-  // Tool/thinking/peer rows keep their own slots; TTS-off bubbles have no
-  // speech field and pass straight through. Cap only tool rows.
+  // One-shot notices are their own bubbles (never stream-merged, never spoken)
+  // and ride at the top of the stack.
+  for (const notice of chatState.notices) {
+    bubbles.push({ id: notice.id, text: notice.text, kind: 'notice' })
+  }
+  // Queue spoken prose bubbles behind a still-speaking prose bubble: it keeps
+  // the stage until its TTS finishes, then the queued bubble shows immediately.
+  // Tool/thinking/notice/peer rows keep their own slots; TTS-off bubbles have
+  // no speech field and pass straight through. Cap only tool rows.
   const visible: BubbleMessage[] = []
   let speechBlocked = false
   const toolIdx: number[] = []
   bubbles.forEach((b) => {
-    if (b.kind === undefined) {
+    if (b.kind === undefined && b.speech !== undefined) {
       if (speechBlocked) return
       if (bubbleIsSpeaking(b)) speechBlocked = true
     }

@@ -101,6 +101,8 @@ if (bubbleChannel !== null) {
   bubbleChannel.onmessage = (event: MessageEvent): void => {
     if ((event.data as { type?: string } | null)?.type === 'hello') {
       bubbleChannel.postMessage({ type: 'messages', bubbles: latestBubbles })
+      const noticeIds = latestBubbles.filter(b => b.kind === 'notice').map(b => b.id)
+      if (noticeIds.length > 0) bubbleChannel.postMessage({ type: 'retire', ids: noticeIds })
       if (latestAnchor) void shell?.bubble.pushAnchor(latestAnchor)
       // A fresh overlay document re-asked for state: the pet raises the window
       // only when a new bubble starts now, so replay the show here too.
@@ -108,6 +110,10 @@ if (bubbleChannel !== null) {
     }
   }
 }
+
+/** How long a one-shot notice stays in the store: the overlay retires it
+ *  after its 3s countdown plus the ~280ms exit animation. */
+const NOTICE_LIFETIME_MS = 3_500
 
 /** Field-level equality for the pushed bubble stack. The overlay payload is
  *  re-minted every push; skipping the post when nothing visible changed keeps
@@ -172,25 +178,23 @@ function BubbleSync({ speech, speechActive, speechMeta }: {
   // and gets a 3s display window (its exit animation) before teardown.
   useEffect(() => {
     if (chatState.surface !== 'pet') return
-    // A transcript loaded from disk is not a turn in flight: push an empty
-    // stack, so switching sessions takes the bubbles the previous session's
-    // reply left on screen down with it.
-    if (chatState.hydrated) {
-      const clear = requestAnimationFrame(() => { postBubbles([]) })
-      return () => { cancelAnimationFrame(clear) }
-    }
     // Coalesce: chatState.messages updates per ai-token (~30Hz during
     // streaming); pushing once per token saturates the renderer↔main IPC
     // bridge. rAF caps the push rate at display refresh — only the trailing
     // state survives; every prior push within the same frame is dropped.
-    // Also re-runs on every peerStreaming update (delegate events), so
-    // multi-agent parallel streaming lands in the same coalesced push.
+    // Also re-runs on every peerStreaming / notice update (delegate events,
+    // one-shot notices), so multi-agent parallel streaming and system notices
+    // land in the same coalesced push.
     const raf = requestAnimationFrame(() => {
       const visibleBubbles = deriveBubbleStack(chatState, speech, speechActive, speechMeta)
       if (sameBubbles(latestBubbles, visibleBubbles)) return
       const prevNewestId = latestBubbles.length > 0 ? latestBubbles[latestBubbles.length - 1]?.id : undefined
       const newestId = visibleBubbles.length > 0 ? visibleBubbles[visibleBubbles.length - 1]?.id : undefined
       postBubbles(visibleBubbles)
+      // One-shot notices retire on their own countdown — never via ai-end,
+      // which would start the live turn's bubbles fading too.
+      const noticeIds = visibleBubbles.filter(b => b.kind === 'notice').map(b => b.id)
+      if (noticeIds.length > 0) bubbleChannel?.postMessage({ type: 'retire', ids: noticeIds })
       // Raise the overlay window when the stack starts a new bubble or comes
       // back from empty; main re-sends the anchor on show, so calling it per
       // streamed update re-rendered the overlay (and its anchor) every frame.
@@ -204,6 +208,7 @@ function BubbleSync({ speech, speechActive, speechMeta }: {
     chatState.streaming,
     chatState.peerStreaming,
     chatState.thinkingPhase,
+    chatState.notices,
     chatState.ttsEnabled,
     chatState.autoPlayTTS,
     speech,
@@ -300,6 +305,10 @@ export default function App(): React.JSX.Element {
   /** Whether the bubble currently opening belongs to the spoken conversation.
    *  System notices from the event stream are display-only. */
   const speakRef = useRef(true)
+  /** Turn generation for the TTS idle hold: a newer turn bumps it so the
+   *  previous turn's `whenIdle` continuation cannot clear the new turn. */
+  const speechTurnRef = useRef(0)
+  const noticeTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
   // Voice input — hotkey-toggle offline Vosk dictation. Mic capture lives in
   // the hook; main owns the engine + model cache. Recognized text reaches the
@@ -732,6 +741,9 @@ export default function App(): React.JSX.Element {
       const text = typeof payload === 'string' ? payload : ''
       if (!text) return
       cancelActive()
+      // End the previous turn's speech hold before reset() resolves its
+      // idle waiters, so its continuation cannot clear this turn's state.
+      speechTurnRef.current += 1
       // Await the reset so the old source is fully silenced before sendMessage
       // emits chat:ai-start (would otherwise race with the new TTS).
       await ttsQueue.reset()
@@ -906,12 +918,34 @@ export default function App(): React.JSX.Element {
         if (oldest !== undefined) meta.delete(oldest)
       }
       dispatchChat({ type: 'ai-start', id })
+      speechTurnRef.current += 1
       // A turn whose first frame arrived without the local send path (a
       // resume/approval): hold the bubble at the loading dots until the
       // voice reaches its first segment.
       setSpeechActive(speak)
     })
   }, [dispatchChat])
+
+  // One-shot system notices ride their own channel: they never touch the live
+  // turn's stream buffer, prose placeholder or TTS hold, and the overlay
+  // retires each by id on its own clock.
+  useEffect(() => {
+    return bus.on('chat:ai-notice', (p) => {
+      const text = (p as { text?: unknown } | null)?.text
+      if (typeof text !== 'string' || !text.trim()) return
+      const id = randomUUID()
+      dispatchChat({ type: 'push-notice', id, text })
+      const timers = noticeTimers.current
+      timers.set(id, setTimeout(() => {
+        timers.delete(id)
+        dispatchChat({ type: 'remove-notice', id })
+      }, NOTICE_LIFETIME_MS))
+    })
+  }, [dispatchChat])
+  useEffect(() => () => {
+    for (const timer of noticeTimers.current.values()) clearTimeout(timer)
+    noticeTimers.current.clear()
+  }, [])
 
   // The voice's own progress: segments as they start sounding, current one
   // last. Cleared when the queue drains or a new turn resets it.
@@ -1087,9 +1121,12 @@ export default function App(): React.JSX.Element {
       }
       // The voice is the clock: flush the tail and hold the bubbles until the
       // queue runs dry, so a reply never clears while it is still being
-      // spoken. A new user turn's reset() releases the hold immediately.
+      // spoken. A new user turn's reset() releases the hold immediately, and
+      // its bumped turn generation keeps this stale continuation out.
+      const turn = speechTurnRef.current
       ttsQueue.flush(ttsOptions)
       void ttsQueue.whenIdle().then(() => {
+        if (speechTurnRef.current !== turn) return
         ttsQueue.endSpeech()
         setSpeechActive(false)
         endOverlay()

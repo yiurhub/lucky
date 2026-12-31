@@ -78,15 +78,18 @@ describe('speaking bubble hold', () => {
     expect(state.retiring.has('a')).toBe(true)
   })
 
-  it('ai-end leaves a still-sounding bubble to its speech completion', () => {
+  it('mark-retiring retires even a still-sounding bubble (ai-end is authoritative)', () => {
+    // The pet emits ai-end only after the turn's voice has drained; the last
+    // pushed speech field can still name the final segment, so the marking
+    // must not let that stale field keep the newest bubble on screen forever.
     const speaking: BubbleMessage = { id: 'a', text: 'hello world', speech: { revealTo: 5, current: 'hello' } }
     let state = overlayReducer(emptyState(), { type: 'set-messages', next: [speaking] })
     state = overlayReducer(state, { type: 'mark-retiring', ids: ['a'] })
-    expect(state.retiring.has('a')).toBe(false)
-    // TTS off / speech dropped: the same ai-end marking retires it immediately.
-    const plain: BubbleMessage = { id: 'a', text: 'hello world' }
-    state = overlayReducer(emptyState(), { type: 'set-messages', next: [plain] })
-    state = overlayReducer(state, { type: 'mark-retiring', ids: ['a'] })
     expect(state.retiring.has('a')).toBe(true)
+    // A plain bubble retires on the same marking.
+    const plain: BubbleMessage = { id: 'b', text: 'hello world' }
+    state = overlayReducer(emptyState(), { type: 'set-messages', next: [plain] })
+    state = overlayReducer(state, { type: 'mark-retiring', ids: ['b'] })
+    expect(state.retiring.has('b')).toBe(true)
   })
 })

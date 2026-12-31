@@ -189,7 +189,10 @@ export const bubble = {
   openAgent(agentName: string): BubbleWriter {
     return writer('delegate', agentName)
   },
-  /** One-shot: render a complete bubble in one call. No-op for empty text. */
+  /** One-shot: render a complete bubble in one call. No-op for empty text.
+   *  A display-only text notice rides its own `chat:ai-notice` channel so it
+   *  never touches an in-flight turn's stream buffer, prose placeholder or
+   *  TTS hold; a spoken one-shot keeps the streaming writer path. */
   show(text: string, kind: BubbleKind = 'text', opts: BubbleOpts = {}): void {
     if (opts.anime) {
       const w = this.open(kind, null, opts)
@@ -197,6 +200,10 @@ export const bubble = {
       return
     }
     if (!text) return
+    if (kind === 'text' && opts.speak !== true) {
+      if (text.trim() && currentSurface === 'pet') bus.emit('chat:ai-notice', { text })
+      return
+    }
     const w = this.open(kind, null, opts)
     w.push(text)
     w.close()

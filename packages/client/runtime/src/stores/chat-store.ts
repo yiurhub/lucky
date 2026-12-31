@@ -52,6 +52,16 @@ export interface ChatState {
    *  switching sessions pops the other session's last reply as a bubble and
    *  nothing ever takes it down. Cleared by the first live frame. */
   hydrated: boolean
+  /** One-shot system notices (tips, cron/task/background results). Kept apart
+   *  from `messages` so a notice arriving mid-turn never disturbs the live
+   *  stream buffer or its prose placeholder; the pet drops each after its
+   *  overlay lifetime. */
+  notices: ChatNotice[]
+}
+
+export interface ChatNotice {
+  id: string
+  text: string
 }
 
 export interface ThinkingPhase {
@@ -70,9 +80,10 @@ const EMPTY_THINKING: ThinkingPhase = { active: false, label: '', text: '', id: 
  *  the Think row keeps its chronological slot as an old bubble (dsh message
  *  list shows every reasoning block; the pet stack demotes it exactly like
  *  a prose/tool bubble). A label-only phase (no reasoning text) commits
- *  nothing — it was dots-only and the empty-placeholder logic owns it. An
- *  empty prose placeholder at the tail is superseded: the Think message
- *  takes its slot, mirroring tool-start's replaceEmpty. */
+ *  nothing — it was dots-only and the empty-placeholder logic owns it. The
+ *  trailing prose placeholder (the row `ai-start` opened) stays after the
+ *  Think row so the reply keeps its row id — the TTS speech range is keyed
+ *  to that id. */
 function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPhase: ThinkingPhase } {
   const p = state.thinkingPhase
   // Whitespace-only reasoning (a trailing blank delta) is not a thought and
@@ -88,10 +99,11 @@ function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPh
     think: p.text,
     createdAt: Date.now(),
   }
-  const messages =
-    last && last.role === 'ai' && last.kind === undefined && last.text === ''
-      ? [...msgs.slice(0, -1), thinkMsg]
-      : [...msgs, thinkMsg]
+  const isPlaceholder = last !== undefined
+    && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === ''
+  const messages = isPlaceholder
+    ? [...msgs.slice(0, -1), thinkMsg, last]
+    : [...msgs, thinkMsg]
   return { messages: messages.slice(-MAX_MESSAGES), thinkingPhase: EMPTY_THINKING }
 }
 
@@ -120,9 +132,12 @@ export type ChatAction =
   | { type: 'set-tts-speed'; speed: number }
   | { type: 'set-ask-pending'; pending: boolean }
   | { type: 'push-anime'; anime: string }
+  | { type: 'push-notice'; id: string; text: string }
+  | { type: 'remove-notice'; id: string }
   | { type: 'reset'; messages: ChatMessage[] }
 
 const MAX_MESSAGES = CHAT_LIMITS.maxMessages
+const MAX_NOTICES = 4
 
 /** The turn stream's own actions. The first one to arrive means the store's
  *  transcript is being written live rather than loaded from disk. */
@@ -157,7 +172,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         text: action.text,
         createdAt: Date.now(),
       }
-      return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES) }
+      // A new round starts: the previous round's one-shot notices belong to
+      // the old stack, not this turn.
+      return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES), notices: [] }
     }
     case 'ai-start': {
       const msg: ChatMessage = {
@@ -182,29 +199,25 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // persistence path only sees committed text (committed on
       // ai-bubble-end / ai-end). Stable messages reference also stops
       // cascading re-renders through any consumer that depends on it.
-      if (!state.thinkingPhase.active) return { ...state, streaming: state.streaming + action.token }
-      // First prose token retires the live Think row: commit it so it
-      // demotes to an old bubble, then guarantee a prose placeholder at
-      // the tail for the stream (the commit may have replaced the
-      // placeholder with the Think message).
-      const committed = commitThinking(state)
-      const msgs = committed.messages
-      const last = msgs.at(-1)
-      const messages =
-        last && last.role === 'ai' && last.kind === undefined
-          ? msgs
-          : [
-            ...msgs,
-            {
-              id: randomUUID(),
-              role: 'ai' as const,
-              text: '',
-              createdAt: Date.now(),
-            },
-          ]
+      // First prose token retires a live Think row: commit it so it demotes
+      // to an old bubble; the trailing prose placeholder stays in place so
+      // the reply keeps the row id `ai-start` opened.
+      const committed = state.thinkingPhase.active
+        ? commitThinking(state)
+        : { messages: state.messages, thinkingPhase: state.thinkingPhase }
+      const last = committed.messages.at(-1)
+      const needsPlaceholder = !(last && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === '')
+      const messages = needsPlaceholder
+        ? [...committed.messages, {
+          id: randomUUID(),
+          role: 'ai' as const,
+          text: '',
+          createdAt: Date.now(),
+        }].slice(-MAX_MESSAGES)
+        : committed.messages
       return {
         ...state,
-        messages: messages.slice(-MAX_MESSAGES),
+        messages,
         streaming: state.streaming + action.token,
         thinkingPhase: committed.thinkingPhase,
       }
@@ -376,6 +389,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES) }
     }
+    case 'push-notice': {
+      if (!action.text) return state
+      const notices = [...state.notices.filter(n => n.id !== action.id), { id: action.id, text: action.text }]
+      return { ...state, notices: notices.slice(-MAX_NOTICES) }
+    }
+    case 'remove-notice': {
+      if (!state.notices.some(n => n.id === action.id)) return state
+      return { ...state, notices: state.notices.filter(n => n.id !== action.id) }
+    }
     case 'peer-start': {
       // Open a per-peer streaming entry. Multiple peers run in parallel
       // during a turn; each owns its own buffer and commits independently
@@ -431,6 +453,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         peerStreaming: {},
         toolBubbles: {},
         thinkingPhase: EMPTY_THINKING,
+        notices: [],
         hydrated: true,
       }
     default:
@@ -456,6 +479,7 @@ export const initialChat: ChatState = {
   toolBubbles: {},
   thinkingPhase: EMPTY_THINKING,
   hydrated: false,
+  notices: [],
 }
 
 /** Action bundle for the chat store — thin wrappers over dispatch. The
@@ -478,6 +502,8 @@ export function useChatActions() {
       thinkingToken: (t: string) => { dispatch({ type: 'thinking-token', token: t }) },
       thinkingLabel: (label: string) => { dispatch({ type: 'thinking-label', label }) },
       thinkingEnd: () => { dispatch({ type: 'thinking-end' }) },
+      pushNotice: (id: string, text: string) => { dispatch({ type: 'push-notice', id, text }) },
+      removeNotice: (id: string) => { dispatch({ type: 'remove-notice', id }) },
       setSurface: (surface: 'pet' | 'console') => { dispatch({ type: 'set-surface', surface }) },
       setInputOpen: (open: boolean) => { dispatch({ type: 'set-input-open', open }) },
       setSending: (s: boolean) => { dispatch({ type: 'set-sending', sending: s }) },
