@@ -1,5 +1,5 @@
 // Sources management modal — toggle the built-in install sources on/off
-// and add/remove custom ones, scoped to ONE kind (skill | mcp | provider).
+// and add/edit/remove custom ones, scoped to ONE kind (skill | mcp | provider).
 //
 // The backend stores all kinds together in ~/.lucky/registries.json
 // behind a single registries pair. This modal reads the catalog envelope
@@ -8,6 +8,7 @@
 // dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
@@ -58,6 +59,8 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   const [formOpen, setFormOpen] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [customAdapter, setCustomAdapter] = useState('')
+  /** Id of the custom source the form is editing; null while it adds one. */
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -66,6 +69,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     setFormOpen(false)
     setDraft(EMPTY_DRAFT)
     setCustomAdapter('')
+    setEditingId(null)
     void registryCatalog()
       .then((env) => {
         if (cancelled) return
@@ -125,8 +129,9 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   function removeCustom(src: ManageableSource): void {
     void persist(mine.filter(s => s.id !== src.id))
   }
-  function addCustom(): void {
-    const id = draft.id.trim()
+  function submit(): void {
+    // An edit keeps its row id: installed entries record it as their source.
+    const id = (editingId ?? draft.id).trim()
     const name = draft.name.trim()
     const baseUrl = draft.baseUrl.trim()
     if (!id) {
@@ -134,7 +139,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       return
     }
     // registries.json is one namespace across every kind + built-ins.
-    if ((all ?? []).some(s => s.id === id)) {
+    if (editingId === null && (all ?? []).some(s => s.id === id)) {
       setError(t('sources.idExists', { id }))
       return
     }
@@ -163,12 +168,27 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       // chosen value is always one of the ids the source contract accepts.
       adapter: effectiveAdapter,
     }
-    void persist([...mine, next])
-    setDraft(EMPTY_DRAFT)
-    setCustomAdapter('')
-    setFormOpen(false)
+    void persist(editingId === null ? [...mine, next] : mine.map(s => (s.id === editingId ? next : s)))
+    closeForm()
   }
-  function cancelForm(): void {
+  function editCustom(src: ManageableSource): void {
+    setError(null)
+    // An adapter the catalog no longer lists (its plugin was removed) opens in
+    // the custom field, so the form names it instead of silently swapping in a
+    // catalog default; the registered-adapter check still gates the save.
+    const registered = kindAdapters.some(a => a.id === src.adapter)
+    setEditingId(src.id)
+    setCustomAdapter(src.adapter && !registered ? src.adapter : '')
+    setDraft({
+      id: src.id,
+      name: src.name,
+      baseUrl: src.baseUrl,
+      adapter: src.adapter ? (registered ? src.adapter : CUSTOM_ADAPTER) : '',
+    })
+    setFormOpen(true)
+  }
+  function closeForm(): void {
+    setEditingId(null)
     setFormOpen(false)
     setDraft(EMPTY_DRAFT)
     setCustomAdapter('')
@@ -234,6 +254,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   key={s.id}
                   src={s}
                   onToggle={s.builtin ? () => { toggle(s) } : undefined}
+                  onEdit={s.builtin ? undefined : () => { editCustom(s) }}
                   onRemove={s.builtin ? undefined : () => { removeCustom(s) }}
                 />
               ))}
@@ -246,13 +267,15 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           {formOpen ? (
             <div className={m('sources-issue')}>
               <div className={m('sources-issue-head')}>
-                <Icon name="plus" size={13} /> {t('sources.addCustom')}
+                <Icon name={editingId === null ? 'plus' : 'edit'} size={13} />
+                {' '}
+                {t(editingId === null ? 'sources.addCustom' : 'sources.editCustom')}
                 <div className={m('sources-issue-actions')}>
-                  <Button variant="outline" onClick={cancelForm}>
+                  <Button variant="outline" onClick={closeForm}>
                     {t('sources.cancel')}
                   </Button>
-                  <Button variant="primary" disabled={!effectiveAdapter} onClick={addCustom}>
-                    {t('sources.issueSubmit')}
+                  <Button variant="primary" disabled={!effectiveAdapter} onClick={submit}>
+                    {t(editingId === null ? 'sources.issueSubmit' : 'sources.save')}
                   </Button>
                 </div>
               </div>
@@ -260,7 +283,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 className={m('sources-issue-fields')}
                 onSubmit={(e) => {
                   e.preventDefault()
-                  addCustom()
+                  submit()
                 }}
               >
                 <label className={m('sources-field')}>
@@ -268,9 +291,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   <TextInput
                     className={m('sources-field-input')}
                     placeholder={t('sources.idPlaceholder')}
+                    disabled={editingId !== null}
                     value={draft.id}
                     onValueChange={(v) => { setDraft({ ...draft, id: v }) }}
                   />
+                  {editingId !== null ? (
+                    <span className={m('sources-issue-hint')}>{t('sources.idLocked')}</span>
+                  ) : null}
                 </label>
                 <label className={m('sources-field')}>
                   <span className={m('sources-field-label')}>{t('sources.fieldDisplayName')}</span>
@@ -361,13 +388,17 @@ function SourceRowsSkeleton(): React.JSX.Element {
   )
 }
 
+/** A custom source's row actions: edit (reopens the add form on its values)
+ *  and remove. */
 function SourceRow({
   src,
   onToggle,
+  onEdit,
   onRemove,
 }: {
   src: ManageableSource
   onToggle?: () => void
+  onEdit?: () => void
   onRemove?: () => void
 }): React.JSX.Element {
   const t = useT(NS)
@@ -376,9 +407,9 @@ function SourceRow({
       <div className={m('sources-row-main')}>
         <span className={m('sources-row-name')}>
           {src.name}
-          <span className={m(`sources-row-tag${src.builtin ? '' : ' is-custom'}`)}>
+          <Tag tone={src.builtin ? 'info' : 'neutral'}>
             {t(src.builtin ? 'sources.tagBuiltin' : 'sources.tagCustom')}
-          </span>
+          </Tag>
         </span>
         <span className={m('sources-row-url')} title={src.baseUrl}>
           {src.baseUrl}
@@ -387,16 +418,27 @@ function SourceRow({
       {onToggle ? (
         <Toggle checked={src.enabled} onCheckedChange={onToggle} label={src.name} />
       ) : (
-        <Button
-          variant="ghost"
-          iconOnly
-          className="list-del"
-          onClick={onRemove}
-          title={t('common.delete')}
-          aria-label={t('sources.removeNamed', { name: src.name })}
-        >
-          <Icon name="trash" size={14} />
-        </Button>
+        <span className={m('hit-card-mini-actions')}>
+          <Button
+            variant="ghost"
+            iconOnly
+            onClick={onEdit}
+            title={t('sources.editCustom')}
+            aria-label={t('sources.editNamed', { name: src.name })}
+          >
+            <Icon name="edit" size={14} />
+          </Button>
+          <Button
+            variant="ghost"
+            iconOnly
+            className="list-del"
+            onClick={onRemove}
+            title={t('common.delete')}
+            aria-label={t('sources.removeNamed', { name: src.name })}
+          >
+            <Icon name="trash" size={14} />
+          </Button>
+        </span>
       )}
     </div>
   )

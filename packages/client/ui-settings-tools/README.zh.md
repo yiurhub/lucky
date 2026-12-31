@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-本页注册为控制台的 `tools` 页面（`order: 60`，图标 `nav-tools`），只在控制台窗口挂载。默认显示技能标签；访问过的标签保持挂载，订阅不丢失。各标签的搜索栏共用同一套 hub 行为：少于两个字符的查询会等待，输入有防抖，齿轮打开按类型的来源管理（内置与自定义安装来源、插件注册的适配器、Base URL 校验），命中项打开安装前完整预览并带有安装或更新操作。含 `/` 的技能查询（如 `owner/repo/skill`）按 Enter 可直接安装。
+本页注册为控制台的 `tools` 页面（`order: 60`，图标 `nav-tools`），只在控制台窗口挂载。默认显示技能标签；访问过的标签保持挂载，订阅不丢失。各标签的搜索栏共用同一套 hub 行为：少于两个字符的查询会等待，输入有防抖，齿轮打开按类型的来源管理（内置与自定义安装来源、插件注册的适配器、Base URL 校验；自定义来源可就地编辑显示名、Base URL 与适配器，ID 创建后固定），命中项打开安装前完整预览并带有安装或更新操作。含 `/` 的技能查询（如 `owner/repo/skill`）按 Enter 可直接安装。
 
 已安装技能在加载、刷新与激活时检查上游更新，前提是能推导出上游 ID——包括从 hub 安装的技能、默认预装技能，以及 `owner/repo` 来源可推导上游的旧 sidecar。可用更新会显示为分区头中的数量、每张卡片上的纯图标更新按钮、预览底栏与 hub 命中项，并在存在更新时显示全部更新控件。刷新会强制重新检查；不使用轮询。点击已安装技能切换启用状态，右键打开详情弹窗（`SKILL.md`、来源、安装时间、路径、frontmatter）。由已安装插件注册的 MCP 服务是只读行；已配置的服务可以启停、编辑、删除、刷新或走 OAuth 授权流程，添加弹窗校验名称、URL、请求头、命令与环境变量。工具标签页把行分组为内置、技能、LIVE2D、agent 原生（只读）与 MCP（只读，随 server 管理），并在后端报告可开关时切换工具。
 
@@ -49,7 +49,7 @@ kind: "package-reference"
 | [`src/tools/skills-tab.tsx`](src/tools/skills-tab.tsx) | 已安装技能、更新检查、切换、详情弹窗 |
 | [`src/tools/mcp-tab.tsx`](src/tools/mcp-tab.tsx) | MCP 服务行、OAuth 等待状态、新增/修订/查看 |
 | [`src/tools/tools-tab.tsx`](src/tools/tools-tab.tsx) | 按来源分组的工具目录与开关 |
-| [`src/tools/sources-modal.tsx`](src/tools/sources-modal.tsx) | 按类型的安装来源管理 |
+| [`src/tools/sources-modal.tsx`](src/tools/sources-modal.tsx) | 按类型的安装来源管理：内置启停，自定义新增 / 编辑 / 删除 |
 | [`src/tools/hub-preview.tsx`](src/tools/hub-preview.tsx) | 安装前完整预览弹窗 |
 | [`src/tools/mcp-add.tsx`](src/tools/mcp-add.tsx) | MCP manifest 表单与遥测面板 |
 | [`src/tools/skill-detail-modal.tsx`](src/tools/skill-detail-modal.tsx) | `SKILL.md` 详情查看器 |
