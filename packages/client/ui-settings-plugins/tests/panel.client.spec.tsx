@@ -22,13 +22,14 @@ import { PluginsPanel } from '@lucky/ui-settings-plugins/plugins-panel.js'
 
 afterEach(cleanup)
 
-void test('renders dsh plugin manager page with lucky bundles and built-ins', async () => {
+const mockPluginBackend = (): void => {
   vi.mocked(invoke).mockImplementation(async (endpoint: string) => {
     if (endpoint === 'pluginManager.listBundles') {
       return [{
         name: '@lucky/demo-plugin', official: false, availability: 'profile', version: '1.2.3',
         description: 'A lucky demo plugin',
         meta: { title: '@lucky/demo-plugin', description: 'A lucky demo plugin' },
+        source: '^1.2.3',
         enabled: true, installed: true, removable: true, optional: false,
         rows: [], overrides: [],
       }]
@@ -46,17 +47,44 @@ void test('renders dsh plugin manager page with lucky bundles and built-ins', as
     }
     throw new Error(`unexpected endpoint: ${endpoint}`)
   })
+}
 
+void test('lists only lucky plugins and renders dsh native detail for installed and built-in entries', async () => {
+  mockPluginBackend()
   render(<PluginsPanel />)
 
   expect(await screen.findByText('@lucky/demo-plugin')).toBeTruthy()
   expect(await screen.findByText('@lucky/demo-builtin')).toBeTruthy()
   expect(screen.getByText('已安装')).toBeTruthy()
-  expect(screen.getByText('内置')).toBeTruthy()
+  // Built-ins live in the contributed section, rendered under our heading.
+  expect(screen.getByText('内置插件')).toBeTruthy()
 
   fireEvent.click(screen.getByText('@lucky/demo-plugin'))
   expect(await screen.findByText('A lucky demo plugin')).toBeTruthy()
+  expect(screen.getByText('版本信息')).toBeTruthy()
 
+  // Built-ins open dsh's native package detail (description + facts + rows), not custom markup.
   fireEvent.click(screen.getByText('@lucky/demo-builtin'))
   expect((await screen.findAllByText('A built-in')).length).toBeGreaterThan(0)
+  expect(screen.getByText('版本信息')).toBeTruthy()
+  expect(screen.getByText('包含的组件')).toBeTruthy()
+  expect(screen.getByText('代码来源')).toBeTruthy()
+})
+
+void test('install dialog offers lucky presets only, never dsh official plugin presets', async () => {
+  mockPluginBackend()
+  render(<PluginsPanel />)
+  expect(await screen.findByText('@lucky/demo-plugin')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: '添加插件' }))
+  const field = (await screen.findByPlaceholderText('例如 lucky-plugin-example')) as HTMLInputElement
+  expect(field).toBeTruthy()
+  fireEvent.click(screen.getByText('插件安装引导和示例'))
+  expect((await screen.findAllByText('lucky-plugin-example')).length).toBeGreaterThan(0)
+  expect(document.body.textContent ?? '').not.toContain('dsh-plugin-whale-pet')
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+
+  fireEvent.click(screen.getByRole('button', { name: '选择添加插件方式' }))
+  expect(await screen.findByText('安装 lucky 插件')).toBeTruthy()
+  expect(screen.getByText('搜索插件')).toBeTruthy()
 })

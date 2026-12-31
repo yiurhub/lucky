@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useReducer, useRef } from 'react'
 import { Bubble, sameBubbleMessage, type BubbleMessage } from '@lucky/chat/bubble.js'
 import { CHAT_LIMITS } from '@lucky/client-runtime/core/config.js'
 import overlayCss from './bubble-overlay.module.css'
@@ -72,22 +72,8 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
       // newer bubble, dropped from the payload, or already destroyed — is
       // destroyed here and stays dead for the rest of the round.
       const windowed = action.next.slice(-CHAT_LIMITS.maxVisible)
-      const capped = windowed.filter(m => !state.dead.has(m.id))
-      const keep = new Set(capped.map(m => m.id))
-      // Record every id leaving the displayed set — including evicted /
-      // already-dead payload entries on an otherwise unchanged push, so a
-      // later reshuffle can never revive a bubble the overlay capped away.
-      let dead: Set<string> | undefined
-      for (const b of state.bubbles) {
-        if (keep.has(b.id) || (dead?.has(b.id) ?? state.dead.has(b.id))) continue
-        dead ??= new Set(state.dead)
-        markDead(dead, b.id)
-      }
-      for (const m of action.next) {
-        if (keep.has(m.id) || (dead?.has(m.id) ?? state.dead.has(m.id))) continue
-        dead ??= new Set(state.dead)
-        markDead(dead, m.id)
-      }
+      const dead = new Set(state.dead)
+      const capped = windowed.filter(m => !dead.has(m.id))
       // The pet re-pushes the whole stack on every stream frame; when not a
       // single bubble changed, reuse the previous entries and skip the
       // re-render (the overlay must not churn every frame).
@@ -97,13 +83,13 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
           return prior !== undefined && prior.id === m.id && sameBubbleMessage(prior, m)
         })
       if (unchanged) {
-        if (capped.length === 0) {
-          // An empty stack still needs `pushes` to bump so the hide effect
-          // runs for a payload main re-showed the window for.
-          return { ...state, pushes: state.pushes + 1, ...(dead !== undefined ? { dead } : {}) }
-        }
-        return dead !== undefined ? { ...state, dead } : state
+        // An empty stack still needs `pushes` to bump so the hide effect runs
+        // for a payload main re-showed the window for.
+        return capped.length === 0 ? { ...state, pushes: state.pushes + 1 } : state
       }
+      const keep = new Set(capped.map(m => m.id))
+      for (const b of state.bubbles) if (!keep.has(b.id)) markDead(dead, b.id)
+      for (const m of action.next) if (!keep.has(m.id)) markDead(dead, m.id)
       const retiring = new Set([...state.retiring].filter(id => keep.has(id)))
       const fading = new Set([...state.fading].filter(id => keep.has(id)))
       // Every survivor that just lost the newest slot starts its countdown.
@@ -116,7 +102,7 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
         const prior = state.bubbles.at(index)
         return prior !== undefined && prior.id === m.id && sameBubbleMessage(prior, m) ? prior : m
       })
-      return { ...state, pushes: state.pushes + 1, bubbles, retiring, fading, dead: dead ?? state.dead }
+      return { ...state, pushes: state.pushes + 1, bubbles, retiring, fading, dead }
     }
     case 'set-anchor': {
       const anchor = action.anchor
@@ -128,13 +114,12 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
     case 'mark-retiring': {
       // Intersect with currently-rendered ids: callers snapshot refs that can
       // be one batch behind a drop, and a countdown without a rendered bubble
-      // would linger as a dead entry in state. Already-exiting bubbles keep
-      // their exit animation; re-marking them would restart a countdown.
+      // would linger as a dead entry in state.
       const rendered = new Set(state.bubbles.map(m => m.id))
       let changed = false
       const retiring = new Set(state.retiring)
       for (const id of action.ids) {
-        if (rendered.has(id) && !retiring.has(id) && !state.fading.has(id)) {
+        if (rendered.has(id) && !retiring.has(id)) {
           retiring.add(id)
           changed = true
         }
@@ -189,18 +174,6 @@ export function BubbleOverlay(): React.JSX.Element {
     anchor: null,
   })
   const { bubbles, retiring, fading, anchor, pushes } = state
-  // Window size drives the stack geometry; track it so a display/resize keeps
-  // the inline left/right/bottom and side choice in sync without a bubble push.
-  const [viewport, setViewport] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
-  useEffect(() => {
-    const onResize = (): void => {
-      const w = window.innerWidth
-      const h = window.innerHeight
-      setViewport(prev => (prev.w === w && prev.h === h ? prev : { w, h }))
-    }
-    window.addEventListener('resize', onResize)
-    return () => { window.removeEventListener('resize', onResize) }
-  }, [])
 
   // Refs so the ai-end callback always reads live state — a closure
   // snapshot would be stale by the time the event fires.
@@ -249,12 +222,9 @@ export function BubbleOverlay(): React.JSX.Element {
   useEffect(() => {
     const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('lucky:bubbles')
     const onChannel = (event: MessageEvent): void => {
-      const data = event.data as { type?: string; bubbles?: BubbleMsg[]; ids?: unknown } | null
+      const data = event.data as { type?: string; bubbles?: BubbleMsg[] } | null
       if (data?.type === 'messages' && Array.isArray(data.bubbles)) {
         dispatch({ type: 'set-messages', next: data.bubbles })
-      } else if (data?.type === 'retire' && Array.isArray(data.ids)) {
-        const ids = data.ids.filter((id): id is string => typeof id === 'string')
-        if (ids.length > 0) dispatch({ type: 'mark-retiring', ids })
       } else if (data?.type === 'ai-end') {
         dispatch({ type: 'mark-retiring', ids: bubblesRef.current.map(m => m.id) })
       }
@@ -329,15 +299,15 @@ export function BubbleOverlay(): React.JSX.Element {
 
   // Fallback anchor: the pet hasn't pushed one yet (still loading, no
   // model, or the poll gave up).
-  const a = anchor ?? { x: viewport.w / 2, y: viewport.h * 0.4 }
+  const a = anchor ?? { x: window.innerWidth / 2, y: window.innerHeight * 0.4 }
 
-  const bottom = Math.max(BUBBLE_HEAD_GAP_PX, viewport.h - a.y + BUBBLE_HEAD_GAP_PX)
+  const bottom = Math.max(BUBBLE_HEAD_GAP_PX, window.innerHeight - a.y + BUBBLE_HEAD_GAP_PX)
 
   // Stack sits on the OPPOSITE side of the model so it never covers
   // the character.
   const BUBBLE_MAX_W = 280
   const BUBBLE_TO_MODEL = 30
-  const onRightHalf = a.x >= viewport.w / 2
+  const onRightHalf = a.x >= window.innerWidth / 2
   const stackClass = onRightHalf
     ? `${overlayCss.stack} ${overlayCss.stackLeft}`
     : `${overlayCss.stack} ${overlayCss.stackRight}`
@@ -348,7 +318,7 @@ export function BubbleOverlay(): React.JSX.Element {
       width: BUBBLE_MAX_W,
     }
     : {
-      right: Math.max(8, viewport.w - a.x - BUBBLE_TO_MODEL - BUBBLE_MAX_W),
+      right: Math.max(8, window.innerWidth - a.x - BUBBLE_TO_MODEL - BUBBLE_MAX_W),
       bottom,
       width: BUBBLE_MAX_W,
     }

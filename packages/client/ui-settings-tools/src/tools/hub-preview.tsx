@@ -329,7 +329,7 @@ export function PreviewModal({
                   title={t('skills.updateNamed', { name: reg.name })}
                   aria-label={t('skills.updateNamed', { name: reg.name })}
                 >
-                  {updating ? null : <Icon name="download" size={14} />}
+                  {updating ? null : <Icon name="download" size={14} className={tp('skills-update-icon')} />}
                 </Button>
               ) : (
                 <span className={m('pv-installed')}>

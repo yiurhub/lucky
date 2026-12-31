@@ -13,10 +13,8 @@ import {
 } from '@lucky/client-runtime/stores/index.js'
 import { createStreamCoalescer } from '@lucky/client-runtime/events/bubble-api.js'
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
-import { sendMessage, cancelActive, discardActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js'
-import { sameBubbleMessage } from '@lucky/chat/bubble-message.js'
+import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js'
 import type { BubbleMessage } from '@lucky/chat/bubble.js'
-import { buildBubbleStack } from '@lucky/chat/bubble-stack.js'
 import { getSessionId, windowSessionId } from '@lucky/client-runtime/apis/base.js'
 import { bindSessionPersona, getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
@@ -45,10 +43,6 @@ import { t } from './menu/locales.js'
 import { PetViewContext } from './pet-view.js'
 
 const log = createLog('pet')
-
-/** How long a one-shot notice stays in the store: the overlay retires it
- *  after its 3s countdown plus the ~280ms exit animation. */
-const NOTICE_LIFETIME_MS = 3_500
 
 /** Seed the pet's bubble stack from a session's transcript. The store keeps
  *  only the newest `CHAT_LIMITS.maxMessages`, so the read is the cursor page
@@ -106,8 +100,6 @@ if (bubbleChannel !== null) {
   bubbleChannel.onmessage = (event: MessageEvent): void => {
     if ((event.data as { type?: string } | null)?.type === 'hello') {
       bubbleChannel.postMessage({ type: 'messages', bubbles: latestBubbles })
-      const noticeIds = latestBubbles.filter(b => b.kind === 'notice').map(b => b.id)
-      if (noticeIds.length > 0) bubbleChannel.postMessage({ type: 'retire', ids: noticeIds })
       if (latestAnchor) void shell?.bubble.pushAnchor(latestAnchor)
       // A fresh overlay document re-asked for state: the pet raises the window
       // only when a new bubble starts now, so replay the show here too.
@@ -116,13 +108,28 @@ if (bubbleChannel !== null) {
   }
 }
 
-/** Field-level equality for the pushed bubble stack (the overlay payload is
- *  re-minted every push) — see `sameBubbleMessage` in `@lucky/chat/bubble-message.js`. */
+/** Field-level equality for the pushed bubble stack. The overlay payload is
+ *  re-minted every push; skipping the post when nothing visible changed keeps
+ *  the BroadcastChannel clone and the overlay render off no-op chat commits. */
+function sameBubble(a: BubbleMessage, b: BubbleMessage): boolean {
+  return a.id === b.id
+    && a.text === b.text
+    && a.anime === b.anime
+    && a.kind === b.kind
+    && a.think === b.think
+    && a.running === b.running
+    && (a.speech === undefined
+      ? b.speech === undefined
+      : b.speech !== undefined
+        && a.speech.revealTo === b.speech.revealTo
+        && a.speech.current === b.speech.current)
+}
+
 function sameBubbles(a: readonly BubbleMessage[], b: readonly BubbleMessage[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
-    if (!sameBubbleMessage(a[i], b[i])) return false
+    if (!sameBubble(a[i], b[i])) return false
   }
   return true
 }
@@ -150,44 +157,151 @@ function BubbleSync({ speech, speechActive, speechBase }: {
   // surface here because they are emitted as part of the pet surface's
   // own turn (the delegate tool is invoked inside the pet turn).
   //
-  // Round lifecycle (composed by `buildBubbleStack`):
-  //   - User sends → no AI after the new user message → push [] (notices are
-  //     cleared with the round) so the previous round leaves the stack.
-  //   - AI starts → empty AI msg → push [empty AI] (loading dots).
-  //   - AI streams → push [partial AI]; reasoning/tool phases become their
-  //     own bubbles, peer streams append live bubbles, notices ride apart.
-  // Stack cap: the builder caps tool rows; the overlay owns the
-  // CHAT_LIMITS.maxVisible cap and each bubble's 3s retire countdown.
+  // Round lifecycle:
+  //   - User sends → no AI after → push []. Overlay starts fading the
+  //     previous round (round transition).
+  //   - AI starts → empty AI msg → push [empty AI] (thinking dot).
+  //   - AI streams → push [partial AI].
+  //   - AI segments → push [reply-1, reply-2, …]. sse-client splits on
+  //     the backend's `message_start` chunk (one per callModel output),
+  //     so a turn with multiple replies becomes multiple bubbles stacked.
+  // Stack cap: at most CHAT_LIMITS.maxVisible bubbles per round. Overflow
+  // is NOT dropped here anymore — the full round reaches the overlay,
+  // which owns the cap: the oldest bubble is evicted from the active set
+  // and gets a 3s display window (its exit animation) before teardown.
   useEffect(() => {
     if (chatState.surface !== 'pet') return
+    // A transcript loaded from disk is not a turn in flight: push an empty
+    // stack, so switching sessions takes the bubbles the previous session's
+    // reply left on screen down with it.
+    if (chatState.hydrated) {
+      const clear = requestAnimationFrame(() => { postBubbles([]) })
+      return () => { cancelAnimationFrame(clear) }
+    }
     // Coalesce: chatState.messages updates per ai-token (~30Hz during
     // streaming); pushing once per token saturates the renderer↔main IPC
     // bridge. rAF caps the push rate at display refresh — only the trailing
     // state survives; every prior push within the same frame is dropped.
-    // Also re-runs on every peerStreaming / notice update, so multi-agent
-    // parallel streaming and system notices land in the same coalesced push.
+    // Also re-runs on every peerStreaming update (delegate events), so
+    // multi-agent parallel streaming lands in the same coalesced push.
     const raf = requestAnimationFrame(() => {
-      const visibleBubbles = buildBubbleStack({
-        messages: chatState.messages,
-        streaming: chatState.streaming,
-        peerStreaming: chatState.peerStreaming,
-        thinkingPhase: chatState.thinkingPhase,
-        notices: chatState.notices,
-        hydrated: chatState.hydrated,
-        ttsEnabled: chatState.ttsEnabled,
-        autoPlayTTS: chatState.autoPlayTTS,
-        speech,
-        speechActive,
-        speechBase,
+      // Manual reverse-find of the last user message — Array.findLastIndex
+      // needs ES2023 lib which tsconfig doesn't include.
+      let lastUserIdx = -1
+      for (let i = chatState.messages.length - 1; i >= 0; i--) {
+        if (chatState.messages[i].role === 'user') {
+          lastUserIdx = i
+          break
+        }
+      }
+      const afterLastUser = lastUserIdx >= 0 ? chatState.messages.slice(lastUserIdx + 1) : chatState.messages
+      const activeAI = afterLastUser.filter(m => m.role === 'ai')
+      // The streaming bubble is the last AI message; merge its committed
+      // text (messages[m].text) with the live streaming buffer
+      // (chatState.streaming) so the overlay shows up-to-date content
+      // without forcing the messages array to mutate per token.
+      const streaming = chatState.streaming
+      // After the home AI bubble(s), append per-peer in-flight bubbles
+      // for the active turn. Each peer is a separate live stream the LLM
+      // dispatched to via the delegate tool (CC Task model). The peer's
+      // reply only lives in `peerStreaming` while it's streaming — once
+      // `chat:delegate-bubble-end` fires the buffer is dropped and the
+      // backend's tool_result lands in the panel as a subagent card.
+      // Prepending "@peer —" labels which agent the bubble belongs to
+      // since the overlay is a single linear stack with no card chrome.
+      const peerEntries = Object.entries(chatState.peerStreaming).filter(([, text]) => text.length > 0)
+      const peerBubbles = peerEntries.map(([agent, text]) => ({
+        id: `peer:${agent}`,
+        text: `@${agent} — ${text}`,
+        kind: undefined,
+      }))
+      // Tool rows are their own message (kind:'tool') but render through the
+      // SAME bubble path as prose — same glass, same trail — only the content
+      // differs (status only: a running -> done anime, never the result). The streaming
+      // merge applies only to the live prose bubble: a tool bubble carries its
+      // own committed text and must never absorb the in-flight stream.
+      //
+      // Think rows follow the SAME lifecycle as prose/tool bubbles. While a
+      // reasoning phase streams, it is the live Think row (newest bubble,
+      // running state: sweep + tail-following summary). The moment the
+      // phase retires — first prose token, a tool call, or stream end —
+      // the store COMMITS it as a settled `kind:'thinking'` message
+      // (chat-store commitThinking), so it keeps its chronological slot as
+      // an old bubble while newer bubbles take over the stack bottom,
+      // exactly like a prose bubble that got superseded.
+      //
+      // While the live phase has content, the loading placeholder (empty
+      // prose bubble) is dropped from view — the Think row IS the bubble.
+      const phase = chatState.thinkingPhase
+      // A whitespace-only reasoning delta is not a thought: providers can
+      // emit a trailing blank chunk after the prose, and rendering it as a
+      // live Think bubble leaves an empty row under a finished reply.
+      const hasThinkContent = phase.active && phase.text.trim() !== ''
+      // Before the first token the turn is pending — dsh can spend seconds
+      // loading context or compacting, and the overlay must still show a
+      // loading bubble. Render one synthetic dots bubble off `sending`
+      // instead of trusting the store's empty AI placeholder to have landed:
+      // a late/dropped `ai-start` frame then cannot leave the window silent.
+      const ttsActive = chatState.ttsEnabled && chatState.autoPlayTTS
+      // The stream's own empty AI placeholder IS the loading bubble (created
+      // by ai-start). Leave it in the list; only a live Think row supersedes it.
+      const visibleAI = hasThinkContent
+        ? activeAI.filter(m => m.kind !== undefined || m.text !== '' || !!m.anime)
+        : activeAI
+      // Streaming merges ONLY into the last prose bubble (kind undefined):
+      // tool cards and committed Think rows own their content and must
+      // never absorb the in-flight stream.
+      let lastProseIdx = -1
+      visibleAI.forEach((m, i) => {
+        if (m.kind === undefined) lastProseIdx = i
       })
+      const allBubbles: BubbleMessage[] = [
+        ...visibleAI.map((m, i) => ({
+          id: m.id,
+          text: i === lastProseIdx ? m.text + streaming : m.text,
+          anime: m.anime,
+          think: m.think,
+          kind: m.kind,
+          // The voice is the clock: the live prose bubble paints only what
+          // has been spoken, never the full streamed reply. An empty speech
+          // state holds the bubble at the loading dots until the first
+          // segment sounds; once the turn's speech is over the field is
+          // dropped so the full reply paints and no empty bubble trails it.
+          speech: i === lastProseIdx && ttsActive && speechActive
+            ? { revealTo: Math.max(0, (speech?.revealTo ?? 0) - speechBase), current: speech?.current ?? null }
+            : undefined,
+        })),
+        ...peerBubbles,
+      ]
+      // The LIVE Think bubble is appended last — it IS the newest activity
+      // while reasoning streams. Its id comes from the phase, so the
+      // commit later reuses the same id and the settled row is the same
+      // React node (no unmount/rebloom, it just stops running).
+      if (hasThinkContent) {
+        allBubbles.push({
+          id: phase.id,
+          text: phase.label,
+          think: phase.text,
+          anime: undefined,
+          kind: 'thinking',
+          running: true,
+        })
+      }
+      // Tool-row cap: at most CHAT_LIMITS.maxToolBubbles tool bubbles stay
+      // visible — a long tool round keeps only its newest rows on the stack.
+      // Prose / thinking / peer bubbles are unaffected, and the store keeps
+      // every row (only the overlay view is capped), so tool-end still finds
+      // its bubble and flips it to done.
+      const toolIdx: number[] = []
+      allBubbles.forEach((b, i) => {
+        if (b.kind === 'tool') toolIdx.push(i)
+      })
+      const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
+      const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles
       if (sameBubbles(latestBubbles, visibleBubbles)) return
       const prevNewestId = latestBubbles.length > 0 ? latestBubbles[latestBubbles.length - 1]?.id : undefined
       const newestId = visibleBubbles.length > 0 ? visibleBubbles[visibleBubbles.length - 1]?.id : undefined
       postBubbles(visibleBubbles)
-      // One-shot notices retire on their own countdown — never via ai-end,
-      // which would start the live turn's bubbles fading too.
-      const noticeIds = visibleBubbles.filter(b => b.kind === 'notice').map(b => b.id)
-      if (noticeIds.length > 0) bubbleChannel?.postMessage({ type: 'retire', ids: noticeIds })
       // Raise the overlay window when the stack starts a new bubble or comes
       // back from empty; main re-sends the anchor on show, so calling it per
       // streamed update re-rendered the overlay (and its anchor) every frame.
@@ -201,7 +315,6 @@ function BubbleSync({ speech, speechActive, speechBase }: {
     chatState.streaming,
     chatState.peerStreaming,
     chatState.thinkingPhase,
-    chatState.notices,
     chatState.ttsEnabled,
     chatState.autoPlayTTS,
     speech,
@@ -294,13 +407,9 @@ export default function App(): React.JSX.Element {
   /** The bound session this window follows. The event socket carries it so the
    *  backend drops other sessions' frames; the client re-checks anyway. */
   const [eventSessionId, setEventSessionId] = useState('')
-  /** Whether the currently streamed bubble belongs to the spoken conversation
-   *  (one-shot display-only notices ride their own channel and never set it). */
+  /** Whether the bubble currently opening belongs to the spoken conversation.
+   *  System notices from the event stream are display-only. */
   const speakRef = useRef(true)
-  /** Turn generation for the TTS idle hold: a newer turn's ai-start bumps it
-   *  so the previous turn's whenIdle continuation cannot clear the new one. */
-  const speechTurnRef = useRef(0)
-  const noticeTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
   // Voice input — hotkey-toggle offline Vosk dictation. Mic capture lives in
   // the hook; main owns the engine + model cache. Recognized text reaches the
@@ -673,12 +782,6 @@ export default function App(): React.JSX.Element {
       const p = payload as { sessionId?: string } | null
       if (!p?.sessionId) return
       setEventSessionId(p.sessionId)
-      // The old session's live turn is no longer on screen: discard its stream
-      // (late frames/tail would otherwise land in the new session's stack) and
-      // drop the voice that was speaking it.
-      discardActive()
-      thinkingTokens.cancel()
-      void ttsQueue.reset()
       try {
         // Paint the switch immediately: the transcript read can take seconds
         // on a long session, and the old session's stack must not linger.
@@ -691,7 +794,7 @@ export default function App(): React.JSX.Element {
     const handler = (_event: string, payload: unknown): void => { void onActiveChanged(payload) }
     registerHandler('session.active-changed', handler)
     return () => { registerHandler('session.active-changed', null) }
-  }, [dispatchChat, thinkingTokens])
+  }, [dispatchChat])
 
   // Stable context callbacks: PetViewContext's value is memoized on them, so a
   // fresh closure per render would re-render every slot consumer.
@@ -739,9 +842,6 @@ export default function App(): React.JSX.Element {
       const text = typeof payload === 'string' ? payload : ''
       if (!text) return
       cancelActive()
-      // Drop the aborted turn's buffered reasoning deltas and live phase.
-      thinkingTokens.cancel()
-      dispatchChat({ type: 'thinking-clear' })
       // Await the reset so the old source is fully silenced before sendMessage
       // emits chat:ai-start (would otherwise race with the new TTS).
       await ttsQueue.reset()
@@ -755,7 +855,7 @@ export default function App(): React.JSX.Element {
       await sendMessage({ message: text })
     }
     return bus.on('chat:user-sent', (payload) => { void onUserSent(payload) })
-  }, [dispatchChat, thinkingTokens])
+  }, [])
 
   // `/clear` slash command — emits chat:clear-history from the input box
   // and lands here. Mirrors claude-code's behaviour: drop every in-flight
@@ -765,8 +865,7 @@ export default function App(): React.JSX.Element {
   // the session bookkeeping single-source-of-truth on the backend.
   useEffect(() => {
     const onClearHistory = async (): Promise<void> => {
-      discardActive()
-      thinkingTokens.cancel()
+      cancelActive()
       await ttsQueue.reset()
       dispatchChat({ type: 'reset', messages: [] })
       // Re-pull the active session's transcript — without this the chat
@@ -784,7 +883,7 @@ export default function App(): React.JSX.Element {
       }
     }
     return bus.on('chat:clear-history', () => { void onClearHistory() })
-  }, [dispatchChat, thinkingTokens])
+  }, [dispatchChat])
 
   // Main forwards the user's ask choice as 'ask:reply'. Resume the agent
   // through the same sendMessage pipeline the chat input uses — that
@@ -903,12 +1002,11 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     return bus.on('chat:ai-start', (p) => {
       dispatchChat({ type: 'ai-start' })
-      // `speak` tags whether this writer's tokens belong to the spoken
-      // conversation; display-only notices never open a text writer.
+      // The facade marks one-shot system notices (cron/task/background
+      // results) as display-only, so another session's result never speaks.
       const speak = (p as { speak?: boolean } | null)?.speak === true
       speakRef.current = speak
       if (speak) {
-        speechTurnRef.current += 1
         // Each bubble's reveal is relative to where its text begins in the
         // turn's TTS stream — a multi-bubble reply otherwise revealed the last
         // bubble's whole text because the queue's offsets were turn-global.
@@ -1014,28 +1112,6 @@ export default function App(): React.JSX.Element {
     })
   }, [dispatchChat])
 
-  // One-shot system notices ride their own channel: they never touch the live
-  // turn's stream buffer and the overlay retires each by id on its own clock.
-  useEffect(() => {
-    return bus.on('chat:ai-notice', (p) => {
-      // Plain read of an untrusted bus payload: keep it in a local cast so the
-      // object is not narrowed between the guard and the timeout closure.
-      const text = (p as { text?: unknown } | null)?.text
-      if (typeof text !== 'string' || !text.trim()) return
-      const id = randomUUID()
-      dispatchChat({ type: 'push-notice', id, text })
-      const timer = setTimeout(() => {
-        noticeTimers.current.delete(id)
-        dispatchChat({ type: 'remove-notice', id })
-      }, NOTICE_LIFETIME_MS)
-      noticeTimers.current.set(id, timer)
-    })
-  }, [dispatchChat])
-  useEffect(() => () => {
-    for (const timer of noticeTimers.current.values()) clearTimeout(timer)
-    noticeTimers.current.clear()
-  }, [])
-
   useEffect(() => {
     // Surface tag from sse-client's sendMessage: which renderer surface is
     // driving the bus right now. The pet-overlay push effect keys off this
@@ -1117,12 +1193,9 @@ export default function App(): React.JSX.Element {
       }
       // The voice is the clock: flush the tail and hold the bubbles until the
       // queue runs dry, so a reply never clears while it is still being
-      // spoken. A new user turn's reset() releases the hold immediately — the
-      // turn guard keeps that stale continuation from clearing the new turn.
-      const turn = speechTurnRef.current
+      // spoken. A new user turn's reset() releases the hold immediately.
       ttsQueue.flush(ttsOptions)
       void ttsQueue.whenIdle().then(() => {
-        if (speechTurnRef.current !== turn) return
         ttsQueue.endSpeech()
         setSpeechActive(false)
         endOverlay()

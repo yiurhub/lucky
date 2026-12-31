@@ -23,7 +23,17 @@ export interface PluginManagerFace {
 export class PluginManagerController {
   constructor(ctx: unknown)
   readonly details: { reset(): void }
-  getSnapshot(): { status: string; packages: readonly { name: string }[] }
+  getSnapshot(): {
+    status: string
+    packages: readonly {
+      name: string
+      official: boolean
+      availability: string
+      installed: boolean
+      enabled: boolean
+      readOnlyReason?: string
+    }[]
+  }
   load(): Promise<void>
   inject(ledger: unknown, tabs: unknown, resolveText: unknown): PluginManagerFace
   appendLog(chunk: unknown): void

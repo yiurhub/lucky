@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
-import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip } from '@lucky/ui-primitives'
+import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, LoadingIndicator } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
 import { Icon } from '@lucky/ui-primitives'
@@ -1042,7 +1042,7 @@ export function ProviderAddModal({
                       <div className={sc('tce-candidates')} role="status" aria-label={t('discover.ariaLoading')} aria-busy="true">
                         <div className={sc('tce-candidates-head')}>
                           <span className={sc('tce-candidates-title')}>{t('discover.candidatesTitle')}</span>
-                          <span className={`${sc('tce-candidates-count')} ui-loading-inline`}><span className="ui-loading-glyph" aria-hidden="true">✶</span> {t('common.loading')}</span>
+                          <span className={`${sc('tce-candidates-count')} ui-loading-inline`}><LoadingIndicator size={11} /> {t('common.loading')}</span>
                         </div>
                         <div className={sc('tce-candidate-list')}>
                           {Array.from({ length: 4 }, (_, i) => (

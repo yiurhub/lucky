@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import type { BackendEnvelope, Settings } from '@lucky/contracts/types.js'
-import { Button, EmptyState, RefreshButton, Skeleton } from '@lucky/ui-primitives'
+import { Button, EmptyState, RefreshButton, Skeleton, Tabs } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { FrontendSettings, FormSection, FormRow } from './frontend-settings.js'
@@ -188,38 +188,18 @@ export function BackendPanel(): React.JSX.Element {
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>{t('panel.title')}</h3>
-          <span className={m('panel-page-sub config-switch')} role="tablist" aria-label={t('source.tabsAria')}>
-            <span
-              role="tab"
-              tabIndex={0}
-              aria-selected={source === 'frontend'}
-              className={m(`config-switch-item${source === 'frontend' ? ' is-on' : ''}`)}
-              onClick={() => { setSource('frontend') }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  setSource('frontend')
-                }
-              }}
-            >
-              {t('source.frontend.tab')}
-            </span>
-            <span
-              role="tab"
-              tabIndex={0}
-              aria-selected={source === 'backend'}
-              className={m(`config-switch-item${source === 'backend' ? ' is-on' : ''}`)}
-              onClick={() => { setSource('backend') }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  setSource('backend')
-                }
-              }}
-            >
-              {t('source.backend.tab')}
-            </span>
-          </span>
+          <Tabs
+            variant="capsule"
+            size="sm"
+            className={m('config-tabs')}
+            label={t('source.tabsAria')}
+            value={source}
+            onValueChange={setSource}
+            items={[
+              { value: 'frontend', label: t('source.frontend.tab') },
+              { value: 'backend', label: t('source.backend.tab') },
+            ]}
+          />
         </div>
         <div className="panel-page-actions">
           <RefreshButton

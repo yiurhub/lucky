@@ -44,6 +44,8 @@
 
 支持的安装 spec 由 dsh 的 `parseInstallSpec` 决定：npm 包名（`pkg`、`@scope/pkg@^1.2.0`）、绝对本地目录（相对路径拒绝）、tarball（`.tgz` / `.tar.gz`）、git（`github:owner/repo`、`git+https://...`、`git@host:...`）。构建脚本许可走 `installBundle` 的 `options.approvedBuilds`（同 dsh 的“允许这些脚本并重试”）。
 
+**只允许 lucky 插件**：lucky 插件页只安装/管理 lucky 插件（声明 `lucky` 清单字段或带 `lucky-agent` 关键字的包）。`inspect` 对 registry 与本地路径 spec 校验清单，非 lucky 包返回 `status: "refused"`（`problem: "not-a-bundle"`，`reason` 说明缺少 lucky 声明面）；git/tarball 在 pnpm 安装前没有清单，`installBundle` 在安装成功后用 `listPlugins()` 校验，非 lucky 包会被 dsh 的 `removeBundle` 移除并返回 `application: "failed"`、`error.code: "operation-error"` 的 `ChangeResult`。`pluginManager` 只列 `plugins.list` 里的 lucky profile 插件；lucky 内置插件由控制台在 `listBundles` 结果后追加为只读 bundle（`availability: "installation"`、`readOnlyReason: "management-required"`），并注册进 dsh 的贡献 section「内置插件」，详情走 dsh 原生 `PackageDetail`。
+
 结果里的 `application: "restart-required"` 在 lucky 侧会立即重启 dsh 宿主树（与旧处理器一致）；`"failed"` 作为正常结果返回，由 dsh 的界面读取 `error` / `pendingBuilds` / `packageResult`。
 
 `pluginInventory.list`（`{}`）与 `pluginRegistryProbe.fastest`（`{}`）同样是 dsh 同名 Remote 的直通，供插件页的不可用判定与安装源探测使用。

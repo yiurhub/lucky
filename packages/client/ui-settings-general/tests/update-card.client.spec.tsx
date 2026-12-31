@@ -71,13 +71,14 @@ describe('DesktopUpdateCard', () => {
     renderCard()
 
     const downloadButton = await screen.findByRole('button', { name: '下载' })
-    expect(screen.getByText('可更新 v0.5.0（当前 v0.4.0-rc.1）')).toBeTruthy()
+    expect(screen.getByText('有新版本 v0.5.0')).toBeTruthy()
+    expect(screen.queryByText('可更新 v0.5.0（当前 v0.4.0-rc.1）')).toBeNull()
     fireEvent.click(downloadButton)
     expect(h.updates.download).toHaveBeenCalledWith('0.5.0')
 
     h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 30, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 30 } })
     expect(await screen.findByText('下载中 30%')).toBeTruthy()
-    expect(screen.getByText('准备中 v0.5.0 30%')).toBeTruthy()
+    expect(screen.queryByText('准备中 v0.5.0 30%')).toBeNull()
 
     h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 70, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 70 } })
     expect(await screen.findByText('下载中 70%')).toBeTruthy()

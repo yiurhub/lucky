@@ -263,42 +263,7 @@
 }
 .gw-save { display: inline-flex; }
 .gw-save-label { display: inline-flex; align-items: center; gap: 6px; }
-.gw-tabs-capsule {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1);
-  border-radius: 8px;
-  background: var(--lucky-alias-bg-skeleton);
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.gw-tabs-capsule::-webkit-scrollbar { display: none; }
-.gw-tabs-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 110px;
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: 0;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--lucky-alias-label-tertiary);
-  background: transparent;
-  cursor: pointer;
-  opacity: 0.6;
-  transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out), background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.gw-tabs-trigger:hover { opacity: 1; background: var(--lucky-alias-interactive-bg-hover); }
-.gw-tabs-trigger.is-active {
-  background: var(--lucky-alias-state-business-primary);
-  color: var(--lucky-alias-label-primary-foreground);
-  opacity: 1;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
-}
+.gw-tabs-item { min-width: 110px; }
 
 /* ── Config editor ────────────────────────────────────────── */
 .gw-config {

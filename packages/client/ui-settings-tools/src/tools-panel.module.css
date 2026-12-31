@@ -213,12 +213,9 @@
   color: var(--lucky-alias-state-business-primary);
 }
 .skills-hub {
-  /* Right padding + matching negative margin: the scrollport (and so the
-     scrollbar) sits in the panel's gutter, not over the hit rows — plus the
-     left breathing room the rows' own pop needs. Same arrangement as
-     .skills-installed. */
-  padding: 6px 24px 12px 8px;
-  margin: 0 -24px 0 -8px;
+  /* In-flow padding: the scrollbar stays inside the list container. */
+  padding: 6px 0 12px 4px;
+  margin: 0;
   /* The live hits are the only body below the search bar — they take the
      leftover height and scroll, vertically only (same reason as the
      installed list). */
@@ -991,4 +988,21 @@ aside.manifest-aside {
   .manifest-sparkles > i { opacity: 0; }
   .hit-card-install-btn { transition: none; }
   .hit-card-install-btn:active:not(:disabled) { transform: none; }
+}
+
+/* Update buttons: hover nudges the download glyph; the click uses the system
+   icon spring; busy swaps it for the spinning ring. Transform only. */
+.skills-update-icon {
+  display: inline-flex;
+  transform-origin: center;
+}
+button:hover:not(:disabled) .skills-update-icon {
+  animation: skills-update-nudge 680ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) infinite alternate;
+}
+@keyframes skills-update-nudge {
+  from { transform: translateY(-1px); }
+  to { transform: translateY(1.5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:hover:not(:disabled) .skills-update-icon { animation: none; }
 }

@@ -25,7 +25,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import appIcon from '@lucky/assets/favicon.ico'
-import { Icon } from '@lucky/ui-primitives'
+import { Icon, LoadingIndicator } from '@lucky/ui-primitives'
 import { useDragWindow } from '@lucky/ui-primitives'
 
 // The diff preview (and its heavy deps: diff2html + jsdiff) loads only when
@@ -411,7 +411,7 @@ export function ApprovalWindow(): React.JSX.Element {
                 >
                   {busy ? (
                     <span className="ui-loading-inline">
-                      <span className="ui-loading-glyph" aria-hidden="true">✶</span>
+                      <LoadingIndicator size={11} />
                       {t('allowOnce')}
                     </span>
                   ) : t('allowOnce')}

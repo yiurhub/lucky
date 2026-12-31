@@ -12,7 +12,7 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput } from '@lucky/ui-primitives'
+import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
@@ -242,7 +242,7 @@ export function ProvidersPanel(): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">{t('panel.eyebrow')}</span>
-          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><span className="ui-loading-glyph" aria-hidden="true">✶</span> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
+          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><LoadingIndicator size={12} /> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
           <span className="skills-zone-meta">
             {rows
               ? t('panel.sourceCounts', {

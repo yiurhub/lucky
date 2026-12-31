@@ -16,6 +16,14 @@ export interface TabItem<T extends string> {
 
 export interface TabsProps<T extends string> {
   items: readonly TabItem<T>[]
+  /** Visual family: underline tabs (default) or the segmented capsule bar. */
+  variant?: 'underline' | 'capsule'
+  /** Capsule density: `md` (36px rail) or `sm` (32px rail). */
+  size?: 'sm' | 'md'
+  /** Extra class on the tablist root. */
+  className?: string
+  /** Extra class on every tab button (e.g. a minimum width). */
+  itemClassName?: string
   /** Controlled selected value. Omit for uncontrolled usage with `defaultValue`. */
   value?: T
   defaultValue?: T
@@ -50,6 +58,10 @@ function walkIndex<T extends string>(
 
 export function Tabs<T extends string>({
   items,
+  variant = 'underline',
+  size = 'md',
+  className,
+  itemClassName,
   value,
   defaultValue,
   onValueChange,
@@ -73,7 +85,15 @@ export function Tabs<T extends string>({
   }
 
   return (
-    <div className="ui-tabs" role="tablist" aria-label={label ?? t('tabs.label')}>
+    <div
+      className={[
+        'ui-tabs',
+        variant === 'capsule' ? `ui-tabs--capsule ui-tabs--${size}` : '',
+        className ?? '',
+      ].filter(Boolean).join(' ')}
+      role="tablist"
+      aria-label={label ?? t('tabs.label')}
+    >
       {items.map((it, index) => {
         const isActive = it.value === current
         return (
@@ -83,7 +103,7 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={isActive}
             disabled={it.disabled}
-            className={`ui-tab${isActive ? ' active' : ''}`}
+            className={`ui-tab${isActive ? ' active' : ''}${itemClassName ? ` ${itemClassName}` : ''}`}
             onClick={() => { setCurrent(it.value) }}
             onKeyDown={(e) => { onKeyDown(e, index) }}
             data-no-drag

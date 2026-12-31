@@ -10,7 +10,7 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Button, EmptyState, Icon, RefreshButton, Skeleton } from '@lucky/ui-primitives'
+import { Button, EmptyState, Icon, RefreshButton, Skeleton, Tabs } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   gatewayConfig,
@@ -381,20 +381,15 @@ export function GatewayPanel(): React.JSX.Element {
 
       <div className={m('gw-tabs-block')}>
         <div className={m('gw-tabs')}>
-          <div className={m('gw-tabs-capsule')} role="tablist" aria-label={t('tabs.aria')}>
-            {tabItems.map(item => (
-              <button
-                key={item.value}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.value}
-                className={m(`gw-tabs-trigger${tab === item.value ? ' is-active' : ''}`)}
-                onClick={() => { setTab(item.value) }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            variant="capsule"
+            size="md"
+            label={t('tabs.aria')}
+            value={tab}
+            onValueChange={setTab}
+            itemClassName={m('gw-tabs-item')}
+            items={tabItems}
+          />
           {tab === 'config' && (changed || save.phase !== 'idle') && (
             <div className={m('gw-save')} data-phase={save.phase}>
               <Button

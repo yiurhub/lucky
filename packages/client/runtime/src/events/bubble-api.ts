@@ -43,9 +43,6 @@ export interface BubbleWriter {
   push(text: string): void
   /** Finalize this bubble. A subsequent open() starts a fresh one. */
   close(): void
-  /** Abandon this bubble (a newer turn superseded the stream): drop buffered
-   *  text without flushing, and emit no boundary for the main text writer. */
-  cancel(): void
 }
 
 export interface BubbleOpts {
@@ -139,7 +136,7 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
   // is dead weight there — drop the chat:ai-* emits entirely to keep the
   // pet window's shared chatState from being polluted.
   if (currentSurface !== 'pet') {
-    return { kind, push() {}, close() {}, cancel() {} }
+    return { kind, push() {}, close() {} }
   }
   // 'text' is the home agent's bubble (single linear stream, ai-* events).
   // 'tool' and 'thinking' ride the same channel — pushing `🔧 ${name}…`
@@ -147,7 +144,7 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
   // frozen "the conversation ended" overlay. 'delegate' is the only other
   // kind with a real path: per-peer bubbles inside a delegate card.
   if (kind === 'delegate') {
-    if (!agent) return { kind, push() {}, close() {}, cancel() {} }
+    if (!agent) return { kind, push() {}, close() {} }
     bus.emit('chat:delegate-start', { agent })
     const tokens = createStreamCoalescer((text) => { bus.emit('chat:delegate-token', { agent, text }) })
     return {
@@ -157,16 +154,10 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
         tokens.flush()
         bus.emit('chat:delegate-bubble-end', { agent })
       },
-      cancel: () => {
-        tokens.cancel()
-        // Still release the peer buffer so a superseded turn's peer bubble
-        // does not linger in the next turn's stack.
-        bus.emit('chat:delegate-bubble-end', { agent })
-      },
     }
   }
   if (kind !== 'text') {
-    return { kind, push() {}, close() {}, cancel() {} }
+    return { kind, push() {}, close() {} }
   }
   bus.emit('chat:ai-start', { speak: opts.speak === true })
   // Tokens arrive far faster than the display can use them; the coalescer
@@ -180,7 +171,6 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
       tokens.flush()
       bus.emit('chat:ai-bubble-end')
     },
-    cancel: () => { tokens.cancel() },
   }
 }
 
@@ -189,7 +179,7 @@ export const bubble = {
   open(kind: BubbleKind = 'text', agent: string | null = null, opts: BubbleOpts = {}): BubbleWriter {
     if (opts.anime) {
       if (currentSurface === 'pet') bus.emit('chat:anime-bubble', { anime: opts.anime })
-      return { kind, push() {}, close() {}, cancel() {} }
+      return { kind, push() {}, close() {} }
     }
     return writer(kind, agent, opts)
   },
@@ -199,10 +189,7 @@ export const bubble = {
   openAgent(agentName: string): BubbleWriter {
     return writer('delegate', agentName)
   },
-  /** One-shot: render a complete bubble in one call. No-op for empty text.
-   *  A display-only notice rides its own `chat:ai-notice` channel so it never
-   *  touches an in-flight turn's stream buffer/placeholder; a spoken one-shot
-   *  keeps the streaming writer path. */
+  /** One-shot: render a complete bubble in one call. No-op for empty text. */
   show(text: string, kind: BubbleKind = 'text', opts: BubbleOpts = {}): void {
     if (opts.anime) {
       const w = this.open(kind, null, opts)
@@ -210,10 +197,6 @@ export const bubble = {
       return
     }
     if (!text) return
-    if (kind === 'text' && opts.speak !== true) {
-      if (text.trim() && currentSurface === 'pet') bus.emit('chat:ai-notice', { text })
-      return
-    }
     const w = this.open(kind, null, opts)
     w.push(text)
     w.close()

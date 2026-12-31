@@ -6,15 +6,16 @@
  *  This module is the seam lucky supplies: it answers dsh's
  *  `remote.pluginManager` / `pluginInventory` / `pluginRegistryProbe` calls
  *  from lucky's RPC (`pluginManager.*`), plugs lucky's locale and theme into
- *  dsh's standard props, and lists lucky's built-in plugins in dsh's built-in
- *  sidebar group. Lucky's only UI additions ride dsh's extension slots
- *  (`plugins.add.actions` for the npm `lucky-agent` search, `plugins.item`
- *  for built-in details). */
+ *  dsh's standard props, and lists lucky's built-in plugins as read-only
+ *  bundles in a contributed "Built-in" section rendered by dsh's own package
+ *  detail view. Overrides of dsh's plugin-manager copy scope the install
+ *  dialog to lucky plugins. Lucky's only UI addition rides dsh's extension
+ *  slot `plugins.add.actions` (npm `lucky-agent` search). */
 
 import { useCallback, useLayoutEffect, useState, useSyncExternalStore, type FC, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Context as DshHostContext } from '@deepseek-ai/cordis'
-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import {
   PluginManagerController,
   type PluginManagerFace,
@@ -27,6 +28,7 @@ import { en as dshEn, zh as dshZh } from './dsh/locales.js'
 import { getLocaleSnapshot, subscribeLocale, type LocaleId } from '@lucky/client-runtime/i18n.js'
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import { getThemeSnapshot, subscribeTheme } from '@lucky/ui-theme/theme.js'
+import { enDict, t as luckyT, zhDict } from './locales.js'
 
 /** One built-in lucky plugin (server plugin-host row or client bundle). */
 export interface BuiltinPlugin {
@@ -60,11 +62,27 @@ function interpolate(template: string, params: Record<string, unknown> | undefin
   })
 }
 
-/** dsh's plugin-manager translate seat: its own zh/en dictionaries (every key
- *  the page uses lives in that namespace), falling back to English. */
+/** Lucky's overrides over dsh's plugin-manager copy (`dsh.*` keys in this
+ *  package's dictionary): the page installs lucky plugins only, so dsh's
+ *  official-plugin presets/examples and DSH-facing wording are replaced. */
+function copyOverrides(table: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(table)) {
+    if (key.startsWith('dsh.')) out[key.slice(4)] = value
+  }
+  return out
+}
+
+const DSH_TABLES: Record<LocaleId, Partial<Record<string, string>>> = {
+  zh: { ...dshZh, ...copyOverrides(zhDict) },
+  en: { ...dshEn, ...copyOverrides(enDict) },
+}
+
+/** dsh's plugin-manager translate seat: its own zh/en dictionaries with
+ *  lucky's overrides layered on top, falling back to English. */
 export function dshTranslator(locale: LocaleId): (key: string, params?: Record<string, unknown>) => string {
-  const dict: Partial<Record<string, string>> = locale === 'zh' ? dshZh : dshEn
-  const fallback: Partial<Record<string, string>> = dshEn
+  const dict = DSH_TABLES[locale]
+  const fallback = DSH_TABLES.en
   return (key: string, params?: Record<string, unknown>): string => {
     const template = dict[key] ?? fallback[key]
     return template === undefined ? key : interpolate(template, params)
@@ -95,15 +113,75 @@ export function mergeBuiltins(
   return rows
 }
 
-/** dsh's configuration ledger for the built-in group: lucky's built-ins
- *  register no configuration pages, so only their sidebar rows are listed. */
-export function builtinLedger(builtins: readonly BuiltinPlugin[]): ConfigLedger {
+/** dsh's configuration ledger: empty, so dsh's built-in settings items and
+ *  configuration rows never appear on lucky's page. */
+const EMPTY_LEDGER: ConfigLedger = {
+  items: [],
+  itemControls: new Set(),
+  bundles: new Set(),
+  rows: new Set(),
+  sections: [],
+}
+
+/** The bundle-shaped row a lucky built-in takes in dsh's controller state
+ *  (display-only: never toggled, updated, or uninstalled). */
+export interface BuiltinBundle {
+  readonly name: string
+  readonly official: false
+  readonly availability: 'installation'
+  readonly version?: string
+  readonly description?: string
+  readonly meta?: { readonly description: string }
+  readonly enabled: true
+  readonly installed: true
+  readonly removable: false
+  readonly readOnlyReason: 'management-required'
+  readonly rows: readonly never[]
+  readonly overrides: readonly never[]
+  readonly optional: false
+  readonly listedByDefault: true
+}
+
+export function builtinBundle(row: BuiltinPlugin): BuiltinBundle {
   return {
-    items: builtins.map(row => ({ id: row.id, label: row.id })),
-    itemControls: new Set(),
-    bundles: new Set(),
-    rows: new Set(),
-    sections: [],
+    name: row.id,
+    official: false,
+    availability: 'installation',
+    ...(row.version === undefined || row.version === '' ? {} : { version: row.version }),
+    ...(row.description === undefined || row.description === ''
+      ? {}
+      : { description: row.description, meta: { description: row.description } }),
+    enabled: true,
+    installed: true,
+    removable: false,
+    readOnlyReason: 'management-required',
+    rows: [],
+    overrides: [],
+    optional: false,
+    listedByDefault: true,
+  }
+}
+
+/** One entry of a contributed Installed workspace section (dsh's shape). */
+export interface BuiltinSectionEntry {
+  readonly id: string
+  readonly label: string
+  readonly packageName: string
+}
+
+export interface BuiltinSectionSnapshot {
+  readonly label: string
+  readonly entries: readonly BuiltinSectionEntry[]
+  readonly ownedPackages: readonly string[]
+}
+
+/** The "Built-in" workspace section: every built-in becomes a package entry
+ *  so selecting one opens dsh's native package detail view. */
+export function builtinSectionSnapshot(builtins: readonly BuiltinPlugin[], label: string): BuiltinSectionSnapshot {
+  return {
+    label,
+    entries: builtins.map(row => ({ id: row.id, label: row.id, packageName: row.id })),
+    ownedPackages: builtins.map(row => row.id),
   }
 }
 
@@ -189,11 +267,24 @@ const optionsOf = (options: unknown): Record<string, unknown> =>
   options === undefined ? {} : { options }
 
 /** dsh's `ctx.remote` namespaces, answered through lucky's provider RPC. The
- *  positional signatures mirror the generated dsh remote client. */
-function createRemote(): Record<string, unknown> {
+ *  positional signatures mirror the generated dsh remote client. `listBundles`
+ *  appends lucky's built-ins as read-only bundle rows (the backend lists the
+ *  profile's lucky plugins; built-ins come from `plugins.list` and the web
+ *  build). */
+function createRemote(builtins: () => readonly BuiltinPlugin[]): Record<string, unknown> {
   return {
     pluginManager: {
-      listBundles: (options?: unknown) => call('pluginManager.listBundles', (options ?? {}) as Record<string, unknown>),
+      listBundles: async (options?: unknown) => {
+        const answer = await call<readonly { readonly name: string }[]>('pluginManager.listBundles', (options ?? {}) as Record<string, unknown>)
+        if (!answer.ok) return answer
+        const rawNames = (options as { names?: unknown } | undefined)?.names
+        const requested = Array.isArray(rawNames) ? new Set<unknown>(rawNames) : undefined
+        const present = new Set(answer.value.map(row => row.name))
+        const extra = builtins()
+          .filter(row => !present.has(row.id) && (requested === undefined || requested.has(row.id)))
+          .map(builtinBundle)
+        return { ok: true, value: [...answer.value, ...extra] }
+      },
       listPlugins: () => call('pluginManager.listPlugins'),
       inspect: (spec: string, options?: unknown) => call('pluginManager.inspect', { spec, ...optionsOf(options) }),
       installBundle: (spec: string, options?: unknown) => call('pluginManager.installBundle', { spec, ...optionsOf(options) }),
@@ -263,25 +354,48 @@ export function useMediaQuery(query: string): boolean {
 export interface PluginsBridge {
   readonly controller: PluginManagerController
   readonly face: PluginManagerFace
-  readonly ledger: SnapshotStore<ConfigLedger>
-  /** Save the built-in list into the ledger and the item-detail lookup. */
+  /** Save the built-in list: appends them as read-only bundles and publishes
+   *  dsh's contributed "Built-in" workspace section. */
   setBuiltins(list: readonly BuiltinPlugin[]): void
-  builtin(id: string): BuiltinPlugin | undefined
   /** Assemble the dsh `PluginManagerPage` props. */
   pageProps(t: unknown, renderSlot: unknown): PluginManagerPageProps
   dispose(): void
 }
 
 export function createPluginsBridge(): PluginsBridge {
-  const ledger = createSnapshotStore<ConfigLedger>(builtinLedger([]))
-  const tabs = constantObservable<readonly { readonly id: string; readonly label: string }[]>([])
+  let builtinRows: readonly BuiltinPlugin[] = []
+  let sectionVersion = 0
+  let sectionCache: { key: string; snapshot: BuiltinSectionSnapshot } | undefined
+  const sectionListeners = new Set<() => void>()
+  const notifySection = (): void => {
+    sectionCache = undefined
+    for (const listener of [...sectionListeners]) listener()
+  }
+  const offLocale = subscribeLocale(notifySection)
+  const sectionSource = {
+    getSnapshot: (): BuiltinSectionSnapshot => {
+      const revision = getLocaleSnapshot().revision
+      const key = `${String(sectionVersion)}:${String(revision)}`
+      if (sectionCache === undefined || sectionCache.key !== key) {
+        sectionCache = { key, snapshot: builtinSectionSnapshot(builtinRows, luckyT('group.builtin')) }
+      }
+      return sectionCache.snapshot
+    },
+    subscribe: (listener: () => void): (() => void) => {
+      sectionListeners.add(listener)
+      return () => { sectionListeners.delete(listener) }
+    },
+  }
   const sections = createSectionLedger()
+  const unregisterSection = sections.registry.register({ id: 'builtin', order: 0, source: sectionSource })
+  const ledger = constantObservable<ConfigLedger>(EMPTY_LEDGER)
+  const tabs = constantObservable<readonly { readonly id: string; readonly label: string }[]>([])
   const locale = localeObservable()
   const theme = themeObservable()
   const configurations = constantObservable({ view: null })
   const clientSync = constantObservable({ failures: [], syncing: false })
   const dshCtx = {
-    remote: createRemote(),
+    remote: createRemote(() => builtinRows),
     get: () => undefined,
     locale,
     configForms: { describe: () => configurations, get: () => undefined },
@@ -303,7 +417,6 @@ export function createPluginsBridge(): PluginsBridge {
     widthMemory.set(width)
   })
 
-  const builtins = new Map<string, BuiltinPlugin>()
   const hooks = {
     usePluginManager: bindHook(face.hooks.pluginManager),
     useConfigLedger: bindHook(face.hooks.configLedger),
@@ -320,13 +433,12 @@ export function createPluginsBridge(): PluginsBridge {
   return {
     controller,
     face,
-    ledger,
     setBuiltins(list) {
-      builtins.clear()
-      for (const row of list) builtins.set(row.id, row)
-      ledger.set(builtinLedger(list))
+      builtinRows = list
+      sectionVersion += 1
+      notifySection()
+      if (controller.getSnapshot().status !== 'idle') void controller.load()
     },
-    builtin: id => builtins.get(id),
     pageProps(t, renderSlot) {
       return {
         ...face,
@@ -341,6 +453,8 @@ export function createPluginsBridge(): PluginsBridge {
       }
     },
     dispose() {
+      unregisterSection()
+      offLocale()
       offWidth()
       controller.dispose()
     },

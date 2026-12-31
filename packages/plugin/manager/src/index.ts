@@ -195,9 +195,34 @@ function packageDir(root: string, name: string, spec: string): string {
 /** A package that belongs to lucky's plugin ecosystem rather than dsh's own
  *  bundle catalog: it declares lucky manifest fields or carries the
  *  `lucky-agent` search tag. */
-function isLuckyPackage(pkg: PackageJson): boolean {
+export function isLuckyPluginManifest(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const pkg = value as { lucky?: unknown; keywords?: unknown }
   if (pkg.lucky !== undefined) return true
   return Array.isArray(pkg.keywords) && pkg.keywords.includes(PLUGIN_TAG)
+}
+
+/** Whether a local package directory's manifest declares a lucky plugin face. */
+export function isLuckyPluginDir(dir: string): boolean {
+  return isLuckyPluginManifest(readJson(join(dir, 'package.json')))
+}
+
+const DEFAULT_REGISTRY = 'https://registry.npmjs.org/'
+
+/** Whether one published npm version's manifest declares a lucky plugin face.
+ *  Reads the registry's per-version manifest; unreachable registries throw. */
+export async function isLuckyRegistryPlugin(name: string, version: string, registry: string | null): Promise<boolean> {
+  const base = (registry ?? DEFAULT_REGISTRY).replace(/\/?$/u, '/')
+  const segment = name.startsWith('@')
+    ? `@${encodeURIComponent(name.slice(1))}`
+    : encodeURIComponent(name)
+  const url = `${base}${segment}/${encodeURIComponent(version)}`
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
+    headers: { accept: 'application/json' },
+  })
+  if (!res.ok) throw new Error(`registry manifest failed: HTTP ${res.status}`)
+  return isLuckyPluginManifest(await res.json())
 }
 
 /** Every installed lucky plugin in the active profile, ordered by package name. */
@@ -209,7 +234,7 @@ export function listPlugins(): InstalledPlugin[] {
   for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
     const dir = packageDir(root, name, spec)
     const pkg = readJson(join(dir, 'package.json')) as PackageJson | null
-    if (pkg === null || !isLuckyPackage(pkg)) continue
+    if (pkg === null || !isLuckyPluginManifest(pkg)) continue
     const client = clientEntry(pkg)
     const host = nodeEntry(pkg)
     const file = client === null ? null : resolve(dir, client)
