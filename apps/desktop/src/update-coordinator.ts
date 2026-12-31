@@ -8,6 +8,8 @@ import { gt, valid } from 'semver'
 import type { DesktopUpdateState } from '@lucky/contracts/update.js'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.js'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.js'
+import { installDesktopGithubSources } from './updates/electron-updater/github-providers.js'
+import { packagedUpdateGithubRepos } from './update-channel.js'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.js'
 import type { DesktopUpdateChannel, DesktopUpdateSource } from '@lucky/contracts/update.js'
 import type { DesktopUpdateConfigVersion } from './update-settings.js'
@@ -84,9 +86,12 @@ export class DesktopUpdateCoordinator {
         Number(process.env.LUCKY_DESKTOP_UPDATE_HTTP_IDLE_TIMEOUT_MS ?? 60_000),
         (authInfo, callback) => { updater.emit('login', authInfo, callback) },
       )
-      // The server feed attaches source-identification headers; GitHub Releases
-      // uses electron-updater's stock GitHubProvider from app-update.yml.
-      if (source !== 'github') {
+      if (source === 'github') {
+        // Every packaged GitHub repository is an update source; the newest
+        // applicable release wins, keeping electron-updater's GitHubProvider.
+        installDesktopGithubSources(updater, () => Promise.resolve(packagedUpdateGithubRepos()))
+      } else {
+        // The server feed attaches source-identification headers.
         installDesktopUpdateProvider(updater, () => {
           const state = this.feedState?.()
           const clientVersion = this.currentVersion()

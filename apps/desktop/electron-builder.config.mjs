@@ -13,7 +13,7 @@ import { faviconPath, iconPath } from '@lucky/assets'
 import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, electronAppDir, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
 import {
   resolveDesktopAutoUpdateConfig,
-  resolveDesktopGithubRepo,
+  resolveDesktopGithubRepos,
   resolveDesktopGithubUpdateConfig,
   resolveDesktopUpdateChannel,
   resolveDesktopUpdateSource,
@@ -46,7 +46,7 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
   // An installer with no feed can never update itself, so a signed release must
   // say where its channel lives; an unsigned test build carries no feed at all.
   const updateSource = resolveDesktopUpdateSource(env)
-  const githubRepo = resolveDesktopGithubRepo(env)
+  const githubRepos = resolveDesktopGithubRepos(env)
   const update = unsigned
     ? undefined
     : updateSource === 'github'
@@ -68,7 +68,8 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     extraMetadata: {
       luckyDesktopUpdateChannel: updateChannel,
       luckyDesktopUpdateSource: updateSource,
-      luckyDesktopUpdateGithubRepo: githubRepo.slug,
+      luckyDesktopUpdateGithubRepo: githubRepos[0].slug,
+      luckyDesktopUpdateGithubRepos: githubRepos.map(repo => repo.slug),
       ...(buildVersion === productVersion ? {} : { version: buildVersion }),
       ...(packaged === undefined ? {} : { luckyBuildCommit: packaged.commit, luckyBuildDirty: packaged.dirty }),
     },

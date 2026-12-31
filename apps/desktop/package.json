@@ -18,6 +18,10 @@
       "types": "./src/updates/electron-updater/channel.ts",
       "default": "./src/updates/electron-updater/channel.ts"
     },
+    "./updates/electron-updater/github-providers.js": {
+      "types": "./src/updates/electron-updater/github-providers.ts",
+      "default": "./src/updates/electron-updater/github-providers.ts"
+    },
     "./settings.js": {
       "types": "./src/settings.ts",
       "default": "./src/settings.ts"

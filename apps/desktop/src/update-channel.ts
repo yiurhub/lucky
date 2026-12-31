@@ -1,5 +1,6 @@
-/** Resolve the update channel sealed into the installed application manifest.
- *  Older manifests retain their existing nightly behavior. */
+/** Resolve the update channel, source and GitHub source list sealed into the
+ *  installed application manifest. Older manifests retain nightly and the
+ *  server feed. */
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,6 +11,8 @@ import type { DesktopUpdateChannel, DesktopUpdateSource } from '@lucky/contracts
 interface PackagedUpdateManifest {
   luckyDesktopUpdateChannel?: unknown
   luckyDesktopUpdateSource?: unknown
+  luckyDesktopUpdateGithubRepo?: unknown
+  luckyDesktopUpdateGithubRepos?: unknown
 }
 
 function readPackagedUpdateManifest(): PackagedUpdateManifest {
@@ -40,4 +43,29 @@ export function packagedUpdateSource(): DesktopUpdateSource {
     return manifest.luckyDesktopUpdateSource
   }
   throw new Error('desktop update: invalid packaged source')
+}
+
+const GITHUB_REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u
+
+/**
+ * Read the packaged GitHub update sources (`owner/repo`, publish target first).
+ * @returns Every configured source, deduplicated in check order; empty when
+ *          the manifest names none (the single provider from app-update.yml applies).
+ */
+export function packagedUpdateGithubRepos(): string[] {
+  const manifest = readPackagedUpdateManifest()
+  const listed = manifest.luckyDesktopUpdateGithubRepos
+  const raw = Array.isArray(listed)
+    ? listed
+    : typeof manifest.luckyDesktopUpdateGithubRepo === 'string'
+      ? [manifest.luckyDesktopUpdateGithubRepo]
+      : []
+  const repos: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'string' || !GITHUB_REPO_SLUG.test(entry) || entry.split('/').some(part => part === '.' || part === '..')) {
+      throw new Error('desktop update: invalid packaged GitHub repository')
+    }
+    if (!repos.includes(entry)) repos.push(entry)
+  }
+  return repos
 }

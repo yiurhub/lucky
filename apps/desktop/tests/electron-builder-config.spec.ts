@@ -84,11 +84,34 @@ describe('createElectronBuilderConfig', () => {
     expect(JSON.stringify(nightly)).not.toMatch(/DOWNLOAD_TEST_ORIGIN|remote\.json/u)
   })
 
+  it('embeds multiple GitHub update sources with the first as publish target', () => {
+    const config = createElectronBuilderConfig({
+      LUCKY_DESKTOP_UPDATE_SOURCE: 'github',
+      LUCKY_DESKTOP_UPDATE_GITHUB_REPOS: 'owner/a, owner/b owner/a',
+    }, 'win32', 'x64')
+    expect(config.extraMetadata).toMatchObject({
+      luckyDesktopUpdateSource: 'github',
+      luckyDesktopUpdateGithubRepo: 'owner/a',
+      luckyDesktopUpdateGithubRepos: ['owner/a', 'owner/b'],
+    })
+    expect(config.publish).toEqual([{
+      provider: 'github',
+      owner: 'owner',
+      repo: 'a',
+      releaseType: 'prerelease',
+      channel: 'nightly',
+    }])
+  })
+
   it('rejects invalid update sources and GitHub repository names', () => {
     expect(() => createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1', LUCKY_DESKTOP_UPDATE_SOURCE: 'cos' }, 'win32', 'x64'))
       .toThrow('LUCKY_DESKTOP_UPDATE_SOURCE must be "default" or "github"')
     expect(() => createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1', LUCKY_DESKTOP_UPDATE_GITHUB_REPO: 'invalid' }, 'win32', 'x64'))
       .toThrow('LUCKY_DESKTOP_UPDATE_GITHUB_REPO must be "owner/repo"')
+    expect(() => createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1', LUCKY_DESKTOP_UPDATE_GITHUB_REPOS: 'owner/a,invalid' }, 'win32', 'x64'))
+      .toThrow('LUCKY_DESKTOP_UPDATE_GITHUB_REPOS must be "owner/repo"')
+    expect(() => createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1', LUCKY_DESKTOP_UPDATE_GITHUB_REPOS: ' , ' }, 'win32', 'x64'))
+      .toThrow(/LUCKY_DESKTOP_UPDATE_GITHUB_REPOS/)
   })
 
   it('rejects invalid unsigned flags, non-Windows unsigned targets and a missing feed', () => {

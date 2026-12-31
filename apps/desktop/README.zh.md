@@ -62,7 +62,7 @@ pnpm --filter lucky-live2d purge:latest            # 通过 EdgeOne 刷新生产
 
 ### GitHub Releases 更新来源
 
-`LUCKY_DESKTOP_UPDATE_SOURCE` 在打包时选择封进安装包的更新来源（默认 `default`，可选 `github`；不是运行时开关）。选择 `github` 时，electron-builder 会把 `github` 发布配置写进 `app-update.yml`，仓库取 `LUCKY_DESKTOP_UPDATE_GITHUB_REPO`（默认 `yiurhub/lucky`），不需要 `DOWNLOAD_*_ORIGIN`，COS 上传命令也会拒绝这种构建：
+`LUCKY_DESKTOP_UPDATE_SOURCE` 在打包时选择封进安装包的更新来源（默认 `default`，可选 `github`；不是运行时开关）。选择 `github` 时，electron-builder 会把 `github` 发布配置写进 `app-update.yml`（取第一个仓库作为发布目标），不需要 `DOWNLOAD_*_ORIGIN`，COS 上传命令也会拒绝这种构建。`LUCKY_DESKTOP_UPDATE_GITHUB_REPOS` 可列出多个 GitHub 更新源（逗号或空格分隔的 `owner/repo`，第一个是发布目标）；打包后的应用通过 electron-updater 的 GitHubProvider 检查每个仓库，并安装其中最新的适用版本。未设置列表时 `LUCKY_DESKTOP_UPDATE_GITHUB_REPO` 指定单个仓库（默认 `yiurhub/lucky`）：
 
 ```bash
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm package:desktop:win:x64

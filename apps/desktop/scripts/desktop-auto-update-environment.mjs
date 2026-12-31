@@ -17,6 +17,9 @@ export const DESKTOP_UPDATE_SOURCE_ENV = 'LUCKY_DESKTOP_UPDATE_SOURCE'
 /** Environment variable naming the GitHub repository (`owner/repo`) for the `github` update source. */
 export const DESKTOP_GITHUB_REPO_ENV = 'LUCKY_DESKTOP_UPDATE_GITHUB_REPO'
 
+/** Environment variable listing multiple GitHub update sources (`owner/repo`, comma- or space-separated; the first is the publish target). */
+export const DESKTOP_GITHUB_REPOS_ENV = 'LUCKY_DESKTOP_UPDATE_GITHUB_REPOS'
+
 /** GitHub repository lucky publishes desktop releases to when the environment does not override it. */
 const DEFAULT_GITHUB_REPO = 'yiurhub/lucky'
 
@@ -170,20 +173,53 @@ export function resolveDesktopUpdateSource(env) {
 }
 
 /**
- * Resolve the GitHub repository used by the `github` update source.
- * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
+ * Parse one validated GitHub repository slug.
+ * @param {string} slug Candidate `owner/repo`.
+ * @param {string} name Environment variable used in diagnostics.
  * @returns {{ owner: string, repo: string, slug: string }} Validated owner/repo pair.
  */
-export function resolveDesktopGithubRepo(env) {
-  const slug = env[DESKTOP_GITHUB_REPO_ENV]?.trim() || DEFAULT_GITHUB_REPO
+function parseGithubRepoSlug(slug, name) {
   const parts = slug.split('/')
   if (parts.length !== 2
     || parts.some(part => part === '.' || part === '..')
     || !/^[A-Za-z0-9_.-]+$/u.test(parts[0])
     || !/^[A-Za-z0-9_.-]+$/u.test(parts[1])) {
-    throw new Error(`desktop auto-update: ${DESKTOP_GITHUB_REPO_ENV} must be "owner/repo", got ${JSON.stringify(slug)}`)
+    throw new Error(`desktop auto-update: ${name} must be "owner/repo", got ${JSON.stringify(slug)}`)
   }
   return { owner: parts[0], repo: parts[1], slug }
+}
+
+/**
+ * Resolve every GitHub repository the `github` update source checks. The first
+ * entry is the publish target; the packaged app checks all of them and picks
+ * the newest applicable release.
+ * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
+ * @returns {Array<{ owner: string, repo: string, slug: string }>} Validated repositories, in check order, deduplicated.
+ */
+export function resolveDesktopGithubRepos(env) {
+  const list = env[DESKTOP_GITHUB_REPOS_ENV]?.trim()
+  const raw = list
+    ? list.split(/[\s,]+/u).filter(Boolean)
+    : [env[DESKTOP_GITHUB_REPO_ENV]?.trim() || DEFAULT_GITHUB_REPO]
+  if (raw.length === 0) throw new Error(`desktop auto-update: ${DESKTOP_GITHUB_REPOS_ENV} must list at least one "owner/repo"`)
+  const repos = []
+  const seen = new Set()
+  for (const slug of raw) {
+    const repo = parseGithubRepoSlug(slug, list ? DESKTOP_GITHUB_REPOS_ENV : DESKTOP_GITHUB_REPO_ENV)
+    if (seen.has(repo.slug)) continue
+    seen.add(repo.slug)
+    repos.push(repo)
+  }
+  return repos
+}
+
+/**
+ * Resolve the primary GitHub repository (the publish target) used by the `github` update source.
+ * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
+ * @returns {{ owner: string, repo: string, slug: string }} Validated owner/repo pair.
+ */
+export function resolveDesktopGithubRepo(env) {
+  return resolveDesktopGithubRepos(env)[0]
 }
 
 /**
@@ -193,12 +229,13 @@ export function resolveDesktopGithubRepo(env) {
  * @param {NodeJS.ProcessEnv} env Packaging settings.
  * @param {NodeJS.Platform} platform Target Node.js platform.
  * @param {string} arch Target Node.js architecture.
- * @returns {{ source: 'github', channel: 'nightly' | 'stable', target: 'mac-arm64' | 'mac-x64' | 'win-x64', owner: string, repo: string, slug: string, releaseType: 'prerelease' | 'release', feedChannel: 'nightly' | 'latest', publicUrl: string }} Resolved GitHub update configuration.
+ * @returns {{ source: 'github', channel: 'nightly' | 'stable', target: 'mac-arm64' | 'mac-x64' | 'win-x64', owner: string, repo: string, slug: string, repos: string[], releaseType: 'prerelease' | 'release', feedChannel: 'nightly' | 'latest', publicUrl: string }} Resolved GitHub update configuration.
  */
 export function resolveDesktopGithubUpdateConfig(env, platform, arch) {
   const channel = resolveDesktopUpdateChannel(env)
   const target = resolveDesktopAutoUpdateTarget(platform, arch)
-  const { owner, repo, slug } = resolveDesktopGithubRepo(env)
+  const repos = resolveDesktopGithubRepos(env)
+  const { owner, repo, slug } = repos[0]
   const nightly = channel === 'nightly'
   return {
     source: 'github',
@@ -207,6 +244,7 @@ export function resolveDesktopGithubUpdateConfig(env, platform, arch) {
     owner,
     repo,
     slug,
+    repos: repos.map(entry => entry.slug),
     releaseType: nightly ? 'prerelease' : 'release',
     feedChannel: nightly ? 'nightly' : 'latest',
     publicUrl: `https://github.com/${slug}/releases`,
