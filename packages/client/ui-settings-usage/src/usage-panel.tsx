@@ -6,7 +6,7 @@
 // endpoints for trend + tables); the WS event bridge invalidates on new rows.
 import { useEffect, useMemo, useState } from 'react'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
-import { Dropdown } from '@lucky/ui-primitives'
+import { Dropdown, Tabs } from '@lucky/ui-primitives'
 import { useUsageAggregate, useUsageEventBridge } from './usage/query'
 import { UsageHero } from './usage/kpis'
 import { TrendChart } from './usage/trend-chart'
@@ -95,21 +95,15 @@ export function UsagePanel(): React.JSX.Element {
           <p className={m('usage-page-sub')}>{t('panel.subtitle')}</p>
         </div>
         <div className={m('usage-filter-row')}>
-          {/* 范围 — 与底部 tabs 同一胶囊组件/样式（rounded track + active 高亮 pill） */}
-          <div className={m('usage-tabs-capsule')} role="tablist" aria-label={t('panel.rangeAria')}>
-            {TREND_TABS.map(item => (
-              <button
-                key={item.value}
-                type="button"
-                role="tab"
-                aria-selected={range === item.value}
-                className={m(`usage-tabs-trigger${range === item.value ? ' is-active' : ''}`)}
-                onClick={() => { setRange(item.value) }}
-              >
-                {t(item.labelKey)}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            variant="capsule"
+            size="md"
+            label={t('panel.rangeAria')}
+            value={range}
+            onValueChange={setRange}
+            itemClassName={m('usage-tabs-item')}
+            items={TREND_TABS.map(item => ({ value: item.value, label: t(item.labelKey) }))}
+          />
           <div className={m('usage-session-drop')}>
             <Dropdown value={scope} onValueChange={setScope} items={sessionOptions} align="end" />
           </div>
@@ -124,21 +118,15 @@ export function UsagePanel(): React.JSX.Element {
       </div>
       <div className={m('usage-tabs-block')}>
         <div className={m('usage-tabs')}>
-          {/* cc-switch 胶囊切换：rounded track + active 高亮 pill */}
-          <div className={m('usage-tabs-capsule')} role="tablist" aria-label={t('panel.detailsAria')}>
-            {TAB_ITEMS.map(item => (
-              <button
-                key={item.value}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.value}
-                className={m(`usage-tabs-trigger${tab === item.value ? ' is-active' : ''}`)}
-                onClick={() => { setTab(item.value) }}
-              >
-                {t(item.labelKey)}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            variant="capsule"
+            size="md"
+            label={t('panel.detailsAria')}
+            value={tab}
+            onValueChange={setTab}
+            itemClassName={m('usage-tabs-item')}
+            items={TAB_ITEMS.map(item => ({ value: item.value, label: t(item.labelKey) }))}
+          />
         </div>
         {tab === 'logs' && <RequestLogTable range={range} session={effectiveSession} />}
         {tab === 'providers' && <ProviderStatsTable range={range} session={effectiveSession} />}

@@ -33,14 +33,6 @@
       "types": "./src/bubble.tsx",
       "default": "./src/bubble.tsx"
     },
-    "./bubble-message.js": {
-      "types": "./src/bubble-message.ts",
-      "default": "./src/bubble-message.ts"
-    },
-    "./bubble-stack.js": {
-      "types": "./src/bubble-stack.ts",
-      "default": "./src/bubble-stack.ts"
-    },
     "./input.js": {
       "types": "./src/input.tsx",
       "default": "./src/input.tsx"

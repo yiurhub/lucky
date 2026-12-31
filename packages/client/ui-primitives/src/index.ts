@@ -2,6 +2,8 @@
 // from the package root, so call sites stay terse.
 
 export { Icon } from './icon'
+export { LoadingIndicator } from './loading-indicator'
+export type { LoadingIndicatorProps } from './loading-indicator'
 export type { IconName } from './icon'
 export { Titlebar } from './titlebar'
 export { WindowControls } from './window-controls'

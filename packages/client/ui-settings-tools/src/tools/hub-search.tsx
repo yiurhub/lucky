@@ -1250,7 +1250,7 @@ const HubHitCard = memo(function HubHitCard({
               title={t('skills.updateNamed', { name: hit.name })}
               aria-label={t('skills.updateNamed', { name: hit.name })}
             >
-              {updating ? null : <Icon name="download" size={14} />}
+              {updating ? null : <Icon name="download" size={14} className={m('skills-update-icon')} />}
             </Button>
           ) : (
             <span className="hit-card-installed">

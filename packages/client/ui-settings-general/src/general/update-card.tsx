@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
 import { Button, Dropdown } from '@lucky/ui-primitives'
-import type { DesktopAgentUpdateState, DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
+import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
 import { shell } from '@lucky/client-runtime/host.js'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { NS } from './update-card-locales.js'
@@ -22,21 +22,6 @@ function statusText(state: DesktopUpdateState | null, t: Translate): string {
     case 'error': return state.failedOperation === 'check' ? t('errorCheck')
       : state.failedOperation === 'download' ? t('errorDownload') : t('errorInstall')
     default: return t('upToDate')
-  }
-}
-
-function agentStatusText(agent: DesktopAgentUpdateState, t: Translate): string {
-  switch (agent.phase) {
-    case 'checking': return t('checking')
-    case 'available': return t('agent.available', { available: agent.availableVersion ?? '', current: agent.version ?? '' })
-    case 'downloading': return t('agent.downloading', {
-      version: agent.availableVersion ?? '',
-      percent: agent.percent === undefined ? '' : ` ${Math.round(agent.percent)}%`,
-    })
-    case 'ready': return t('agent.ready', { version: agent.availableVersion ?? '' })
-    case 'installing': return t('agent.installing')
-    case 'error': return agent.message ?? t('agent.error')
-    default: return agent.version === undefined ? '—' : t('agent.latest', { version: agent.version })
   }
 }
 
@@ -115,19 +100,9 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
           ]}
         />
       </GroupRow>
-      {agent === undefined || (agent.id === undefined && agent.version === undefined) ? null : (
-        <GroupRow
-          label={t('agent.label')}
-          hint={agent.message ?? (agent.id === undefined ? t('agent.currentHint') : t('agent.versionHint', { id: agent.id }))}
-          status={agentStatusText(agent, t)}
-          statusTone={agent.phase === 'error' ? 'muted' : 'live'}
-        >
-          {null}
-        </GroupRow>
-      )}
       <GroupRow
         label={t('status.label')}
-        hint={actionError ?? state.message ?? t('status.hint')}
+        hint={actionError ?? (state.message !== undefined ? localizedError(state.message) : agent?.message !== undefined ? localizedError(agent.message) : t('status.hint'))}
         status={statusText(state, t)}
         statusTone={state.phase === 'error' ? 'muted' : 'live'}
       >

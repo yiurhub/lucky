@@ -1,6 +1,6 @@
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, Button, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput, LoadingIndicator } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -348,7 +348,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             {refreshing
               ? (
                 <span className="ui-loading-inline">
-                  <span className="ui-loading-glyph" aria-hidden="true">✶</span>
+                  <LoadingIndicator size={11} />
                   {t('mcp.restarting')}
                 </span>
               )
@@ -608,7 +608,7 @@ function McpCard({
           <span className={m(`hit-tag hit-card-status${statusTagClass}`)}>{stateLabel}</span>
           {authorizing ? (
             <span className={m('hit-tag hit-tag--accent')} title={t('mcp.oauthWaitingHint')}>
-              <span className="ui-loading-glyph" aria-hidden="true">✶</span>
+              <LoadingIndicator size={11} />
               {t('mcp.authorizing')}
             </span>
           ) : null}

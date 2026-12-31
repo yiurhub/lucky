@@ -52,16 +52,6 @@ export interface ChatState {
    *  switching sessions pops the other session's last reply as a bubble and
    *  nothing ever takes it down. Cleared by the first live frame. */
   hydrated: boolean
-  /** One-shot system notices (tips, cron/task/background results). Kept apart
-   *  from `messages` so a notice arriving mid-turn never resets the live
-   *  stream's `streaming` buffer or displaced placeholder; the pet drops each
-   *  after its overlay lifetime. */
-  notices: ChatNotice[]
-}
-
-export interface ChatNotice {
-  id: string
-  text: string
 }
 
 export interface ThinkingPhase {
@@ -99,7 +89,7 @@ function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPh
     createdAt: Date.now(),
   }
   const messages =
-    last && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === ''
+    last && last.role === 'ai' && last.kind === undefined && last.text === ''
       ? [...msgs.slice(0, -1), thinkMsg]
       : [...msgs, thinkMsg]
   return { messages: messages.slice(-MAX_MESSAGES), thinkingPhase: EMPTY_THINKING }
@@ -115,7 +105,6 @@ export type ChatAction =
   | { type: 'thinking-token'; token: string }
   | { type: 'thinking-end' }
   | { type: 'thinking-label'; label: string }
-  | { type: 'thinking-clear' }
   | { type: 'tool-start'; toolName: string; toolCallId?: string }
   | { type: 'tool-end'; toolName?: string; toolCallId?: string }
   | { type: 'peer-start'; agent: string }
@@ -131,12 +120,9 @@ export type ChatAction =
   | { type: 'set-tts-speed'; speed: number }
   | { type: 'set-ask-pending'; pending: boolean }
   | { type: 'push-anime'; anime: string }
-  | { type: 'push-notice'; id: string; text: string }
-  | { type: 'remove-notice'; id: string }
   | { type: 'reset'; messages: ChatMessage[] }
 
 const MAX_MESSAGES = CHAT_LIMITS.maxMessages
-const MAX_NOTICES = 4
 
 /** The turn stream's own actions. The first one to arrive means the store's
  *  transcript is being written live rather than loaded from disk. */
@@ -171,9 +157,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         text: action.text,
         createdAt: Date.now(),
       }
-      // A new round starts: the previous round's one-shot notices belong to
-      // the old stack, not this turn.
-      return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES), notices: [] }
+      return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES) }
     }
     case 'ai-start': {
       const msg: ChatMessage = {
@@ -198,25 +182,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // persistence path only sees committed text (committed on
       // ai-bubble-end / ai-end). Stable messages reference also stops
       // cascading re-renders through any consumer that depends on it.
-      if (!state.thinkingPhase.active) {
-        const last = state.messages.at(-1)
-        // Prose deltas need a trailing empty placeholder: the overlay only
-        // merges `streaming` into one, and a committed Think row / tool card
-        // left at the tail would otherwise swallow the whole reply.
-        if (last && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === '') {
-          return { ...state, streaming: state.streaming + action.token }
-        }
-        return {
-          ...state,
-          messages: [...state.messages, {
-            id: randomUUID(),
-            role: 'ai' as const,
-            text: '',
-            createdAt: Date.now(),
-          }].slice(-MAX_MESSAGES),
-          streaming: state.streaming + action.token,
-        }
-      }
+      if (!state.thinkingPhase.active) return { ...state, streaming: state.streaming + action.token }
       // First prose token retires the live Think row: commit it so it
       // demotes to an old bubble, then guarantee a prose placeholder at
       // the tail for the stream (the commit may have replaced the
@@ -225,7 +191,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const msgs = committed.messages
       const last = msgs.at(-1)
       const messages =
-        last && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === ''
+        last && last.role === 'ai' && last.kind === undefined
           ? msgs
           : [
             ...msgs,
@@ -256,7 +222,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // Commit prose streaming ONLY into a prose placeholder (kind
       // undefined) — a tool_end that races a boundary must not graft
       // reply text onto the tool card, nor onto a committed Think row.
-      if (!last || last.role !== 'ai' || last.kind !== undefined || !!last.anime) return { ...state, streaming: '' }
+      if (!last || last.role !== 'ai' || last.kind !== undefined) return { ...state, streaming: '' }
       if (state.streaming === '') return { ...state, streaming: '' }
       const messages = msgs.map((m, i) => (i === msgs.length - 1 ? { ...m, text: state.streaming } : m))
       return { ...state, messages, streaming: '' }
@@ -278,7 +244,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const teardown = { ...state, streaming: '', sending: false, thinkingPhase: committed.thinkingPhase }
       let msgs = committed.messages
       const last = msgs.at(-1)
-      if (state.streaming !== '' && last && last.role === 'ai' && last.kind === undefined && !last.anime) {
+      if (state.streaming !== '' && last && last.role === 'ai' && last.kind === undefined) {
         msgs = msgs.map((m, i) => (i === msgs.length - 1 ? { ...m, text: state.streaming } : m))
       }
       // A tool-only turn keeps its tool bubble (it carries the tool name
@@ -331,10 +297,6 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // Think row so it demotes to an old bubble in place.
       if (!state.thinkingPhase.active) return state
       return { ...state, ...commitThinking(state) }
-    case 'thinking-clear':
-      // Abandon a live phase without committing it (a new user round aborted
-      // the reasoning that produced it).
-      return state.thinkingPhase.active ? { ...state, thinkingPhase: EMPTY_THINKING } : state
     case 'tool-start': {
       // A tool call RETIRES the live reasoning phase first: the reasoning
       // that produced the call is complete, so its Think row commits in
@@ -378,7 +340,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const last = messages.at(-1)
       // Only a pure prose placeholder (kind undefined) may be replaced — a
       // committed Think row keeps its slot even though its text is empty.
-      const replaceEmpty = !!last && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === ''
+      const replaceEmpty = !!last && last.role === 'ai' && last.kind === undefined && last.text === ''
       const nextMessages = replaceEmpty ? [...messages.slice(0, -1), msg] : [...messages, msg]
       return {
         ...state,
@@ -413,15 +375,6 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         createdAt: Date.now(),
       }
       return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES) }
-    }
-    case 'push-notice': {
-      if (!action.text) return state
-      const notices = [...state.notices.filter(n => n.id !== action.id), { id: action.id, text: action.text }]
-      return { ...state, notices: notices.slice(-MAX_NOTICES) }
-    }
-    case 'remove-notice': {
-      if (!state.notices.some(n => n.id === action.id)) return state
-      return { ...state, notices: state.notices.filter(n => n.id !== action.id) }
     }
     case 'peer-start': {
       // Open a per-peer streaming entry. Multiple peers run in parallel
@@ -478,7 +431,6 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         peerStreaming: {},
         toolBubbles: {},
         thinkingPhase: EMPTY_THINKING,
-        notices: [],
         hydrated: true,
       }
     default:
@@ -504,7 +456,6 @@ export const initialChat: ChatState = {
   toolBubbles: {},
   thinkingPhase: EMPTY_THINKING,
   hydrated: false,
-  notices: [],
 }
 
 /** Action bundle for the chat store — thin wrappers over dispatch. The

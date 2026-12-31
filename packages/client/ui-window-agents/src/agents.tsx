@@ -13,7 +13,7 @@
 //     decide whether to keep showing the waiting state.
 
 import React, { useEffect, useRef, useState } from 'react'
-import { Titlebar } from '@lucky/ui-primitives'
+import { LoadingIndicator, Titlebar } from '@lucky/ui-primitives'
 import appIcon from '@lucky/assets/favicon.ico'
 import { DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
@@ -77,7 +77,7 @@ export function AgentsShell(): React.JSX.Element {
               draggable={false}
             />
             <h1>Lucky Agents</h1>
-            <p>{t('starting')}</p>
+            <p><LoadingIndicator size={14} />{t('starting')}</p>
           </div>
         )}
       </div>

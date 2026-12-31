@@ -9,6 +9,7 @@ import type {
   ListVersionsOptions,
   PluginInstallRequestId,
   PluginManager,
+  PluginSpecInspection,
   UpdateBundleOptions,
 } from '@deepseek-ai/dsh-plugin-manager'
 import {
@@ -18,7 +19,13 @@ import {
   isAgentRuntimeReady,
   restartAgentRuntime,
 } from '@lucky/agent-runtime'
-import { pluginRootPath, searchPlugins, listPlugins } from '@lucky/plugin-manager'
+import {
+  isLuckyPluginDir,
+  isLuckyRegistryPlugin,
+  listPlugins,
+  pluginRootPath,
+  searchPlugins,
+} from '@lucky/plugin-manager'
 import { builtinLuckyPlugins, invokeTrayItem, listTrayItems } from '@lucky/plugin-host'
 import { bus } from '@lucky/events'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -116,6 +123,38 @@ async function applyOutcome(result: ChangeResult): Promise<void> {
   }
 }
 
+const LUCKY_FACE_MISSING = 'the package does not declare a lucky plugin face (a lucky manifest field or the lucky-agent keyword)'
+
+/** dsh's inspection accepts any dsh bundle; lucky's plugin page only offers
+ *  lucky plugins. Registry and local-path specs are verified before the
+ *  dialog offers install; git/tarball specs carry no manifest until pnpm
+ *  fetches them and are verified (and rolled back) by `installBundle`. */
+async function inspectLuckyPlugin(
+  pm: PluginManager,
+  spec: string,
+  inspection: PluginSpecInspection,
+): Promise<PluginSpecInspection> {
+  if (inspection.status === 'refused') return inspection
+  const refused = (problem: Extract<PluginSpecInspection, { status: 'refused' }>['problem'], reason: string): PluginSpecInspection =>
+    ({ status: 'refused', problem, reason })
+  if (inspection.kind === 'path') {
+    const dir = spec.replace(/^(?:file|link):/i, '')
+    return isLuckyPluginDir(dir) ? inspection : refused('not-a-bundle', LUCKY_FACE_MISSING)
+  }
+  if (inspection.kind === 'registry') {
+    if (inspection.name === undefined || inspection.version === undefined) return refused('unknown', LUCKY_FACE_MISSING)
+    try {
+      const registry = inspection.registry ?? (await pm.registries()).resolved
+      return await isLuckyRegistryPlugin(inspection.name, inspection.version, registry)
+        ? inspection
+        : refused('not-a-bundle', LUCKY_FACE_MISSING)
+    } catch (error) {
+      return refused('network', errorMessage(error))
+    }
+  }
+  return inspection
+}
+
 interface BuiltinPlugin {
   id: string
   version?: string
@@ -189,12 +228,41 @@ const pluginManager: Record<string, Handler> = {
   async inspect(input) {
     const spec = required(input.spec, 'spec')
     const options = asRecord(input.options) as InspectOptions | undefined
-    return (await manager()).inspect(spec, options)
+    const pm = await manager()
+    return inspectLuckyPlugin(pm, spec, await pm.inspect(spec, options))
   },
   async installBundle(input) {
     const spec = required(input.spec, 'spec')
     const options = asRecord(input.options) as InstallBundleOptions | undefined
-    const result = await (await manager()).installBundle(spec, options)
+    const pm = await manager()
+    const result = await pm.installBundle(spec, options)
+    if (result.bundle !== undefined && result.application !== 'failed' && result.application !== 'cancelled'
+      && !listPlugins().some(plugin => plugin.id === result.bundle)) {
+      // Git/tarball specs (or a raced direct call) can install any dsh
+      // bundle; lucky's page refuses non-lucky packages and removes one pnpm
+      // already placed in the profile.
+      pluginLog.warn({ spec, bundle: result.bundle }, 'refused non-lucky plugin install')
+      let removal: ChangeResult | undefined
+      let rollbackError: unknown
+      try {
+        removal = await pm.removeBundle(result.bundle)
+      } catch (error) {
+        rollbackError = error
+      }
+      if (removal !== undefined) await applyOutcome(removal)
+      const diagnostic = rollbackError === undefined
+        ? `Not a lucky plugin; ${result.bundle} was removed (${LUCKY_FACE_MISSING}).`
+        : `Not a lucky plugin; removing ${result.bundle} failed: ${errorMessage(rollbackError)} (${LUCKY_FACE_MISSING}).`
+      return {
+        ...result,
+        changed: false,
+        application: 'failed' as const,
+        stage: 'install' as const,
+        bundle: undefined,
+        enabled: undefined,
+        error: { code: 'operation-error' as const, diagnostic },
+      }
+    }
     await applyOutcome(result)
     return result
   },

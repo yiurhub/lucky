@@ -6,7 +6,8 @@ vi.mock('@lucky/client-runtime/remote/index.js', () => ({ invoke: vi.fn() }))
 
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import {
-  builtinLedger,
+  builtinBundle,
+  builtinSectionSnapshot,
   createPluginsBridge,
   dshLocaleId,
   dshTranslator,
@@ -22,6 +23,22 @@ void test('dsh translator reads dsh plugin-manager dictionaries and interpolates
   assert.equal(zh('partsCountTotal', { count: '3' }), '共 3 个')
   assert.equal(en('versionTag', { version: '1.2.3' }), 'v1.2.3')
   assert.equal(zh('missing-key'), 'missing-key')
+})
+
+void test('translator overrides dsh install presets and copy with lucky ones', () => {
+  const zh = dshTranslator('zh')
+  const en = dshTranslator('en')
+  assert.equal(zh('installGuideIdExample'), 'lucky-plugin-example')
+  assert.equal(en('installGuideIdExample'), 'lucky-plugin-example')
+  assert.equal(zh('installExisting'), '安装 lucky 插件')
+  assert.equal(en('installExisting'), 'Install a lucky plugin')
+  for (const key of ['installSpecPlaceholder', 'installGuideIdExample', 'installGuideIdHint', 'installGuideSafety']) {
+    assert.ok(!zh(key).includes('dsh-plugin-whale-pet'), `zh ${key} leaks dsh preset`)
+    assert.ok(!en(key).includes('dsh-plugin-whale-pet'), `en ${key} leaks dsh preset`)
+    assert.ok(!en(key).includes('DeepSeek Harness'), `en ${key} mentions dsh`)
+  }
+  assert.ok(zh('installProblemNotBundle', { reason: 'x' }).includes('lucky'))
+  assert.ok(zh('reasonManagementRequired').includes('lucky'))
 })
 
 void test('localized text resolves through the active language', () => {
@@ -45,16 +62,28 @@ void test('built-ins merge server and client rows without duplicates', () => {
   assert.equal(merged[0]?.description, 'server')
 })
 
-void test('builtin ledger lists each built-in as a sidebar item', () => {
-  const ledger = builtinLedger([{ id: '@lucky/cc-switch' }, { id: '@lucky/ui-window-pet' }])
-  assert.deepEqual(ledger.items, [
-    { id: '@lucky/cc-switch', label: '@lucky/cc-switch' },
-    { id: '@lucky/ui-window-pet', label: '@lucky/ui-window-pet' },
+void test('built-ins become read-only dsh bundles and a contributed workspace section', () => {
+  const row = builtinBundle({ id: '@lucky/cc-switch', version: '1.0.0', description: 'switch' })
+  assert.equal(row.name, '@lucky/cc-switch')
+  assert.equal(row.official, false)
+  assert.equal(row.availability, 'installation')
+  assert.equal(row.installed, true)
+  assert.equal(row.enabled, true)
+  assert.equal(row.removable, false)
+  assert.equal(row.readOnlyReason, 'management-required')
+  assert.deepEqual(row.meta, { description: 'switch' })
+  assert.deepEqual(row.rows, [])
+
+  const section = builtinSectionSnapshot(
+    [{ id: '@lucky/cc-switch' }, { id: '@lucky/ui-window-pet' }],
+    '内置插件',
+  )
+  assert.equal(section.label, '内置插件')
+  assert.deepEqual(section.entries, [
+    { id: '@lucky/cc-switch', label: '@lucky/cc-switch', packageName: '@lucky/cc-switch' },
+    { id: '@lucky/ui-window-pet', label: '@lucky/ui-window-pet', packageName: '@lucky/ui-window-pet' },
   ])
-  assert.equal(ledger.itemControls.size, 0)
-  assert.equal(ledger.bundles.size, 0)
-  assert.equal(ledger.rows.size, 0)
-  assert.deepEqual(ledger.sections, [])
+  assert.deepEqual(section.ownedPackages, ['@lucky/cc-switch', '@lucky/ui-window-pet'])
 })
 
 void test('bridge drives dsh plugin-manager controller through lucky pluginManager RPC', async () => {
@@ -75,7 +104,7 @@ void test('bridge drives dsh plugin-manager controller through lucky pluginManag
   const bridge = createPluginsBridge()
   try {
     await bridge.controller.load()
-    const state = bridge.controller.getSnapshot()
+    let state = bridge.controller.getSnapshot()
     assert.equal(state.status, 'ready')
     assert.deepEqual(state.packages.map(pkg => pkg.name), ['@lucky/demo'])
     assert.deepEqual(mocked.mock.calls.map(call => call[0]), [
@@ -84,8 +113,13 @@ void test('bridge drives dsh plugin-manager controller through lucky pluginManag
     ])
 
     bridge.setBuiltins([{ id: '@lucky/cc-switch', version: '1.0.0', description: 'switch' }])
-    assert.deepEqual(bridge.ledger.getSnapshot().items, [{ id: '@lucky/cc-switch', label: '@lucky/cc-switch' }])
-    assert.equal(bridge.builtin('@lucky/cc-switch')?.version, '1.0.0')
+    await bridge.controller.load()
+    state = bridge.controller.getSnapshot()
+    const builtin = state.packages.find(pkg => pkg.name === '@lucky/cc-switch')
+    assert.ok(builtin !== undefined, 'built-in bundle appended to the dsh listing')
+    assert.equal(builtin.readOnlyReason, 'management-required')
+    assert.equal(builtin.official, false)
+    assert.equal(builtin.availability, 'installation')
 
     const props = bridge.pageProps(() => 't', () => null)
     for (const key of [

@@ -4,6 +4,7 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -17,7 +18,7 @@ import type {
 } from '@lucky/agent-contract'
 import { getLuckyDir } from '@lucky/home-paths'
 
-const REGISTRY = 'https://registry.npmjs.org'
+const DEFAULT_REGISTRY = 'https://registry.npmjs.org'
 const RELEASE_PACKAGE = '@deepseek-ai/dsh'
 const FETCH_TIMEOUT_MS = 30_000
 const CONCURRENCY = 12
@@ -133,8 +134,39 @@ async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
   return await response.json()
 }
 
+let registryMemo: string | undefined
+
+/** npm registry the configured package manager uses: env override, then the
+ *  user's .npmrc `registry=`, then the public npm registry. Mirrors follow
+ *  .npmrc just like pnpm/npm so updates work behind a configured mirror. */
+export function npmRegistry(): string {
+  if (registryMemo !== undefined) return registryMemo
+  const env = process.env.npm_config_registry ?? process.env.NPM_CONFIG_REGISTRY
+  if (typeof env === 'string' && /^https?:\/\//u.test(env.trim())) {
+    registryMemo = env.trim().replace(/\/+$/u, '')
+    return registryMemo
+  }
+  try {
+    const npmrcPath = process.env.npm_config_userconfig ?? join(homedir(), '.npmrc')
+    const npmrc = readFileSync(npmrcPath, 'utf8')
+    let found: string | undefined
+    for (const line of npmrc.split(/\r?\n/u)) {
+      const match = /^\s*registry\s*=\s*(\S+)\s*$/u.exec(line)
+      if (match?.[1] !== undefined) found = match[1]
+    }
+    if (found !== undefined && /^https?:\/\//u.test(found)) {
+      registryMemo = found.replace(/\/+$/u, '')
+      return registryMemo
+    }
+  } catch {
+    // no readable .npmrc → public registry
+  }
+  registryMemo = DEFAULT_REGISTRY
+  return registryMemo
+}
+
 async function fetchPackument(name: string, signal?: AbortSignal): Promise<Packument> {
-  const value = await fetchJson(`${REGISTRY}/${encodedPackage(name)}`, signal)
+  const value = await fetchJson(`${npmRegistry()}/${encodedPackage(name)}`, signal)
   return typeof value === 'object' && value !== null ? value : {}
 }
 

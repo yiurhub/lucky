@@ -26,11 +26,11 @@ import type {
   TextareaHTMLAttributes,
 } from 'react'
 import { Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
 
-const LOADING_GLYPH = '✶'
 
 export interface TextInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -350,12 +350,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const isDisabled = disabled === true || loading
-  const content = (
+  const content = loading ? (
     <>
-      {loading ? <span className="ui-loading-glyph" aria-hidden="true">{LOADING_GLYPH}</span> : null}
-      {children}
+      <LoadingIndicator size={size === 'md' ? 14 : 12} />
+      {iconOnly ? null : children}
     </>
-  )
+  ) : children
   if (variant === 'danger') {
     return (
       <button

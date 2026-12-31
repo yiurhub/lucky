@@ -143,6 +143,84 @@
   height: 1px;
   background: var(--lucky-alias-state-business-primary);
 }
+/* Segmented capsule variant — one system component for the range switcher on
+   usage, the source switcher on config, and gateway tabs. Geometry scales by
+   size; active pill uses the dsh primary token. */
+.ui-tabs--capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 4px;
+  margin-bottom: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--lucky-alias-bg-skeleton);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ui-tabs--capsule::-webkit-scrollbar { display: none; }
+.ui-tabs--capsule .ui-tab {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 28px;
+  padding: 0 16px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--lucky-alias-label-tertiary);
+  background: transparent;
+  opacity: 0.7;
+  transition:
+    opacity var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    background-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+.ui-tabs--capsule .ui-tab:hover {
+  color: var(--lucky-alias-label-secondary);
+  background: var(--lucky-alias-interactive-bg-hover);
+  opacity: 1;
+}
+.ui-tabs--capsule .ui-tab.active {
+  background: var(--lucky-alias-state-business-primary);
+  color: var(--lucky-alias-label-primary-foreground);
+  opacity: 1;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lucky-static-neutral-1000) 12%, transparent);
+}
+.ui-tabs--capsule .ui-tab.active::after { display: none; }
+.ui-tabs--capsule .ui-tab:focus-visible {
+  outline: 2px solid var(--lucky-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.ui-tabs--capsule.ui-tabs--sm {
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 999px;
+  corner-shape: round;
+}
+.ui-tabs--capsule.ui-tabs--sm .ui-tab {
+  height: 26px;
+  padding: 0 14px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.ui-tabs--capsule.ui-tabs--sm .ui-tab.active { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-tabs--capsule .ui-tab { transition: none; }
+}
 
 /* ---- Card ----
    dsh surface language: layer-1 fill + lv1 shadow + l1 hairline.
@@ -671,16 +749,12 @@
      an id-only description). Breaking anywhere keeps that token from setting
      the row's minimum width and pushing the list wider than its panel. */
   overflow-wrap: anywhere;
-  /* Side gutters, both pulled out of the panel's own padding so the rows
-     keep the width they had when the panel itself was the scroller:
-     - right 24px is the scrollbar's lane — an overlay bar paints over
-       whatever sits under the scrollport edge, and that must not be a row;
-     - left 8px is breathing room for the row's own ink feedback so the
-       scrollport's clip does not shave it. */
-  margin-right: -24px;
-  padding-right: 24px;
-  margin-left: -8px;
-  padding-left: 8px;
+  /* The scrollbar stays inside the list's own box — no negative gutter that
+     would push it out past the panel container. */
+  margin-right: 0;
+  padding-right: 0;
+  margin-left: 0;
+  padding-left: 0;
 }
 
 /* Card grid — 2-col on default, 1-col on narrow viewports. Same

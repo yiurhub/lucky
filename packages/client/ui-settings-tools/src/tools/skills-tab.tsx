@@ -348,7 +348,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
               title={t('skills.updateAll')}
               aria-label={t('skills.updateAll')}
             >
-              {updatingAll ? null : <Icon name="download" size={14} />}
+              {updatingAll ? null : <Icon name="download" size={14} className={m('skills-update-icon')} />}
             </Button>
           ) : null}
         </div>
@@ -540,7 +540,7 @@ function InstalledCard({
             title={t('skills.updateNamed', { name: skill.name })}
             aria-label={t('skills.updateNamed', { name: skill.name })}
           >
-            {updating ? null : <Icon name="download" size={14} />}
+            {updating ? null : <Icon name="download" size={14} className={m('skills-update-icon')} />}
           </Button>
         ) : null}
         {readOnly ? null : (

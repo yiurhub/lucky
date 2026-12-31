@@ -40,13 +40,11 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 从宠物窗口，或从渲染同一段对话的窗口使用它。它不是通用聊天组件：它假定 Live2D 窗口的布局（固定宽度的透明面、向上生长的气泡栈），并且驱动 `@lucky/client-runtime` 的 chat store 而不是把状态作为 props 接收。另一套外观的对话视图应该有自己的包，而不是把这个包参数化。
 
-具名导出面被刻意做小：窗口需要的就是 `bubble.js`、`bubble-message.js`、`bubble-stack.js`、`input.js`、`sse-client.js` 和生成式 UI 的样式表，每个都是一个文件。这里没有原语 —— 那些在 `@lucky/ui-primitives`。
+具名导出面被刻意做小：窗口需要的就是 `bubble.js`、`input.js`、`sse-client.js` 和生成式 UI 的样式表，每个都是一个文件。这里没有原语 —— 那些在 `@lucky/ui-primitives`。
 
 ### What `@lucky/chat` gives you
 
 - **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：markdown 正文、思考行、工具状态 chip、文件引用 chip，以及窗口用来调整自身尺寸的高度回调。
-- **`bubble-message.js`** —— `sameBubbleMessage`：宠物窗口与气泡浮层用来跳过未变更气泡重渲染的字段级相等判断（独立于 `bubble.js`，避免宠物窗口拉入 markdown 渲染器）。
-- **`bubble-stack.js`** —— `buildBubbleStack`：宠物窗口推给气泡浮层的纯推导（当前回合的正文/工具/思考/同伴气泡、一次性通知、TTS 语音揭示、工具行上限）。
 - **`input.js`** —— 输入框：文本输入、`/` 命令与 `@` 提及触发、语音听写接线，以及发送/中断控件。
 - **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：基于 `chat.send` / `chat.cancel` RPC 与 `/ws` WebSocket 的回合客户端、其帧规整与中断重连记账。
 - **`generative-ui/`** —— 卡片注册表：info、action、key-value 三种卡片，兜底的 `UnknownCard`，以及旁边的 part 合并辅助。它们所依赖的样式表 `gu.css` 是本目录对外导出的唯一一项，由各窗口导入。
@@ -73,9 +71,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 | File | Role |
 |---|---|
-| [`src/bubble.tsx`](src/bubble.tsx) | 单条消息：markdown、思考行（dsh ReasoningRow + DisclosureRow 微光）、TTS 扫描、工具 chip、高度上报 |
-| [`src/bubble-message.ts`](src/bubble-message.ts) | 推送气泡载荷的字段级相等判断（`sameBubbleMessage`） |
-| [`src/bubble-stack.ts`](src/bubble-stack.ts) | 从聊天状态纯推导浮层气泡栈（流式合并、思考、语音揭示、通知、同伴气泡、工具行上限） |
+| [`src/bubble.tsx`](src/bubble.tsx) | 单条消息：markdown、思考行、工具 chip、高度上报 |
 | [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | 输入框及其 `/` + `@` 触发检测 |
 | [`src/menu-view.tsx`](src/menu-view.tsx) | 输入框上方的命令与提及菜单 |
 | [`src/sse-client.ts`](src/sse-client.ts) | 回合流：发送、取消、中断检测、帧规整 |
@@ -83,7 +79,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 
 ### The stream contract
 
-客户端经 `chat.send` RPC 发起回合，并折叠 `/ws` WebSocket 送达的帧（`chat.frame` / `chat.done` / `chat.error`，按 `requestId` 匹配）。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。工具状态不是文本：`@lucky/client-runtime` 的 `tool-bubble-html` 产出 `anime` HTML，`tool-anime` 在挂载时播放，调用结束帧到达时 chat store 会再推一次。
+客户端经 `chat.send` RPC 发起回合，并折叠 `/ws` WebSocket 送达的帧（`chat.frame` / `chat.done` / `chat.error`，按 `requestId` 匹配）。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。工具状态不是文本：`@lucky/client-runtime` 的 `tool-anime` 产出 `anime` HTML，气泡把它注入并在挂载时播放，调用结束帧到达时 chat store 会再推一次。
 
 </details>
 
@@ -111,7 +107,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 - **它假定宠物窗口** —— 固定宽度、透明背景、锚定底部的气泡栈。其他对话面无法不经改动地复用它。
 - **状态来自 store 而非 props** —— 调用方无法渲染 store 里没有的对话，预览或 diff 视图因此做不了。
 - **聊天帧传输是唯一路径** —— 没有 `chat.*` RPC 与 `/ws` 推送通道的后端需要第二个客户端，因为帧词汇写在 `sse-client.ts` 里。
-- **没有浏览器端到端测试** —— 回合客户端、气泡栈推导、气泡渲染与 CSS 动画契约由单元/jsdom 测试覆盖；真实透明浮层的合成与 TTS 实音需靠实跑应用验证。
+- **没有测试** —— 回合客户端靠实跑应用覆盖；它的中断记账没有单元测试。
 
 <a id="dev-note"></a>
 ### Dev Note

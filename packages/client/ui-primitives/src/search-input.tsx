@@ -5,6 +5,7 @@
 
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
@@ -96,7 +97,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
       <span className={css.actions}>
         {loading ? (
           <span className={css.loading} aria-hidden="true">
-            <span className="ui-loading-glyph">✶</span>
+            <LoadingIndicator size={13} />
           </span>
         ) : null}
         {actions}

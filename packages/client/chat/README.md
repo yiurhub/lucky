@@ -40,13 +40,11 @@ Every specifier carries `.js` and resolves through the package's `exports` map, 
 
 Reach for it from the pet window, or from a window that renders the same conversation. It is not a general chat component: it assumes the Live2D window's layout (a fixed-width transparent surface, a bubble stack that grows upward), and it drives the `@lucky/client-runtime` chat store rather than taking its state as props. A second conversation view with different chrome would need its own package rather than a parameterised version of this one.
 
-The named surface is deliberately small: `bubble.js`, `bubble-message.js`, `bubble-stack.js`, `input.js`, `sse-client.js` and the generated-UI stylesheet are what a *window* needs, and each is one file. Nothing here is a primitive — those live in `@lucky/ui-primitives`.
+The named surface is deliberately small: `bubble.js`, `input.js`, `sse-client.js` and the generated-UI stylesheet are what a *window* needs, and each is one file. Nothing here is a primitive — those live in `@lucky/ui-primitives`.
 
 ### What `@lucky/chat` gives you
 
 - **`bubble.js`** — `Bubble` and the `BubbleMessage` shape: markdown body, thinking row, tool-status chip, file-reference chips, and the height callback the window uses to resize itself.
-- **`bubble-message.js`** — `sameBubbleMessage`: the field-level equality the pet window and bubble overlay use to skip re-rendering unchanged bubbles (kept out of `bubble.js` so the pet window does not pull the markdown renderer).
-- **`bubble-stack.js`** — `buildBubbleStack`: the pure derivation the pet window pushes to the bubble overlay (active prose/tool/thinking/peer bubbles, one-shot notices, speech reveal, tool cap).
 - **`input.js`** — the composer: text entry, the `/` command and `@` mention triggers, voice-dictation wiring and the send/interrupt control.
 - **`sse-client.js`** — `sendMessage`, `cancelActive` and `wasLastStreamInterrupted`: the turn client over `chat.send` / `chat.cancel` RPC and the `/ws` WebSocket, its frame normalization and the reconnect-on-interrupt bookkeeping.
 - **`generative-ui/`** — the card registry: the info, action and key-value cards, `UnknownCard` as the fallback, and the part-merge helpers beside them. `gu.css`, the stylesheet they are styled by, is the one entry the package exports from here, and the windows import it.
@@ -73,9 +71,7 @@ The split is transport versus presentation. `sse-client.ts` knows the wire — t
 
 | File | Role |
 |---|---|
-| [`src/bubble.tsx`](src/bubble.tsx) | One message: markdown, thinking rows (dsh ReasoningRow + DisclosureRow shimmer), TTS sweep, tool chips, height reporting |
-| [`src/bubble-message.ts`](src/bubble-message.ts) | Field-level equality for pushed bubble payloads (`sameBubbleMessage`) |
-| [`src/bubble-stack.ts`](src/bubble-stack.ts) | Pure derivation of the overlay stack from chat state (streaming merge, thinking, speech reveal, notices, peer bubbles, tool cap) |
+| [`src/bubble.tsx`](src/bubble.tsx) | One message: markdown, thinking rows, tool chips, height reporting |
 | [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | The composer and its `/` + `@` trigger detection |
 | [`src/menu-view.tsx`](src/menu-view.tsx) | The command and mention menus above the composer |
 | [`src/sse-client.ts`](src/sse-client.ts) | The turn stream: send, cancel, interrupt detection, frame normalization |
@@ -83,7 +79,7 @@ The split is transport versus presentation. `sse-client.ts` knows the wire — t
 
 ### The stream contract
 
-The client starts a turn with the `chat.send` RPC and folds frames delivered on the `/ws` WebSocket (`chat.frame` / `chat.done` / `chat.error`, matched by `requestId`). Frames arrive as `client-tool:<name>` / `client-tool-end:<name>` pairs for tools the *renderer* executes (the Live2D stage tools) and as ordinary text deltas otherwise; the client's job is to fold both into one ordered `BubbleMessage` list. A tool's status is not text: `@lucky/client-runtime`'s `tool-bubble-html` builds the `anime` HTML the bubble injects, `tool-anime` animates it on mount, and the chat store re-pushes it when the call's end frame arrives.
+The client starts a turn with the `chat.send` RPC and folds frames delivered on the `/ws` WebSocket (`chat.frame` / `chat.done` / `chat.error`, matched by `requestId`). Frames arrive as `client-tool:<name>` / `client-tool-end:<name>` pairs for tools the *renderer* executes (the Live2D stage tools) and as ordinary text deltas otherwise; the client's job is to fold both into one ordered `BubbleMessage` list. A tool's status is not text: `@lucky/client-runtime`'s `tool-anime` builds the `anime` HTML the bubble injects and then animates on mount, and the chat store re-pushes it when the call's end frame arrives.
 
 </details>
 
@@ -111,7 +107,7 @@ These limits define when the package is a poor fit or needs operational care. Th
 - **It assumes the pet window** — fixed width, transparent background, a bubble stack anchored to the bottom. Another conversation surface cannot reuse it without forking the layout.
 - **State comes from the store, not props** — a caller cannot render a conversation the store does not hold, which rules out a preview or a diff view.
 - **The chat frame transport is the only path** — a backend without the `chat.*` RPC and `/ws` push channel would need a second client, because the frame vocabulary is baked into `sse-client.ts`.
-- **No browser end-to-end suite** — the stream client, stack derivation, bubble rendering and CSS animation contracts are covered by unit/jsdom tests; the real transparent-overlay compositing and live TTS audio are verified by running the app.
+- **No tests** — the turn client is covered by running the app; its interrupt bookkeeping has no unit suite.
 
 <a id="dev-note"></a>
 ### Dev Note
