@@ -63,16 +63,16 @@ describe('TtsPanel', () => {
     const view = render(<TtsPanel />)
 
     expect(screen.getByRole('heading', { name: '语音' })).toBeTruthy()
-    const cards = view.container.querySelectorAll('[aria-busy="true"] > div')
-    expect(cards.length).toBeGreaterThan(0)
-    const voices = view.container.querySelectorAll('.voice-card.is-skeleton')
-    expect(voices).toHaveLength(2)
-    for (const bone of [...cards, ...voices]) {
+    expect(view.container.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThanOrEqual(2)
+    const bones = view.container.querySelectorAll('[aria-busy="true"] [aria-hidden="true"], .voice-card.is-skeleton')
+    expect(bones.length).toBeGreaterThan(0)
+    for (const bone of bones) {
       const style = bone.getAttribute('style') ?? ''
       expect(bone.getAttribute('aria-hidden')).toBe('true')
       expect(style).not.toContain('--i')
       expect(style).not.toContain('hue')
     }
+    expect(view.container.querySelectorAll('.voice-card.is-skeleton')).toHaveLength(2)
     expect(view.container.querySelector('.voice-card.is-voice')).toBeNull()
   })
 

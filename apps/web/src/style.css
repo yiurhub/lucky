@@ -200,8 +200,8 @@ html[data-window='ask'] {
   0%, 100% { opacity: 0.45; }
   50%      { opacity: 1; }
 }
-/* Live2D stage placeholders (persona / model load): the star turns on the
-   compositor while it breathes — transform + opacity only. */
+/* Live2D stage placeholders (persona / model load): the star twinkles in
+   place — scale, a small oscillating tilt and opacity, compositor-only. */
 .compaction-progress-glyph {
   display: inline-flex;
   align-items: center;
@@ -210,14 +210,16 @@ html[data-window='ask'] {
   line-height: 1;
   color: var(--lucky-alias-state-business-primary);
   transform-origin: center;
-  animation: compaction-glyph-turn 2.2s linear infinite;
+  animation: compaction-glyph-twinkle 1.7s var(--lucky-ease-in-out, ease-in-out) infinite;
   will-change: transform, opacity;
   flex-shrink: 0;
 }
-@keyframes compaction-glyph-turn {
-  0%   { transform: rotate(0deg) scale(0.9); opacity: 0.55; }
-  50%  { transform: rotate(180deg) scale(1.12); opacity: 1; }
-  100% { transform: rotate(360deg) scale(0.9); opacity: 0.55; }
+@keyframes compaction-glyph-twinkle {
+  0%, 100% { transform: scale(0.86) rotate(-10deg); opacity: 0.45; }
+  22%      { transform: scale(1.16) rotate(6deg); opacity: 1; }
+  42%      { transform: scale(0.98) rotate(-2deg); opacity: 0.78; }
+  62%      { transform: scale(1.08) rotate(9deg); opacity: 0.95; }
+  80%      { transform: scale(0.94) rotate(1deg); opacity: 0.62; }
 }
 @media (prefers-reduced-motion: reduce) {
   /* Host-prefixed because the console sheets declare the same classes at
