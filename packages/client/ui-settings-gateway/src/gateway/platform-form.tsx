@@ -12,6 +12,7 @@
 // persistence (single PUT). Reconnect / session binding / session reset persist
 // on their own and refresh the panel's queries instead.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import {
   IconCheckOutlineRegular,
@@ -388,7 +389,7 @@ export function PlatformForm({
     setError(null)
     const result = await call().catch((e: unknown) => ({
       ok: false,
-      error: e instanceof Error ? e.message : String(e),
+      error: localizedError(e),
     }))
     if (result.ok) onRefresh()
     else setError(result.error ?? t('error.actionFailed'))
@@ -780,7 +781,7 @@ export function PlatformForm({
             open={confirmReset}
             title={
               <span className="shell-header">
-                <span className="shell-header-eyebrow">RESET</span>
+                <span className="shell-header-eyebrow">{t('resetModal.eyebrow')}</span>
                 <span className="shell-header-id">{t('resetModal.title', { id: selected })}</span>
               </span>
             }
@@ -800,7 +801,7 @@ export function PlatformForm({
             open={confirmRemove !== null}
             title={
               <span className="shell-header">
-                <span className="shell-header-eyebrow">REMOVE</span>
+                <span className="shell-header-eyebrow">{t('removeModal.eyebrow')}</span>
                 <span className="shell-header-id">{t('removeModal.title', { id: confirmRemove ?? '' })}</span>
               </span>
             }

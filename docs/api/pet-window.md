@@ -80,4 +80,4 @@ ctx.effect(() => ctx.petTools.register('my_tool', {
 
 ## 生命周期
 
-宠物窗口常驻；安装插件热重载时，已安装 fiber 会被 dispose/reapply。不要在模块顶层保存 stage 引用，所有监听都放 effect。
+宠物窗口常驻；安装/重建插件热重载时，对应已安装条目会按 `rev` 单条替换（旧 fiber dispose 后 apply 新模块）。不要在模块顶层保存 stage 引用，所有监听都放 effect。

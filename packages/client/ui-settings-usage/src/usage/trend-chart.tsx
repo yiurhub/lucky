@@ -6,6 +6,7 @@
 // series data is a stable reference (query cache) so recharts only re-renders
 // the path geometry on data/theme change.
 import { useMemo } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
@@ -33,7 +34,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
   const t = useT(NS)
   const theme = useChartTheme()
   const { data, error } = useUsageTrends(range, session)
-  const loadError = error instanceof Error ? error.message : null
+  const loadError = error ? localizedError(error) : null
   const points = useMemo(() => data ?? [], [data])
 
   const colors = {

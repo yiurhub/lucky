@@ -1611,11 +1611,12 @@ html[data-window='approval'] .approval-root.is-closing {
 .ui-btn:active { transform: translateY(0) scale(0.97); }
 .ui-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
 .ui-btn.primary {
-  background: var(--lucky-alias-state-business-primary);
+  background: var(--lucky-alias-button-primary-fill);
   color: var(--lucky-alias-label-primary-foreground);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--lucky-alias-state-business-primary) 25%, transparent);
 }
-.ui-btn.primary:hover:not(:disabled) { filter: brightness(1.05); }
+.ui-btn.primary:hover:not(:disabled) { background: var(--lucky-alias-button-primary-hover); }
+.ui-btn.primary:active:not(:disabled) { background: var(--lucky-alias-button-primary-hover); }
+.ui-btn.primary:disabled { background: var(--lucky-alias-button-primary-dimmed); }
 .ui-btn.secondary {
   background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-label-primary);
@@ -1623,7 +1624,7 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .ui-btn.secondary:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 .ui-btn.secondary:active:not(:disabled) { background: var(--lucky-alias-state-business-tertiary); }
-.ui-btn.danger { background: var(--lucky-alias-state-error-primary); color: var(--lucky-static-neutral-00); }
+.ui-btn.danger { background: var(--lucky-alias-state-error-primary); color: var(--lucky-alias-label-primary-foreground); }
 .ui-btn.ghost { background: transparent; color: var(--lucky-alias-label-secondary); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--lucky-alias-interactive-bg-hover); }
 /* Compact — fixed 28px height (macOS header-button size) so buttons

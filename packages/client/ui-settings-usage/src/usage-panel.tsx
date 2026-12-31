@@ -5,6 +5,7 @@
 // resize plumbing). Data via react-query (aggregate for hero/bar, dedicated
 // endpoints for trend + tables); the WS event bridge invalidates on new rows.
 import { useEffect, useMemo, useState } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { Dropdown } from '@lucky/ui-primitives'
 import { useUsageAggregate, useUsageEventBridge } from './usage/query'
 import { UsageHero } from './usage/kpis'
@@ -58,7 +59,7 @@ export function UsagePanel(): React.JSX.Element {
   // scope; the displayed block is derived locally by filtering bySession.
   const { data, error } = useUsageAggregate(range, 'all')
   const aggregate = data ?? null
-  const loadError = error instanceof Error ? error.message : null
+  const loadError = error ? localizedError(error) : null
   const block: UsageBlock | null = aggregate
     ? scope === 'all'
       ? aggregate.all

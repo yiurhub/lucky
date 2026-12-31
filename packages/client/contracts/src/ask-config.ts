@@ -251,7 +251,7 @@ export const ASK_DEFAULTS: AskConfig = {
   window: {
     width: 460,
     height: 540,
-    title: '问一问',
+    title: 'Lucky',
     alwaysOnTop: 'modal-panel',
     chrome: 'frameless',
   },
@@ -286,18 +286,16 @@ export const ASK_DEFAULTS: AskConfig = {
   copy: {
     titlePending: 'Q. № 000',
     titleIdle: 'Q. № 000',
-    asidePending: 'Awaiting Reply',
+    asidePending: 'Awaiting reply',
     asideIdle: 'Idle',
-    waitingText: 'Awaiting Question',
+    waitingText: 'Awaiting question',
     metaFromTag: 'From',
     metaAuthorFallback: 'Lucky',
-    customPlaceholder: '在此书写您的答复…',
-    // "递交" reads as "formally present / submit" — fits the printed-
-    // booklet editorial voice better than the postal "寄出" (dispatch).
-    customSendLabel: '递交',
-    customSendTooltip: '递交 (Submit)',
-    customSendAria: '递交回答',
-    customDividerGlyph: '或',
+    customPlaceholder: 'Write your reply…',
+    customSendLabel: 'Submit',
+    customSendTooltip: 'Submit',
+    customSendAria: 'Submit reply',
+    customDividerGlyph: 'or',
   },
 } as const
 

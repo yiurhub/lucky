@@ -355,7 +355,7 @@ export const EffortUltracode = memo(function EffortUltracode({
       ref={panelRef}
       className={m(`effort-uc-panel${isMax ? ' is-max' : ''}${paused || !visible ? ' is-paused' : ''}`)}
       role="slider"
-      aria-label="reasoning effort"
+      aria-label={t('effort.sliderAria')}
       aria-valuemin={0}
       aria-valuemax={maxIdx}
       aria-valuenow={idx}
@@ -386,7 +386,7 @@ export const EffortUltracode = memo(function EffortUltracode({
           type="button"
           className={m(`effort-uc-help${helpOpen ? ' is-open' : ''}`)}
           onClick={() => { setHelpOpen(v => !v) }}
-          aria-label="Effort levels"
+          aria-label={t('effort.levelsAria')}
           aria-expanded={helpOpen}
         >
           ?

@@ -13,6 +13,7 @@
 // modal opens at its loaded height instead of growing out of a spinner.
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { AsyncContent, Button, Modal, Skeleton } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
@@ -122,10 +123,10 @@ export function PreviewModal({
       .then((r) => {
         if (cancelled) return
         if (r.ok) setData(r.data)
-        else setError(r.error ?? (r.status === 0 ? t('preview.backendNoResponse') : t('preview.loadFailedHttp', { status: r.status })))
+        else setError(r.error ? localizedError(r.error) : r.status === 0 ? t('preview.backendNoResponse') : t('preview.loadFailedHttp', { status: r.status }))
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+        if (!cancelled) setError(localizedError(e))
       })
     return () => {
       cancelled = true
@@ -168,14 +169,14 @@ export function PreviewModal({
     }
     if (reg.trust === 'trusted') {
       badges.push(
-        <span key="tr" className="hit-tag" title="trusted source">
-          <Icon name="check" size={12} /> trusted
+        <span key="tr" className="hit-tag" title={t('preview.trustedTitle')}>
+          <Icon name="check" size={12} /> {t('preview.trusted')}
         </span>,
       )
     } else if (reg.trust === 'builtin') {
       badges.push(
-        <span key="tr" className="hit-tag" title="built-in source">
-          <Icon name="sparkles" size={12} /> builtin
+        <span key="tr" className="hit-tag" title={t('preview.builtinTitle')}>
+          <Icon name="sparkles" size={12} /> {t('preview.builtin')}
         </span>,
       )
     }
@@ -191,21 +192,21 @@ export function PreviewModal({
   // the preview adds once it lands. Absent fields simply don't render.
   const facts: Array<[string, React.ReactNode]> = []
   if (reg) {
-    if (reg.source) facts.push(['SOURCE', reg.source])
-    if (reg.installs) facts.push(['INSTALLS', reg.installs.toLocaleString()])
-    facts.push(['REGISTRY', reg.registryId])
+    if (reg.source) facts.push([t('preview.factSource'), reg.source])
+    if (reg.installs) facts.push([t('preview.factInstalls'), reg.installs.toLocaleString()])
+    facts.push([t('preview.factRegistry'), reg.registryId])
     if (data?.kind === 'mcp') {
-      if (data.version) facts.push(['VERSION', `v${data.version}`])
-      if (data.packages?.length) facts.push(['PACKAGES', String(data.packages.length)])
-      if (data.remotes?.length) facts.push(['REMOTES', String(data.remotes.length)])
+      if (data.version) facts.push([t('preview.factVersion'), `v${data.version}`])
+      if (data.packages?.length) facts.push([t('preview.factPackages'), String(data.packages.length)])
+      if (data.remotes?.length) facts.push([t('preview.factRemotes'), String(data.remotes.length)])
     }
     if (data?.kind === 'skill') {
-      if (data.files.length) facts.push(['FILES', String(data.files.length)])
-      facts.push(['FRONTMATTER', String(Object.keys(data.frontmatter).length)])
+      if (data.files.length) facts.push([t('preview.factFiles'), String(data.files.length)])
+      facts.push([t('preview.factFrontmatter'), String(Object.keys(data.frontmatter).length)])
     }
   } else if (cat) {
-    facts.push(['PROVIDER', cat.providerId])
-    facts.push(['API', cat.api])
+    facts.push([t('preview.factProvider'), cat.providerId])
+    facts.push([t('preview.factApi'), cat.api])
   }
 
   const mcpImg = reg && data?.kind === 'mcp' ? mcpIcon(data) : null
@@ -237,7 +238,7 @@ export function PreviewModal({
       title={
         <span className="shell-header">
           <span className="shell-header-eyebrow">
-            {kind === 'provider' ? 'PROVIDER · PREVIEW' : kind === 'skill' ? 'SKILL · PREVIEW' : 'MCP · PREVIEW'}
+            {kind === 'provider' ? t('preview.eyebrowProvider') : kind === 'skill' ? t('preview.eyebrowSkill') : t('preview.eyebrowMcp')}
           </span>
           <span className="shell-header-id">{titleText}</span>
         </span>
@@ -319,12 +320,16 @@ export function PreviewModal({
             {installed ? (
               updateAvailable && onUpdate ? (
                 <Button
-                  variant="primary"
-                  disabled={installing || updating}
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  disabled={installing}
                   loading={updating}
                   onClick={() => void onUpdate(reg)}
+                  title={t('skills.updateNamed', { name: reg.name })}
+                  aria-label={t('skills.updateNamed', { name: reg.name })}
                 >
-                  {updating ? t('common.updating') : t('common.update')}
+                  {updating ? null : <Icon name="download" size={14} />}
                 </Button>
               ) : (
                 <span className={m('pv-installed')}>
@@ -368,7 +373,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
     <>
       {p.files.length > 0 ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="folder">FILES</Eyebrow>
+          <Eyebrow icon="folder">{t('preview.sectionFiles')}</Eyebrow>
           <ul className={m('pv-files')}>
             {p.files.map(f => (
               <li key={f.path}>
@@ -381,7 +386,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
       ) : null}
       {rows.length > 0 ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="tag">FRONTMATTER</Eyebrow>
+          <Eyebrow icon="tag">{t('preview.sectionFrontmatter')}</Eyebrow>
           <dl>
             {rows.map(([k, v]) => (
               <div key={k} className={tp('skill-detail-fm-row')}>
@@ -418,7 +423,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
     <>
       {p.repositoryUrl ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="globe">REPOSITORY</Eyebrow>
+          <Eyebrow icon="globe">{t('preview.sectionRepository')}</Eyebrow>
           <div className={tp('skill-detail-meta')}>
             <a className={m('pv-link')} href={p.repositoryUrl} target="_blank" rel="noreferrer">
               <Icon name="arrow-up-right" size={11} /> {hostOf(p.repositoryUrl)}
@@ -428,7 +433,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {p.readme ? (
         <section className={tp('skill-detail-body')}>
-          <Eyebrow icon="file">README</Eyebrow>
+          <Eyebrow icon="file">{t('preview.sectionReadme')}</Eyebrow>
           <div
             className={`${tp('skill-detail-md')} ${m('pv-readme')}`}
             // Registry readme text; same html:false markdown instance.
@@ -438,7 +443,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {p.remotes && p.remotes.length > 0 ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="globe">REMOTES</Eyebrow>
+          <Eyebrow icon="globe">{t('preview.sectionRemotes')}</Eyebrow>
           <dl>
             {p.remotes.map((r, i) => (
               <div key={`${r.url}-${i}`} className={tp('skill-detail-fm-row')}>
@@ -451,7 +456,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {p.packages && p.packages.length > 0 ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="download">PACKAGES</Eyebrow>
+          <Eyebrow icon="download">{t('preview.sectionPackages')}</Eyebrow>
           <dl>
             {p.packages.map((pkg, i) => (
               <div key={`${pkg.identifier}-${i}`} className={tp('skill-detail-fm-row')}>
@@ -464,7 +469,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {cmd ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="command">INSTALL</Eyebrow>
+          <Eyebrow icon="command">{t('preview.sectionInstall')}</Eyebrow>
           <div className={m('pv-cmd')}>
             <code>{cmd}</code>
             <button
@@ -481,17 +486,17 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {spec ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="database">CONNECTION SPEC</Eyebrow>
+          <Eyebrow icon="database">{t('preview.sectionConnectionSpec')}</Eyebrow>
           <dl>
             {'command' in spec ? (
               <>
                 <div className={tp('skill-detail-fm-row')}>
-                  <dt>command</dt>
+                  <dt>{t('preview.specCommand')}</dt>
                   <dd>{[spec.command, ...(spec.args ?? [])].join(' ')}</dd>
                 </div>
                 {envKeys.length > 0 ? (
                   <div className={tp('skill-detail-fm-row')}>
-                    <dt>env</dt>
+                    <dt>{t('preview.specEnv')}</dt>
                     <dd>{t('preview.envCount', { n: envKeys.length })}</dd>
                   </div>
                 ) : null}
@@ -499,20 +504,20 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
             ) : (
               <>
                 <div className={tp('skill-detail-fm-row')}>
-                  <dt>url</dt>
+                  <dt>{t('preview.specUrl')}</dt>
                   <dd>{spec.url}</dd>
                 </div>
               </>
             )}
             {p.transport ? (
               <div className={tp('skill-detail-fm-row')}>
-                <dt>transport</dt>
+                <dt>{t('preview.specTransport')}</dt>
                 <dd>{p.transport}</dd>
               </div>
             ) : null}
             {p.auth ? (
               <div className={tp('skill-detail-fm-row')}>
-                <dt>auth</dt>
+                <dt>{t('preview.specAuth')}</dt>
                 <dd>{p.auth}</dd>
               </div>
             ) : null}
@@ -526,6 +531,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
 /** Provider — endpoint metadata, the pinned model's detail row, then the
  *  provider's other catalog models. */
 function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
+  const t = useT(NS)
   const model = p.model
   const siblingModels = (p as { siblingModels?: ProviderPreview['siblingModels'] }).siblingModels ?? []
   const pills: React.JSX.Element[] = []
@@ -533,35 +539,35 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
     if (model.contextWindow) {
       pills.push(
         <span key="ctx" className="hit-tag">
-          {formatCtx(model.contextWindow)} ctx
+          {t('preview.pillCtx', { value: formatCtx(model.contextWindow) })}
         </span>,
       )
     }
     if (model.maxTokens) {
       pills.push(
         <span key="out" className="hit-tag">
-          {formatCtx(model.maxTokens)} out
+          {t('preview.pillOut', { value: formatCtx(model.maxTokens) })}
         </span>,
       )
     }
     if (model.toolCall) {
       pills.push(
         <span key="tools" className={`hit-tag ${tp('hit-tag--accent')}`}>
-          tools
+          {t('preview.pillTools')}
         </span>,
       )
     }
     if (model.input?.includes('image')) {
       pills.push(
         <span key="vision" className="hit-tag">
-          vision
+          {t('preview.pillVision')}
         </span>,
       )
     }
     if (model.input?.includes('audio') && !model.input.includes('tts')) {
       pills.push(
         <span key="aud-in" className="hit-tag">
-          audio in
+          {t('preview.pillAudioIn')}
         </span>,
       )
     }
@@ -575,7 +581,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
     }
     if (model.cost) {
       pills.push(
-        <span key="cost" className="hit-tag" title="input / output, $ per M tokens">
+        <span key="cost" className="hit-tag" title={t('preview.pillCostTitle')}>
           {money(model.cost.input)} / {money(model.cost.output)} $/M
         </span>,
       )
@@ -585,16 +591,16 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
     <>
       {p.baseUrl || p.api || p.docsUrl || p.websiteUrl ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="globe">ENDPOINTS</Eyebrow>
+          <Eyebrow icon="globe">{t('preview.sectionEndpoints')}</Eyebrow>
           <div className={tp('skill-detail-meta')}>
             {p.baseUrl ? (
               <span>
-                <span className={tp('skill-detail-meta-k')}>BASE URL</span> <code>{p.baseUrl}</code>
+                <span className={tp('skill-detail-meta-k')}>{t('preview.fieldBaseUrl')}</span> <code>{p.baseUrl}</code>
               </span>
             ) : null}
             {p.api ? (
               <span>
-                <span className={tp('skill-detail-meta-k')}>API</span> {p.api}
+                <span className={tp('skill-detail-meta-k')}>{t('preview.factApi')}</span> {p.api}
               </span>
             ) : null}
             {p.docsUrl ? (
@@ -612,7 +618,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
       ) : null}
       {model ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="sparkles">MODEL</Eyebrow>
+          <Eyebrow icon="sparkles">{t('preview.sectionModel')}</Eyebrow>
           <div className={m('pv-head-line')}>
             <span className={m('pv-model-name')}>{model.name}</span>
             <span className={m('pv-head-byline')}>{model.id}</span>
@@ -622,13 +628,13 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
       ) : null}
       {siblingModels.length > 0 ? (
         <section className={tp('skill-detail-fm')}>
-          <Eyebrow icon="database">{`MODELS · ${siblingModels.length}`}</Eyebrow>
+          <Eyebrow icon="database">{t('preview.sectionModels', { count: siblingModels.length })}</Eyebrow>
           <ul className={m('pv-sibs')}>
             {siblingModels.map(s => (
               <li key={s.id}>
                 <code>{s.id}</code>
                 {s.name && s.name !== s.id ? <span className={m('pv-sib-name')}>{s.name}</span> : null}
-                {s.contextWindow ? <span className="hit-tag">{formatCtx(s.contextWindow)} ctx</span> : null}
+                {s.contextWindow ? <span className="hit-tag">{t('preview.pillCtx', { value: formatCtx(s.contextWindow) })}</span> : null}
               </li>
             ))}
           </ul>

@@ -34,19 +34,19 @@ function installModel(rel: string, manifest = '{}'): string {
 
 void test('an absent model tree lists empty and is not created by listing', async () => {
   assert.deepEqual(await listModels(), [])
-  assert.equal(await resolveModel('sese'), null)
+  assert.equal(await resolveModel('demo'), null)
   assert.equal(await resolveModel('../escape'), null)
   assert.equal(existsSync(live2dDir), false)
 })
 
 void test('installed models list, resolve and serve their files', async () => {
-  const dir = installModel('sese')
+  const dir = installModel('demo')
   writeFileSync(join(dir, 'texture.png'), 'png-bytes')
-  assert.deepEqual(await listModels(), [{ id: 'sese', name: 'sese' }])
-  assert.equal(await resolveModel('sese'), 'model.model3.json')
-  assert.equal((await readModelFile('sese', 'texture.png'))?.toString('utf-8'), 'png-bytes')
-  assert.equal(await readModelFile('sese', '../outside.txt'), null)
-  assert.deepEqual(await modelResources('sese'), { motions: [], expressions: [], parts: [] })
+  assert.deepEqual(await listModels(), [{ id: 'demo', name: 'demo' }])
+  assert.equal(await resolveModel('demo'), 'model.model3.json')
+  assert.equal((await readModelFile('demo', 'texture.png'))?.toString('utf-8'), 'png-bytes')
+  assert.equal(await readModelFile('demo', '../outside.txt'), null)
+  assert.deepEqual(await modelResources('demo'), { motions: [], expressions: [], parts: [] })
 })
 
 void test('nested model directories list by relative id and reflect removals after invalidation', async () => {

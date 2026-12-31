@@ -14,7 +14,8 @@ export type Target = 'memory' | 'user'
 /** Character budget per scope — the memory tool's hard cap. */
 export const ENTRY_LIMITS: Record<Target, number> = { memory: 2200, user: 1375 }
 
-const NOTES_DIR = join(getLuckyDir(), 'memory')
+/** Root of the notes tree — the dsh plugin watches it for edits. */
+export const NOTES_DIR = join(getLuckyDir(), 'memory')
 
 /** One path segment — session ids arrive from routes and query strings, and
  *  every notes path (including the recursive delete) joins them under NOTES_DIR. */

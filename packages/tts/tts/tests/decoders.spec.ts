@@ -20,7 +20,7 @@ process.env.HOME = home
 // A pinned binary would answer for the option regardless of what is installed.
 delete process.env.LUCKY_FFMPEG
 
-const { decoderStatus, decodeToPcm, pcm16, selectedDecoder, sha256File } = await import('@lucky/tts/decoders.js')
+const { decoderStatus, decodeToPcm, installFfmpeg, pcm16, selectedDecoder, sha256File } = await import('@lucky/tts/decoders.js')
 const { loadConfig, reloadConfig, writeConfig } = await import('@lucky/settings/store.js')
 
 void test('a block already in the declared format is interleaved to s16le as it stands', () => {
@@ -101,4 +101,22 @@ void test('a download hashes to its own digest, so a substituted one is a mismat
   assert.equal(await sha256File(file), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   // What the installer compares against the digest it pinned.
   assert.notEqual(await sha256File(file), '04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00')
+})
+
+void test('installFfmpeg announces its failure through onSettled', async () => {
+  const savedPath = process.env.PATH
+  const savedFetch = globalThis.fetch
+  process.env.PATH = ''
+  globalThis.fetch = (async () => { throw new Error('offline') }) as typeof fetch
+  try {
+    if (decoderStatus()[1].available) return
+    const result = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      assert.equal(installFfmpeg(r => resolve(r)), true)
+    })
+    assert.equal(result.ok, false)
+    assert.match(result.error ?? '', /offline/)
+  } finally {
+    process.env.PATH = savedPath
+    globalThis.fetch = savedFetch
+  }
 })

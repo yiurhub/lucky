@@ -207,3 +207,34 @@ void test('update swaps files and keeps enabled state, install time and origin',
   assert.equal(after.installedAt, installedAt)
   assert.deepEqual(after.upstream, origin)
 })
+
+void test('legacy sidecars derive upstream from source, invalid sources stay unchecked', async () => {
+  const cases: Array<[string, string, string | undefined]> = [
+    ['legacy-pdf', 'anthropics/skills', 'anthropics/skills/legacy-pdf'],
+    ['url-skill', 'https://github.com/anthropics/skills', undefined],
+    ['nested-skill', 'owner/repo/sub', undefined],
+    ['single-skill', 'local', undefined],
+    ['dot-skill', 'owner/..', undefined],
+  ]
+  for (const [name, source] of cases) {
+    const dir = dirFor(name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\n---\nbody\n`)
+    writeFileSync(join(dir, '.skill-source.json'), JSON.stringify({ source, installedAt: 500 }))
+    summaries.push({
+      name,
+      description: name,
+      source: 'lucky',
+      provider: 'lucky',
+      path: join(dir, 'SKILL.md'),
+      resourceBase: { kind: 'directory', path: dir },
+      invocation: { modelInvocable: true, userInvocable: true },
+    })
+  }
+  const listed = await store.list()
+  assert.deepEqual(listed.find(r => r.name === 'legacy-pdf')?.upstream, { id: 'anthropics/skills/legacy-pdf' })
+  assert.equal(listed.find(r => r.name === 'url-skill')?.upstream, undefined)
+  assert.equal(listed.find(r => r.name === 'nested-skill')?.upstream, undefined)
+  assert.equal(listed.find(r => r.name === 'single-skill')?.upstream, undefined)
+  assert.equal(listed.find(r => r.name === 'dot-skill')?.upstream, undefined)
+})

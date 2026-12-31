@@ -24,7 +24,7 @@ The lucky bundle mounts `@lucky/tts` as the `lucky-tts` service row (`ctx.tts`) 
 
 | Option | Meaning |
 |---|---|
-| `preset` | Request-body template (JSON object or array); overrides `defaults.tts.enginePresets[id]`. The rendered template is the exact JSON request body — no flat-field merge and no forced `model`. Placeholders use `{{name}}`: `text`, `voice`, `model` and, when supplied, `speed` / `volume` / `pitch`. A whole-string placeholder keeps its JSON type; embedded placeholders stringify; `\{{`, `\}}` and `\\` escape literals; missing variables and malformed placeholders throw. |
+| `preset` | Request-body template (JSON object or array); overrides `defaults.tts.enginePresets[id]`. The rendered template is the exact JSON request body — no flat-field merge and no forced `model`. Placeholders use `{{name}}`: `text`, `voice`, `model` and, when supplied, `speed` / `volume` / `pitch`; rendering runs on the shared `@lucky/util-core/template.js` engine. A whole-string placeholder keeps its JSON type; embedded placeholders stringify; `\{{`, `\}}` and `\\` escape literals; missing variables and malformed placeholders throw. |
 | `response` | How the HTTP response is read (default `{ "type": "audio" }`): stream the body bytes through untouched. `{ "type": "json", "path": "data.audio", "encoding": "base64" \| "hex" }` buffers JSON, reads the string at the dot path and decodes it. There is no content-type or envelope guessing. |
 
 ### Voice tables

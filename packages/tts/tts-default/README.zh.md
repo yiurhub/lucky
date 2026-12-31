@@ -24,7 +24,7 @@ lucky bundle 把 `@lucky/tts` 挂载为 `lucky-tts` 服务行（`ctx.tts`），�
 
 | 选项 | 含义 |
 |---|---|
-| `preset` | 请求体模板（JSON 对象或数组）；覆盖 `defaults.tts.enginePresets[id]`。渲染结果就是精确的 JSON 请求体——不合并扁平字段，也不强制写入 `model`。占位符使用 `{{name}}`：`text`、`voice`、`model`，请求提供时还有 `speed` / `volume` / `pitch`。整串占位符保留 JSON 类型；串内占位符字符串化；`\{{`、`\}}` 与 `\\` 转义字面量；变量缺失或占位符非法会明确报错。 |
+| `preset` | 请求体模板（JSON 对象或数组）；覆盖 `defaults.tts.enginePresets[id]`。渲染结果就是精确的 JSON 请求体——不合并扁平字段，也不强制写入 `model`。占位符使用 `{{name}}`：`text`、`voice`、`model`，请求提供时还有 `speed` / `volume` / `pitch`；渲染走共享的 `@lucky/util-core/template.js` 引擎。整串占位符保留 JSON 类型；串内占位符字符串化；`\{{`、`\}}` 与 `\\` 转义字面量；变量缺失或占位符非法会明确报错。 |
 | `response` | HTTP 响应的读取方式（默认 `{ "type": "audio" }`）：响应体字节原样透传。`{ "type": "json", "path": "data.audio", "encoding": "base64" \| "hex" }` 先缓冲 JSON，读取点路径处的字符串并解码。不再猜测 content-type 或信封结构。 |
 
 ### 音色表

@@ -1,4 +1,4 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 // SkillDetailModal — read-only inspector for one installed skill.
 // Three zones: header band (name/description/metadata), frontmatter
 // card (parsed YAML), and the full SKILL.md body. Loading and error
@@ -55,7 +55,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
         if (r?.skill) setData(r.skill)
         else setError(t('skillDetail.notFound'))
       })
-      .catch((e: unknown) => { setError(e instanceof Error ? errorMessage(e) : String(e)) })
+      .catch((e: unknown) => { setError(localizedError(e)) })
   }, [name, t])
 
   if (!name) return null
@@ -66,7 +66,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
       size="lg"
       title={
         <span className="shell-header">
-          <span className="shell-header-eyebrow">SKILL · DETAIL</span>
+          <span className="shell-header-eyebrow">{t('skillDetail.eyebrow')}</span>
           <span className="shell-header-id">{name}</span>
           {data ? <span className="shell-header-meta is-mono">{data.source}</span> : null}
         </span>
@@ -95,14 +95,14 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
               <p className={m('skill-detail-desc')}>{d.description || t('common.noDescription')}</p>
               <div className={m('skill-detail-meta')}>
                 <span>
-                  <span className={m('skill-detail-meta-k')}>SOURCE</span> {d.source}
+                  <span className={m('skill-detail-meta-k')}>{t('skillDetail.source')}</span> {d.source}
                 </span>
                 <span>
-                  <span className={m('skill-detail-meta-k')}>INSTALLED</span>{' '}
+                  <span className={m('skill-detail-meta-k')}>{t('skillDetail.installed')}</span>{' '}
                   {d.installedAt ? new Date(d.installedAt).toISOString().slice(0, 10) : '—'}
                 </span>
                 <span>
-                  <span className={m('skill-detail-meta-k')}>PATH</span> <code>{d.path}</code>
+                  <span className={m('skill-detail-meta-k')}>{t('skillDetail.path')}</span> <code>{d.path}</code>
                 </span>
               </div>
             </header>
@@ -110,7 +110,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
               <section className={m('skill-detail-fm')}>
                 <div className={m('skill-detail-section-eyebrow')}>
                   <Icon name="tag" size={11} />
-                  FRONTMATTER
+                  {t('skillDetail.frontmatter')}
                 </div>
                 <dl>
                   {frontmatter.map(([k, v]) => (

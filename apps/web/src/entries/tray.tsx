@@ -8,8 +8,6 @@ import { bootClientPlugins } from '@lucky/client-runtime/plugins/host.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
-import * as uiPrimitivesMenu from '@lucky/ui-primitives/menu.js'
-import { pluginModules } from '@web/plugin-modules.js'
 import { BUILTIN_PLUGINS } from 'virtual:lucky-client-plugins'
 
 document.documentElement.dataset.window = 'tray'
@@ -18,14 +16,24 @@ document.documentElement.dataset.window = 'tray'
 applyDshTheme()
 connectDshThemeBridge()
 
-const plugins = BUILTIN_PLUGINS.map(row => row.load())
-// The shared menu UI library is part of the tray document's module table so
-// installed plugin bundles render panel rows with the same components.
-const trayModules = { ...pluginModules, '@lucky/ui-primitives/menu.js': uiPrimitivesMenu }
+// Only the plugins that contribute to the tray document (language/theme sync,
+// the window rows and the tray shell itself) — the other windows' entries
+// return early anyway and only add chunk loads to the popup's boot.
+const plugins = BUILTIN_PLUGINS
+  .filter(row => row.windows.includes('*') || row.windows.includes('tray'))
+  .map(row => row.load())
+
+// The shared module table is resolved only when installed bundles exist; the
+// menu UI library rides it so installed plugin panels render the same rows.
+const trayModules = async () => ({
+  ...(await import('@web/plugin-modules.js')).pluginModules,
+  '@lucky/ui-primitives/menu.js': await import('@lucky/ui-primitives/menu.js'),
+})
 
 void bootClientPlugins(trayModules, 'tray', {
   plugins,
   thirdParty: true,
+  deferThirdParty: true,
 }).catch((error: unknown) => {
   console.error('[lucky] tray window plugin boot failed', error)
 })

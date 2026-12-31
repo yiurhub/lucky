@@ -7,6 +7,7 @@ import { playBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import thinkCss from './think-row.module.css'
 import bubbleCss from './bubble.module.css'
 import { markSounding, SPEECH_CLOSE, SPEECH_OPEN } from './speech-mark.js'
+import { sameBubbleMessage } from './bubble-message.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
 
@@ -37,16 +38,15 @@ function renderPetMarkdown(text: string): string {
 const STICK_TO_BOTTOM_PX = 4
 
 /* ── dsh message-list Think row (ReasoningRow), 1:1 ──────────────────────
- * ThinkRow below is dsh-client-ui-conversation's ReasoningRow verbatim,
- * rendered on the REAL DisclosureRow + IconThinkOutlineRegular imported from
+ * ThinkRow below mirrors dsh-client-ui-chat's ReasoningRow, rendered on the
+ * REAL DisclosureRow + IconThinkOutlineRegular imported from
  * @deepseek-ai/dsh-client-ui-primitives — the same lib the dsh app's
- * message list renders (DisclosureRow + icons verified byte-identical
- * between our pinned version and the app's). ReasoningRow itself ships
- * only inside the conversation package's module-loader bundle, so its
- * component body is mirrored here and its CSS into
- * think-row.module.css. `status` stands in for dsh's locale
- * t("row.running") seam. Do not restyle locally — sync with the dsh
- * source when it changes. */
+ * message list renders. ReasoningRow itself ships only inside the chat
+ * package's module-loader bundle, so its component body is mirrored here
+ * and its CSS into think-row.module.css; the running sweep is the
+ * DisclosureRow's own TextShimmer (`running` prop), not local CSS.
+ * `status` stands in for dsh's t("row.running") seam. Do not restyle
+ * locally — sync with the dsh source when it changes. */
 
 /** dsh conversation `useThrottledVisualUpdate` — frame-throttled
  *  scheduling for non-essential visual alignment (the summary tail
@@ -93,11 +93,12 @@ function latestLine(text: string): string {
   return newline === -1 ? visible : visible.slice(newline + 1)
 }
 
-/** dsh message-list ReasoningRow: Think icon + "Think" title + a
- *  single-line summary (streaming tail while running, first line once
- *  settled) on the collapsed DisclosureRow; the running state carries
- *  the sweep shimmer; expanding reveals the full reasoning body. */
+/** dsh message-list ReasoningRow: Think icon + title + a single-line summary
+ *  (streaming tail while running, first line once settled) on the collapsed
+ *  DisclosureRow; the running state drives DisclosureRow's own TextShimmer
+ *  sweep, and expanding reveals the full reasoning body. */
 function ThinkRow({ text, running, status }: { text: string; running: boolean; status?: string }): React.JSX.Element {
+  const t = useT(NS)
   const [expanded, setExpanded] = useState<boolean>(false)
   const summaryRef = useRef<HTMLSpanElement | null>(null)
   const summary = running ? latestLine(text) : firstLine(text)
@@ -110,15 +111,20 @@ function ThinkRow({ text, running, status }: { text: string; running: boolean; s
     scheduleSummaryScroll()
   }, [running, scheduleSummaryScroll, summary])
   return (
-    <div className={thinkCss.root} data-variant="think" data-state={running ? 'running' : 'ok'}>
+    <div
+      className={thinkCss.root}
+      data-variant="think"
+      data-state={running ? 'running' : 'ok'}
+      data-expanded={expanded || undefined}
+    >
       {running && status ? <span className={thinkCss.visuallyHidden}>{status}</span> : null}
       <DisclosureRow
         rowClassName={thinkCss.row}
         leadingClassName={thinkCss.leading}
         titleClassName={thinkCss.title}
-        chevronClassName={thinkCss.chevron}
         icon={<IconThinkOutlineRegular size={14} />}
-        title="Think"
+        title={t('think.title')}
+        running={running}
         open={expanded}
         expandable={true}
         expandOnRowClick={true}
@@ -127,9 +133,14 @@ function ThinkRow({ text, running, status }: { text: string; running: boolean; s
         }}
         collapsedContent={
           <>
-            <span className={thinkCss.separator} aria-hidden="true" />
-            <span ref={summaryRef} className={thinkCss.summary} data-follow-end={running || undefined}>
-              {summary}
+            <span className={thinkCss.separator} data-shimmer-decoration aria-hidden="true" />
+            <span
+              ref={summaryRef}
+              className={thinkCss.summary}
+              data-streaming={running || undefined}
+              data-follow-end={running || undefined}
+            >
+              <span className={thinkCss.summaryText}>{summary}</span>
             </span>
           </>
         }
@@ -146,11 +157,12 @@ export interface BubbleMessage {
   /** Raw HTML rendered as an animated bubble (tool status). When set, the
    *  markdown text + thinking-dots path is bypassed. */
   anime?: string
-  /** `'tool'` = tool-status card; `'thinking'` = the dsh Think row. The
+  /** `'tool'` = tool-status card; `'thinking'` = the dsh Think row;
+   *  `'notice'` = a one-shot system notice rendered as plain prose. The
    *  live streaming phase arrives with `running: true`; once the phase
    *  retires, the store commits it as a settled message (running false)
    *  that keeps its chronological slot as an old bubble. */
-  kind?: 'tool' | 'thinking'
+  kind?: 'tool' | 'thinking' | 'notice'
   /** Accumulated chain-of-thought text for the thinking bubble. Present
    *  only while `kind === 'thinking'`; empty → loading dots phase. */
   think?: string
@@ -415,20 +427,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
 // clone mints fresh object identities every push. Identity comparison would
 // re-render every settled bubble on every streamed frame; compare the fields
 // the bubble actually paints instead, so only the changed bubble re-renders.
-export function sameBubbleMessage(a: BubbleMessage, b: BubbleMessage): boolean {
-  if (a === b) return true
-  return a.id === b.id
-    && a.text === b.text
-    && a.anime === b.anime
-    && a.kind === b.kind
-    && a.think === b.think
-    && a.running === b.running
-    && (a.speech === undefined
-      ? b.speech === undefined
-      : b.speech !== undefined
-        && a.speech.revealTo === b.speech.revealTo
-        && a.speech.current === b.speech.current)
-}
+export { sameBubbleMessage } from './bubble-message.js'
 
 export function areBubblePropsEqual(prev: BubbleProps, next: BubbleProps): boolean {
   return prev.indexFromNewest === next.indexFromNewest

@@ -140,6 +140,10 @@ export const EVENTS = {
    *  the open permissions panel refetches the mode snapshot by subscription
    *  instead of polling. */
   PERMISSION_MODE_CHANGED: 'permission:mode-changed',
+  /** The TTS decoder install state moved — a download started or settled.
+   *  Payload: { installing: boolean; ok?: boolean; error?: string }. The WS
+   *  bridge relays it so the open TTS panel refreshes without polling. */
+  TTS_DECODERS_CHANGED: 'tts:decoders-changed',
   /** The messaging gateway's state moved — an instance connected or dropped,
    *  a config binding was written (an unbound chat's first message creates and
    *  binds its session), or the log ring gained an entry. No payload: the

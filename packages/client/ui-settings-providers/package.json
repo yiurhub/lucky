@@ -42,6 +42,7 @@
     "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-settings": "workspace:*",
     "@lucky/ui-settings-tools": "workspace:*",
+    "@lucky/util-core": "workspace:*",
     "@tanstack/react-query": "^5.101.4",
     "react": "^18.3.1"
   },

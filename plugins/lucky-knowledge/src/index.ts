@@ -2,8 +2,8 @@
  * Lucky-knowledge plugin — injects the session's character knowledge base into
  * the dsh prompt. The base is lucky's own (plain files under
  * `~/.lucky/knowledge/<charId>/`) and the text comes from lucky's renderer,
- * re-read on a timer, so an edit on disk reaches the next turn with no second
- * copy to keep in sync.
+ * re-read when the knowledge tree or the persona binding file changes, so an
+ * edit on disk reaches the next turn with no second copy to keep in sync.
  *
  * `<charId>` is the session's persona binding, resolved the same way the
  * persona card is, so a session playing another character renders that
@@ -13,6 +13,9 @@
  * its own render lands.
  */
 
+import { mkdirSync, watch, type FSWatcher } from 'node:fs'
+import { join } from 'node:path'
+import { getLuckyDir } from '@lucky/home-paths'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -30,7 +33,18 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 
 /** Probe id that is never a session id — always resolves the default persona. */
 const DEFAULT_PROBE = '__lucky_default__'
-const REFRESH_MS = 60_000
+const LUCKY_ROOT = getLuckyDir()
+const KNOWLEDGE_DIR = join(LUCKY_ROOT, 'knowledge')
+/** Coalesce a burst of watcher events (an atomic save reports several). */
+const WATCH_DEBOUNCE_MS = 150
+
+/** config.json and the temp names its atomic write uses — the rest of the
+ *  lucky home (usage.db and its WAL) must not trigger a knowledge read. */
+function isConfigFile(name: string | Buffer | null): boolean {
+  if (name === null) return true
+  const s = name.toString()
+  return s === 'config.json' || s.startsWith('config.json.')
+}
 
 /** Rendered `<knowledge>` block per session id; `fallback` answers a
  *  deployment-level assembly, which carries no session. */
@@ -104,7 +118,40 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     let disposed = false
     const alive = (): boolean => !disposed
     void refresh(ctx, alive)
-    const timer = setInterval(() => void refresh(ctx, alive), REFRESH_MS)
+    let debounce: NodeJS.Timeout | undefined
+    const schedule = (): void => {
+      if (disposed) return
+      if (debounce !== undefined) clearTimeout(debounce)
+      debounce = setTimeout(() => {
+        debounce = undefined
+        void refresh(ctx, alive)
+      }, WATCH_DEBOUNCE_MS)
+      debounce.unref()
+    }
+    const watchers: FSWatcher[] = []
+    const addWatch = (path: string, recursive: boolean, filter?: (name: string | Buffer | null) => boolean): void => {
+      try {
+        const watcher = watch(path, { recursive, persistent: false }, (_event, name) => {
+          if (filter === undefined || filter(name)) schedule()
+        })
+        watcher.on('error', (e) => {
+          ctx.logger.warn(`lucky-knowledge: watch failed (${path}): ${String(e)}`)
+          watcher.close()
+        })
+        watchers.push(watcher)
+      } catch (e) {
+        ctx.logger.warn(`lucky-knowledge: watch failed (${path}): ${String(e)}`)
+      }
+    }
+    try {
+      mkdirSync(KNOWLEDGE_DIR, { recursive: true })
+      addWatch(KNOWLEDGE_DIR, true)
+      // Binding switches live in config.json's personas map; watch the
+      // directory (atomic writes report temp names, which the filter allows).
+      addWatch(LUCKY_ROOT, false, isConfigFile)
+    } catch (e) {
+      ctx.logger.warn(`lucky-knowledge: watch setup failed: ${String(e)}`)
+    }
     const dispose = ctx.systemPrompt.context({
       name: 'lucky:knowledge',
       order: 118,
@@ -112,7 +159,8 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     })
     return () => {
       disposed = true
-      clearInterval(timer)
+      if (debounce !== undefined) clearTimeout(debounce)
+      for (const w of watchers) w.close()
       dispose()
     }
   }, 'lucky-knowledge.apply()')

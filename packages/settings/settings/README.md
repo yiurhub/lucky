@@ -61,7 +61,7 @@ External MCP servers are **not** lucky config: they live in the connected agent'
 
 A first run with no `config.json` seeds a complete default document, so a new user sees every option rather than an empty file. Afterwards `loadConfig()` reads the file, deep-merges it over the defaults, validates with Zod, expands `${VAR}` against `process.env`, and caches the result against the file's mtime+size and a snapshot of every referenced env variable — a second call in the same process returns the cached singleton without touching the disk.
 
-A file that does not parse or validate is copied to `config.json.corrupt.<YYYYMMDDHHMMSS>.bak`, logged once per signature, and never overwritten: the process keeps serving its last-known-good document, or freshly built defaults on a cold start. A save against an unparseable file throws instead of writing. Because a successful save strips keys whose values still equal the defaults, the file on disk stays a record of the user's overrides, not a dump of the current state; an expanded `${VAR}` value is swapped back to its template before writing, so plaintext secrets never land in the file. When the file changes on disk, a 2-second `watchFile` poll reloads it, calls every `onConfigChange` listener, and dispatches `config:changed` on the bus.
+A file that does not parse or validate is copied to `config.json.corrupt.<YYYYMMDDHHMMSS>.bak`, logged once per signature, and never overwritten: the process keeps serving its last-known-good document, or freshly built defaults on a cold start. A save against an unparseable file throws instead of writing. Because a successful save strips keys whose values still equal the defaults, the file on disk stays a record of the user's overrides, not a dump of the current state; an expanded `${VAR}` value is swapped back to its template before writing, so plaintext secrets never land in the file. When the file changes on disk, a debounced directory `fs.watch` filtered to `config.json` and its atomic-write temp names reloads it, calls every `onConfigChange` listener, and dispatches `config:changed` on the bus.
 
 -----
 
@@ -89,7 +89,7 @@ The env snapshot exists because mtime and size cannot see a change that matters:
 | [`src/index.ts`](src/index.ts) | Barrel — the browser-safe contract: the schemas and the defaults. The node-side half (`store`, `engine`, `env`) is importable by subpath only |
 | [`src/schemas.ts`](src/schemas.ts) | Every Zod schema and inferred type: model, provider, usage script, persona, Live2D config, MCP servers, the top-level config |
 | [`src/defaults.ts`](src/defaults.ts) | The `createDefaultConfig()` factory — the only source of default values |
-| [`src/store.ts`](src/store.ts) | The loaded singleton, the load and save pipelines, the `watchFile` hot-reload, the corrupt-file recovery, and the small config derivations |
+| [`src/store.ts`](src/store.ts) | The loaded singleton, the load and save pipelines, the `fs.watch` hot-reload, the corrupt-file recovery, and the small config derivations |
 | [`src/engine.ts`](src/engine.ts) | Pure config transformations (merge, expand, env snapshot, explicit paths, default strip, env-ref restore, `cfgGet`) plus `atomicWriteJson` and `backupCorruptConfig` |
 | [`src/env.ts`](src/env.ts) | `~/.lucky/.env` parsing and shell-wins population of `process.env` |
 
@@ -125,7 +125,7 @@ None — no prompt surface. Config values reach a prompt only through the plugin
 These limits define when this package is a poor fit or needs operational care. They are current constraints, not a task backlog.
 
 - **Zod validates, it does not provide** — parsing raw JSON with `LuckyConfigSchema` yields errors, not defaults; defaults exist only after `createDefaultConfig()` and the deep merge. A consumer that validates a partial object on its own gets none of them.
-- **Hot reload is a 2-second poll, not an event** — `watchFile` on `config.json` sees a change only through mtime+size, and the env-snapshot check covers `${VAR}` drift; a rewrite that preserves both goes unseen until the next save or restart.
+- **Hot reload depends on filesystem events** — a debounced directory `fs.watch` on `~/.lucky` filtered to `config.json` and its atomic-write temp names reloads on saves; the env-snapshot check covers `${VAR}` drift. A filesystem that delivers no watch events (some network mounts) only reloads on the next save or restart.
 - **Unmodeled keys round-trip unvalidated** — provider rows and their `meta` are `.passthrough()`, so unknown or misspelled keys survive a load/save cycle instead of failing validation. That protects user data, and it also means a typo in those subtrees is silent.
 - **Only explicit raw paths are preserved** — the strip pass keeps the paths the file already carried; a key that is absent from the file and equal to its default is written away (the next load supplies the default again).
 - **One document per process** — `config` is a module-level singleton; two modules in different processes, or a second copy of this package, each hold their own loaded document and reconcile only through the file.

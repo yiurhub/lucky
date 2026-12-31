@@ -10,17 +10,32 @@ import type { Live2DModel, Cubism4InternalModel } from 'pixi-live2d-display'
 // without `as unknown as` chains.
 export type RuntimeModel = Live2DModel<Cubism4InternalModel> & { _baseScale?: number }
 
+/** One expression file definition as registered with the expression manager. */
+export interface StageExpressionDef {
+  name: string
+  file: string
+}
+
 export interface StageController {
   loadModel(modelUrl: string): Promise<RuntimeModel>
   unloadModel(): void
+  /** Draw the current stage synchronously — call right before reading the
+   *  canvas, so a stage without `preserveDrawingBuffer` still snapshots. */
+  renderNow(): void
   /** Write a 0..1 value to the configured lip-sync Cubism parameter. */
   setMouthOpen(value: number): void
   /** Configure which Cubism param IDs the controller should drive.
    *  Note: only `lipSyncParam` and `idleMotionGroups` — the runtime
    *  owns eye blink / breath / mouse tracking / physics; the renderer
-   *  must not configure those. `expressionNames` are registered with the
-   *  runtime so `setExpression(name)` can actually load them. */
-  setLive2DConfig(cfg: { lipSyncParam: string; idleMotionGroups: string[]; expressionNames: string[] }): void
+   *  must not configure those. `expressionNames` (or exact `expressions`
+   *  name/file definitions when supplied) are registered with the runtime
+   *  so `setExpression(name)` can actually load them. */
+  setLive2DConfig(cfg: {
+    lipSyncParam: string
+    idleMotionGroups: string[]
+    expressionNames: string[]
+    expressions?: StageExpressionDef[]
+  }): void
   /** Write to an arbitrary Cubism parameter by ID (used by click reactions). */
   setParam(paramId: string, value: number): void
   /** Read an arbitrary Cubism parameter by ID (for restoring after a reaction). */

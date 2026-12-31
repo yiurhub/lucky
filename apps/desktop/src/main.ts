@@ -30,7 +30,7 @@ import { setupTray, disposeTray, fitTrayMenu, closeTrayMenu, trayWindowState, tr
 import { registerAskIpc } from './ask.js'
 import { registerApprovalIpc } from './approval.js'
 import { registerDshOpenSession, setupAgentsWindow } from './agents-dsh.js'
-import { startBundledBackend, stopBundledBackend, backendHost } from './backend.js'
+import { startBundledBackend, stopBundledBackend, backendHost, onAgentHostState } from './backend.js'
 import { DesktopQuitConfirmation } from './quit-confirmation.js'
 import { isInstallerOwnsQuit, isSessionEnding, markSessionEnding } from './quit-state.js'
 import {
@@ -593,13 +593,32 @@ async function restoreRememberedSession(): Promise<void> {
       return false
     }
   }
-  let restored = false
-  for (let attempt = 0; !restored; attempt++) {
-    restored = await bind(settings.sessionId)
-    if (restored || attempt >= 4) break
-    await new Promise((resolve) => { setTimeout(resolve, 2000) })
+  // A spawned backend binds only once its agent host is ready (the state is
+  // pushed over IPC); an adopted/external backend has no channel and is bound
+  // once directly. No timed retry loop: readiness is the only edge we wait on.
+  if (backendHost() !== undefined) {
+    const ready = await new Promise<boolean>((resolve) => {
+      let settled = false
+      const sub: { off?: () => void } = {}
+      const finish = (value: boolean): void => {
+        if (settled) return
+        settled = true
+        sub.off?.()
+        clearTimeout(deadline)
+        resolve(value)
+      }
+      const deadline = setTimeout(() => { finish(false) }, 20_000)
+      deadline.unref()
+      sub.off = onAgentHostState((state) => {
+        if (state?.ready === true) finish(true)
+      })
+    })
+    if (!ready) {
+      log.warn('restoring session: agent host did not become ready in time')
+      return
+    }
   }
-  if (restored) return
+  if (await bind(settings.sessionId)) return
   const stale = settings.sessionId
   try {
     const body = await apiRpc<{ data?: Array<{ id?: unknown; updatedAt?: unknown }> }>(BASE_URL, 'sessions.list').catch(() => null)
@@ -688,6 +707,9 @@ function presentPet(w: BrowserWindow, inactive = false): void {
     else w.show()
   }
   if (settings.alwaysOnTop) w.setAlwaysOnTop(true)
+  // A reveal that skipped the parked path (model reported before ready-to-show)
+  // must still unpause the stage ticker — the renderer starts paused off-screen.
+  sendPetVisibility(w, true)
   w.webContents.invalidate()
 }
 
@@ -1188,10 +1210,6 @@ function registerIpc(): void {
   h('app:quit', () => { app.quit() })
 }
 
-if (process.env.ELECTRON_RENDERER_URL) {
-  process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
-}
-
 /** Register the OS windows installed client plugins declare. Non-fatal: an
  *  unanswered manifest just means no plugin windows this launch. Presets are
  *  registered dynamically 鈥?the static preset table stays hand-authored. */
@@ -1268,15 +1286,12 @@ app
     // script and needs eval 鈥?a lucky CSP over that foreign document blanks the
     // whole surface in a packaged run. Must run before any window is created so
     // the first load already carries the header.
-    const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
     // The local model server is a second origin the stage reads textures and
     // the moc3 from, so every directive that admits model bytes has to name it.
     const localModel = localLive2dBase === null ? '' : ` ${localLive2dBase}`
     const csp = [
       "default-src 'self'",
-      isDev
-        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:" // Vite HMR needs eval; blob: for plugin bundles
-        : "script-src 'self' blob:", // plugin bundles load as Blob modules
+      "script-src 'self' blob:", // plugin bundles load as Blob modules
       "style-src 'self' 'unsafe-inline'", // React inline styles + PIXI
       // The model's textures and the persona avatars come from the backend,
       // which is a different origin from the app scheme's document. Custom
@@ -1332,10 +1347,10 @@ app
     registerWindow('console', (preset, opts) => buildStandardWindow('console', preset, opts))
 
     // Agents window loads the dsh host web UI with Lucky branding.
-    // Starts with a placeholder page while polling for dsh readiness.
+    // Starts with a placeholder page while the backend pushes host readiness.
     registerWindow('agents', (preset, opts) => {
       const win = buildStandardWindow('agents', preset, opts)
-      // Kick off dsh readiness polling + load
+      // Subscribe to pushed dsh readiness + load
       setupAgentsWindow(win, BASE_URL)
       return win
     })
@@ -1364,7 +1379,7 @@ app
     setTimeout(() => warmupWindow('agents'), 12_000)
     // Pre-create/render the lightweight tray popup early; it stays hidden and
     // only shows once it reports a measured fit on right-click.
-    setTimeout(() => { warmupTrayMenu() }, 2_500)
+    setTimeout(() => { warmupTrayMenu() }, 1_000)
 
     // The pet window is already on screen; the backend (and everything that
     // depends on it) starts behind it 鈥?dsh's shape. The renderer paints its

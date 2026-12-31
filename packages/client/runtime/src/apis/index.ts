@@ -83,6 +83,7 @@ export {
   toggleSkill,
   checkSkillUpdates,
   updateSkill,
+  deriveSkillUpstream,
   readSkill,
   skillSources,
   previewSkill,

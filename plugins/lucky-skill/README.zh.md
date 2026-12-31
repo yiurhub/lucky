@@ -48,7 +48,7 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 
 | 方法 | 行为 |
 |---|---|
-| `list(options?)` | 直接来自 dsh 注册表（默认预设常驻作用域下的 `ctx.skills`）的行。目录位于 `~/.lucky/skills` 之下的行是 `managed: true`（source/installedAt 以及 `.skill-source.json` sidecar 记录的上游 id/registry 合成的 `upstream`）；其余行是 `managed: false`。引擎的 invocation 策略就是启用标志。 |
+| `list(options?)` | 直接来自 dsh 注册表（默认预设常驻作用域下的 `ctx.skills`）的行。目录位于 `~/.lucky/skills` 之下的行是 `managed: true`（source/installedAt 以及 `.skill-source.json` sidecar 记录的上游 id/registry 合成的 `upstream`，旧 sidecar 只记录 `owner/repo` source 时经 `deriveSkillOrigin` 与技能名推导）；其余行是 `managed: false`。引擎的 invocation 策略就是启用标志。 |
 | `get(name, options?)` | 一行加 `content` —— dsh 加载出的技能正文。占位符展开属于模型加载路径，不属于这次读取。 |
 | `install(name, files, source?, origin?)` | 写入已隔离的包 —— `@lucky/skill` 的 `fetchSkillBundle` 在任何适配器的 `install` 被调用之前就跑完权威的路径穿越/提示词注入检查。写入会防御性地复核路径包含关系并写 `.skill-source.json` sidecar（带 origin 时连同上游 id/registry 一起记录）。 |
 | `update(name, files, source?, origin?)` | 用已隔离的包替换已安装技能：先暂存文件、再交换目录、保留记录的安装时间、来源与启停状态，最后触发目录刷新。 |
@@ -69,7 +69,7 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 
 ### 可观测的成功与失败
 
-两个根下的任一 skill 都会出现在 `ctx.skills` 合并出的目录里，带 `lucky` provider 标记，并可按名加载。编辑技能正文无需失效 —— 每次加载都重读文件 —— 而新增、改名或删除 skill、以及编辑其 frontmatter，会为下一回合触发刷新。frontmatter 非法的文件由 dsh 记警告后跳过，因此模型目录里没有任何逐 skill 的诊断。经由 `ctx.skillStore` 的程序化写入改的是磁盘上的文件，靠监听器把它带进目录；更新还会发出 provider 的 `fs/observed` 信号，让下一次列表立即看到新文件。本包不写任何引擎原生技能，对它的删除、启停或更新会被路由以只读提示拒绝。
+两个根下的任一 skill 都会出现在 `ctx.skills` 合并出的目录里，带 `lucky` provider 标记，并可按名加载。编辑技能正文无需失效 —— 每次加载都重读文件 —— 而新增、改名或删除 skill、以及编辑其 frontmatter，会为下一回合触发刷新。frontmatter 非法的文件由 dsh 记警告后跳过，因此模型目录里没有任何逐 skill 的诊断。经由 `ctx.skillStore` 的程序化写入改的是磁盘上的文件；安装、更新与删除还会发出 provider 的 `fs/observed` 信号，使 RPC 在目录失效之后才返回，调用方下一次列表立即看到变更，无需等待文件系统监听器。本包不写任何引擎原生技能，对它的删除、启停或更新会被路由以只读提示拒绝。
 
 -----
 

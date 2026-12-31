@@ -203,7 +203,10 @@ export function SessionsPanel(): React.JSX.Element {
     void refresh()
     // refresh() is re-created per render; the two verdicts are the trigger.
   }, [healthState.state, healthState.hostReady])
-  useRefreshOnActivate(() => { void refresh() })
+  useRefreshOnActivate(() => {
+    void refresh()
+    void loadCatalog()
+  })
   function refreshNow(): void {
     setRefreshing(true)
     void refresh().finally(() => { setRefreshing(false) })
@@ -211,7 +214,7 @@ export function SessionsPanel(): React.JSX.Element {
 
   // The catalog route answers `catalog:null` while the dsh host boots. The
   // panel is warmed at startup, so the mount-time read can lose that race and
-  // leave every model picker empty for the window's lifetime — re-read once
+  // leave every model picker empty for the window's lifetime — re-read when
   // the host reports ready.
   useEffect(() => {
     if (healthState.state === 'live' && healthState.hostReady) void loadCatalog()
@@ -221,8 +224,9 @@ export function SessionsPanel(): React.JSX.Element {
   // Model choices for the per-session pickers: dsh's own catalog, the list its
   // picker renders. Only routes dsh reports — a session's selection is a
   // concrete route (dsh's picker has no "clear" either), and lucky's global
-  // default is a separate setting. Re-read when a provider config or the host
-  // moves; a failed read keeps the last known list rather than emptying it.
+  // default is a separate setting. Re-read on host-ready, the WS handshake,
+  // config changes and window activation; a null/failed read keeps the last
+  // known list and waits for the next event (no retry timer).
   const [modelItems, setModelItems] = useState<{ value: string; label: string; sub?: string }[]>([])
   // Two facts the create dialog states but does not own: where a new session is
   // born (the configured default working directory) and the model it starts on
@@ -231,36 +235,13 @@ export function SessionsPanel(): React.JSX.Element {
   // not use.
   const [cwdConfig, setCwdConfig] = useState('')
   const [defaultModel, setDefaultModel] = useState('')
-  // Catalog reads retry with backoff while the host reports no catalog (null)
-  // or only failures — so a boot-time null does not leave every model picker
-  // empty until a config event happens to arrive.
   const catalogSeq = useRef(0)
-  const catalogRetry = useRef<number | null>(null)
-  const catalogAttempts = useRef(0)
-  function retryCatalog(): void {
-    if (catalogRetry.current !== null) window.clearTimeout(catalogRetry.current)
-    catalogRetry.current = null
-    if (catalogAttempts.current >= 12) return
-    const delay = Math.min(1000 * 2 ** catalogAttempts.current, 10_000)
-    catalogAttempts.current += 1
-    catalogRetry.current = window.setTimeout(() => {
-      catalogRetry.current = null
-      void loadCatalog()
-    }, delay)
-  }
   async function loadCatalog(): Promise<void> {
     const seq = ++catalogSeq.current
-    if (catalogRetry.current !== null) {
-      window.clearTimeout(catalogRetry.current)
-      catalogRetry.current = null
-    }
     const [catalog, cwd] = await Promise.all([getModelCatalog(), getCwdConfig().catch(() => null)])
     if (seq !== catalogSeq.current) return
     if (cwd) setCwdConfig(cwd.cwd)
-    if (catalog === null) {
-      retryCatalog()
-      return
-    }
+    if (catalog === null) return
     const selection = catalog.default
     if (selection.provider && selection.model) setDefaultModel(`${selection.provider}/${selection.model}`)
     // Keep the last known rows when every lookup failed; an empty catalog with
@@ -270,19 +251,9 @@ export function SessionsPanel(): React.JSX.Element {
         catalog.groups.flatMap(g => g.models.map(mm => ({ value: `${g.id}/${mm.id}`, label: mm.name, sub: g.name }))),
       )
     }
-    // A failed provider group retries — a recovered provider must not stay
-    // missing until the next config event.
-    if (catalog.failures.length > 0) {
-      retryCatalog()
-      return
-    }
-    catalogAttempts.current = 0
   }
   useEffect(() => {
     void loadCatalog()
-    return () => {
-      if (catalogRetry.current !== null) window.clearTimeout(catalogRetry.current)
-    }
   }, [])
   // This list is live, not a snapshot: every session-affecting change re-reads
   // it. `session.meta-changed` is lucky's relay of dsh's own signals — its
@@ -305,7 +276,7 @@ export function SessionsPanel(): React.JSX.Element {
           if (event === 'session.added' || event === 'session.removed' || event === 'session.meta-changed') {
             void refresh()
           }
-          if (event === 'config.changed') void loadCatalog()
+          if (event === 'config.changed' || event === 'agent.runtime-changed') void loadCatalog()
         },
         () => {},
         undefined,
@@ -545,7 +516,7 @@ export function SessionsPanel(): React.JSX.Element {
         open={showNew}
         title={
           <span className="shell-header">
-            <span className="shell-header-eyebrow">NEW</span>
+            <span className="shell-header-eyebrow">{t('new.eyebrow')}</span>
             <span className="shell-header-id">{t('new.title')}</span>
           </span>
         }
@@ -575,7 +546,7 @@ export function SessionsPanel(): React.JSX.Element {
         open={pendingDelete !== null}
         title={
           <span className="shell-header">
-            <span className="shell-header-eyebrow">DELETE</span>
+            <span className="shell-header-eyebrow">{t('delete.eyebrow')}</span>
             <span className="shell-header-id">{t('delete.title')}</span>
           </span>
         }
@@ -637,7 +608,7 @@ function NewSessionForm({
 
       <div className={m('new-session-fields')}>
         <label className={m('new-session-field')} htmlFor="new-session-id">
-          <span className={m('new-session-field-label')}>ID</span>
+          <span className={m('new-session-field-label')}>{t('new.idLabel')}</span>
           <TextInput
             id="new-session-id"
             value={newId}
@@ -647,7 +618,7 @@ function NewSessionForm({
         </label>
 
         <label className={m('new-session-field')} htmlFor="new-session-persona">
-          <span className={m('new-session-field-label')}>Persona</span>
+          <span className={m('new-session-field-label')}>{t('new.personaLabel')}</span>
           <Dropdown
             block
             variant="field"
@@ -690,7 +661,7 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
           <Icon name="alert-triangle" size={24} />
         </div>
         <div className={m('delete-session-hero-text')}>
-          <span className={m('delete-session-hero-eyebrow')}>DESTRUCTIVE ACTION</span>
+          <span className={m('delete-session-hero-eyebrow')}>{t('delete.heroEyebrow')}</span>
           <strong className={m('delete-session-hero-title')}>
             {t('delete.headingBefore')} <code className={m('delete-session-hero-id')}>{s.id}</code>{t('delete.headingAfter')}
           </strong>

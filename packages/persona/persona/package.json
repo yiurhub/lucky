@@ -31,7 +31,6 @@
     "@lucky/agent-runtime": "workspace:*",
     "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",
-    "@lucky/live2d": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/tools": "workspace:*",
     "@lucky/util-core": "workspace:*",

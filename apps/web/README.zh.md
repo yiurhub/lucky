@@ -9,12 +9,13 @@ Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`）�
 ## 开发
 
 ```bash
+pnpm dev                              # server + 本应用与全部 lib 的 watch 构建 + 桌面壳
+pnpm dev:web                          # 只 watch 构建本应用与全部 lib（不启动 server）
 pnpm web                              # 仓库根：先构建本应用，再启动服务
-pnpm --filter @lucky/web dev          # 只起 vite dev server
 pnpm --filter @lucky/web build        # 只构建，不启动
 ```
 
-`lucky web` 提供的是**构建产物**，所以改源码后要 `pnpm --filter @lucky/web build`（或 `pnpm web`，它会先构建）。`pnpm --filter @lucky/web dev` 起的是 vite 自己的 server，桌面运行可以用 `ELECTRON_RENDERER_URL` 指过去。
+没有 dev server：`lucky web` 和桌面壳提供的是**构建产物**，与 dsh 的 `apps/web` 一致。改源码由 watch 构建重建（本应用用 `vite build --watch`，libs 用 `scripts/build-plugins.mjs --watch`）；后端的客户端产物监视 stat 轮询每个已安装插件 bundle 与本应用的 `dist/index.html`，变化时发出 dsh 形状的 `plugins:rebuilt` 帧，窗口据此只替换重建的插件条目，或整页 reload 到新的文档构建。单独的 `vite` serve 会被拒绝（`rejectStandaloneServe`），原因与 dsh 相同：裸 dev server 既没有 `/api`，也没有提供文档的宿主。
 
 ## 目录
 

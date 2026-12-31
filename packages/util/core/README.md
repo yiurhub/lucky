@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/util-core` holds the small helpers that more than one tree needs and that nothing else owns: the pino-based process logger, the prompt-injection pattern scan that guards memory notes and skill installs, the GBK-aware buffer decoder, the abort-deadline combinator, the app-package locator, the OS browser handoff, and one one-function primitive (array comparison). Import it by name from a route, a package or a plugin and the same logger, path or pattern applies everywhere. It is deliberately a bundle rather than a service: it registers nothing on `ctx`, holds no singleton beyond the logger's file destination, and carries no domain semantics.
+`@lucky/util-core` holds the small helpers that more than one tree needs and that nothing else owns: the pino-based process logger, the prompt-injection pattern scan that guards memory notes and skill installs, the GBK-aware buffer decoder, the abort-deadline combinator, the app-package locator, the OS browser handoff, the shared `{{name}}` template engine (browser-safe through its subpath), and one one-function primitive (array comparison). Import it by name from a route, a package or a plugin and the same logger, path or pattern applies everywhere. It is deliberately a bundle rather than a service: it registers nothing on `ctx`, holds no singleton beyond the logger's file destination, and carries no domain semantics.
 
 ## Table of Contents
 
@@ -54,6 +54,7 @@ The logger reads its level and destination from the environment; nothing is writ
 - **The logger** (`logger.ts`) — the default export (`logger(name)` → a pino instance whose records carry `scope: "<name>"`), the named `ScopedLogger` type, `scoped(instance, name)` — the only way to bind a scope, because pino concatenates a child's bindings rather than replacing them — `logOptions(level)` for a process that keeps its own destination, `fileLogger(name, path)` for a caller-owned rotating file, `installProcessLog(opts)` to wire `process` events into a category-named log file.
 - **The injection scan** (`scan.ts`) — `hasInjectionPattern(content)`: a fixed pattern list; a tripping string is refused on write and rendered as a blocked placeholder on read.
 - **App paths** (`app-paths.ts`) — `appPackageJson()`: the one node-resolution anchor for the `lucky` app package, found by walking up from `process.argv[1]`. Subpath-only — not in the barrel.
+- **Template engine** (`template.ts`, browser-safe subpath `@lucky/util-core/template.js`) — one compiled `{{name}}` parser shared by the TTS preset, usage-script builder and console editors: `compileTemplate` / `renderTemplate` (string mode with `missing: 'error' | 'empty' | 'leave'`), `substituteTemplate` (typed JSON-tree mode: a whole-string placeholder keeps its JSON type, embedded ones stringify), `validateTemplate` / `validateTemplateTree` (positioned `unclosed` / `invalid` diagnostics for editors) and `TemplateSyntaxError`; `\{{`, `\}}` and `\\` escape literals and parsed sources are cached by source.
 
 ### Observable success and failures
 
@@ -71,7 +72,7 @@ The observable behavior is fully covered in [Use this package](#use-this-package
 
 ### Design concept
 
-Every module here is a pure function or a lazily-created singleton, with no cross-module state: the logger's one piece of state is its cached file destination, and every other helper holds none. That is what makes the bundle safe to import from anywhere — including a plugin loaded into the dsh tree, where a second module instance would otherwise matter.
+Every module here is a pure function or a lazily-created singleton, with no cross-module state: the logger's one piece of state is its cached file destination, the template engine keeps only a bounded per-source parse cache, and every other helper holds none. That is what makes the bundle safe to import from anywhere — including a plugin loaded into the dsh tree, where a second module instance would otherwise matter — and `template.ts` imports nothing, so the browser editors can pull it without pino.
 
 ### Source map
 
@@ -81,6 +82,7 @@ Every module here is a pure function or a lazily-created singleton, with no cros
 | [`src/logger.ts`](src/logger.ts) | The logger factory, its file destination and rotation, `fileLogger`, `installProcessLog`, `ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | The prompt-injection pattern list and `hasInjectionPattern` |
 | [`src/app-paths.ts`](src/app-paths.ts) | `appPackageJson` — the `lucky` package anchor, walking up from the process entry |
+| [`src/template.ts`](src/template.ts) | The shared `{{name}}` template engine: compile/render (string and typed JSON), validation diagnostics and the bounded compile cache |
 | [`src/browser.ts`](src/browser.ts) | `openDefaultBrowser` — the `open` package handoff (dsh's own opener), so query strings survive |
 
 ### Logger mechanics

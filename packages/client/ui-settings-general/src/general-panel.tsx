@@ -1,6 +1,6 @@
 // 通用设置 — 会话路由、后端连接。
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { subscribeClientSettings, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import {
   invalidateSettingsCache,
@@ -57,8 +57,6 @@ const THEMES = [
   { id: 'dark' as const, labelKey: 'theme.dark', Icon: IconDarkOutlineMedium },
   { id: 'system' as const, labelKey: 'theme.system', Icon: IconFollowsystemOutlineMedium },
 ] as const
-/** WS bridge reconnect delay (backend down / restarted). */
-const WS_RETRY_MS = 5000
 
 /** Status pill for the working-directory row: its copy and tone. A null
  *  `workspaces` means the list is unknown — the dsh host that owns it is not
@@ -67,8 +65,8 @@ function cwdRowStatus(
   loaded: boolean,
   error: string | null,
   workspaces: WorkspaceOption[] | null,
-): { text: string; tone: 'live' | 'muted'; loading?: boolean } {
-  if (!loaded) return { text: translate(NS, 'cwd.statusLoading'), tone: 'muted', loading: true }
+): { text: string; tone: 'live' | 'muted' } {
+  if (!loaded) return { text: translate(NS, 'cwd.statusLoading'), tone: 'muted' }
   if (error) return { text: translate(NS, 'cwd.statusError'), tone: 'muted' }
   if (workspaces === null) return { text: translate(NS, 'cwd.statusNotReady'), tone: 'muted' }
   return {
@@ -215,17 +213,53 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     }
   }, [])
   useEffect(() => refreshStats(), [refreshStats])
+
+  // Default working directory — a BACKEND setting (config.json `defaults.cwd`),
+  // not a desktop one: the backend reads it when it creates a session, so the
+  // field is stored and read through the config API rather than the settings
+  // patch below. Loaded on mount and re-read on host/config/connection events;
+  // a null list (dsh host not up yet) or a failed read waits for the next event
+  // or the Retry button instead of polling on a timer.
+  const [defaultCwd, setDefaultCwdValue] = useState('')
+  // The dropdown's options ARE dsh's workspace registry (read server-side).
+  // `null` is "not known", never `[]`: a dsh host with no workspace yet and a
+  // host that is still booting must not render the same control.
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null)
+  const [cwdLoaded, setCwdLoaded] = useState(false)
+  const [cwdError, setCwdError] = useState<string | null>(null)
+  const loadCwd = useCallback((): void => {
+    void getCwdConfig()
+      .then((r) => {
+        setDefaultCwdValue(r.cwd)
+        setWorkspaces(r.workspaces)
+        setCwdError(null)
+      })
+      .catch((e: unknown) => {
+        setCwdError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => { setCwdLoaded(true) })
+  }, [])
+  useEffect(loadCwd, [loadCwd])
+
   // Model switches (providers page / session binding) re-resolve the effort
   // slider's stop list — dsh renders the control iff the model reports efforts.
   // Sources: desktop settings writes (IPC), the backend bus via the WS bridge
   // (config default change, session binding change). The WS branch silently
   // degrades — the refetch is cheap and cached backend-side.
-  useEffect(() => subscribeClientSettings(() => refreshStats()), [refreshStats])
+  useEffect(() => subscribeClientSettings(() => {
+    refreshStats()
+    loadCwd()
+  }), [loadCwd, refreshStats])
   useEffect(() => {
     const controller = new AbortController()
     const off = connectEvents(
       (event) => {
-        if (event === 'session.meta-changed' || event === 'config.changed' || event === 'session.active-changed') refreshStats()
+        if (event === 'session.meta-changed' || event === 'session.active-changed') refreshStats()
+        if (event === 'config.changed') {
+          refreshStats()
+          loadCwd()
+        }
+        if (event === 'gateway.ready' || event === 'agent.runtime-changed') loadCwd()
         if (event === 'session.added' || event === 'session.removed') refreshSessions()
       },
       () => undefined,
@@ -239,6 +273,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           if (state !== 'connected') return
           refreshStats()
           refreshSessions()
+          loadCwd()
         },
       },
     )
@@ -246,7 +281,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       controller.abort()
       off()
     }
-  }, [refreshStats, refreshSessions])
+  }, [loadCwd, refreshStats, refreshSessions])
   // Slider stops are dsh's per-model reasoning metadata, by dsh's own rules:
   // no metadata (host down / model without adapter efforts) -> no control at
   // all, and the no-effort node exists only while dsh reports no
@@ -325,46 +360,6 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     }
   }, [])
 
-  const [defaultCwd, setDefaultCwdValue] = useState('')
-  // The dropdown's options ARE dsh's workspace registry (read server-side).
-  // `null` is "not known", never `[]`: a dsh host with no workspace yet and a
-  // host that is still booting must not render the same control.
-  const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null)
-  const [cwdLoaded, setCwdLoaded] = useState(false)
-  const [cwdError, setCwdError] = useState<string | null>(null)
-  const cwdRetry = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // A read that answers with no list is the host not having registered its
-  // workspaces yet (still booting, or restarted under this window), and a read
-  // that throws is the backend not answering — both resolve on their own, so
-  // keep asking on the WS bridge's cadence instead of pinning the row to 未就绪
-  // for the console's whole lifetime (the panel stays mounted while hidden).
-  const loadCwd = useCallback((): void => {
-    const retry = (): void => {
-      cwdRetry.current ??= setTimeout(() => {
-        cwdRetry.current = null
-        loadCwd()
-      }, WS_RETRY_MS)
-    }
-    void getCwdConfig()
-      .then((r) => {
-        setDefaultCwdValue(r.cwd)
-        setWorkspaces(r.workspaces)
-        setCwdError(null)
-        if (r.workspaces === null) retry()
-      })
-      .catch((e: unknown) => {
-        setCwdError(e instanceof Error ? e.message : String(e))
-        retry()
-      })
-      .finally(() => { setCwdLoaded(true) })
-  }, [])
-  useEffect(loadCwd, [loadCwd])
-  useEffect(
-    () => () => {
-      if (cwdRetry.current) clearTimeout(cwdRetry.current)
-    },
-    [],
-  )
   const saveDefaultCwd = useCallback(
     (value: string): void => {
       void setDefaultCwd(value)
@@ -470,7 +465,6 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             ? (sessionIds.length > 0 ? t('sessions.countAvailable', { count: sessionIds.length }) : t('sessions.none'))
             : t('cwd.statusLoading')}
           statusTone={sessionIds.length > 0 ? 'live' : 'muted'}
-          statusLoading={!sessionsLoaded}
         >
           <Dropdown
             block
@@ -504,7 +498,6 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           hint={t('cwd.rowHint')}
           status={cwdPill.text}
           statusTone={cwdPill.tone}
-          statusLoading={cwdPill.loading}
         >
           {cwdControl}
         </GroupRow>
@@ -541,7 +534,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         <GroupRow
           label={t('backend.remoteLabel')}
           hint={t('backend.remoteHint')}
-          status="REMOTE"
+          status={t('backend.remoteStatus')}
           statusTone={s?.baseUrl ? 'live' : 'muted'}
         >
           <TextInput

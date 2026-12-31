@@ -92,7 +92,7 @@ The projection itself is the adapter's (`@lucky/dsh-providers/src/section-profil
 | [`src/presets.ts`](src/presets.ts) | The provider preset shape shared by the source seam and the add dialog |
 | [`src/usage-types.ts`](src/usage-types.ts) | Usage-row / result shapes and the source-facing detector, template and config shapes |
 | [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — provider-source adapter hooks vs. the provider's own script |
-| [`src/usage-script.ts`](src/usage-script.ts) | The script executor: variable substitution, URL validation, the worker + `node:vm` sandbox, result validation |
+| [`src/usage-script.ts`](src/usage-script.ts) | The script executor: shared template substitution, URL validation, the worker + `node:vm` sandbox, result validation |
 | [`tests/usage-script.spec.ts`](tests/usage-script.spec.ts) | vitest checks over substitution, the URL guards and result validation |
 
 ### The snapshot and its durable home
@@ -113,7 +113,7 @@ The adapter-shipped rows ride the seam too, as `readOnly: true` rows: registered
 
 ### Usage queries and the script sandbox
 
-The dispatcher asks every registered provider-source adapter's `usageQuery` hook in registration order; the first adapter that returns a result answers the script (cc-switch owns the native coding-plan and balance queries, and its `usageConfig` hook carries the console's templates, detector tables, defaults and display strings). A native template that no adapter claims fails with a clear "no usage-query adapter" error; any other template runs the provider's own JS. Script values override the provider's own when non-empty, and the base URL is trimmed of its trailing slash so `{{baseUrl}}/path` never doubles it. The executor substitutes `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}` host-side — the placeholders never appear in a script that could exfiltrate them — then runs one worker per phase (`request`, then `response`). The worker source is a string, so the executor ships as one file with no build artefact beside it. A Chinese-language error string reaches the user verbatim for a rejected URL or a bad script result; those messages are the UI's contract.
+The dispatcher asks every registered provider-source adapter's `usageQuery` hook in registration order; the first adapter that returns a result answers the script (cc-switch owns the native coding-plan and balance queries, and its `usageConfig` hook carries the console's templates, detector tables, defaults and display strings). A native template that no adapter claims fails with a clear "no usage-query adapter" error; any other template runs the provider's own JS. Script values override the provider's own when non-empty, and the base URL is trimmed of its trailing slash so `{{baseUrl}}/path` never doubles it. The executor substitutes `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}` host-side through the shared `@lucky/util-core/template.js` engine (escapes `\{{`, `\}}` and `\\`; missing `apiKey`/`baseUrl` render empty while unset `accessToken`/`userId` stay literal; malformed placeholders are rejected by the console editor and at execution) — the placeholders never appear in a script that could exfiltrate them — then runs one worker per phase (`request`, then `response`). The worker source is a string, so the executor ships as one file with no build artefact beside it. A Chinese-language error string reaches the user verbatim for a rejected URL or a bad script result; those messages are the UI's contract.
 
 </details>
 

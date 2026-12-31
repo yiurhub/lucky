@@ -3,7 +3,8 @@
 // so the check / progress / build-approval flow is dsh's.
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button, IconSearchOutlineRegular, IconWarningOutlineRegular, MenuItemButton, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
+import { Button, IconSearchOutlineRegular, IconWarningOutlineRegular, Input, MenuItemButton, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import dshCss from '@deepseek-ai/dsh-client-ui-plugin-manager/src/client/PluginManagerPage.module.css'
@@ -17,7 +18,7 @@ export interface SearchHit {
 }
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return localizedError(error)
 }
 
 /** The add-plugin menu row contributed through dsh's `plugins.add.actions` slot. */
@@ -97,7 +98,7 @@ export function LuckySearchDialog({
     >
       <div className={dshCss.installBody}>
         <div className={dshCss.installField}>
-          <input
+          <Input
             type="text"
             autoFocus
             value={query}

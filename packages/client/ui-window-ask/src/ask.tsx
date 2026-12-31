@@ -12,8 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import appIcon from '@lucky/assets/favicon.ico'
-import { Icon } from '@lucky/ui-primitives'
-import { Tabs } from '@lucky/ui-primitives'
+import { Icon, Tabs, TextInput } from '@lucky/ui-primitives'
 import {
   ASK_DEFAULTS,
   AskAnyRequestSchema,
@@ -222,15 +221,15 @@ function MultiQuestionView({
                 ※
               </span>
               <div className="ask-other-input">
-                <input
+                <TextInput
                   type="text"
                   className={`ask-other-field${currentDraft.custom.trim() ? ' is-checked' : ''}`}
-                  placeholder={currentQuestion.multiSelect ? 'Type something' : 'Type something.'}
+                  placeholder={currentQuestion.multiSelect ? t('customPlaceholderMulti') : t('customPlaceholder')}
                   aria-label={currentQuestion.multiSelect ? t('customAnswerMulti') : t('customAnswer')}
                   disabled={disabled}
                   value={currentDraft.custom}
-                  onChange={(e) => {
-                    setDraft(currentQuestion, { ...currentDraft, custom: e.currentTarget.value })
+                  onValueChange={(value) => {
+                    setDraft(currentQuestion, { ...currentDraft, custom: value })
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -322,6 +321,7 @@ function cfg_behavior(): { optionStaggerMs: number; maxRomanOptions: number } {
 }
 
 export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.Element {
+  const t = useT(NS)
   const cfg = useMemo(() => mergeAskConfig(ASK_DEFAULTS, configOverride), [configOverride])
   const [req, setReq] = useState<AskAnyRequest | null>(null)
   const [askToken, setAskToken] = useState<string | null>(null)
@@ -404,13 +404,17 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
   // Keeps the titlebar deterministic across reopens of the same prompt.
   const stampSrc = req?.questions[0]?.question ?? ''
   const no = req ? String(Math.abs(hashStr(stampSrc)) % 999).padStart(3, '0') : '000'
-  const titleText = req ? `Q. № ${no}` : cfg.copy.titleIdle
+  const titleText = req ? `Q. № ${no}` : (configOverride?.copy?.titleIdle ?? t('title.idle'))
+  const asideText = req
+    ? (configOverride?.copy?.asidePending ?? t('aside.pending'))
+    : (configOverride?.copy?.asideIdle ?? t('aside.idle'))
+  const waitingText = configOverride?.copy?.waitingText ?? t('waiting')
 
   return (
     <WindowShell
       title={titleText}
       icon={<img src={appIcon} alt="Lucky" />}
-      aside={req ? cfg.copy.asidePending : cfg.copy.asideIdle}
+      aside={asideText}
       onClose={() => { sendReply({ answers: [] }) }}
       bodyClassName="ask-body"
       className="ask-shell"
@@ -431,7 +435,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
             <span className="ask-waiting-glyph" aria-hidden>
               §
             </span>
-            <p className="ask-waiting-text">{cfg.copy.waitingText}</p>
+            <p className="ask-waiting-text">{waitingText}</p>
           </div>
         )}
       </div>

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-knowledge` injects the knowledge base of the character a session is playing. It registers the `lucky:knowledge` dynamic context, whose text is the `<knowledge>` block lucky's own knowledge renderer produces for that character: the content of the facts doc, plus a hint line naming every other cataloged doc with the path the model reads it by. `<charId>` is the session's persona binding, resolved the same way the persona card is, so a session playing another character renders that character's base. The base itself is a flat-file store under `~/.lucky/knowledge/<charId>/` and this plugin owns none of it — it re-reads through lucky's renderer on a timer, so an edit on disk reaches the next turn with no second copy to keep in sync.
+`@lucky/dsh-knowledge` injects the knowledge base of the character a session is playing. It registers the `lucky:knowledge` dynamic context, whose text is the `<knowledge>` block lucky's own knowledge renderer produces for that character: the content of the facts doc, plus a hint line naming every other cataloged doc with the path the model reads it by. `<charId>` is the session's persona binding, resolved the same way the persona card is, so a session playing another character renders that character's base. The base itself is a flat-file store under `~/.lucky/knowledge/<charId>/` and this plugin owns none of it — it re-reads through lucky's renderer whenever the knowledge tree or `~/.lucky/config.json` changes, so an edit on disk reaches the next turn with no second copy to keep in sync.
 
 ## Table of Contents
 
@@ -77,7 +77,7 @@ This section explains how one character's base reaches a synchronous prompt prov
 
 ### The mirror and its refresh
 
-`refresh()` walks every session in the persona binding map, renders each one's base, and then swaps the mirror in one step — but only if the effect is still alive, so a disposal mid-read cannot write into a dead tree. The default character's own base comes from the same pass, through a probe session id that can never be real. `fill()` renders one session on demand when the assembly meets an id the mirror does not hold. A one-minute timer repeats the whole pass, which is what makes an edit on disk — or a persona switch — land without a watcher.
+`refresh()` walks every session in the persona binding map, renders each one's base, and then swaps the mirror in one step — but only if the effect is still alive, so a disposal mid-read cannot write into a dead tree. The default character's own base comes from the same pass, through a probe session id that can never be real. `fill()` renders one session on demand when the assembly meets an id the mirror does not hold. `fs.watch` watches the knowledge tree recursively and `~/.lucky` for `config.json` writes (admitting the atomic write's temp names), with a short debounce coalescing a burst of events; either watch repeats the whole pass, which is what makes an edit on disk — or a persona switch — land.
 
 </details>
 
@@ -122,7 +122,7 @@ These limits define when the base needs special care. They are current package c
 
 - **Only the facts doc is injected** — every other cataloged doc is a name in the hint, so the model has to read it with the read tool before it can use it.
 - **No size cap** — whatever the facts doc holds is prompt text on every turn of that session.
-- **The mirror is refreshed on a one-minute timer** — an edit on disk, or a persona switch, reaches the prompt at the next pass rather than immediately, and a session the mirror has not seen renders the default character's base until its own render lands.
+- **The mirror is refreshed by file watches, debounced** — an edit on disk or a persona switch triggers a re-read shortly after the watcher event rather than mid-step; a session the mirror has not seen renders the default character's base until its own render lands. A filesystem that delivers no watch events does not refresh the mirror until the next boot.
 - **One base per session** — the block is keyed by the session's persona binding, so a session cannot carry a second character's base.
 - **A failed render is silent** — an unreachable persona facade or an unreadable base logs a warn and leaves the previous text, which means a persistent failure looks like a stale base rather than an error.
 - **The base is rendered, not validated** — nothing here inspects the facts content, so whatever the JSON holds is what reaches the prompt.
@@ -134,6 +134,6 @@ These limits define when the base needs special care. They are current package c
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This plugin deliberately re-resolves the session→persona binding instead of asking the persona plugin what card it rendered, because the two run their own caches and a dsh context provider is synchronous, so there is no seam to read across. That means the two mirrors can disagree for up to a refresh interval after a persona switch, and it is the accepted cost of not coupling the plugins. Two smaller things are worth keeping: the swap in `refresh()` is guarded by an alive check so a host teardown mid-read cannot repopulate the map, and the empty-string return from the renderer is what makes "no facts doc" mean "no block at all" — a change that made it return an empty wrapper would start paying tokens for nothing.
+This plugin deliberately re-resolves the session→persona binding instead of asking the persona plugin what card it rendered, because the two run their own caches and a dsh context provider is synchronous, so there is no seam to read across. That means the two mirrors can disagree until the next watch event after a persona switch, and it is the accepted cost of not coupling the plugins. Two smaller things are worth keeping: the swap in `refresh()` is guarded by an alive check so a host teardown mid-read cannot repopulate the map, and the empty-string return from the renderer is what makes "no facts doc" mean "no block at all" — a change that made it return an empty wrapper would start paying tokens for nothing.
 
 </details>

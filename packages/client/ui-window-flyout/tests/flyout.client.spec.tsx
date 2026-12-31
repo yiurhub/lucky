@@ -53,14 +53,14 @@ function persona(id: string, name: string, live2d_model?: string): Persona {
 
 const MODELS: ModelInfo[] = [
   { id: 'lucky/model', name: 'lucky/model' },
-  { id: 'sese', name: 'sese' },
+  { id: 'demo', name: 'DEMO' },
   { id: 'nested/inner', name: 'nested/inner' },
 ]
 
 beforeEach(() => {
   mocks.listPersonas.mockResolvedValue([
     persona('lucky', 'LUCKY', 'lucky/model'),
-    persona('sese', 'SESE', ''),
+    persona('demo', 'DEMO', ''),
     persona('bare', 'BARE'),
     persona('ghost', 'GHOST', 'missing/model'),
     persona('nested', 'NESTED', ''),
@@ -79,7 +79,7 @@ describe('persona flyout', () => {
   it('lists only personas with a bound or id-matched installed model', async () => {
     render(<FlyoutRoot kind="personas" />)
     const rows = await screen.findAllByRole('menuitem')
-    expect(rows.map(row => row.textContent)).toEqual(['LUCKY', 'SESE', 'NESTED'])
+    expect(rows.map(row => row.textContent)).toEqual(['LUCKY', 'DEMO', 'NESTED'])
   })
 
   it('shows the empty state when no persona resolves to an installed model', async () => {

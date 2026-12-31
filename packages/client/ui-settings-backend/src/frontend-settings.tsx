@@ -4,6 +4,7 @@
 // source. Values without a control here (hotkey capture, model picker) are
 // shown read-only and point back to 通用.
 import { useT } from '@lucky/client-runtime/i18n.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { TextInput, Toggle } from '@lucky/ui-primitives'
 import type { Settings } from '@lucky/contracts/types.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
@@ -21,7 +22,7 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
   const patch = (next: Partial<Settings>): void => {
     void updateSettings(next)
       .then(onSaved)
-      .catch((e: unknown) => { toast(t('toast.saveFailed', { error: String(e) })) })
+      .catch((e: unknown) => { toast(t('toast.saveFailed', { error: localizedError(e) })) })
   }
   const patchVoice = (next: Partial<NonNullable<Settings['voiceInput']>>): void => {
     patch({ voiceInput: { ...vi, ...next } })

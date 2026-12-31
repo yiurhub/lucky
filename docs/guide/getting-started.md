@@ -45,8 +45,8 @@
 
 ## 开发循环
 
-- 改 **host** 代码：重新构建 `lib/`，在插件页更新/重装，宿主树 `plugins:changed` 后 reload。
-- 改 **client** 代码：重新构建 bundle 文件，刷新窗口；插件管理器会通过 `plugins:changed` 让已安装插件 fiber 重新加载。
+- 改 **host** 代码：`pnpm dev:web` 的 watch 构建重建 `lib/`，dsh `hmr` 行热替换对应插件行；打进后端进程的模块需要重启进程。
+- 改 **client** 代码：重新构建 `client.js`；后端按 rev 轮询发现变化后广播 `plugins:rebuilt`，客户端只替换该插件条目（无需整页刷新）。
 - 不要依赖模块顶层状态；热重载会 dispose 再 apply。
 
 ## 下一步

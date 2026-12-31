@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object plugins/lucky-persona/README.md plugins/lucky-persona/README.zh.md
-README.md: a9d39dd3da8ab80162e228197ba5d4dbe080dd61
-README.zh.md: d484b7d62d83f41c80fd1f66c72424f4e2e0c8a2
+README.md: 241e2672e9bbb88f4ed0d958bda8c569be098cc3
+README.zh.md: e23fed1d9b77ded5a6bb7eb373266dba7ed459eb

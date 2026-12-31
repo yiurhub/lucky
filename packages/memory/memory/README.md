@@ -47,7 +47,7 @@ There is nothing to configure. The character budgets and the directory layout ar
 
 ### What memory gives you
 
-- **The notes store.** `Target` (`'memory' | 'user'`), `ENTRY_LIMITS`, `notesFile(target, sid)`, and the entry-level API: `readEntries`, `writeEntries`, `readAllEntries`, `parseEntries`, `renderEntries`, `serializeEntries`, `entriesChars`.
+- **The notes store.** `Target` (`'memory' | 'user'`), `ENTRY_LIMITS`, `NOTES_DIR` (the notes root), `notesFile(target, sid)`, and the entry-level API: `readEntries`, `writeEntries`, `readAllEntries`, `parseEntries`, `renderEntries`, `serializeEntries`, `entriesChars`.
 - **The knowledge base.** `knowledgeGraph(charId?)`, `loadKnowledgeContext(charId?)`, `initKnowledge()` and `ensureDefaultKnowledge`.
 - **The seed content.** `DEFAULT_FACTS`, `DEFAULT_WORLDVIEW_MD` and `DEFAULT_DIALOGUES_JSONL` from `default-knowledge.ts` — defaults as data, so the seeding logic holds no inline text.
 

@@ -109,7 +109,7 @@ export function SessionCard({
         <div className={sc('session-card-id-block')}>
           <div className={sc('session-card-id-row')}>
             <strong>{s.id}</strong>
-            {!s.active ? <Badge variant="neutral">idle</Badge> : null}
+            {!s.active ? <Badge variant="neutral">{t('card.idle')}</Badge> : null}
           </div>
           <div className={sc('session-card-sub')}>
             {/* Per-session persona binding. The picker writes THIS session's

@@ -7,7 +7,7 @@ import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { EmptyState, AdaptiveGridSkeleton, RefreshButton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { Persona } from '@lucky/contracts/types.js'
@@ -168,7 +168,7 @@ export function PersonasPanel(): React.JSX.Element {
                       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
                     })
                     .catch((e: unknown) => {
-                      bus.emit('ui:toast', { text: t('panel.switchFailed', { error: errorMessage(e) }), durationMs: 5000 })
+                      bus.emit('ui:toast', { text: t('panel.switchFailed', { error: localizedError(e) }), durationMs: 5000 })
                     })
                 }}
               />

@@ -27,14 +27,14 @@ const zh = {
   'cwd.toastCleared': '默认工作目录已清空',
   'cwd.saveFailed': '保存失败：{error}',
   'sessions.title': '会话与思考',
-  'sessions.hint': '宠物聊天的当前会话与推理力度。切换后实时生效, 旧会话历史保留。',
+  'sessions.hint': '宠物聊天的当前会话与推理力度。切换后实时生效，旧会话历史保留。',
   'sessions.selectLabel': '选择 session',
   'sessions.selectHint': '从后端注册的 session 列表选一个。',
   'sessions.countAvailable': '{count} 个可用',
   'sessions.none': '暂无',
-  'sessions.placeholder': '(后端暂无 session)',
+  'sessions.placeholder': '（后端暂无 session）',
   'sessions.effortAria': '加载推理力度',
-  'effort.providerDefault': 'Default',
+  'effort.providerDefault': '默认',
   'effort.providerDefaultDescription': '由模型提供方决定',
   'nav.title': '导航',
   'nav.hint': '设置窗口的导航栏布局。',
@@ -45,6 +45,7 @@ const zh = {
   'backend.title': '服务地址',
   'backend.hint': '桌面窗口、插件与 API 都来自这个地址。',
   'backend.remoteLabel': '远程地址',
+  'backend.remoteStatus': '远程',
   'backend.remoteHint': '留空使用当前本机服务；填写后桌面重启并从该地址加载，不再启动本机后端。远程 lucky 请粘贴 lucky web 打印的完整地址（含 ?token=），桌面会先用它换取登录 cookie。',
   'prompt.title': '系统提示词',
   'prompt.hint': '当前 agent 的用户级指令文件：每次会话都会持久注入。留空则不注入。',
@@ -88,6 +89,8 @@ const zh = {
   'overview.sub': '会话 {session} · {sessionsTotal} 个会话 · {personasTotal} 个角色',
   'overview.noBackend': '未配置后端',
   'effort.label': '推理等级',
+  'effort.sliderAria': '推理等级',
+  'effort.levelsAria': '推理等级档位',
 } as const
 
 const en = {
@@ -133,6 +136,7 @@ const en = {
   'backend.title': 'Service address',
   'backend.hint': 'Desktop windows, plugins, and the API all come from this address.',
   'backend.remoteLabel': 'Remote address',
+  'backend.remoteStatus': 'Remote',
   'backend.remoteHint': 'Leave empty to use the current local service; when filled in, the desktop restarts and loads from that address instead of starting a local backend. For a remote lucky, paste the full address printed by lucky web (with ?token=); the desktop uses it to obtain a login cookie first.',
   'prompt.title': 'System prompt',
   'prompt.hint': 'User-level instructions file for the current agent: injected into every session. Leave empty for none.',
@@ -176,6 +180,8 @@ const en = {
   'overview.sub': 'Session {session} · {sessionsTotal} sessions · {personasTotal} personas',
   'overview.noBackend': 'No backend configured',
   'effort.label': 'Reasoning effort',
+  'effort.sliderAria': 'Reasoning effort',
+  'effort.levelsAria': 'Effort levels',
 } satisfies Record<keyof typeof zh, string>
 
 registerMessages(NS, { zh, en })

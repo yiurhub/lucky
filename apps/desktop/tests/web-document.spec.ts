@@ -40,12 +40,11 @@ vi.mock('pino', () => {
 const { appUrl, ownsDocument, registerAppProtocol, setRemoteBaseUrl } = await import('lucky-live2d/web-document.js')
 
 beforeEach(() => {
-  vi.stubEnv('ELECTRON_RENDERER_URL', '')
+  setRemoteBaseUrl(undefined)
 })
 
 afterEach(() => {
   setRemoteBaseUrl(undefined)
-  vi.unstubAllEnvs()
   vi.clearAllMocks()
 })
 
@@ -56,30 +55,19 @@ describe('desktop web document URLs', () => {
     expect(appUrl({ window: 'ask' }, 'ask.html')).toBe('lucky-app://app/ask.html?window=ask')
   })
 
-  it('uses the dev renderer URL when ELECTRON_RENDERER_URL is set', () => {
-    vi.stubEnv('ELECTRON_RENDERER_URL', 'http://127.0.0.1:5173')
-    expect(appUrl({ window: 'console' })).toBe('http://127.0.0.1:5173/?window=console')
-    expect(appUrl({}, 'approval.html')).toBe('http://127.0.0.1:5173/approval.html')
-  })
-
   it('routes every window to the remote base URL and resets back to local', () => {
-    vi.stubEnv('ELECTRON_RENDERER_URL', 'http://127.0.0.1:5173')
     setRemoteBaseUrl('https://remote.example/')
     expect(appUrl({ window: 'console' })).toBe('https://remote.example/?window=console')
     expect(appUrl({}, 'ask.html')).toBe('https://remote.example/ask.html')
     setRemoteBaseUrl(undefined)
-    expect(appUrl({ window: 'console' })).toBe('http://127.0.0.1:5173/?window=console')
+    expect(appUrl({ window: 'console' })).toBe('lucky-app://app/?window=console')
   })
 })
 
 describe('ownsDocument', () => {
-  it('scopes document ownership to the app scheme, dev server and remote origin', () => {
+  it('scopes document ownership to the app scheme and remote origin', () => {
     expect(ownsDocument('lucky-app://app/index.html')).toBe(true)
     expect(ownsDocument('https://foreign.example/')).toBe(false)
-
-    vi.stubEnv('ELECTRON_RENDERER_URL', 'http://127.0.0.1:5173')
-    expect(ownsDocument('http://127.0.0.1:5173/?window=console')).toBe(true)
-    expect(ownsDocument('http://127.0.0.1:5173.evil.example/')).toBe(false)
 
     setRemoteBaseUrl('https://remote.example')
     expect(ownsDocument('https://remote.example/index.html')).toBe(true)

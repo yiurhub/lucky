@@ -2,6 +2,7 @@
  * Unified-diff parsing — minimal local implementation.
  * Ported from upstream without external dependencies.
  */
+import { t } from './locales.js'
 
 export interface FileChangeInfo {
   /** File name */
@@ -36,8 +37,9 @@ function parseFilePathFromDiff(diffContent: string): string | null {
 export const parseDiff = (diff: string, file_nameHint?: string): FileChangeInfo => {
   const lines = diff.split('\n')
   const gitLine = lines.find(line => line.startsWith('diff --git'))
-  let file_name = file_nameHint || 'Unknown file'
-  let fullPath = file_nameHint || 'Unknown file'
+  const unknownFile = t('diff.unknownFile')
+  let file_name = file_nameHint || unknownFile
+  let fullPath = file_nameHint || unknownFile
   if (gitLine) {
     const match = gitLine.match(/diff --git a\/(.+) b\/(.+)/)
     if (match) {

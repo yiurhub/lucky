@@ -16,7 +16,7 @@
 // dialog vignette + inline banner, never a viewport wash.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Button, ChipInput, Icon, LoadingIndicator, Modal, Tabs, TextInput } from '@lucky/ui-primitives'
+import { Button, ChipInput, Icon, Modal, Tabs, TextInput } from '@lucky/ui-primitives'
 import { useSaveAction, phaseToSealState } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { InspectorSeal } from '@lucky/ui-components/inspector-seal.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -348,8 +348,12 @@ export function McpAddModal({
   const mode = readOnly ? 'inspect' : editing ? 'amend' : 'dispatch'
   const remote = state.transport === 'url'
 
-  const idleLabel = mode === 'amend' ? 'AMEND MANIFEST' : remote ? 'CONNECT REMOTE' : 'DISPATCH DAEMON'
-  const savingLabel = mode === 'amend' ? 'AMENDING' : remote ? 'HANDSHAKING' : 'DISPATCHING'
+  const idleLabel = mode === 'amend'
+    ? t('mcpAdd.idleAmend')
+    : remote ? t('mcpAdd.idleConnectRemote') : t('mcpAdd.idleDispatchDaemon')
+  const savingLabel = mode === 'amend'
+    ? t('mcpAdd.savingAmending')
+    : remote ? t('mcpAdd.savingHandshaking') : t('mcpAdd.savingDispatching')
 
   return (
     <Modal
@@ -369,10 +373,10 @@ export function McpAddModal({
           <span className="shell-header">
             <span className="shell-header-eyebrow">
               {mode === 'inspect'
-                ? 'INSPECT · MCP MANIFEST'
+                ? t('mcpAdd.eyebrowInspect')
                 : mode === 'amend'
-                  ? 'AMEND · MCP MANIFEST'
-                  : 'DISPATCH · MCP DAEMON'}
+                  ? t('mcpAdd.eyebrowAmend')
+                  : t('mcpAdd.eyebrowDispatch')}
             </span>
             <span className="shell-header-id">{manifestNo}</span>
             <span className="shell-header-dot">·</span>
@@ -381,18 +385,18 @@ export function McpAddModal({
             <span className="shell-header-stat">
               <strong>
                 {readOnly
-                  ? 'INSPECTED'
+                  ? t('mcpAdd.statInspected')
                   : dispatched
                     ? mode === 'amend'
-                      ? 'AMENDED'
-                      : 'DISPATCHED'
+                      ? t('mcpAdd.statAmended')
+                      : t('mcpAdd.statDispatched')
                     : declined
-                      ? 'DECLINED'
+                      ? t('mcpAdd.statDeclined')
                       : validation.ok
-                        ? 'READY'
+                        ? t('mcpAdd.statReady')
                         : state.name.trim() === ''
-                          ? 'DRAFT'
-                          : 'INVALID'}
+                          ? t('mcpAdd.statDraft')
+                          : t('mcpAdd.statInvalid')}
               </strong>
             </span>
           </span>
@@ -408,7 +412,7 @@ export function McpAddModal({
                 {phase === 'saving' && (
                   <>
                     {mode === 'amend' ? t('mcpAdd.statusAmending') : t('mcpAdd.statusDispatching')}
-                    <LoadingIndicator size={12} />
+                    <span className="manifest-status-dots" aria-hidden />
                   </>
                 )}
                 {phase === 'success' && (mode === 'amend' ? t('mcpAdd.archivedAmend') : t('mcpAdd.archived'))}
@@ -426,11 +430,11 @@ export function McpAddModal({
           savingLabel
         ) : phase === 'success' ? (
           <span className="manifest-confirm-content">
-            <Icon name="check" size={14} /> {mode === 'amend' ? 'AMENDED' : 'DISPATCHED'}
+            <Icon name="check" size={14} /> {mode === 'amend' ? t('mcpAdd.confirmAmended') : t('mcpAdd.confirmDispatched')}
           </span>
         ) : phase === 'error' ? (
           <span className="manifest-confirm-content">
-            <Icon name="alert-triangle" size={14} /> FIX MANIFEST
+            <Icon name="alert-triangle" size={14} /> {t('mcpAdd.confirmFix')}
           </span>
         ) : (
           idleLabel
@@ -577,35 +581,35 @@ export function McpAddModal({
           <div className={sc('manifest-stamp-stage')}>
             <InspectorSeal
               state={readOnly ? 'dispatched' : sealState}
-              topArc="★ PORT AUTHORITY · LUCKY ★"
-              bottomArc={`★ INSPECTOR · ${stampDate} ★`}
+              topArc={t('mcpAdd.sealTop')}
+              bottomArc={t('mcpAdd.sealBottom', { date: stampDate })}
               centerStamp={
                 readOnly
-                  ? 'INSPECTED'
+                  ? t('mcpAdd.statInspected')
                   : sealState === 'dispatched'
                     ? mode === 'amend'
-                      ? 'AMENDED'
-                      : 'DISPATCHED'
+                      ? t('mcpAdd.statAmended')
+                      : t('mcpAdd.statDispatched')
                     : sealState === 'declined'
-                      ? 'DECLINED'
+                      ? t('mcpAdd.statDeclined')
                       : sealState === 'ready'
-                        ? 'READY'
+                        ? t('mcpAdd.statReady')
                         : sealState === 'invalid'
-                          ? 'INVALID'
-                          : 'DRAFT'
+                          ? t('mcpAdd.statInvalid')
+                          : t('mcpAdd.statDraft')
               }
               subNote={
                 readOnly
-                  ? 'registered · read-only'
+                  ? t('mcpAdd.sealNoteInspect')
                   : sealState === 'dispatched'
-                    ? 'cleared · stamp affixed'
+                    ? t('mcpAdd.sealNoteAmended')
                     : sealState === 'declined'
-                      ? 'connection refused · saved only'
+                      ? t('mcpAdd.sealNoteDeclined')
                       : sealState === 'ready'
-                        ? 'cleared for dispatch'
+                        ? t('mcpAdd.sealNoteReady')
                         : sealState === 'invalid'
-                          ? 'requires correction'
-                          : 'awaiting declaration'
+                          ? t('mcpAdd.sealNoteInvalid')
+                          : t('mcpAdd.sealNoteDraft')
               }
             />
             {phase === 'success' && <span className={sc('manifest-burst')} aria-hidden />}
@@ -629,20 +633,21 @@ export function McpAddModal({
 
 // ─── Manifest header (stamp band) ────────────────────────────────
 function ManifestHeader({ manifestNo, date }: { manifestNo: string; date: string }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div className={sc('manifest-header')}>
       <div className={sc('manifest-header-strip')}>
         <div className={sc('manifest-stamp')}>
-          <span className={sc('manifest-stamp-label')}>MANIFEST NO.</span>
+          <span className={sc('manifest-stamp-label')}>{t('mcpAdd.manifestNo')}</span>
           <span className={sc('manifest-stamp-value')}>{manifestNo}</span>
         </div>
         <div className={sc('manifest-stamp')}>
-          <span className={sc('manifest-stamp-label')}>DATE</span>
+          <span className={sc('manifest-stamp-label')}>{t('mcpAdd.date')}</span>
           <span className={sc('manifest-stamp-value')}>{date}</span>
         </div>
         <div className={sc('manifest-stamp')}>
-          <span className={sc('manifest-stamp-label')}>ORIGIN</span>
-          <span className={sc('manifest-stamp-value')}>LOCAL · PET</span>
+          <span className={sc('manifest-stamp-label')}>{t('mcpAdd.origin')}</span>
+          <span className={sc('manifest-stamp-value')}>{t('mcpAdd.originLocal')}</span>
         </div>
       </div>
     </div>
@@ -706,13 +711,13 @@ function TelemetryPane({
     <div className={sc('telemetry')}>
       <div className={sc('telemetry-head')}>
         <span className={sc('telemetry-live')} aria-hidden />
-        {remote ? 'LIVE TELEMETRY · HANDSHAKE' : 'LIVE TELEMETRY · SPAWN'}
+        {remote ? t('mcpAdd.telemetryHandshake') : t('mcpAdd.telemetrySpawn')}
       </div>
       <div className={sc('telemetry-body')}>
         {remote ? (
           state.url.trim() ? (
             <>
-              <div className={sc('telemetry-line telemetry-line--prompt')}>POST · initialize handshake</div>
+              <div className={sc('telemetry-line telemetry-line--prompt')}>{t('mcpAdd.telemetryPost')}</div>
               <div className={sc('telemetry-line')}>
                 <span className={sc('telemetry-prompt')}>↗ </span>
                 <span>{state.url.trim()}</span>
@@ -727,28 +732,28 @@ function TelemetryPane({
                 ))}
             </>
           ) : (
-            <div className={sc('telemetry-empty')}>awaiting endpoint</div>
+            <div className={sc('telemetry-empty')}>{t('mcpAdd.telemetryAwaitEndpoint')}</div>
           )
         ) : buildSpawnLine(state) ? (
           <>
-            <div className={sc('telemetry-line telemetry-line--prompt')}>$ spawn daemon --live</div>
+            <div className={sc('telemetry-line telemetry-line--prompt')}>{t('mcpAdd.telemetrySpawnCmd')}</div>
             <div className={sc('telemetry-line')}>
               <span className={sc('telemetry-prompt')}>$ </span>
               <span>{buildSpawnLine(state)}</span>
             </div>
           </>
         ) : (
-          <div className={sc('telemetry-empty')}>awaiting telemetry stream</div>
+          <div className={sc('telemetry-empty')}>{t('mcpAdd.telemetryAwaitStream')}</div>
         )}
         {!remote && state.env.length > 0 ? (
           <div className={sc('telemetry-env')}>
-            env: <strong>{state.env.length}</strong> var{state.env.length === 1 ? '' : 's'}
+            {t('mcpAdd.telemetryEnvCount', { count: state.env.length })}
             {envValid ? '' : t('mcpAdd.envKeyInvalid')}
           </div>
         ) : null}
         {remote && state.headers.length > 0 ? (
           <div className={sc('telemetry-env')}>
-            headers: <strong>{state.headers.filter(h => h.key.trim()).length}</strong>
+            {t('mcpAdd.telemetryHeaderCount', { count: state.headers.filter(h => h.key.trim()).length })}
             {headersValid ? '' : t('mcpAdd.headersInvalid')}
           </div>
         ) : null}
@@ -783,28 +788,28 @@ function ScoreLine({
 
   return (
     <div className={sc('score-line')} aria-label={t('mcpAdd.scoreAria')}>
-      <ScoreItem label="name" state={nameState} />
+      <ScoreItem label={t('mcpAdd.scoreName')} state={nameState} />
       <ScoreItem
-        label="unique"
+        label={t('mcpAdd.scoreUnique')}
         state={nameState === 'ok' ? 'ok' : nameState === 'fail' ? 'fail' : 'pending'}
-        extra={!validation.nameAvailable && validation.nameValid ? ' · taken' : undefined}
+        extra={!validation.nameAvailable && validation.nameValid ? t('mcpAdd.scoreTaken') : undefined}
       />
-      <ScoreItem label={remote ? 'url' : 'cmd'} state={cmdState} />
+      <ScoreItem label={remote ? t('mcpAdd.scoreUrl') : t('mcpAdd.scoreCmd')} state={cmdState} />
       {remote ? (
         <ScoreItem
-          label="headers"
+          label={t('mcpAdd.scoreHeaders')}
           state={state.headers.length === 0 ? 'pending' : validation.headersValid ? 'ok' : 'fail'}
           extra={state.headers.length > 0 ? ` · ${state.headers.length}` : undefined}
         />
       ) : (
         <>
           <ScoreItem
-            label="args"
+            label={t('mcpAdd.scoreArgs')}
             state={state.args.length === 0 ? 'pending' : 'ok'}
             extra={state.args.length > 0 ? ` · ${state.args.length}` : undefined}
           />
           <ScoreItem
-            label="env"
+            label={t('mcpAdd.scoreEnv')}
             state={state.env.length === 0 ? 'pending' : validation.envValid ? 'ok' : 'fail'}
             extra={state.env.length > 0 ? ` · ${state.env.length}` : undefined}
           />

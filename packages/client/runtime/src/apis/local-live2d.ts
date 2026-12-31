@@ -43,7 +43,7 @@ export function localModelUrl(localBase: string, id: string, backendUrl: string)
   const at = backendUrl.indexOf(marker)
   if (at < 0) return backendUrl
   const parts = backendUrl.slice(at + marker.length).split('/')
-  // The id encodes its own slashes (`sese/model`), so exactly that many leading
+  // The id encodes its own slashes (`owner/model`), so exactly that many leading
   // segments belong to it and the rest is the file inside the directory.
   const file = parts.slice(id.split('/').length).join('/')
   if (file === '') return backendUrl

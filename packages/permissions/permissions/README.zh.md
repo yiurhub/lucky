@@ -41,7 +41,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 
 ### 挂载与配置
 
-没有可挂载的组合行——本包按名字 import。需要配置的是存储文件 `~/.lucky/permissions.json`，它以原子方式写入并保留上一版本的 `.bak`，由 2 秒一次的 `watchFile` 轮询重新读取：
+没有可挂载的组合行——本包按名字 import。需要配置的是存储文件 `~/.lucky/permissions.json`，它以原子方式写入并保留上一版本的 `.bak`，由防抖的目录 `fs.watch`（过滤 `permissions.json` 及其原子写入临时名）重新读取：
 
 ```json
 {
@@ -98,7 +98,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 |---|---|
 | [`src/index.ts`](src/index.ts) | 汇总出口——类型、store、匹配器，以及两个 bash 模块 |
 | [`src/types.ts`](src/types.ts) | CC 对齐的权限类型与 `VALID_MODES` 列表 |
-| [`src/store.ts`](src/store.ts) | `~/.lucky/permissions.json` 单例：加载即规范化、mtime 缓存、`watchFile` 重载、原子 `.bak` 写入 |
+| [`src/store.ts`](src/store.ts) | `~/.lucky/permissions.json` 单例：加载即规范化、mtime 缓存、`fs.watch` 重载、原子 `.bak` 写入 |
 | [`src/match.ts`](src/match.ts) | 层匹配、前缀提取、授权持久化、`evaluateToolApproval` 决策，以及 `cd`+写操作复合守卫 |
 | [`src/readonly-bash.ts`](src/readonly-bash.ts) | 只读正则集合与其门禁所需的引号感知；为匹配层导出 `splitCompound` |
 | [`src/bash/security.ts`](src/bash/security.ts) | 注入模式、zsh 危险集合，以及一次性的 `checkBashInjection` 扫描 |
@@ -140,7 +140,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 - **bash 分类器是正则集合而非解析器**——没有 AST、没有逐 flag 校验、没有沙箱（这三块 CC 实现被刻意放弃）。凡不在只读清单中的命令一律弹窗；对清单中命令的某种新颖改写方式，正是这一设计接受的失效模式。
 - **只有 `allowed-always` 会被记住**—— `rememberApproval` 会按调用方给出的目标（默认 `localSettings`）写入 allow 规则；`allowed-once` 与 `reject` 都不写。
 - **守卫只覆盖特定形状**——注入扫描、zsh 黑名单与 `cd`+写操作守卫各自捕捉各自的模式；它们是叠加在规则层之上的定向过滤器，而不是通用的 shell 分析。
-- **store 是被轮询的文件**——监听器每 2 秒执行一次 `watchFile`，解析失败时内存状态得以保留，因此手工编辑要到下一个周期才生效，而损坏的文件会被静默忽略而不是被暴露出来。
+- **store 按文件系统事件重载**——对 `~/.lucky` 的防抖目录 `fs.watch`（过滤 `permissions.json` 及其原子写入临时名）在保存时重新加载，解析失败时内存状态得以保留，因此手工编辑在写入后很快生效，而损坏的文件会被静默忽略而不是被暴露出来。不投递监视事件的文件系统要到下次进程启动才刷新。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -47,7 +47,7 @@ dsh 插件行来自 bundle patch：
 
 ### memory 提供的能力
 
-- **笔记存储。** `Target`（`'memory' | 'user'`）、`ENTRY_LIMITS`、`notesFile(target, sid)`，以及条目级 API：`readEntries`、`writeEntries`、`readAllEntries`、`parseEntries`、`renderEntries`、`serializeEntries`、`entriesChars`。
+- **笔记存储。** `Target`（`'memory' | 'user'`）、`ENTRY_LIMITS`、`NOTES_DIR`（笔记根目录）、`notesFile(target, sid)`，以及条目级 API：`readEntries`、`writeEntries`、`readAllEntries`、`parseEntries`、`renderEntries`、`serializeEntries`、`entriesChars`。
 - **知识库。** `knowledgeGraph(charId?)`、`loadKnowledgeContext(charId?)`、`initKnowledge()` 与 `ensureDefaultKnowledge`。
 - **播种内容。** 来自 `default-knowledge.ts` 的 `DEFAULT_FACTS`、`DEFAULT_WORLDVIEW_MD` 与 `DEFAULT_DIALOGUES_JSONL` —— 默认值是数据，因此播种逻辑里不含内联文本。
 

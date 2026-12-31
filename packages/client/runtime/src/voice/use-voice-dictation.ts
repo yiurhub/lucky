@@ -1,4 +1,4 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 // Offline voice dictation — renderer side. Mic capture lives in
 // ./audio-engine (pre-warmed AudioContext + worklet + analyser); this hook
 // plumbs the PCM bytes to main — where the registered STT provider owns the
@@ -123,13 +123,13 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
         }
         teardown()
         setListening(false)
-        const msg = e instanceof Error ? errorMessage(e) : String(e)
+        const msg = localizedError(e)
         optsRef.current.onError(t('voice.startFailed', { msg }))
       }
     } catch (e) {
       activeRef.current = false
       teardown()
-      const msg = e instanceof Error ? errorMessage(e) : String(e)
+      const msg = localizedError(e)
       // getUserMedia rejection surfaces as "Permission denied" / "NotAllowed".
       optsRef.current.onError(t('voice.micFailed', { msg }))
     } finally {

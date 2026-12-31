@@ -74,14 +74,17 @@ body {
    Icons inside interactive controls shrink slightly on press and spring
    back with one pop (icon-feedback.ts adds the pop class on pointerdown).
    Transform-only so it never shifts layout; reduced motion keeps static. */
-:where(button, [role='button'], a[href], summary, label[for], [data-clickable]) svg {
+:where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]) svg,
+:where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]) img[data-icon] {
   transform-origin: center;
   transition: transform 180ms var(--ease-out);
 }
-:where(button, [role='button'], a[href], summary, label[for], [data-clickable]):active svg {
+:where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]):active svg,
+:where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]):active img[data-icon] {
   transform: scale(0.86);
 }
-svg.icon-click-pop {
+svg.icon-click-pop,
+img.icon-click-pop {
   animation: lucky-icon-click 280ms var(--ease-spring);
 }
 @keyframes lucky-icon-click {
@@ -91,10 +94,13 @@ svg.icon-click-pop {
   100% { transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  :where(button, [role='button'], a[href], summary, label[for], [data-clickable]) svg,
-  :where(button, [role='button'], a[href], summary, label[for], [data-clickable]):active svg {
+  :where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]) svg,
+  :where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]) img[data-icon],
+  :where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]):active svg,
+  :where(button, [role='button'], [role='menuitem'], [role='tab'], [role='option'], a[href], summary, label[for], [data-clickable]):active img[data-icon] {
     transition: none;
     transform: none;
   }
-  svg.icon-click-pop { animation: none; }
+  svg.icon-click-pop,
+  img.icon-click-pop { animation: none; }
 }

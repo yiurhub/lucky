@@ -22,14 +22,23 @@ export function installIconSprite(): () => void {
   sprite.setAttribute('aria-hidden', 'true')
   sprite.setAttribute('data-dsh-icon-sprite', '')
   sprite.style.cssText = 'position: absolute; width: 0; height: 0; overflow: hidden'
-  for (const [id, markup] of Object.entries(ICON_SYMBOLS)) {
-    const root = new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement
+  // One HTML parse for every glyph (the old DOMParser loop parsed one XML
+  // document per symbol — hundreds of parses on the boot path).
+  const template = document.createElement('template')
+  template.innerHTML = `<svg xmlns="${SVG_NS}">${
+    Object.entries(ICON_SYMBOLS)
+      .map(([id, markup]) => markup.replace(/^<svg\b/, `<svg data-symbol-id="${id}"`))
+      .join('')
+  }</svg>`
+  const roots = template.content.querySelector('svg')?.children ?? []
+  for (const root of Array.from(roots)) {
     const symbol = document.createElementNS(SVG_NS, 'symbol')
-    for (const { name, value } of root.attributes) {
-      if (!DROPPED_ATTRIBUTES.has(name)) symbol.setAttribute(name, value)
+    for (const { name, value } of Array.from(root.attributes)) {
+      if (name !== 'data-symbol-id' && !DROPPED_ATTRIBUTES.has(name)) symbol.setAttribute(name, value)
     }
-    symbol.id = id
-    symbol.append(...[...root.childNodes].map(node => document.importNode(node, true)))
+    const id = root.getAttribute('data-symbol-id')
+    if (id !== null) symbol.id = id
+    for (const node of Array.from(root.childNodes)) symbol.append(document.importNode(node, true))
     sprite.append(symbol)
   }
   document.body.prepend(sprite)

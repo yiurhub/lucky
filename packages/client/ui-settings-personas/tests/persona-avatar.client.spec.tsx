@@ -28,8 +28,14 @@ Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
 })
 
 const RESOURCES = {
-  motions: [{ group: 'idle', index: 0, label: '待机' }],
-  expressions: [{ name: 'smile', file: 'smile.exp3.json' }],
+  motions: [
+    { group: 'idle', index: 0, label: '待机' },
+    { group: '', index: 1, label: '挥手' },
+  ],
+  expressions: [
+    { name: 'smile', file: 'Expressions/Smile.exp3.json' },
+    { name: 'wink', file: 'wink.exp3.json' },
+  ],
   parts: [],
 }
 
@@ -59,6 +65,7 @@ const api = vi.hoisted(() => ({
     loadModel: vi.fn(),
     playMotion: vi.fn(() => true),
     setExpression: vi.fn(),
+    renderNow: vi.fn(),
     destroy: vi.fn(),
   },
 }))
@@ -163,7 +170,7 @@ describe('PersonaCreateModal avatar flow', () => {
       expect(document.querySelector(`img[src="${UPLOAD_PNG}"]`)).toBeTruthy()
     })
 
-    fireEvent.change(screen.getByPlaceholderText('例: Mioi'), { target: { value: 'Mioi' } })
+    fireEvent.change(screen.getByPlaceholderText('例：Mioi'), { target: { value: 'Mioi' } })
     await waitFor(() => {
       expect((screen.getByPlaceholderText('不指定自动派生') as HTMLInputElement).value).toBe('mioi')
     })
@@ -191,12 +198,27 @@ describe('PersonaCreateModal avatar flow', () => {
     const shoot = await screen.findByRole('button', { name: '拍摄头像' })
     await waitFor(() => { expect((shoot as HTMLButtonElement).disabled).toBe(false) })
 
+    // Exact expression definitions from the model resources reach the stage.
+    expect(api.controller.setLive2DConfig).toHaveBeenCalledWith({
+      lipSyncParam: '',
+      idleMotionGroups: [],
+      expressionNames: ['smile', 'wink'],
+      expressions: [
+        { name: 'smile', file: 'Expressions/Smile.exp3.json' },
+        { name: 'wink', file: 'wink.exp3.json' },
+      ],
+    })
     fireEvent.click(screen.getByRole('menuitem', { name: 'smile' }))
-    expect(api.controller.setExpression).toHaveBeenCalledWith('smile', { mode: 'replace', file: 'smile.exp3.json' })
+    expect(api.controller.setExpression).toHaveBeenCalledWith('smile', { mode: 'replace', file: 'Expressions/Smile.exp3.json' })
+    fireEvent.click(screen.getByRole('button', { name: '叠加表情 smile' }))
+    expect(api.controller.setExpression).toHaveBeenCalledWith('smile', { mode: 'stack', file: 'Expressions/Smile.exp3.json' })
     fireEvent.click(screen.getByRole('menuitem', { name: '待机' }))
     expect(api.controller.playMotion).toHaveBeenCalledWith('idle', 0)
+    fireEvent.click(screen.getByRole('menuitem', { name: '挥手' }))
+    expect(api.controller.playMotion).toHaveBeenCalledWith('', 1)
 
     fireEvent.click(shoot)
+    expect(api.controller.renderNow).toHaveBeenCalled()
     await waitFor(() => {
       expect(document.querySelector(`img[src="${SHOT_PNG}"]`)).toBeTruthy()
     })
@@ -262,5 +284,47 @@ describe('PersonaCreateModal avatar flow', () => {
     await waitFor(() => { expect(api.personas.updatePersona).toHaveBeenCalledOnce() })
     expect(api.avatar.captureModelAvatar).not.toHaveBeenCalled()
     expect(api.personas.setPersonaAvatar).not.toHaveBeenCalled()
+  })
+
+  it('renders the corner avatar action as a system Button that triggers upload', async () => {
+    setupDefaults()
+    api.live2d.live2dModel.mockResolvedValue(null)
+    renderModal()
+
+    const main = await screen.findByRole('button', { name: '上传头像' })
+    const corner = screen.getByRole('button', { name: '更换头像' })
+    expect(corner.className).toContain('ui-btn')
+    expect(corner.className).toContain('icon-only')
+    expect(main.contains(corner)).toBe(false)
+    expect(corner.contains(main)).toBe(false)
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {})
+    fireEvent.click(corner)
+    expect(clickSpy).toHaveBeenCalledOnce()
+  })
+
+  it('renders the corner avatar action as a system Button that opens the model preview', async () => {
+    setupDefaults()
+    api.live2d.live2dModel.mockResolvedValue({ url: MODEL_URL, resources: RESOURCES })
+    renderModal({ id: 'mioi', name: 'Mioi', live2d_model: 'mioi' } as Persona)
+
+    const corner = await screen.findByRole('button', { name: '预览模型' })
+    await waitFor(() => { expect((corner as HTMLButtonElement).disabled).toBe(false) })
+    expect(corner.className).toContain('ui-btn')
+    fireEvent.click(corner)
+    expect(await screen.findByRole('dialog', { name: 'Live2D 头像预览与拍摄' })).toBeTruthy()
+  })
+
+  it('disables the corner avatar action while the model is being resolved', async () => {
+    setupDefaults()
+    let resolveModel: (value: unknown) => void = () => {}
+    api.live2d.live2dModel.mockReturnValue(new Promise((resolve) => { resolveModel = resolve }))
+    renderModal({ id: 'mioi', name: 'Mioi', live2d_model: 'mioi' } as Persona)
+
+    const corner = await screen.findByRole('button', { name: '更换头像' })
+    expect((corner as HTMLButtonElement).disabled).toBe(true)
+    resolveModel(null)
+    await waitFor(() => { expect((corner as HTMLButtonElement).disabled).toBe(false) })
   })
 })

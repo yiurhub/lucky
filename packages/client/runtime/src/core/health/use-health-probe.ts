@@ -13,9 +13,13 @@ const DEBOUNCE_MS = 300
 export function useHealthProbe(): void {
   const [, dispatchHealth] = useHealth()
   const [uiState] = useUI()
+  const settingsLoaded = uiState.settings !== null
   const baseUrl = uiState.settings?.baseUrl ?? ''
 
   useEffect(() => {
+    // Settings are still loading: keep the neutral probing state instead of
+    // flashing offline (a loud red dot) before the configured baseUrl lands.
+    if (!settingsLoaded) return
     const base = baseUrl.trim()
     // Empty baseUrl → immediately mark offline; no socket, no polling.
     if (!base) {
@@ -75,5 +79,5 @@ export function useHealthProbe(): void {
       window.clearTimeout(timer)
       off?.()
     }
-  }, [baseUrl])
+  }, [baseUrl, settingsLoaded])
 }

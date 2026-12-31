@@ -4,8 +4,9 @@
  *  windows load that application at its own address — there is no separate dev
  *  server, the way dsh's own desktop development has none: `pnpm dev:web` keeps
  *  the web app and every lib rebuilt on source change (vite's watch build, dsh's
- *  own loop), and the backend announces each rebuild so the windows reload
- *  themselves onto it. */
+ *  own loop), and the backend's client-artifact watch announces dsh-shaped
+ *  rebuilt frames so windows swap one plugin entry or reload onto a rebuilt
+ *  document. */
 
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'

@@ -54,8 +54,10 @@ const log = scope('backend')
  *  that misses it is either absent or about to be spawned anyway. */
 const PROBE_TIMEOUT_MS = 800
 
-/** Readiness poll for a backend we did not spawn (adopted / external). */
+/** Readiness wait for an external backend (`LUCKY_BACKEND_URL`): it may start
+ *  after the shell, and has no IPC channel we own. */
 const READY_POLL_INTERVAL_MS = 300
+const READY_POLL_MAX_MS = 2_000
 const READY_TIMEOUT_MS = 30_000
 
 /** Control-request deadlines — the backend answers over IPC or not at all. */
@@ -90,14 +92,18 @@ async function backendIsUp(baseUrl: string): Promise<boolean> {
   }
 }
 
-/** Poll until a backend we did not spawn answers at all. Readiness of the
- *  agent is the renderer's connection dot, not the window's gate: the app is
- *  the served document, and the boot phases settle behind it (dsh's shape). */
-async function pollBackendReady(baseUrl: string): Promise<void> {
+/** Wait for an external backend (`LUCKY_BACKEND_URL`) we did not spawn and
+ *  have no IPC channel to: the process is not ours, so there is no event to
+ *  await and the shell is not the document's gate — the app is the served
+ *  document, and the boot phases settle behind it (dsh's shape). Bounded
+ *  backoff keeps the probe gentle over a slow external start. */
+async function waitExternalBackend(baseUrl: string): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS
+  let delay = READY_POLL_INTERVAL_MS
   while (Date.now() < deadline) {
     if (await backendIsUp(baseUrl)) return
-    await new Promise(resolve => setTimeout(resolve, READY_POLL_INTERVAL_MS))
+    await new Promise(resolve => setTimeout(resolve, delay))
+    delay = Math.min(delay * 2, READY_POLL_MAX_MS)
   }
   log.warn(`backend not answering after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
 }
@@ -479,19 +485,20 @@ export function backendHost(): BackendHost | undefined {
 }
 
 /** Bring the backend up unless one is already serving `baseUrl`, then wait
- *  until it is ready (IPC for a spawned child, an HTTP poll otherwise). An
- *  adopted backend is never ours to kill, so `stopBundledBackend` only ever
- *  sees what we spawned. `LUCKY_BACKEND_URL` means the user runs the backend
- *  themselves — no probe, no spawn, no supervision. */
+ *  until it is ready (IPC for a spawned child; an external backend has no
+ *  channel and is waited for over HTTP). An adopted backend is never ours to
+ *  kill, so `stopBundledBackend` only ever sees what we spawned.
+ *  `LUCKY_BACKEND_URL` means the user runs the backend themselves — no probe,
+ *  no spawn, no supervision. */
 export async function startBundledBackend(baseUrl: string): Promise<void> {
   if (process.env.LUCKY_BACKEND_URL) {
     log.info('LUCKY_BACKEND_URL set — running against an external backend')
-    await pollBackendReady(baseUrl)
+    await waitExternalBackend(baseUrl)
     return
   }
   if (await backendIsUp(baseUrl)) {
+    // The probe just answered, so an adopted backend needs no second wait.
     log.info(`backend already serving ${baseUrl} — adopting it`)
-    await pollBackendReady(baseUrl)
     return
   }
   const plan = backendEntry()

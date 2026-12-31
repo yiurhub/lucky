@@ -222,7 +222,7 @@ export interface TtsDecoder {
 }
 
 /** The selected decoder, plus whether an install is in flight — `installing`
- *  is the console's poll gate. */
+ *  drives the console's download state. */
 export interface TtsDecoders {
   selected: 'wasm' | 'ffmpeg'
   installing: boolean
@@ -240,9 +240,9 @@ export function setTtsDecoder(selected: 'wasm' | 'ffmpeg') {
   return invokeEnvelope<{ ok: true }>('tts.setDecoder', { selected })
 }
 
-/** Start the ffmpeg download; the GET's `installing` flag is the progress.
- *  `{ started: true }` when the download began, `{ ok: true }` when it was
- *  already installed. */
+/** Start the ffmpeg download; the backend announces its settle on the event
+ *  socket (`tts.decoders-changed`). `{ started: true }` when the download
+ *  began, `{ ok: true }` when it was already installed. */
 export function installFfmpeg() {
   return invokeEnvelope<{ started?: boolean; ok?: boolean }>('tts.installFfmpeg')
 }

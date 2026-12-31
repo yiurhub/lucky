@@ -8,6 +8,9 @@ export type DesktopLocale = 'zh' | 'en'
 
 const zh = {
   'window.console': '控制台',
+  'window.ask': '问一问',
+  'window.approval': '审批',
+  'window.agents': 'Lucky Agents',
   'quit.title': 'Lucky',
   'quit.message': '退出 Lucky？',
   'quit.detail.active': '正在运行的任务会被中断。',
@@ -23,6 +26,9 @@ const zh = {
 
 const en = {
   'window.console': 'Console',
+  'window.ask': 'Ask',
+  'window.approval': 'Approval',
+  'window.agents': 'Lucky Agents',
   'quit.title': 'Lucky',
   'quit.message': 'Quit Lucky?',
   'quit.detail.active': 'Running tasks will be interrupted.',

@@ -27,12 +27,13 @@ import type {
 import createLog from '@lucky/client-runtime/logging.js'
 import { useT, getLocaleSnapshot } from '@lucky/client-runtime/i18n.js'
 import {
-  AVATAR_FIT_SCALE,
-  AVATAR_HEAD_FOCUS,
   avatarClickMode,
   captureModelAvatar,
   fileToPngDataUrl,
+  previewPose,
   resolveAvatarSavePlan,
+  zoomPreviewView,
+  type PreviewMetrics,
 } from './avatar.js'
 import { NS } from './locales.js'
 
@@ -344,10 +345,6 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   const hasModel = modelUrl !== null
   const existingAvatarSrc = isRenderableAvatarSrc(editing?.avatar) ? editing.avatar : null
   const heroAvatar = diyAvatar ?? existingAvatarSrc
-  const previewExpressionNames = useMemo(
-    () => modelResources.expressions.map(expression => expression.name),
-    [modelResources],
-  )
 
   function onAvatarClick(): void {
     if (modelChecking) return
@@ -385,6 +382,9 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       const frame = captureFrameRef.current
       const canvas = previewRootRef.current?.querySelector('canvas')
       if (frame && canvas) {
+        // The stage runs without preserveDrawingBuffer; draw synchronously so
+        // the read below captures this frame in the same task.
+        previewCtrlRef.current?.renderNow()
         const frameRect = frame.getBoundingClientRect()
         const canvasRect = canvas.getBoundingClientRect()
         const scaleX = canvas.width / Math.max(canvasRect.width, 1)
@@ -413,7 +413,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   }
 
   function playPreviewMotion(motion: Live2DModelMotion): void {
-    previewCtrlRef.current?.playMotion(motion.group, motion.index)
+    const ctrl = previewCtrlRef.current
+    if (!ctrl) return
+    if (!ctrl.playMotion(motion.group, motion.index)) {
+      log.warn({ motion }, 'preview motion did not start')
+    }
   }
 
   function playPreviewExpression(expression: Live2DModelExpression, mode: 'replace' | 'stack' = 'replace'): void {
@@ -513,9 +517,17 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 <span className={sc('psn-hero-avatar-glyph')}>{initial}</span>
               )}
             </button>
-            <span className={sc('psn-hero-avatar-hint')} aria-hidden="true">
+            <Button
+              variant="ghost"
+              iconOnly
+              className={sc('psn-hero-avatar-action')}
+              onClick={onAvatarClick}
+              disabled={modelChecking}
+              aria-label={hasModel ? t('hero.actionPreview') : t('hero.actionUpload')}
+              title={hasModel ? t('hero.actionPreview') : t('hero.actionUpload')}
+            >
               <Icon name={hasModel ? 'eye' : 'edit'} size={13} />
-            </span>
+            </Button>
             <input
               ref={fileInputRef}
               type="file"
@@ -718,8 +730,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             key={previewKey}
             url={modelUrl}
             controllerRef={previewCtrlRef}
-            fitFrameRef={captureFrameRef}
-            expressionNames={previewExpressionNames}
+            expressions={modelResources.expressions}
             onReady={() => { setPreviewReady(true) }}
             onStageClick={() => {
               if (modelResources.motions.length > 0) playPreviewMotion(modelResources.motions[0])
@@ -1184,11 +1195,11 @@ function ClickActionsEditor({
               />
               <div className={sc('psn-click-blip-row')}>
                 <div className={sc('psn-click-blip-cell')}>
-                  <span className={sc('psn-click-blip-tag')}>value</span>
+                  <span className={sc('psn-click-blip-tag')}>{t('click.value')}</span>
                   <TextInput
                     type="number"
                     step={0.1}
-                    aria-label="value"
+                    aria-label={t('click.value')}
                     value={typeof action.value === 'number' ? String(action.value) : ''}
                     placeholder="0.5"
                     onValueChange={(v) => {
@@ -1201,12 +1212,12 @@ function ClickActionsEditor({
                   />
                 </div>
                 <div className={sc('psn-click-blip-cell')}>
-                  <span className={sc('psn-click-blip-tag')}>duration</span>
+                  <span className={sc('psn-click-blip-tag')}>{t('click.duration')}</span>
                   <TextInput
                     type="number"
                     step={50}
                     min={0}
-                    aria-label="duration"
+                    aria-label={t('click.duration')}
                     value={typeof action.durationMs === 'number' ? String(action.durationMs) : ''}
                     placeholder="300"
                     onValueChange={(v) => {
@@ -1302,26 +1313,37 @@ const ZOOM_MIN = 0.2
 const ZOOM_MAX = 8
 const KEY_PAN_STEP = 16
 
-/** Live2D avatar capture preview — a mini PIXI stage that frames the model's
- *  head inside the capture box. Dragging pans, the wheel zooms about the
- *  cursor, double-click (or 0 / Home) resets the view; the parent reads the
- *  canvas to shoot a DIY avatar.
- *
- *  Framing math: the point f of the model height stays at the canvas centre:
- *  m.y = h/2 + ih·scale·(0.5 − f) with f = AVATAR_HEAD_FOCUS (the head). */
+/** The stage config the preview pushes: exact expression name/file pairs from
+ *  the model's resources, so every expression loads its real file. */
+function previewStageConfig(expressions: Live2DModelExpression[]): {
+  lipSyncParam: string
+  idleMotionGroups: string[]
+  expressionNames: string[]
+  expressions: Array<{ name: string; file: string }>
+} {
+  return {
+    lipSyncParam: '',
+    idleMotionGroups: [],
+    expressionNames: expressions.map(e => e.name),
+    expressions: expressions.map(e => ({ name: e.name, file: e.file })),
+  }
+}
+
+/** Live2D avatar capture preview — a fullscreen PIXI stage with the model
+ *  fitted to the whole preview viewport and centred (whole body, focus 0.5),
+ *  exactly like the original fullscreen preview. Dragging pans, the wheel
+ *  zooms about the cursor, double-click (or 0 / Home) resets the view; the
+ *  capture frame is overlaid as a crop guide and never shifts the model. */
 function ModelPreview({
   url,
   controllerRef,
-  fitFrameRef,
-  expressionNames,
+  expressions,
   onReady,
   onStageClick,
 }: {
   url: string
   controllerRef?: React.MutableRefObject<StageController | null>
-  /** Avatar guide frame that the default fit scale is measured against. */
-  fitFrameRef?: React.RefObject<HTMLDivElement | null>
-  expressionNames: string[]
+  expressions: Live2DModelExpression[]
   onReady?: () => void
   /** A press without a drag on the stage: play the model's first motion. */
   onStageClick?: () => void
@@ -1331,18 +1353,18 @@ function ModelPreview({
   const ctrlRef = useRef<StageController | null>(null)
   const modelRef = useRef<import('pixi-live2d-display').Live2DModel | null>(null)
   // Base-fit scale + canvas dims captured at load; used to recompute
-  // the model pose for every view change.
-  const metricsRef = useRef<{ w: number; h: number; ih: number; base: number } | null>(null)
+  // the model pose for every view change. `iw` keeps resize re-fits exact.
+  const metricsRef = useRef<(PreviewMetrics & { iw: number; ih: number }) | null>(null)
   const [failed, setFailed] = useState(false)
-  // Pan in layer px + a zoom override (null = default avatar framing).
+  // Pan in layer px + a zoom override (null = default whole-body framing).
   const panRef = useRef({ x: 0, y: 0 })
   const zoomRef = useRef<number | null>(null)
   const rafRef = useRef<number | null>(null)
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
   const pressStartRef = useRef<{ x: number; y: number } | null>(null)
   const movedRef = useRef(false)
-  const expressionNamesRef = useRef(expressionNames)
-  expressionNamesRef.current = expressionNames
+  const expressionsRef = useRef(expressions)
+  expressionsRef.current = expressions
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
   const onStageClickRef = useRef(onStageClick)
@@ -1352,12 +1374,11 @@ function ModelPreview({
     const m = modelRef.current
     const met = metricsRef.current
     if (!m || !met) return
-    const zoom = zoomRef.current ?? 1
-    const scale = met.base * zoom
-    m.scale.set(scale)
+    const pose = previewPose(met, zoomRef.current ?? 1, panRef.current)
+    m.scale.set(pose.scale)
     m.anchor.set(0.5, 0.5)
-    m.x = met.w / 2 + panRef.current.x
-    m.y = met.h / 2 + met.ih * scale * (0.5 - AVATAR_HEAD_FOCUS) + panRef.current.y
+    m.x = pose.x
+    m.y = pose.y
   }
   /** Frame-budget apply: pointer movement must never render React. */
   const scheduleView = (): void => {
@@ -1373,6 +1394,21 @@ function ModelPreview({
     },
     [],
   )
+  // Keep the whole-body fit centred when the preview viewport resizes.
+  useEffect(() => {
+    const el = localRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      const met = metricsRef.current
+      if (!met) return
+      met.w = Math.max(el.clientWidth, 1)
+      met.h = Math.max(el.clientHeight, 1)
+      met.base = Math.min(met.w / (met.iw || 1), met.h / (met.ih || 1))
+      applyView()
+    })
+    observer.observe(el)
+    return () => { observer.disconnect() }
+  }, [])
 
   useEffect(() => {
     const el = localRef.current
@@ -1383,10 +1419,12 @@ function ModelPreview({
     setFailed(false)
     void (async () => {
       try {
-        const ctrl = await createStage(el, { preserveDrawingBuffer: true, maxFps: 30 })
+        // No preserveDrawingBuffer: the frame grab calls renderNow() before
+        // reading the canvas, so the stage skips the per-frame buffer copy.
+        const ctrl = await createStage(el, { maxFps: 30 })
         ctrlRef.current = ctrl
         if (controllerRef) controllerRef.current = ctrl
-        ctrl.setLive2DConfig({ lipSyncParam: '', idleMotionGroups: [], expressionNames: expressionNamesRef.current })
+        ctrl.setLive2DConfig(previewStageConfig(expressionsRef.current))
         const m = await ctrl.loadModel(url)
         if (!isAlive()) {
           ctrl.destroy()
@@ -1395,12 +1433,9 @@ function ModelPreview({
           return
         }
         modelRef.current = m
-        // The stage re-fits on the next rAF once mesh bounds exist — that
-        // would clobber our framing with a whole-body fit. Re-measure the
-        // tight content bounds + re-apply for a few frames so OUR view
-        // (head close-up) wins. Content bounds beat the model's canvas
-        // size: Live2D canvases are often 2048² with the character drawn
-        // in the middle, so canvas-size math shows the whole body.
+        // The stage re-fits on the next rAF once mesh bounds exist — re-measure
+        // the tight content bounds and re-apply the same fullscreen adaptive
+        // whole-body fit for a few frames so it wins over the stage default.
         let frames = 0
         const measure = (): void => {
           if (!isAlive()) return
@@ -1417,15 +1452,14 @@ function ModelPreview({
           }
           const cw = Math.max(el.clientWidth, 1)
           const ch = Math.max(el.clientHeight, 1)
-          const frame = fitFrameRef?.current
-          const fitW = Math.max(frame?.clientWidth ?? cw, 1)
-          const fitH = Math.max(frame?.clientHeight ?? ch, 1)
-          metricsRef.current = {
+          const met: PreviewMetrics & { iw: number; ih: number } = {
             w: cw,
             h: ch,
+            iw,
             ih,
-            base: Math.min(fitW / (iw || 1), fitH / (ih || 1)) * AVATAR_FIT_SCALE,
+            base: Math.min(cw / (iw || 1), ch / (ih || 1)),
           }
+          metricsRef.current = met
           applyView()
           if (frames === 0) onReadyRef.current?.()
           if (++frames < 8) requestAnimationFrame(measure)
@@ -1448,8 +1482,8 @@ function ModelPreview({
 
   useEffect(() => {
     const ctrl = ctrlRef.current
-    if (ctrl) ctrl.setLive2DConfig({ lipSyncParam: '', idleMotionGroups: [], expressionNames })
-  }, [expressionNames])
+    if (ctrl) ctrl.setLive2DConfig(previewStageConfig(expressions))
+  }, [expressions])
 
   /** Continuous zoom about the cursor: the point under the pointer keeps its
    *  place while the scale changes, so the gesture reads as "the model moved",
@@ -1465,19 +1499,7 @@ function ModelPreview({
     const r = el.getBoundingClientRect()
     const px = e.clientX - r.left - met.w / 2
     const py = e.clientY - r.top - met.h / 2
-    const s0 = met.base * zoom
-    const s1 = met.base * next
-    const pan = panRef.current
-    // The focus term scales with the model, so the anchor has to account for it
-    // as well as for the pan — otherwise the model creeps while zooming.
-    const c0 = met.ih * s0 * (0.5 - AVATAR_HEAD_FOCUS)
-    const c1 = met.ih * s1 * (0.5 - AVATAR_HEAD_FOCUS)
-    const k = next / zoom
-    const anchorY = (py - c0 - pan.y) / s0
-    panRef.current = {
-      x: px - k * (px - pan.x),
-      y: pan.y + (c0 - c1) + anchorY * (s0 - s1),
-    }
+    panRef.current = zoomPreviewView(zoom, panRef.current, next, px, py)
     zoomRef.current = next
     scheduleView()
   }
@@ -1518,7 +1540,7 @@ function ModelPreview({
     pressStartRef.current = null
   }
 
-  /** Double-click / middle-click: back to the default avatar framing. */
+  /** Double-click / middle-click: back to the default whole-body framing. */
   function resetView(): void {
     zoomRef.current = null
     panRef.current = { x: 0, y: 0 }

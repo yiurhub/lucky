@@ -23,7 +23,7 @@ const zh = {
   'voice.ready': '语音模型已就绪 ✓',
   'voice.failed': '语音模型失败：{error}',
   'common.unknownError': '未知错误',
-  'persona.switchFailed': '切换角色失败: {error}',
+  'persona.switchFailed': '切换角色失败：{error}',
 } as const
 
 const en = {

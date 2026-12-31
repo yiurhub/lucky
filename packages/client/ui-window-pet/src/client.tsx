@@ -4,7 +4,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { quitApp, shell } from '@lucky/client-runtime/host.js'
-import { Icon } from '@lucky/ui-primitives'
+import { Icon } from '@lucky/ui-primitives/icon.js'
 import { t } from './menu/locales.js'
 
 export const name = '@lucky/ui-window-pet'

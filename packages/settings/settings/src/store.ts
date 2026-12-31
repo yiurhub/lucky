@@ -13,7 +13,7 @@ import logger from '@lucky/util-core/logger.js'
  */
 import { join, resolve } from 'path'
 import { homedir } from 'os'
-import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from 'fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, watch, type FSWatcher } from 'fs'
 import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona } from './schemas.js'
 import { createDefaultConfig } from './defaults.js'
 import { getLuckyDir } from '@lucky/home-paths'
@@ -61,8 +61,20 @@ export function ensureLuckyDir(): void {
 
 // --- Bidirectional config file watching ---
 let watcherStarted = false
+let configWatcher: FSWatcher | undefined
+let configWatchTimer: NodeJS.Timeout | undefined
 type ConfigChangeListener = (config: LuckyConfig) => void
 const configListeners: ConfigChangeListener[] = []
+/** Coalesce a burst of watcher events (an atomic save reports several). */
+const WATCH_DEBOUNCE_MS = 100
+
+/** config.json and the temp names its atomic write uses — the rest of the
+ *  lucky home (usage.db and its WAL, corrupt backups) must not trigger a reload. */
+function isConfigFile(name: string | Buffer | null): boolean {
+  if (name === null) return true
+  const s = name.toString()
+  return s === 'config.json' || s.startsWith('config.json.tmp.')
+}
 
 /** Register a callback that fires whenever config.json changes on disk. */
 export function onConfigChange(fn: ConfigChangeListener): () => void {
@@ -80,15 +92,36 @@ function notifyConfigListeners(cfg: LuckyConfig) {
 function startConfigWatcher() {
   if (watcherStarted) return
   ensureLuckyDir()
-  if (!existsSync(CONFIG_PATH)) return
   watcherStarted = true
-  watchFile(CONFIG_PATH, { interval: 2000 }, () => {
-    try {
-      const c = loadConfig()
-      notifyConfigListeners(c)
-      dispatch(EVENTS.CONFIG_CHANGED)
-    } catch {}
-  })
+  const schedule = (): void => {
+    if (configWatchTimer !== undefined) clearTimeout(configWatchTimer)
+    configWatchTimer = setTimeout(() => {
+      configWatchTimer = undefined
+      try {
+        const c = loadConfig()
+        notifyConfigListeners(c)
+        dispatch(EVENTS.CONFIG_CHANGED)
+      } catch {}
+    }, WATCH_DEBOUNCE_MS)
+    configWatchTimer.unref()
+  }
+  try {
+    // Realpath expands Windows 8.3 short paths (e.g. ADMINI~1 in temp dirs);
+    // libuv's fs.watch asserts when the watched root and event path disagree.
+    const dir = realpathSync.native(getLuckyDir())
+    const watcher = watch(dir, { persistent: false }, (_event, filename) => {
+      if (isConfigFile(filename)) schedule()
+    })
+    watcher.on('error', () => {
+      watcher.close()
+      if (configWatcher === watcher) configWatcher = undefined
+      watcherStarted = false
+    })
+    configWatcher = watcher
+  } catch (e) {
+    watcherStarted = false
+    logger('settings').warn({ err: errorMessage(e) }, 'config watch failed')
+  }
 }
 
 // --- Load pipeline ---

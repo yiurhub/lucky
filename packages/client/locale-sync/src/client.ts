@@ -13,28 +13,41 @@ export const name = '@lucky/locale-sync'
 
 export function apply(ctx: Context): void {
   ctx.effect(() => {
-    bindLocaleRemote({
-      async read() {
-        const body = await invokeOrNull<{ locale?: unknown }>('locale.get')
-        return isLocaleId(body?.locale) ? body.locale : null
-      },
-      write(locale) {
-        void invokeEnvelope('locale.set', { locale })
-      },
-    })
-    const off = connectEvents(
-      (event, payload) => {
-        if (event !== 'locale.changed') return
-        const locale = (payload as { locale?: unknown } | null)?.locale
-        if (isLocaleId(locale)) adoptRemoteLocale(locale)
-      },
-      () => undefined,
-      undefined,
-      { sessionFilter: false },
-    )
+    let dispose: (() => void) | undefined
+    let disposed = false
+    // Defer the first host call one task: the window paints from the locally
+    // persisted locale immediately and the remote stack (a heavy lazy import)
+    // loads after the first frame instead of competing with the boot.
+    const timer = setTimeout(() => {
+      if (disposed) return
+      bindLocaleRemote({
+        async read() {
+          const body = await invokeOrNull<{ locale?: unknown }>('locale.get')
+          return isLocaleId(body?.locale) ? body.locale : null
+        },
+        write(locale) {
+          void invokeEnvelope('locale.set', { locale })
+        },
+      })
+      const off = connectEvents(
+        (event, payload) => {
+          if (event !== 'locale.changed') return
+          const locale = (payload as { locale?: unknown } | null)?.locale
+          if (isLocaleId(locale)) adoptRemoteLocale(locale)
+        },
+        () => undefined,
+        undefined,
+        { sessionFilter: false },
+      )
+      dispose = () => {
+        bindLocaleRemote(null)
+        off()
+      }
+    }, 0)
     return () => {
-      bindLocaleRemote(null)
-      off()
+      disposed = true
+      clearTimeout(timer)
+      dispose?.()
     }
   }, 'locale: backend sync')
 }

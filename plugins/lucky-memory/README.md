@@ -63,16 +63,16 @@ This section explains how the notes reach a synchronous prompt provider; the obs
 ### Design concept
 
 - **The file is the store.** Nothing is cached as the source of truth: the store owns the layout (`USER.md`, `<sid>/MEMORY.md`), the parser (one bullet per line, headings and duplicates collapsing away) and the budgets, and the plugin only ever goes through it.
-- **A synchronous provider over an asynchronous store.** dsh evaluates a context's text provider synchronously, so the prompt renders from an in-memory mirror of those files — seeded at apply, refreshed on a one-minute timer (which is what lets a hand edit reach the next turn) and rewritten by every tool write.
+- **A synchronous provider over an asynchronous store.** dsh evaluates a context's text provider synchronously, so the prompt renders from an in-memory mirror of those files — seeded at apply, refreshed when the notes tree changes (`fs.watch` recursive on `~/.lucky/memory`, debounced, which is what lets a hand edit reach the next turn) and rewritten by every tool write.
 - **Session identity comes from dsh, not from bookkeeping.** The context reads the assembly's agent; the tool reads the initiating agent, which dsh's loop attributes on every call, so one globally registered tool still knows which session it writes for.
-- **One writer assumption.** The tool is the only writer the plugin owns, so the mirror is authoritative between syncs; the timer is the only path by which an outside write becomes prompt text.
+- **One writer assumption.** The tool is the only writer the plugin owns, so the mirror is authoritative between syncs; the notes watcher is the only path by which an outside write becomes prompt text.
 - **Failure stays soft.** A notes read that throws logs a warn and leaves the mirror as it was — the prompt loses freshness, never correctness.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The whole plugin: the prompt block, the mirror and its sync timer, the three single operations, the batch applier, the `memory` tool definition, and the catalog rows it publishes |
+| [`src/index.ts`](src/index.ts) | The whole plugin: the prompt block, the mirror and its notes watch, the three single operations, the batch applier, the `memory` tool definition, and the catalog rows it publishes |
 
 ### The operations
 
@@ -126,7 +126,7 @@ These limits define when the notes need special care. They are current package c
 
 - **Hard character caps** — 2200 for a session's own notes and 1375 for the shared profile, measured on content characters; an add past the cap is rejected with the entries as they stand, and the batch is the way out because it is checked only on the final result.
 - **The failure counter is per process, not per session** — four over-budget results inside 90 seconds (from any session) make the next one `terminal`, telling the model to stop retrying memory this turn.
-- **A hand edit reaches the prompt up to a timer late** — the context renders from the mirror, refreshed every minute; the tool is the only writer that updates it immediately.
+- **A hand edit reaches the prompt after the notes watcher fires** — the context renders from the mirror, refreshed by a debounced `fs.watch` on `~/.lucky/memory`; the tool is the only writer that updates it immediately. A filesystem that delivers no watch events only refreshes the mirror on the next boot or tool write.
 - **Content is scanned, not sanitised** — a write that trips the injection-pattern scan is refused outright; a blocked entry already on disk renders as the `[BLOCKED: …]` placeholder, and the model is told to remove it rather than act on it.
 - **`memory` is per session by construction** — a call with no initiating session is refused (`no-session`) instead of falling back to a shared scope, and the cleanup that drops a deleted session's notes deliberately leaves the shared profile alone.
 - **Registration is unconditional** — the tool is registered on every host boot, and dsh refuses a duplicate name within the same layer, so a second definition of `memory` there fails this plugin's apply rather than shadowing it.
@@ -137,6 +137,6 @@ These limits define when the notes need special care. They are current package c
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-Watch the two numbers that look like one. The header a model reads is built from the rendered bullet text, while the budget the tool enforces is measured on the content characters, so a near-full block can show a count slightly above the limit the tool reports — they are different measurements of the same list, and neither is wrong. The second thing to keep is the single-writer assumption: the mirror is only as fresh as the last sync, and any new code path that writes notes without going through the persist path silently desynchronises the prompt until the timer catches up. The fail counter is deliberately global rather than per session — it is a "this turn is burning calls" guard, not an accounting of any one session's store.
+Watch the two numbers that look like one. The header a model reads is built from the rendered bullet text, while the budget the tool enforces is measured on the content characters, so a near-full block can show a count slightly above the limit the tool reports — they are different measurements of the same list, and neither is wrong. The second thing to keep is the single-writer assumption: the mirror is only as fresh as the last sync, and any new code path that writes notes without going through the persist path silently desynchronises the prompt until the watcher catches up. The fail counter is deliberately global rather than per session — it is a "this turn is burning calls" guard, not an accounting of any one session's store.
 
 </details>

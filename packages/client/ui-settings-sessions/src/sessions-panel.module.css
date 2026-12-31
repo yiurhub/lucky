@@ -453,7 +453,7 @@
   position: absolute;
   left: 0; top: 0; bottom: 0;
   width: 3px;
-  background: linear-gradient(180deg, #d36a5d, var(--lucky-alias-state-error-primary));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lucky-alias-state-error-primary) 82%, var(--lucky-static-neutral-1000)), var(--lucky-alias-state-error-primary));
   border-top-left-radius: inherit;
   border-bottom-left-radius: inherit;
 }
@@ -478,7 +478,7 @@
   height: 10px;
   border-radius: 50%;
  corner-shape: round;
-  background: linear-gradient(135deg, #d36a5d, var(--lucky-alias-state-error-primary));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--lucky-alias-state-error-primary) 82%, var(--lucky-static-neutral-1000)), var(--lucky-alias-state-error-primary));
   box-shadow: 0 0 6px color-mix(in srgb, var(--lucky-alias-state-error-primary) 45%, transparent);
   flex-shrink: 0;
 }
@@ -549,8 +549,8 @@
   height: 44px;
   border-radius: 50%;
  corner-shape: round;
-  background: linear-gradient(135deg, #d36a5d, var(--lucky-alias-state-error-primary));
-  color: white;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--lucky-alias-state-error-primary) 82%, var(--lucky-static-neutral-1000)), var(--lucky-alias-state-error-primary));
+  color: var(--lucky-alias-label-primary-foreground);
   flex-shrink: 0;
   box-shadow:
     0 0 0 4px color-mix(in srgb, var(--lucky-alias-state-error-primary) 10%, transparent),

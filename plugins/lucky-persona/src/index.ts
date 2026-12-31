@@ -15,12 +15,11 @@
  * cache: the facade is read eagerly at apply (default card + every bound
  * session), so the first assembly after a restart already carries the
  * session's own card. The character dir is watched (fs.watch) so a
- * persona.json edit re-renders immediately, and `~/.lucky/config.json` is
- * watched so a binding switch applies on the next assembly instead of the
- * next interval tick.
+ * persona.json edit re-renders, and `~/.lucky/config.json` is watched so a
+ * binding switch applies on the next assembly.
  */
 
-import { mkdirSync, watch } from 'node:fs'
+import { mkdirSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
@@ -54,7 +53,16 @@ const FALLBACK: PersonaCard = { name: 'LUCKY' }
 /** Probe id that is never a session id — always resolves the default persona. */
 const DEFAULT_PROBE = '__lucky_default__'
 const LUCKY_ROOT = getLuckyDir()
-const REFRESH_MS = 60_000
+/** Coalesce a burst of watcher events (an atomic save reports several). */
+const WATCH_DEBOUNCE_MS = 150
+
+/** config.json and the temp names its atomic write uses — the rest of the
+ *  lucky home (usage.db and its WAL) must not trigger a card re-read. */
+function isConfigFile(name: string | Buffer | null): boolean {
+  if (name === null) return true
+  const s = name.toString()
+  return s === 'config.json' || s.startsWith('config.json.')
+}
 
 /** Every expression registered by the persona, whichever form the config
  *  uses: a flat array, or a map of category → names (both unioned). */
@@ -146,8 +154,18 @@ async function refresh(sid: string): Promise<void> {
   cards.set(sid, card)
 }
 
+/** Re-resolve the disk default card (persona file edits ride this path). */
+async function refreshDefault(): Promise<void> {
+  try {
+    defaultCard = await loadCard(DEFAULT_PROBE)
+  } catch {
+    /* unreachable facade — keep the last card */
+  }
+}
+
 /** Re-resolve every cached session (persona file edits ride this path). */
 function refreshAll(): void {
+  void refreshDefault()
   for (const sid of [...cards.keys()]) void refresh(sid)
 }
 
@@ -198,25 +216,52 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       .catch(() => {
         ctx.logger.warn('lucky-persona: persona facade unavailable — rendering the default card')
       })
-    const watchers: Array<ReturnType<typeof watch>> = []
+    let disposed = false
+    let cardsTimer: NodeJS.Timeout | undefined
+    let bindingsTimer: NodeJS.Timeout | undefined
+    const scheduleCards = (): void => {
+      if (disposed) return
+      if (cardsTimer !== undefined) clearTimeout(cardsTimer)
+      cardsTimer = setTimeout(() => {
+        cardsTimer = undefined
+        refreshAll()
+      }, WATCH_DEBOUNCE_MS)
+      cardsTimer.unref()
+    }
+    const scheduleBindings = (): void => {
+      if (disposed) return
+      if (bindingsTimer !== undefined) clearTimeout(bindingsTimer)
+      bindingsTimer = setTimeout(() => {
+        bindingsTimer = undefined
+        void refreshBound()
+      }, WATCH_DEBOUNCE_MS)
+      bindingsTimer.unref()
+    }
+    const watchers: FSWatcher[] = []
+    const addWatch = (path: string, recursive: boolean, onChange: (name: string | Buffer | null) => void): void => {
+      try {
+        const watcher = watch(path, { recursive, persistent: false }, (_event, name) => { onChange(name) })
+        watcher.on('error', (e) => {
+          ctx.logger.warn(`lucky-persona: watch failed (${path}): ${String(e)}`)
+          watcher.close()
+        })
+        watchers.push(watcher)
+      } catch (e) {
+        ctx.logger.warn(`lucky-persona: watch failed (${path}): ${String(e)}`)
+      }
+    }
     try {
       // Persona file edits: card text re-renders for every cached session.
       const charsDir = join(LUCKY_ROOT, 'characters')
       mkdirSync(charsDir, { recursive: true })
-      watchers.push(watch(charsDir, { recursive: true }, () => { refreshAll() }))
+      addWatch(charsDir, true, () => { scheduleCards() })
       // Binding switches: config.json's personas map moves → re-resolve the
-      // bound sessions. The filter is deliberately not filename-based: an
-      // atomic write reports its temp name as often as the target on Windows,
-      // and a missed rename would leave a session rendering the previous card
-      // until the next interval tick.
-      watchers.push(watch(LUCKY_ROOT, () => void refreshBound()))
+      // bound sessions. The filter admits the atomic write's temp name because
+      // a rename reports it as often as the target on Windows.
+      addWatch(LUCKY_ROOT, false, (name) => { if (isConfigFile(name)) scheduleBindings() })
     } catch (e) {
       ctx.logger.warn(`lucky-persona: character dir watch failed: ${String(e)}`)
     }
-    // Belt-and-braces for watcher misses: re-resolve bindings + cards.
-    const timer = setInterval(() => {
-      void refreshBound().then(refreshAll)
-    }, REFRESH_MS)
     const dispose = ctx.systemPrompt.section({
       name: 'lucky:persona',
       order: 1,
@@ -228,8 +273,10 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       },
     })
     return () => {
+      disposed = true
+      if (cardsTimer !== undefined) clearTimeout(cardsTimer)
+      if (bindingsTimer !== undefined) clearTimeout(bindingsTimer)
       for (const w of watchers) w.close()
-      clearInterval(timer)
       dispose()
       cards.clear()
     }

@@ -41,10 +41,10 @@
 - 更新：插件列表的「更新」调用 `pnpm update`；版本历史用「版本」查看。
 - 卸载：确认弹窗；pnpm remove，并从 `dsh.profile.bundles` 移除。
 - 启用/停用：只改 `dsh.profile.bundles`，不动包。
-- 两者都会触发 `plugins:changed`：host tree reload，客户端已安装 fiber 重新加载。
+- 两者都会触发 `plugins:changed`：host tree reload，客户端按 rev 对账、只替换变更的插件条目。
 
 ## 热重载边界
 
-- Host 代码修改：重新构建包 → 更新/重装 → reload；进程不重启。
-- Client 代码修改：重新构建 bundle → 更新/重装或刷新窗口。
+- Host 代码修改：重新构建包 → 更新/重装（或 watch 构建触发 dsh `hmr` 行）→ reload；进程不重启。
+- Client 代码修改：重新构建 `client.js` 后后端即可发现 `rev` 变化并广播 `plugins:rebuilt`，无需重装。
 - 不要依赖模块顶层缓存；reload 会重建。

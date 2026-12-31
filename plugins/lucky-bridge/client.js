@@ -27,6 +27,10 @@ window.__ModuleLoader__.load({
       window.__OPEN_SESSION__ = (sessionId) => {
         ctx.uiWorkspace.openSession(sessionId);
       };
+      // The desktop shell watches console-message for this marker: once the
+      // global exists, any session-open the user clicked can run at once
+      // instead of the shell polling for readiness.
+      console.debug('__lucky_bridge_ready__');
       ctx.effect(() => () => {
         delete window.__OPEN_SESSION__;
       });

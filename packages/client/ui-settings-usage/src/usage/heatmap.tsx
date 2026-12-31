@@ -7,6 +7,7 @@
 // week-aligned window — fetches its own aggregate independent of the panel
 // range. Everything scales with the container via `1fr` grid columns.
 import { useEffect, useMemo, useState } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { createPortal } from 'react-dom'
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
@@ -68,7 +69,7 @@ export function Heatmap(): React.JSX.Element {
       })
       .catch((e: unknown) => {
         if (!cancelled) {
-          setLoadError(e instanceof Error ? e.message : String(e))
+          setLoadError(localizedError(e))
           setData(null)
         }
       })

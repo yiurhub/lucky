@@ -16,7 +16,7 @@
 // via stopPropagation.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, AdaptiveGridSkeleton, Icon, LoadingIndicator } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton, Button, Icon, SearchInput } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import type { RegistryHit, RegistrySource, McpInstallSpec, SearchSourceError } from '@lucky/contracts/types.js'
@@ -25,16 +25,26 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { SourcesModal } from './sources-modal'
 import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { errorMessage, localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { addMcpServer, searchMcp, mcpSources } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalog, providerSources } from '@lucky/client-runtime/apis/providers.js'
-import { installSkill, searchSkills, skillSources, checkSkillUpdates, updateSkill } from '@lucky/client-runtime/apis/skills.js'
+import { installSkill, searchSkills, skillSources, checkSkillUpdates, updateSkill, deriveSkillUpstream } from '@lucky/client-runtime/apis/skills.js'
 import type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
 export type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 
 const m = makeScoped(css)
+
+/** Inline three-dot pulse for text statuses; keeps the label on the same
+ *  baseline as the surrounding meta copy. */
+function LoadingDots(): React.JSX.Element {
+  return (
+    <span className={m('ui-loading-dots')} aria-hidden="true">
+      <i /><i /><i />
+    </span>
+  )
+}
 
 // ── Props ───────────────────────────────────────────────────────────
 /** One installed skill row the search surface matches hits against. */
@@ -53,7 +63,7 @@ interface HubSearchProps {
    *  upstream id and check for updates. */
   installedSkills?: readonly InstalledSkillRef[]
   /** skill/mcp: called after a successful install. Receives the installed
-   *  item's name so the caller can poll the list until the entry lands. */
+   *  item's name so the caller can refresh its installed list. */
   onInstalled?: (installedKey?: string) => void
   /** skill: called after a successful upstream update. */
   onUpdated?: (name: string) => void
@@ -164,6 +174,8 @@ export function HubSearch({
   // Skill-only: update state for installed hits, filled asynchronously once
   // results land so the list never waits on upstream fetches.
   const [skillUpdates, setSkillUpdates] = useState<Record<string, boolean | undefined>>({})
+  const [skillCheckErrors, setSkillCheckErrors] = useState<Record<string, string>>({})
+  const [skillUpdateError, setSkillUpdateError] = useState<string | null>(null)
   const [updating, setUpdating] = useState<string | null>(null)
 
   // Row-click preview — one full-detail modal for whichever hit row was
@@ -433,8 +445,10 @@ export function HubSearch({
   // ── Skill/MCP: install ────────────────────────────────────────────
   const installedSkillOf = useCallback(
     (hit: RegistryHit): InstalledSkillRef | undefined =>
-      installedSkills?.find(s =>
-        (s.upstream?.id !== undefined && s.upstream.id === hit.id) || `${s.source}/${s.name}` === hit.id),
+      installedSkills?.find((s) => {
+        const upstream = deriveSkillUpstream(s)
+        return (upstream?.id !== undefined && upstream.id === hit.id) || `${s.source}/${s.name}` === hit.id
+      }),
     [installedSkills],
   )
 
@@ -446,7 +460,7 @@ export function HubSearch({
     const names = new Set<string>()
     for (const h of hits as RegistryHit[]) {
       const s = installedSkillOf(h)
-      if (s?.upstream?.id) names.add(s.name)
+      if (s !== undefined && deriveSkillUpstream(s) !== undefined) names.add(s.name)
     }
     return [...names].sort().join('\n')
   }, [kind, hits, installedSkills, installedSkillOf])
@@ -454,12 +468,25 @@ export function HubSearch({
   useEffect(() => {
     if (matchedSkillNames === '') return
     let cancelled = false
-    void checkSkillUpdates(matchedSkillNames.split('\n')).then((statuses) => {
-      if (cancelled) return
-      const next: Record<string, boolean> = {}
-      for (const [name, status] of Object.entries(statuses)) next[name] = Boolean(status?.updateAvailable)
-      setSkillUpdates(next)
-    })
+    setSkillUpdateError(null)
+    void checkSkillUpdates(matchedSkillNames.split('\n'))
+      .then((statuses) => {
+        if (cancelled) return
+        const next: Record<string, boolean> = {}
+        const errors: Record<string, string> = {}
+        for (const [name, status] of Object.entries(statuses)) {
+          next[name] = Boolean(status?.updateAvailable)
+          if (status?.error) errors[name] = status.error
+        }
+        setSkillUpdates(next)
+        setSkillCheckErrors(errors)
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return
+        setSkillUpdates({})
+        setSkillCheckErrors({})
+        setSkillUpdateError(e instanceof Error ? errorMessage(e) : String(e))
+      })
     return () => { cancelled = true }
   }, [matchedSkillNames])
 
@@ -494,10 +521,8 @@ export function HubSearch({
         setJustInstalled(hit.id)
         window.setTimeout(() => { setJustInstalled(cur => (cur === hit.id ? null : cur)) }, 1300)
         if (connected) toast(t('hub.installedToast', { name: hit.name }), 2600, undefined, 'success')
-        // The backend writes the installed entry asynchronously (clone /
-        // connect), so a single refetch can race and miss it - the "list
-        // didn't refresh" bug. Pass the hit name; the caller polls with
-        // backoff until the entry actually appears in the list.
+        // The backend write and catalog invalidation resolve before this call,
+        // so the caller refreshes its installed list once.
         onInstalled(hit.name)
       } catch (e) {
         setInstallError({ id: hit.id, msg: e instanceof Error ? errorMessage(e) : String(e) })
@@ -555,7 +580,7 @@ export function HubSearch({
       toast(t('hub.installedToast', { name: source }), 2600, undefined, 'success')
       onInstalled()
     } catch (e) {
-      toast(t('hub.installFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }), 4000)
+      toast(t('hub.installFailed', { message: localizedError(e) }), 4000)
     } finally {
       setInstalling(null)
     }
@@ -607,6 +632,11 @@ export function HubSearch({
     const s = installedSkillOf(hit)
     return s !== undefined && Boolean(skillUpdates[s.name])
   }
+  const skillCheckErrorCount = Object.keys(skillCheckErrors).length
+  const skillCheckNotice = skillUpdateError
+    ?? (skillCheckErrorCount > 0
+      ? Object.entries(skillCheckErrors).map(([name, err]) => `${name}: ${err}`).join('; ')
+      : null)
   const previewInstalled = previewReg
     ? (isSkill(kind)
       ? installedSkillOf(previewReg) !== undefined || (installedKeys?.has(previewReg.id) ?? false)
@@ -672,51 +702,37 @@ export function HubSearch({
         </div>
       ) : null}
 
-      {/* Shared: search bar */}
-      <div className={m('skills-search-bar')}>
-        <span className={m('skills-search-icon')} aria-hidden>
-          <Icon name="search" size={15} />
-        </span>
-        <input
-          type="text"
-          className={m('skills-search-input')}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          value={query}
-          onChange={(e) => { setQuery(e.currentTarget.value) }}
-          onKeyDown={
-            !provider && isSkill(kind)
-              ? (e) => {
-                if (e.key === 'Enter' && directInstall) void installDirect()
-              }
-              : undefined
-          }
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <span className={m('skills-search-actions')}>
-          {query ? (
-            <button
-              type="button"
-              className={m('skills-search-clear')}
-              onClick={clearSearch}
-              aria-label={t('hub.clearSearch')}
-              title={t('hub.clear')}
-            >
-              <Icon name="close" size={14} />
-            </button>
-          ) : null}
-          <button
-            type="button"
+      {/* Shared: search bar (system SearchInput) */}
+      <SearchInput
+        className={m('skills-search-control')}
+        value={query}
+        onValueChange={setQuery}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        loading={loading}
+        clearLabel={t('hub.clearSearch')}
+        onClear={clearSearch}
+        onKeyDown={
+          !provider && isSkill(kind)
+            ? (e) => {
+              if (e.key === 'Enter' && directInstall) void installDirect()
+            }
+            : undefined
+        }
+        actions={(
+          <Button
+            variant="ghost"
+            iconOnly
+            size="sm"
             className={m('skills-search-gear')}
             onClick={() => { setManageOpen(true) }}
             title={t('hub.sourcesManage')}
             aria-label={t('hub.sourcesManageAria')}
           >
             <Icon name="settings" size={14} />
-          </button>
-        </span>
-      </div>
+          </Button>
+        )}
+      />
 
       {/* Slot: prompt chips (skill only) */}
       {prompts && prompts.length > 0 ? (
@@ -751,7 +767,7 @@ export function HubSearch({
                 </div>
               </div>
               <div className="hit-card-actions">
-                <span className="hit-card-source">hub</span>
+                <span className="hit-card-source">{t('hub.hubSource')}</span>
                 <button
                   type="button"
                   className={m('hit-card-install-btn')}
@@ -761,7 +777,7 @@ export function HubSearch({
                 >
                   {installing === trimmedQuery ? (
                     <span className="ui-loading-inline">
-                      <LoadingIndicator size={12} />
+                      <LoadingDots />
                       {t('preview.installing')}
                     </span>
                   ) : t('hub.installPlus')}
@@ -790,7 +806,7 @@ export function HubSearch({
             <span className="skills-zone-meta">
               {tooShort ? null : loading ? (
                 <span className="ui-loading-inline">
-                  <LoadingIndicator size={11} />
+                  <LoadingDots />
                   {resultsCount > 0 ? t('hub.matchingUpdating', { count: resultsCount }) : t('hub.searching')}
                 </span>
               ) : provider ? (
@@ -798,7 +814,7 @@ export function HubSearch({
                   <span className={m('is-error')}>{t('hub.sourceUnreachable')}</span>
                 ) : !sourcesLoaded ? (
                   <span className="ui-loading-inline">
-                    <LoadingIndicator size={11} />
+                    <LoadingDots />
                     {t('common.loading')}
                   </span>
                 ) : sources.length === 0 ? (
@@ -816,7 +832,7 @@ export function HubSearch({
                 )
               ) : !sourcesLoaded ? (
                 <span className="ui-loading-inline">
-                  <LoadingIndicator size={11} />
+                  <LoadingDots />
                   {t('common.loading')}
                 </span>
               ) : sources.length === 0 ? (
@@ -827,6 +843,13 @@ export function HubSearch({
                 t('hub.matchingWithSources', { count: resultsCount, sources: sources.length })
               ) : null}
             </span>
+            {skillCheckNotice ? (
+              <span className="hit-tag" role="status" title={skillCheckNotice}>
+                {skillUpdateError
+                  ? t('skills.updateCheckFailedShort')
+                  : t('skills.updateCheckFailedCount', { count: skillCheckErrorCount })}
+              </span>
+            ) : null}
           </div>
 
           {/* Partial-source warning — keep the usable hits, flag the failed source */}
@@ -942,7 +965,7 @@ export function HubSearch({
                   {loadingMore ? (
                     <span className={m('skills-search-more')} role="status">
                       <span className="ui-loading-inline">
-                        <LoadingIndicator size={11} />
+                        <LoadingDots />
                         {t('hub.loadingMore')}
                       </span>
                     </span>
@@ -1198,12 +1221,12 @@ const HubHitCard = memo(function HubHitCard({
           <div className="hit-card-tags">
             {!skill && hit.transport ? <span className={m('hit-tag hit-tag--accent')}>{hit.transport}</span> : null}
             {hit.trust === 'trusted' ? (
-              <span className="hit-tag" title="trusted source">
-                <Icon name="check" size={12} /> trusted
+              <span className="hit-tag" title={t('hub.trustedSource')}>
+                <Icon name="check" size={12} /> {t('hub.trusted')}
               </span>
             ) : hit.trust === 'builtin' ? (
-              <span className="hit-tag" title="built-in source">
-                <Icon name="sparkles" size={12} /> builtin
+              <span className="hit-tag" title={t('hub.builtinSource')}>
+                <Icon name="sparkles" size={12} /> {t('hub.builtin')}
               </span>
             ) : null}
           </div>
@@ -1215,27 +1238,23 @@ const HubHitCard = memo(function HubHitCard({
         </span>
         {installed ? (
           updateAvailable ? (
-            <button
-              type="button"
-              className={m('hit-card-install-btn')}
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              loading={updating}
               onClick={(e) => {
                 e.stopPropagation()
                 void onUpdate(hit)
               }}
-              disabled={updating}
-              aria-busy={updating || undefined}
+              title={t('skills.updateNamed', { name: hit.name })}
               aria-label={t('skills.updateNamed', { name: hit.name })}
             >
-              {updating ? (
-                <span className="ui-loading-inline">
-                  <LoadingIndicator size={12} />
-                  {t('common.updating')}
-                </span>
-              ) : t('common.update')}
-            </button>
+              {updating ? null : <Icon name="download" size={14} />}
+            </Button>
           ) : (
             <span className="hit-card-installed">
-              <Icon name="check" size={13} /> Installed
+              <Icon name="check" size={13} /> {t('preview.installed')}
             </span>
           )
         ) : installable ? (
@@ -1251,7 +1270,7 @@ const HubHitCard = memo(function HubHitCard({
           >
             {installing ? (
               <span className="ui-loading-inline">
-                <LoadingIndicator size={12} />
+                <LoadingDots />
                 {t('preview.installing')}
               </span>
             ) : t('hub.install')}

@@ -123,13 +123,25 @@ export function isCoreInitialised(): boolean {
 }
 
 /** Block until all registered phases are `ready` or `failed`. Used by the
- *  `lucky init` CLI to wait for the warm-up before exiting 0. */
-export async function awaitAllPhases(timeoutMs = 60_000): Promise<void> {
-  const start = Date.now()
-  while (Date.now() - start < timeoutMs) {
+ *  `lucky init` CLI to wait for the warm-up before exiting 0. Resolves from
+ *  the state notification, with the timeout as the only deadline. */
+export function awaitAllPhases(timeoutMs = 60_000): Promise<void> {
+  const settled = (): boolean => {
     const ps = Object.values(_state.phases)
-    if (ps.length === 0) return
-    if (ps.every(p => p.status === 'ready' || p.status === 'failed')) return
-    await new Promise(resolve => setTimeout(resolve, 100))
+    return ps.length === 0 || ps.every(p => p.status === 'ready' || p.status === 'failed')
   }
+  if (settled()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const listener = (): void => {
+      if (!settled()) return
+      clearTimeout(timer)
+      _listeners.delete(listener)
+      resolve()
+    }
+    _listeners.add(listener)
+    const timer = setTimeout(() => {
+      _listeners.delete(listener)
+      resolve()
+    }, timeoutMs)
+  })
 }

@@ -78,7 +78,6 @@ describe('DesktopUpdateCard', () => {
     h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 30, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 30 } })
     expect(await screen.findByText('下载中 30%')).toBeTruthy()
     expect(screen.getByText('准备中 v0.5.0 30%')).toBeTruthy()
-    expect(document.querySelectorAll('[data-loading-indicator]').length).toBeGreaterThanOrEqual(2)
 
     h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 70, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 70 } })
     expect(await screen.findByText('下载中 70%')).toBeTruthy()

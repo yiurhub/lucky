@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { EnginesInfo, TtsDecoders, TtsVoices } from '@lucky/client-runtime/apis/tts.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
 
 const api = vi.hoisted(() => ({
   ttsEngines: vi.fn<() => Promise<EnginesInfo>>(),
@@ -15,13 +16,23 @@ const api = vi.hoisted(() => ({
   deleteTtsVoice: vi.fn<() => Promise<{ ok: true; data: { voices: never[] } }>>(),
   updateTtsVoice: vi.fn<() => Promise<{ ok: true; data: { voices: never[] } }>>(),
 }))
+const events = vi.hoisted(() => ({
+  handler: undefined as undefined | ((event: string, payload: unknown) => void),
+}))
 
 vi.mock('@lucky/client-runtime/apis/tts.js', () => api)
+vi.mock('@lucky/client-runtime/apis/events.js', () => ({
+  connectEvents: (onEvent: (event: string, payload: unknown) => void) => {
+    events.handler = onEvent
+    return () => { events.handler = undefined }
+  },
+}))
 
 const { TtsPanel } = await import('@lucky/ui-settings-tts/tts-panel.js')
 
 afterEach(() => {
   cleanup()
+  events.handler = undefined
   document.body.replaceChildren()
   vi.clearAllMocks()
 })
@@ -92,7 +103,7 @@ describe('TtsPanel', () => {
     expect(screen.getByText('OpenAI TTS')).toBeTruthy()
     expect(view.container.querySelector('.ui-data-row-value')?.textContent).toBe('JS/WASM（默认）')
     expect(screen.getByText('内置 WASM')).toBeTruthy()
-    expect(screen.getByText('active')).toBeTruthy()
+    expect(screen.getByText('当前启用')).toBeTruthy()
     expect(view.container.querySelectorAll('.ui-data-row.is-skeleton')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-skeleton')).toHaveLength(0)
 
@@ -116,7 +127,7 @@ describe('TtsPanel', () => {
     api.ttsDecoders.mockResolvedValue(DECODERS)
     const view = render(<TtsPanel />)
 
-    expect(await screen.findByText('还没有 engine')).toBeTruthy()
+    expect(await screen.findByText('还没有引擎')).toBeTruthy()
     expect(screen.getByText('该服务商还没有音色')).toBeTruthy()
     expect(view.container.querySelector('.ui-data-row-value')?.textContent).toBe('JS/WASM（默认）')
     const addVoice = screen.getByRole('button', { name: '+ 添加音色' })
@@ -124,5 +135,45 @@ describe('TtsPanel', () => {
     expect(view.container.querySelectorAll('.ui-data-row.is-skeleton')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-skeleton')).toHaveLength(0)
     expect(view.container.querySelectorAll('.voice-card.is-voice')).toHaveLength(0)
+  })
+
+  it('refreshes decoder state from pushed install events instead of polling', async () => {
+    api.ttsEngines.mockResolvedValue({ active: '', engines: [], providers: [] })
+    api.ttsVoices.mockResolvedValue({})
+    api.ttsDecoders.mockResolvedValueOnce(DECODERS)
+    api.ttsDecoders.mockResolvedValueOnce({
+      ...DECODERS,
+      installing: true,
+      decoders: [
+        { id: 'wasm', available: true },
+        { id: 'ffmpeg', available: false, detail: '未安装 FFmpeg' },
+      ],
+    })
+    render(<TtsPanel />)
+    expect(await screen.findByText('还没有引擎')).toBeTruthy()
+    await vi.waitFor(() => { expect(api.ttsDecoders).toHaveBeenCalledTimes(1) })
+    await vi.waitFor(() => { expect(typeof events.handler).toBe('function') })
+
+    events.handler?.('tts.decoders-changed', { installing: true })
+    await vi.waitFor(() => { expect(api.ttsDecoders).toHaveBeenCalledTimes(2) })
+  })
+
+  it('shows a failure toast when the pushed install settles with an error', async () => {
+    api.ttsEngines.mockResolvedValue({ active: '', engines: [], providers: [] })
+    api.ttsVoices.mockResolvedValue({})
+    api.ttsDecoders.mockResolvedValue(DECODERS)
+    const toasts: Array<{ text?: string }> = []
+    const off = bus.on('ui:toast', (payload) => { toasts.push(payload as { text?: string }) })
+    try {
+      render(<TtsPanel />)
+      expect(await screen.findByText('还没有引擎')).toBeTruthy()
+      await vi.waitFor(() => { expect(typeof events.handler).toBe('function') })
+
+      events.handler?.('tts.decoders-changed', { installing: false, ok: false, error: 'offline' })
+      await vi.waitFor(() => { expect(toasts.length).toBe(1) })
+      expect(toasts[0]?.text).toContain('offline')
+    } finally {
+      off()
+    }
   })
 })

@@ -61,7 +61,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 
 首次运行且没有 `config.json` 时会种下一份完整默认文档，新用户看到的是全部选项而不是空文件。此后 `loadConfig()` 读取文件、执行迁移、把文件深合并到默认值之上、用 Zod 校验、把 `${VAR}` 展开为 `process.env`，并以文件的 mtime+size 和所有被引用环境变量的快照为键缓存结果——同一进程内的第二次调用直接返回缓存单例，不触碰磁盘。
 
-无法解析或校验失败的文件会被复制为 `config.json.corrupt.<YYYYMMDDHHMMSS>.bak`，按签名只告警一次，且绝不会被覆盖：进程继续使用最近一次可用的文档，冷启动时则使用新构造的默认值。对着无法解析的文件保存会直接抛错而不是写入。由于成功的保存会剥离仍等于默认值的键，磁盘上的文件记录的是用户的覆盖项，而不是当前状态的转储；已展开的 `${VAR}` 值会在写入前换回模板，因此明文密钥不会落盘。文件在磁盘上变化时，2 秒一次的 `watchFile` 轮询会重新加载，调用每个 `onConfigChange` 监听器，并在总线上派发 `config:changed`。
+无法解析或校验失败的文件会被复制为 `config.json.corrupt.<YYYYMMDDHHMMSS>.bak`，按签名只告警一次，且绝不会被覆盖：进程继续使用最近一次可用的文档，冷启动时则使用新构造的默认值。对着无法解析的文件保存会直接抛错而不是写入。由于成功的保存会剥离仍等于默认值的键，磁盘上的文件记录的是用户的覆盖项，而不是当前状态的转储；已展开的 `${VAR}` 值会在写入前换回模板，因此明文密钥不会落盘。文件在磁盘上变化时，由目录 `fs.watch`（过滤 `config.json` 及其原子写入临时名，并防抖）重新加载，调用每个 `onConfigChange` 监听器，并在总线上派发 `config:changed`。
 
 -----
 
@@ -89,7 +89,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 | [`src/index.ts`](src/index.ts) | 汇总出口——浏览器安全的契约：schema 与默认值。Node 侧的一半（`store`、`engine`、`env`）只能按子路径 import |
 | [`src/schemas.ts`](src/schemas.ts) | 全部 Zod schema 与推断类型：模型、provider、用量脚本、persona、Live2D 配置、MCP server、顶层配置 |
 | [`src/defaults.ts`](src/defaults.ts) | `createDefaultConfig()` 工厂——默认值的唯一来源 |
-| [`src/store.ts`](src/store.ts) | 已加载单例、加载与保存流水线、`watchFile` 热重载、损坏文件恢复，以及小型配置派生函数 |
+| [`src/store.ts`](src/store.ts) | 已加载单例、加载与保存流水线、`fs.watch` 热重载、损坏文件恢复，以及小型配置派生函数 |
 | [`src/engine.ts`](src/engine.ts) | 纯配置变换（合并、展开、环境快照、显式路径、默认值剥离、env 模板还原、`cfgGet`）以及 `atomicWriteJson` 与 `backupCorruptConfig` |
 | [`src/env.ts`](src/env.ts) | `~/.lucky/.env` 的解析，以及 shell 优先的 `process.env` 填充 |
 
@@ -125,7 +125,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 这些限制界定了本包何时不适合使用、或需要额外运维注意。它们是当前的包约束，不是任务清单。
 
 - **Zod 负责校验，不负责提供**——用 `LuckyConfigSchema` 解析原始 JSON 得到的是错误而不是默认值；默认值只在 `createDefaultConfig()` 加深合并之后存在。自行校验局部对象的消费者拿不到任何默认值。
-- **热重载是 2 秒轮询而非事件**——对 `config.json` 的 `watchFile` 只能通过 mtime+size 感知变化，环境快照检查覆盖 `${VAR}` 漂移；一次同时保持这两者的重写要等到下次保存或重启才会被看见。
+- **热重载依赖文件系统事件**——对 `~/.lucky` 的防抖目录 `fs.watch`（过滤 `config.json` 及其原子写入临时名）在保存时重新加载；环境快照检查覆盖 `${VAR}` 漂移。不投递监视事件的文件系统（某些网络挂载）只在下次保存或重启时重新加载。
 - **未建模的键会未经校验地往返**——provider 行及其 `meta` 是 `.passthrough()`，未知或拼错的键会挺过一次加载/保存循环而不会校验失败。这保护了用户数据，同时也意味着这些子树里的拼写错误是静默的。
 - **只保留原始文件中显式存在的路径**——剥离阶段保留文件本就携带的路径；文件中不存在且等于默认值的键会被写掉（下次加载会重新提供默认值）。
 - **每进程一份文档**——`config` 是模块级单例；不同进程中的两个模块，或本包的第二份拷贝，各自持有自己的已加载文档，只能通过文件达成一致。

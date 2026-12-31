@@ -128,7 +128,7 @@ describe('skillStore.checkUpdates handler', () => {
 
   it('skips the network for origin-less rows and honours the names filter', async () => {
     const dir = writeSkill('handmade', BASE)
-    rows = [row('handmade', dir)]
+    rows = [row('handmade', dir, { source: 'local' })]
     const all = await handlers['skillStore.checkUpdates']!({}) as {
       updates: Array<{ name: string; updateAvailable: boolean }>
     }
@@ -137,6 +137,28 @@ describe('skillStore.checkUpdates handler', () => {
 
     const filtered = await handlers['skillStore.checkUpdates']!({ names: ['other'] }) as typeof all
     assert.deepEqual(filtered, { updates: [] })
+  })
+
+  it('derives upstream from a legacy owner/repo sidecar for listing, checking and update', async () => {
+    const dir = writeSkill('legacy-pdf', BASE)
+    rows = [row('legacy-pdf', dir, { source: 'anthropics/skills' })]
+    const listed = await handlers['skillStore.listSkills']!({}) as {
+      skills: Array<{ name: string; upstream?: { id: string; registryId?: string } }>
+    }
+    assert.deepEqual(listed.skills[0]?.upstream, { id: 'anthropics/skills/legacy-pdf' })
+
+    bundleFiles = BASE
+    const check = await handlers['skillStore.checkUpdates']!({ names: ['legacy-pdf'] }) as {
+      updates: Array<{ name: string; updateAvailable: boolean }>
+    }
+    assert.deepEqual(check, { updates: [{ name: 'legacy-pdf', updateAvailable: false }] })
+    assert.equal(adapterFetch.mock.calls.length, 1)
+
+    bundleFiles = [{ path: 'SKILL.md', contents: '---\nname: legacy-pdf\ndescription: New\n---\n\n# New\n' }]
+    const updated = await handlers['skillStore.updateSkill']!({ name: 'legacy-pdf' })
+    assert.deepEqual(updated, { ok: true, name: 'legacy-pdf' })
+    assert.equal(updates.length, 1)
+    assert.deepEqual(updates[0]?.[3], { id: 'anthropics/skills/legacy-pdf' })
   })
 
   it('updates through the store seam and clears the cached check', async () => {
@@ -162,10 +184,47 @@ describe('skillStore.checkUpdates handler', () => {
 
   it('refuses update for read-only, origin-less and missing skills', async () => {
     const dir = writeSkill('native', BASE)
-    rows = [row('native', dir, { managed: false }), row('local', dir)]
+    rows = [row('native', dir, { managed: false }), row('local', dir, { source: 'local' })]
     await assert.rejects(() => handlers['skillStore.updateSkill']!({ name: 'native' }), /read-only/)
     await assert.rejects(() => handlers['skillStore.updateSkill']!({ name: 'local' }), /no recorded upstream/)
     await assert.rejects(() => handlers['skillStore.updateSkill']!({ name: 'missing' }), /not found/)
     assert.equal(updates.length, 0)
+  })
+
+  it('bounds update-check concurrency', async () => {
+    const names = Array.from({ length: 7 }, (_, i) => `conc-${i}`)
+    rows = names.map(name => row(name, writeSkill(name, BASE), {
+      upstream: { id: `anthropics/skills/${name}`, registryId: 'skills.sh' },
+    }))
+    let inFlight = 0
+    let maxInFlight = 0
+    const pendingResolvers: Array<() => void> = []
+    const limitedFetch = vi.fn(() => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      return new Promise<{ files: File[]; source: string }>((resolve) => {
+        pendingResolvers.push(() => {
+          inFlight -= 1
+          resolve({ files: BASE, source: 'anthropics/skills' })
+        })
+      })
+    })
+    registryMock.resolveSkillAdapter.mockResolvedValue({ search: async () => [], fetch: limitedFetch })
+
+    let settled = false
+    const promise = handlers['skillStore.checkUpdates']!({ names }) as Promise<{
+      updates: Array<{ name: string; updateAvailable: boolean }>
+    }>
+    void promise.then(() => { settled = true })
+    for (let tick = 0; tick < 100 && !settled; tick++) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      assert.ok(maxInFlight <= 3)
+      for (const resolve of pendingResolvers.splice(0)) resolve()
+    }
+    const result = await promise
+    assert.equal(result.updates.length, 7)
+    assert.equal(limitedFetch.mock.calls.length, 7)
+    assert.ok(maxInFlight <= 3)
+    assert.ok(maxInFlight >= 2)
   })
 })

@@ -9,12 +9,13 @@ The app is one shared `index.html` entry that boots a cordis Context and resolve
 ## Develop
 
 ```bash
+pnpm dev                              # server + watch builds (this app and every lib) + desktop shell
+pnpm dev:web                          # watch-build this app and every lib (no server)
 pnpm web                              # from the repo root: build this app, then serve it
-pnpm --filter @lucky/web dev          # the vite server on its own
 pnpm --filter @lucky/web build        # one build, no launch
 ```
 
-`lucky web` serves the **built** tree, so a source edit needs `pnpm --filter @lucky/web build` (or `pnpm web`, which builds first). `pnpm --filter @lucky/web dev` runs vite's own server, which a desktop run can be pointed at with `ELECTRON_RENDERER_URL`.
+There is no dev server: `lucky web` and the desktop shell serve the **built** tree, the way dsh's `apps/web` runs. Edits are rebuilt by the watch builds (`vite build --watch` for this app, `scripts/build-plugins.mjs --watch` for the libs); the backend's client-artifact watch stat-polls each installed plugin bundle and this app's `dist/index.html` and announces dsh-shaped `plugins:rebuilt` frames, so a window swaps the one rebuilt plugin entry or reloads onto the new document build. A standalone `vite` serve is rejected (`rejectStandaloneServe`) for the same reason dsh rejects it: a bare dev server has no `/api` and no host serving the document.
 
 ## Layout
 

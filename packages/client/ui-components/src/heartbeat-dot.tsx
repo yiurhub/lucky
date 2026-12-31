@@ -26,7 +26,9 @@ interface Props {
 export function HeartbeatDot({ className, showTitle = true }: Props): React.JSX.Element {
   const t = useT(NS)
   const [health] = useHealth()
-  const state = health.state
+  // Before the first probe resolves an offline state is not a real verdict;
+  // show the neutral probing dot so startup never flashes an error color.
+  const state = health.lastCheckedAt === null && health.state === 'offline' ? 'probing' : health.state
   const label = t(STATE_LABEL[state])
   const cls = ['heartbeat-dot', className].filter(Boolean).join(' ')
   return (

@@ -56,14 +56,17 @@
 - `plugin-manager.install-chunk`：`PluginInstallLogChunk`（`jobId`、`argv`、`cwd`、`text`、`exitCode?`）
 - `plugin-manager.update-progress`：`{ requestId, step }`
 - `plugins.changed`：profile 变更（安装、卸载、启停、行开关）
+- `plugins.rebuilt` `{ id, rev }`：客户端产物重建（dsh `client-hmr` 的 rebuilt 帧形状）。后端 `web-build-watch.ts` 按 dsh 形态 stat 轮询每个已安装插件的 `client.js` 与 `apps/web/dist/index.html`，变化时发出；`id` 为 `@lucky/web` 表示 web 文档重建（窗口整页 reload），其余为插件图条目 id（窗口只替换该插件条目）
 
 ## 客户端清单
 
-这是仍留在 HTTP 上的静态清单：`GET /client-plugins/manifest.json`
+这是仍留在 HTTP 上的静态图：`GET /client-plugins/manifest.json`（dsh client-modules 的图行形状）
 
 ```json
-{ "plugins": [{ "id": "...", "url": "/client-plugins/.../client.js", "windows": [] }] }
+{ "rev": "<graph-rev>", "plugins": [{ "id": "...", "url": "/client-plugins/.../client.js?rev=<rev>", "rev": "<rev>", "windows": [] }] }
 ```
+
+每行 `rev` 是 dsh 的产物版本（`mtimeMs` / `ctimeMs` / `size` 的 framed hash，不读文件内容）；`url` 带同一 `rev` 作为缓存/选择参数；顶层 `rev` 是整张图的锚点。
 
 ### 托盘
 

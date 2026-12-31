@@ -1,54 +1,27 @@
-/* dsh-client-ui-conversation's ReasoningRow.module.css + accessibility
-   module's visuallyHidden, mirrored verbatim: the conversation package
-   ships its CSS only inside the module-loader bundle, so it cannot be
-   imported here. The DisclosureRow half of the row (root/row/leading/
-   title/chevron slot + hover chevron swap) comes from the real
-   @deepseek-ai/dsh-client-ui-primitives component's own module CSS — do
-   not duplicate those rules here. Sync with the dsh source when it
-   changes. */
+/* dsh-client-ui-chat's ReasoningRow.module.css mirrored in Lucky's token
+   vocabulary: the chat package ships its CSS only inside the module-loader
+   bundle, so it cannot be imported here. The DisclosureRow half of the row
+   (header slots, hover chevron swap, the running TextShimmer sweep and the
+   title/content layout) comes from the real @deepseek-ai/dsh-client-ui-primitives
+   component's own module CSS — do not duplicate those rules here. Sync with
+   the dsh source when it changes. */
 
 .root {
-  flex-direction: column;
   display: flex;
+  flex-direction: column;
+}
+
+.root:not([data-expanded]) {
+  contain: size layout;
+  height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 
 .row {
-  position: relative;
   overflow: hidden;
-}
-
-.root[data-state='running'] .row:after {
-  content: '';
-  inset-block: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--lucky-alias-bg-base) 60%, transparent) 55%,
-    transparent 100%
-  );
-  pointer-events: none;
-  width: 300px;
-  animation: 2.6s ease-out infinite sweep;
-  position: absolute;
-  left: 0;
-}
-
-@keyframes sweep {
-  0% {
-    left: -300px;
-  }
-  90%,
-  to {
-    left: 100%;
-  }
 }
 
 .leading {
   flex-shrink: 0;
-}
-
-.chevron {
-  color: var(--lucky-alias-label-secondary);
 }
 
 .title {
@@ -56,26 +29,37 @@
 }
 
 .separator {
-  background: var(--lucky-alias-label-caption);
-  border-radius: 1px;
   flex: none;
   width: 2px;
   height: 2px;
   margin: 0 8px;
+  border-radius: 1px;
+  background: var(--lucky-alias-label-caption);
 }
 
+/* Think text reads the secondary tier — one step under the body size. */
 .summary {
   min-width: 0;
-  color: var(--lucky-alias-label-tertiary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: auto;
-  font-size: 14px;
-  line-height: 24px;
   overflow: hidden;
+  flex: 1 1 auto;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  white-space: nowrap;
+  color: var(--lucky-alias-label-tertiary);
 }
 
-.summary[data-follow-end] {
+.summaryText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summary[data-streaming] {
+  mask-image: linear-gradient(to right, black calc(100% - 48px), transparent);
+}
+
+.summary[data-streaming] .summaryText {
+  overflow: visible;
   text-overflow: clip;
 }
 
@@ -83,9 +67,8 @@
   color: var(--lucky-alias-label-tertiary);
   white-space: pre-wrap;
   word-break: break-word;
-  padding: 4px 0 4px 22px;
-  font-size: 14px;
-  line-height: 24px;
+  padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
+  min-width: 0;
 }
 
 .visuallyHidden {
@@ -95,10 +78,4 @@
   height: 1px;
   position: absolute;
   overflow: hidden;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .root[data-state='running'] .row:after {
-    animation: none;
-  }
 }

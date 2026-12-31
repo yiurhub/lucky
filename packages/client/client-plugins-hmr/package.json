@@ -1,7 +1,7 @@
 {
   "name": "@lucky/client-plugins-hmr",
   "version": "1.0.0",
-  "description": "Installed plugin hot reload",
+  "description": "Hot reload of served client artifacts: the browser half of dsh's client-hmr design",
   "type": "module",
   "private": true,
   "files": [

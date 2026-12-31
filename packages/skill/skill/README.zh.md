@@ -46,14 +46,14 @@ dsh 插件行来自 bundle patch：
 
 - **两个根。** `USER_SKILLS_DIR` 与 `PROJECT_SKILLS_DIR` —— lucky 向 dsh 技能 provider 注册的两个目录。
 - **枢纽。** `searchHub(query, baseUrl?)`、`downloadHub(id, baseUrl?)`、`install(hubId, registryId, store)`、`installSource(source, store)`、`initDefaultSkills(store)` —— `store` 是 agent 契约的 `AgentSkillStoreService`。
-- **更新路径。** `checkSkillUpdate(row)` 经同一个适配器与隔离审查重抓 `row.upstream`，再把上游包的内容摘要与已安装目录比对（`skillBundleDigest`、`skillDirDigest`）；`updateSkill(name, origin, store)` 抓取上游包并调用 store 缝的 `update()`。`install()` 把枢纽 id 与解析出的注册表来源记为 store 的 origin。
+- **更新路径。** `checkSkillUpdate(row)` 经同一个适配器与隔离审查重抓 `row.upstream`，再把上游包的内容摘要与已安装目录比对（`skillBundleDigest`、`skillDirDigest`）；`updateSkill(name, origin, store)` 抓取上游包并调用 store 缝的 `update()`。`install()` 把枢纽 id 与解析出的注册表来源记为 store 的 origin；`deriveSkillOrigin(source, name)` 为只记录了 `owner/repo` source 的旧 sidecar 合成 `owner/repo/<skill>`。枢纽搜索请求超时 30 秒，下载超时 120 秒；被中止或网络失败的枢纽请求在错误暴露给调用方之前会重试一次。
 - **安装流水线。** `fetchSkillBundle(hubId, registryId?)` 解析来源适配器并跑权威隔离审查（路径穿越 + 提示词注入），任何写入之前就完成；`install` / `installSource` / `initDefaultSkills` 接收 agent 契约的 `AgentSkillStoreService`（`@lucky/agent-contract`）并调用它的 `install()` —— 仓库写入由 agent 实现层负责。store 适配器只会收到已经隔离过的文件。
 
 ### 可观测的成功与失败
 
 安装要么落下一个完整目录，要么拒绝：文件路径解析到安装目录之外的包，或 SKILL.md 命中注入模式的包，都会隔离失败且一个字节都不写入；已存在的目录永不覆盖（需先卸载）。
 
-更新检查把已安装目录的文件与上游包的文件比对，忽略 `.skill-source.json` sidecar 并规范化 SKILL.md frontmatter，因此本地启停开关不会被误判为上游变更。没有记录上游 id 的技能报告无更新且不发网络请求。更新经 store 缝整目录替换，保留记录的安装时间、来源与启停状态。
+更新检查把已安装目录的文件与上游包的文件比对，忽略 `.skill-source.json` sidecar 并规范化 SKILL.md frontmatter，因此本地启停开关不会被误判为上游变更。记录了上游 id 的受管技能，或旧 sidecar 的 `source` 恰为两段干净的 `owner/repo`（`deriveSkillOrigin` 据此合成 `owner/repo/<name>`）的技能会被检查；手写、原生行以及非枢纽来源（URL、本地路径、tarball、更深层的 id）报告无更新且不发网络请求。更新经 store 缝整目录替换，保留记录的安装时间、来源与启停状态。
 
 模型读到、控制台列出的目录是 dsh 的，不是本包的：`plugins/lucky-skill` 把 `@deepseek-ai/dsh-skill-filesystem` 挂到两个根上，`ctx.skillStore` 提供 dsh 注册表（invocation 策略、启停、详情正文、卸载），dsh 的 `tool-skill` 渲染 `<available_skills>` 索引并提供单个技能的正文。留在这里的是枢纽往返、隔离审查与首次启动预装。
 
@@ -151,7 +151,7 @@ dsh 插件行来自 bundle patch：
 - **一个入口，其余走子路径** —— 本包入口是 `src/index.ts`，以 `@lucky/skill` import；其余模块仍按子路径 import（`@lucky/skill/sources/types.js`）。
 - **只有一个根** —— 仓库就是 `~/.lucky/skills`；项目级或用户目录发现属于 dsh 的 `skill-filesystem`，以非托管行只读合并进 `ctx.skillStore`。lucky 自身代码树携带的技能（应用包之上的 `.agents/skills`）作为同一个 provider 的第二个根（`PROJECT_SKILLS_DIR`）抵达模型。
 - **安装是拒绝而非修复** —— 已存在的目录、隔离命中、枢纽空应答都会中止安装；没有合并、差分或部分安装模式。
-- **更新需要记录来源** —— 手写、引擎原生或没有记录上游 id 的旧安装报告无更新；更新从上游整目录替换，只保留启停状态与安装元数据。
+- **更新需要可用的来源** —— 手写、引擎原生以及非枢纽来源（URL、本地路径、tarball、更深层的 id）报告无更新；旧的 `owner/repo` sidecar 在读取时推导，不写回磁盘。更新从上游整目录替换，只保留启停状态与安装元数据。
 - **枢纽 id 是位置化的** —— `install()` 从枢纽 id 的最后一段推出技能目录名，`downloadHub` 拒绝任何不是恰好 `owner/repo/slug` 的输入。
 - **面向模型的目录不在这里构建** —— 本包提供枢纽与两个根；模型读到的清单是 dsh 的 `ctx.skills`，描述被截断之处是它自己的 `catalogDescriptionMaxLength`（默认 500）。
 

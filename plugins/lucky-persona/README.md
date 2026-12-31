@@ -46,7 +46,7 @@ The card is wrapped in `<persona>…</persona>` and ends with `Always stay in ch
 
 ### Observable success and failures
 
-A card edit on disk re-renders: `~/.lucky/characters` is watched recursively, so a `persona.json` write re-resolves every cached session, and `~/.lucky` is watched for the binding switch that a `config.json` write represents. A one-minute interval re-resolves bindings and cards as the backstop for a missed watcher event. A failure on either path logs a warn and keeps the card the assembly already has — the section never disappears over a read error.
+A card edit on disk re-renders: `~/.lucky/characters` is watched recursively, so a `persona.json` write re-resolves every cached session (and the disk default card), and `~/.lucky` is watched for the binding switch that a `config.json` write represents (the filter admits the atomic write's temp names). A failure on either path logs a warn and keeps the card the assembly already has — the section never disappears over a read error.
 
 -----
 
@@ -63,7 +63,7 @@ This section explains how a card reaches a synchronous prompt provider; the obse
 - **A synchronous provider over an asynchronous store.** dsh evaluates a section's text provider synchronously, so the card comes from a per-session cache; a miss serves the default card and kicks off the async read that corrects the next assembly, and no turn waits on file I/O.
 - **Prewarmed at apply, not at first use.** The facade is resolved eagerly at apply — the on-disk default card first, then every config-bound session — so the first assembly after a restart already renders the session's own card.
 - **The default is a probe, not a special case.** The default card resolves by asking the facade for a session id that can never be real (`__lucky_default__`), which is what makes "unbound session" and "deployment default" one code path.
-- **Watches for immediacy, a timer for truth.** `fs.watch` gives an edit an immediate re-render; the interval covers the events a watcher misses, and the `~/.lucky` watcher is deliberately not filename-filtered, because an atomic write on Windows reports its temporary name as often as the target.
+- **Watches, debounced.** `fs.watch` gives an edit a re-render shortly after the event (coalesced by a short debounce); the `~/.lucky` watcher admits `config.json` and the temp names its atomic write uses, because Windows reports a temporary name as often as the target.
 - **Failure stays soft.** An unreachable facade logs a warn and leaves the plugin on the fallback card, so a host-less dsh boot still renders a persona instead of failing the tree.
 
 ### Source map
@@ -116,7 +116,7 @@ The section is assembled fresh each step from the same sources, so an unchanged 
 
 These limits define when the card needs special care. They are current package constraints, not a task backlog.
 
-- **The card can lag an edit by one interval, and a first-seen session renders the default once** — the sync provider reads the cache, which a `fs.watch` event or the one-minute timer fills; a miss serves the default card and fills asynchronously, so the assembly that first sees a session may not carry that session's card yet.
+- **The card can lag an edit until the watcher fires, and a first-seen session renders the default once** — the sync provider reads the cache, which a debounced `fs.watch` event fills; a miss serves the default card and fills asynchronously, so the assembly that first sees a session may not carry that session's card yet. A filesystem that delivers no watch events does not refresh the cache until the next boot.
 - **The facade is resolved through a dynamic import** — while `@lucky/persona` cannot be loaded, the plugin stays on the fallback card (`{ name: 'LUCKY' }`) and only logs a warn; the failure is invisible to the turn.
 - **Card text is never truncated** — a persona with a long `character` field sends all of it on every step.
 - **The binding store is `config.json`'s `personas` map** — an unbound session resolves through the session's own persona field and then the built-in default, so a wrong binding shows up as the wrong card rather than as an error.
@@ -128,6 +128,6 @@ These limits define when the card needs special care. They are current package c
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-Two things about this plugin invite a wrong edit. The first is the cache: it is what makes a synchronous provider possible, so any new prompt contribution has to read it through `cardFor()` rather than resolving the facade itself. The second is the prewarm — it exists for the single step a cold cache would render the fallback card for, and it is exactly what a "lazy is better" refactor would delete. The watches and the interval are a pair on purpose too: the interval is not a substitute for a missing feature but the backstop for watcher events that Windows drops under atomic writes.
+Two things about this plugin invite a wrong edit. The first is the cache: it is what makes a synchronous provider possible, so any new prompt contribution has to read it through `cardFor()` rather than resolving the facade itself. The second is the prewarm — it exists for the single step a cold cache would render the fallback card for, and it is exactly what a "lazy is better" refactor would delete. The watches are not optional either: a watcher event is the only path by which a hand edit or binding switch reaches the cache.
 
 </details>

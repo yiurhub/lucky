@@ -6,7 +6,8 @@
 // single-channel ledger can actually state. Cost uses the backend's stored
 // totalCostUsd; cache read/write shown as a sub-line under the fresh-input cell.
 import { useMemo, useState } from 'react'
-import { Dropdown, EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
+import { Dropdown, EmptyState, Skeleton, TextInput } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useRequestLogs } from './query'
@@ -36,7 +37,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
   const logs = data?.data ?? []
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const loadError = error ? error.message : null
+  const loadError = error ? localizedError(error) : null
 
   // cc-switch page windowing: ≤9 all pages; else first 3, last 3, and
   // page±1, inserting an ellipsis where consecutive pages jump.
@@ -185,12 +186,12 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
             ›
           </button>
           <div className={m('usage-pager-jump')}>
-            <input
+            <TextInput
               className={m('usage-pager-input')}
               type="text"
               inputMode="numeric"
               value={pageInput}
-              onChange={(e) => { setPageInput(e.target.value) }}
+              onValueChange={setPageInput}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') goToPage()
               }}

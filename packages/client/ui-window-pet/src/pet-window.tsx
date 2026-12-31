@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { registerSlot } from '@lucky/client-runtime/plugins/slots.js'
-import { StoresProvider, usePersonas } from '@lucky/client-runtime/stores/index.js'
+import { StoresProvider, useInit, usePersonas } from '@lucky/client-runtime/stores/index.js'
 import { shell } from '@lucky/client-runtime/host.js'
 import { mountWindow } from '@lucky/ui-window/mount.js'
 import * as personaMenu from './menu/persona.js'
@@ -32,6 +32,14 @@ const FEATURES = [
   { id: 'surfaces', slot: 'pet.surfaces', load: () => import('./pet-slots.js').then(m => ({ default: m.SurfacesSlot })) },
   { id: 'overlay', slot: 'pet.overlay', load: () => import('./pet-slots.js').then(m => ({ default: m.OverlaySlot })) },
 ] as const
+
+/** Boot loads (settings, persona triple, model availability) mounted directly
+ *  in the window root so they start as soon as the tiny root renders — without
+ *  waiting for the lazy conversation body below. */
+function InitEffects(): null {
+  useInit()
+  return null
+}
 
 /** Report the session persona's model availability to the desktop shell. The
  *  shell owns the pet window and reveals it only for a persona that binds (or
@@ -64,8 +72,9 @@ export function mountPetWindow(ctx: Context): void {
   }
   ctx.effect(() => mountWindow(() => (
     <StoresProvider>
-      <Suspense fallback={null}><Component /></Suspense>
+      <InitEffects />
       <PetModelAvailability />
+      <Suspense fallback={null}><Component /></Suspense>
     </StoresProvider>
   )))
 }

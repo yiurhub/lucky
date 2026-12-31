@@ -8,6 +8,7 @@ import type {
   AgentProviderDiscoveryRequest,
   AgentProviderUsageResult,
   AgentSkillDefinition,
+  AgentSkillOrigin,
   AgentSkillRow,
   AgentSkillStoreService,
   AgentToolCatalogService,
@@ -89,9 +90,18 @@ async function toolCatalog(): Promise<AgentToolCatalogService> {
 
 // ── Skills ─────────────────────────────────────────────────────────
 
+/** A managed row's upstream: explicit sidecar id/registry when recorded, else
+ *  derived from a legacy `owner/repo` source and the skill name. */
+function skillOrigin(row: AgentSkillRow): AgentSkillOrigin | undefined {
+  if (!row.managed) return undefined
+  return row.upstream?.id ? row.upstream : skillPackage.deriveSkillOrigin(row.source, row.name)
+}
+
 function skillRow(row: AgentSkillRow): Record<string, unknown> {
+  const upstream = skillOrigin(row)
   return {
     ...row,
+    ...(upstream ? { upstream } : {}),
     origin: row.managed ? 'user' : (row.origin ?? row.source),
     properties: { name: row.name, description: row.description },
     body: row.managed ? (row.body ?? '') : '',
@@ -105,8 +115,9 @@ function skillDetail(def: AgentSkillDefinition): Record<string, unknown> {
   const { content, ...row } = def
   const properties = { name: row.name, description: row.description }
   if (row.managed) {
+    const upstream = skillOrigin(row)
     const { invocation: _invocation, body: _body, ...rest } = row
-    return { ...rest, origin: 'user', properties, body: content, provider: 'lucky', managed: true }
+    return { ...rest, ...(upstream ? { upstream } : {}), origin: 'user', properties, body: content, provider: 'lucky', managed: true }
   }
   return { ...row, origin: row.origin ?? row.source, properties, body: content }
 }
@@ -147,6 +158,7 @@ async function runInstall(svc: AgentSkillStoreService, source: string, registryI
 }
 
 const UPDATE_CHECK_TTL_MS = 5 * 60_000
+const UPDATE_CHECK_CONCURRENCY = 3
 interface UpdateCacheEntry {
   at: number
   key: string
@@ -165,15 +177,12 @@ function clearUpdateCheckCache(name?: string): void {
   }
 }
 
-function updateCheckKey(row: AgentSkillRow): string {
-  return `${row.upstream?.id ?? ''}|${row.upstream?.registryId ?? ''}|${row.path ?? ''}`
-}
-
 /** One upstream comparison per skill per TTL; concurrent callers share the
- *  in-flight fetch. A skill without a recorded origin never touches the net. */
+ *  in-flight fetch. A skill without a derivable origin never touches the net. */
 function checkRowUpdate(row: AgentSkillRow, force: boolean): Promise<skillPackage.SkillUpdateCheck> {
-  if (!row.upstream?.id) return Promise.resolve({ updateAvailable: false })
-  const key = updateCheckKey(row)
+  const origin = skillOrigin(row)
+  if (!origin?.id) return Promise.resolve({ updateAvailable: false })
+  const key = `${origin.id}|${origin.registryId ?? ''}|${row.path ?? ''}`
   if (!force) {
     const hit = updateCheckCache.get(row.name)
     if (hit !== undefined && hit.key === key && Date.now() - hit.at < UPDATE_CHECK_TTL_MS) {
@@ -182,7 +191,7 @@ function checkRowUpdate(row: AgentSkillRow, force: boolean): Promise<skillPackag
     const pending = updateCheckPending.get(row.name)
     if (pending !== undefined) return pending
   }
-  const task = skillPackage.checkSkillUpdate(row).then((result) => {
+  const task = skillPackage.checkSkillUpdate({ ...row, upstream: origin }).then((result) => {
     if (result.error) log.warn({ skill: row.name, err: result.error }, 'skill update check failed')
     else updateCheckCache.set(row.name, { at: Date.now(), key, result })
     return result
@@ -192,6 +201,20 @@ function checkRowUpdate(row: AgentSkillRow, force: boolean): Promise<skillPackag
     if (updateCheckPending.get(row.name) === task) updateCheckPending.delete(row.name)
   })
   return task
+}
+
+/** Run async work over `items` with at most `limit` in flight. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await fn(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return results
 }
 
 const skills: Record<string, Handler> = {
@@ -273,10 +296,10 @@ const skills: Record<string, Handler> = {
     const force = input.force === true
     const rows = await (await skillStore()).list()
     const wanted = names.length > 0 ? rows.filter(r => names.includes(r.name)) : rows
-    const updates = await Promise.all(wanted.map(async row => ({
+    const updates = await mapLimit(wanted, UPDATE_CHECK_CONCURRENCY, async row => ({
       name: row.name,
       ...(await checkRowUpdate(row, force)),
-    })))
+    }))
     return { updates }
   },
   async updateSkill(input) {
@@ -286,11 +309,12 @@ const skills: Record<string, Handler> = {
     const row = await svc.get(name)
     if (!row) throw new Error(`Skill "${name}" not found.`)
     if (!row.managed) throw new Error(`Skill "${name}" is read-only.`)
-    if (!row.upstream?.id) throw new Error(`Skill "${name}" has no recorded upstream source.`)
-    const result = await skillPackage.updateSkill(name, row.upstream, svc)
+    const origin = skillOrigin(row)
+    if (!origin) throw new Error(`Skill "${name}" has no recorded upstream source.`)
+    const result = await skillPackage.updateSkill(name, origin, svc)
     if (!result.ok) throw new Error(result.error ?? 'Update failed')
     clearUpdateCheckCache(name)
-    log.info({ name, origin: row.upstream }, 'skill updated')
+    log.info({ name, origin }, 'skill updated')
     return { ok: true, name }
   },
 }
