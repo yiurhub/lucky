@@ -6,7 +6,8 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
 import type { SessionStats } from '@lucky/contracts/types.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
-import { Badge, Button, Dropdown, Icon } from '@lucky/ui-primitives'
+import { Button, Dropdown, Icon } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from '@lucky/ui-settings-sessions/sessions-panel.module.css'
 import { NS } from '@lucky/ui-settings-sessions/locales.js'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -109,7 +110,7 @@ export function SessionCard({
         <div className={sc('session-card-id-block')}>
           <div className={sc('session-card-id-row')}>
             <strong>{s.id}</strong>
-            {!s.active ? <Badge variant="neutral">{t('card.idle')}</Badge> : null}
+            {!s.active ? <Tag tone="neutral">{t('card.idle')}</Tag> : null}
           </div>
           <div className={sc('session-card-sub')}>
             {/* Per-session persona binding. The picker writes THIS session's

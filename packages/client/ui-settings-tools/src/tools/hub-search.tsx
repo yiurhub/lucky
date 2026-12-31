@@ -17,6 +17,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, AdaptiveGridSkeleton, Button, Icon, SearchInput } from '@lucky/ui-primitives'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { ListArtwork } from './list-artwork'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
@@ -841,10 +842,12 @@ export function HubSearch({
               ) : null}
             </span>
             {skillCheckNotice ? (
-              <span className="hit-tag" role="status" title={skillCheckNotice}>
-                {skillUpdateError
-                  ? t('skills.updateCheckFailedShort')
-                  : t('skills.updateCheckFailedCount', { count: skillCheckErrorCount })}
+              <span role="status" title={skillCheckNotice}>
+                <Tag tone="outline">
+                  {skillUpdateError
+                    ? t('skills.updateCheckFailedShort')
+                    : t('skills.updateCheckFailedCount', { count: skillCheckErrorCount })}
+                </Tag>
               </span>
             ) : null}
           </div>
@@ -1033,46 +1036,46 @@ const ProviderHitCard = memo(function ProviderHitCard({
   const pills: React.JSX.Element[] = []
   if (hit.model.contextWindow) {
     pills.push(
-      <span key="ctx" className="hit-tag">
+      <Tag key="ctx" tone="outline">
         {formatCtx(hit.model.contextWindow)} ctx
-      </span>,
+      </Tag>,
     )
   }
   if (hit.model.maxTokens) {
     pills.push(
-      <span key="out" className="hit-tag">
+      <Tag key="out" tone="outline">
         {formatCtx(hit.model.maxTokens)} out
-      </span>,
+      </Tag>,
     )
   }
   if (hit.model.toolCall) {
     pills.push(
-      <span key="tools" className={m('hit-tag hit-tag--accent')}>
+      <Tag key="tools" tone="info">
         tools
-      </span>,
+      </Tag>,
     )
   }
   if (hit.model.input.includes('image')) {
     pills.push(
-      <span key="vision" className="hit-tag">
+      <Tag key="vision" tone="outline">
         vision
-      </span>,
+      </Tag>,
     )
   }
   if (hit.model.input.includes('audio') && !hit.model.input.includes('tts')) {
     pills.push(
-      <span key="aud-in" className="hit-tag">
+      <Tag key="aud-in" tone="outline">
         audio in
-      </span>,
+      </Tag>,
     )
   }
   if (hit.model.output) {
     for (const out of hit.model.output) {
       if (out === 'text' || out === 'embedding') continue
       pills.push(
-        <span key={`out-${out}`} className={m('hit-tag hit-tag--accent')}>
+        <Tag key={`out-${out}`} tone="info">
           {out}
-        </span>,
+        </Tag>,
       )
     }
   }
@@ -1216,14 +1219,14 @@ const HubHitCard = memo(function HubHitCard({
         ) : null}
         {hit.transport || hit.trust === 'trusted' || hit.trust === 'builtin' ? (
           <div className="hit-card-tags">
-            {!skill && hit.transport ? <span className={m('hit-tag hit-tag--accent')}>{hit.transport}</span> : null}
+            {!skill && hit.transport ? <Tag tone="info">{hit.transport}</Tag> : null}
             {hit.trust === 'trusted' ? (
-              <span className="hit-tag" title={t('hub.trustedSource')}>
-                <Icon name="check" size={12} /> {t('hub.trusted')}
+              <span title={t('hub.trustedSource')}>
+                <Tag tone="outline" className={m('tag-gap')}><Icon name="check" size={12} /> {t('hub.trusted')}</Tag>
               </span>
             ) : hit.trust === 'builtin' ? (
-              <span className="hit-tag" title={t('hub.builtinSource')}>
-                <Icon name="sparkles" size={12} /> {t('hub.builtin')}
+              <span title={t('hub.builtinSource')}>
+                <Tag tone="outline" className={m('tag-gap')}><Icon name="sparkles" size={12} /> {t('hub.builtin')}</Tag>
               </span>
             ) : null}
           </div>
