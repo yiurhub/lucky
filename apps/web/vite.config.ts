@@ -303,9 +303,9 @@ export default defineConfig(({ mode }) => ({
             { name: 'vendor-editor', test: chunkTest('/codemirror/', '/@codemirror/', '/@uiw/react-codemirror/', '/@lezer/'), priority: 70, includeDependenciesRecursively: false },
             { name: 'vendor-highlight', test: chunkTest('/highlight.js/', '/shiki/', '/refractor/'), priority: 70, includeDependenciesRecursively: false },
             { name: 'vendor-charts', test: chunkTest('/echarts/', '/zrender/', '/recharts/'), priority: 70, includeDependenciesRecursively: false },
-            // No shared markdown group: it fused markdown-it (the pet's own
-            // bubble renderer) with dsh's react-markdown/shiki stack, so loading
-            // the pet bubble pulled the console's markdown/DSH-UI tree.
+            // No shared markdown group: the pet bubble renders through dsh's
+            // MarkdownText like the console pages, so the markdown/KaTeX tree
+            // is shared by the import graph instead of a forced vendor group.
             // Live2D — pet only; isolated so non-pet windows never load it.
             { name: 'vendor-pixi', test: chunkTest('/pixi.js/', '/pixi-live2d-display/', '/@pixi/'), priority: 60, includeDependenciesRecursively: false },
             { name: 'vendor-katex', test: chunkTest('/katex/'), priority: 50, includeDependenciesRecursively: false },

@@ -125,6 +125,7 @@ function sameBubble(a: BubbleMessage, b: BubbleMessage): boolean {
     && a.kind === b.kind
     && a.think === b.think
     && a.running === b.running
+    && a.streaming === b.streaming
     && (a.speech === undefined
       ? b.speech === undefined
       : b.speech !== undefined

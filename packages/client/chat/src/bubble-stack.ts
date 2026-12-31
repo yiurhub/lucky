@@ -97,18 +97,20 @@ export function deriveBubbleStack(
   const bubbles: BubbleMessage[] = [
     ...visibleAI.map((m, i) => {
       const text = i === lastProseIdx ? m.text + streaming : m.text
+      // The voice is the clock: every spoken prose bubble paints only what
+      // has been spoken; once the turn's speech ends the fields drop so the
+      // full reply paints and no empty bubble trails it.
+      const liveSpeech = m.kind === undefined && ttsActive
+        ? bubbleSpeech(m.id, text, speech, speechActive, speechMeta)
+        : undefined
       return {
         id: m.id,
         text,
         anime: m.anime,
         think: m.think,
         kind: m.kind,
-        // The voice is the clock: every spoken prose bubble paints only what
-        // has been spoken; once the turn's speech ends the fields drop so the
-        // full reply paints and no empty bubble trails it.
-        speech: m.kind === undefined && ttsActive
-          ? bubbleSpeech(m.id, text, speech, speechActive, speechMeta)
-          : undefined,
+        speech: liveSpeech,
+        ...(liveSpeech === undefined && i === lastProseIdx && streaming !== '' ? { streaming: true } : {}),
       }
     }),
     ...peerBubbles,

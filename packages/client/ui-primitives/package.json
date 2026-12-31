@@ -24,6 +24,10 @@
     "./menu.js": {
       "types": "./src/menu.tsx",
       "default": "./src/menu.tsx"
+    },
+    "./markdown-labels.js": {
+      "types": "./src/markdown-labels.ts",
+      "default": "./src/markdown-labels.ts"
     }
   },
   "files": [

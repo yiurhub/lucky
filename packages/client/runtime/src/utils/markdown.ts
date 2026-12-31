@@ -1,8 +1,0 @@
-// Shared markdown renderer (chat bubble + session history modal).
-// `html: false` refuses raw HTML even though chat content comes from
-// the user's own LLM session. `breaks: true` translates single
-// newlines into <br> for chatty replies.
-
-import MarkdownIt from 'markdown-it'
-
-export const md = new MarkdownIt({ html: false, breaks: true, linkify: true, typographer: true })

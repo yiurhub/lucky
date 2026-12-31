@@ -1,33 +1,19 @@
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import MarkdownIt from 'markdown-it'
 import { animate } from 'animejs'
-import { DisclosureRow, IconThinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  DisclosureRow,
+  IconThinkOutlineRegular,
+  MarkdownText,
+  extractMarkdownPlainText,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useMarkdownLabels } from '@lucky/ui-primitives/markdown-labels.js'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import { playBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import thinkCss from './think-row.module.css'
 import bubbleCss from './bubble.module.css'
-import { markSounding, SPEECH_CLOSE, SPEECH_OPEN } from './speech-mark.js'
+import { wrapSounding } from './tts-sweep.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
-
-/** Pet-bubble markdown instance. The shared `md` from
- *  `renderer/ui/markdown.ts` sets `linkify:true`, which auto-wraps URLs
- *  in `<a href>` and lets a `[x](javascript:...)` reply execute as a
- *  live link. This dedicated instance opts linkify off + strips any
- *  remaining unsafe href schemes as a defense-in-depth pass. Mirrors
- *  the agents-panel's `mdSafe` so future maintainers find the same
- *  safety shell on both renderers. */
-const mdPetSafe = new MarkdownIt({
-  html: false,
-  breaks: true,
-  linkify: false,
-  typographer: true,
-})
-function renderPetMarkdown(text: string): string {
-  return mdPetSafe
-    .render(text)
-    .replace(/(<\s*a[^>]*?)\bhref\s*=\s*("|')(?:javascript|data|vbscript):[^"']*\2/gi, '$1href="#"')
-}
 
 // Pixel slack when detecting "user is at the bottom". The bubble is a
 // rounded card and the scrollbar is hidden, so the visible bottom edge
@@ -163,6 +149,9 @@ export interface BubbleMessage {
    *  prefix up to the raw offset the voice has reached; only the segment
    *  sounding now carries the sweep. Absent when TTS is off / drained. */
   speech?: { revealTo: number; current: string | null }
+  /** True while this bubble still receives streamed tokens on the non-TTS
+   *  path — MarkdownText parses incrementally instead of settling per frame. */
+  streaming?: boolean
 }
 
 export interface BubbleProps {
@@ -203,6 +192,7 @@ const DOTS_FADE_GRACE_MS = 240
 //     a stub).
 function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trailSide }: BubbleProps): React.JSX.Element {
   const t = useT(NS)
+  const labels = useMarkdownLabels()
   const opacity = indexFromNewest === 0 ? 1 : indexFromNewest === 1 ? 0.55 : indexFromNewest === 2 ? 0.3 : 0.15
   const hasAnime = !!msg.anime
   // Thinking-phase bubble renders the dsh Think row from the very first
@@ -215,17 +205,16 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   // is cut out of that prefix and is the ONLY text that animates.
   const revealEnd = speech !== undefined ? Math.min(speech.revealTo, msg.text.length) : msg.text.length
   // The queue carries the segment's RAW sentence (cleaning is only for the
-  // synthesizer), so it is found in the bubble's markdown source verbatim.
+  // synthesizer), so it is found in the bubble's markdown source verbatim; its
+  // plain text is matched against the rendered DOM for the sweep span.
   const sounding = speech?.current ?? null
-  const soundingAt = sounding !== null ? msg.text.lastIndexOf(sounding, revealEnd) : -1
-  const soundingEnd = soundingAt >= 0 ? Math.min(soundingAt + (sounding?.length ?? 0), revealEnd) : -1
   const revealedText = speech === undefined ? msg.text : msg.text.slice(0, revealEnd)
-  // Wrap the sounding range INSIDE its markdown block (heading/list/table/
-  // quote prefixes stay outside the sentinels), so markdown-it renders the
-  // span around the spoken text instead of closing the block before it.
-  const markedText = speech !== undefined && soundingAt >= 0 && soundingEnd > soundingAt
-    ? markSounding(revealedText, soundingAt, soundingEnd)
-    : revealedText
+  const soundingPlain = useMemo(() => {
+    if (speech === undefined || sounding === null || sounding === '') return ''
+    if (msg.text.lastIndexOf(sounding, revealEnd) < 0) return ''
+    const plain = extractMarkdownPlainText(sounding)
+    return plain.trim() === '' ? sounding : plain
+  }, [speech, sounding, msg.text, revealEnd])
   const hasText = !hasAnime && revealedText !== '' && !isThinking
 
   // Loading dots stay visible while the bubble is empty, and for a
@@ -245,38 +234,18 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   }, [hasText, hasAnime])
 
   // Markdown re-render is the heaviest work this component does per
-  // token. The accumulated text grows linearly, so re-parsing on every
-  // msg.text change is O(N²) across a long stream. useDeferredValue
-  // hands React a "lagging" copy — during high-frequency updates the
-  // scheduler collapses intermediate values into a single re-render.
-  // Worst-case visible lag: one render cycle (~16ms), below human
-  // perception for streaming text.
-  const deferredText = useDeferredValue(markedText)
+  // token. The accumulated text grows linearly; useDeferredValue hands React
+  // a lagging copy — during high-frequency updates the scheduler collapses
+  // intermediate values into a single re-render.
+  const deferredText = useDeferredValue(revealedText)
   // The voice is the clock: while TTS drives the bubble, a deferred render
   // can leave the PREVIOUS segment's sweep on screen after the next one
   // already sounds. Speech text renders eagerly; only the non-TTS stream
   // keeps the deferral (its worst case stays one frame).
-  const renderSource = speech !== undefined ? markedText : deferredText
-  // Text source is the user's own LLM session via the chat stream (not
-  // third-party input), so the XSS surface is the user's own browser
-  // only. The shared markdown-it instance has `html: false`, so raw HTML
-  // in the source is escaped rather than trusted. The sentinels survive that
-  // render untouched (control characters), and only their positions are
-  // swapped for the sweep span afterwards.
-  const html = useMemo(() => {
-    if (!hasText) return ''
-    const rendered = renderPetMarkdown(renderSource)
-    // Check the same source that was rendered: while the deferred stream lags,
-    // a fresh `markedText` must not invalidate this memo and parse twice.
-    return renderSource.includes(SPEECH_OPEN)
-      ? rendered
-        .split(SPEECH_OPEN).join(`<span class="${bubbleCss.ttsLiveText}">`)
-        .split(SPEECH_CLOSE).join('</span>')
-      : rendered
-  }, [hasText, renderSource])
+  const renderSource = speech !== undefined ? revealedText : deferredText
 
   // Bottom-anchored scroll. The bubble-text is a scroll container (CSS
-  // overflow-y: auto + hidden scrollbar); on mount and on every html
+  // overflow-y: auto + hidden scrollbar); on mount and on every source
   // change we re-anchor to the bottom so the user sees the latest
   // tokens. autoStick flips to false the moment the user scrolls up to
   // read history — without it, every new token would yank them back to
@@ -290,9 +259,18 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
     const el = textRef.current
     if (!el || !autoStick) return
     el.scrollTop = el.scrollHeight
-    // `html` already moves with both the deferred stream and the TTS prefix,
-    // so a lagging deferred value never triggers a pointless layout read.
-  }, [html, autoStick])
+  }, [renderSource, autoStick])
+
+  // dsh MarkdownText renders React elements, not HTML, so the TTS sweep wraps
+  // the sounding sentence in the rendered DOM. Each prefix / sounding change
+  // mounts a fresh tree (the key below) so React never reconciles over the
+  // wrapped nodes.
+  const sweepKey = speech !== undefined && soundingPlain !== '' ? `${renderSource}\u0000${soundingPlain}` : ''
+  useLayoutEffect(() => {
+    const el = textRef.current
+    if (el === null || sweepKey === '') return
+    wrapSounding(el, soundingPlain, bubbleCss.ttsLiveText)
+  }, [sweepKey, soundingPlain])
 
   // Animated-HTML content (tool status): inject the trusted anime markup and
   // bind anime.js to its `.ta-*` classes. The cleanup pauses inner loops so a
@@ -353,24 +331,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
             <i />
           </span>
         ) : null}
-        {speech !== undefined ? (
-          // Nothing revealed yet: the dots ARE the loading bubble. Rendering
-          // an empty text container here changed its layout and knocked the
-          // dots off-center.
-          hasText ? (
-            <div
-              ref={textRef}
-              className={bubbleCss.text}
-              onScroll={() => {
-                const el = textRef.current
-                if (!el) return
-                const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_PX
-                if (atBottom !== autoStick) setAutoStick(atBottom)
-              }}
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
-          ) : null
-        ) : isThinking ? (
+        {isThinking ? (
           // dsh message-list Think row (see the ThinkRow transplant above
           // for provenance). The wrapper reuses the prose `.bubble-text`
           // scroll-container chain verbatim so the row — and the expanded
@@ -384,6 +345,9 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
           // Trusted markup from toolBubbleAnime.
           <div className={bubbleCss.anime} dangerouslySetInnerHTML={{ __html: msg.anime ?? '' }} />
         ) : hasText ? (
+          // Nothing revealed yet on a TTS bubble: the dots ARE the loading
+          // bubble, so no empty text container is rendered (it would knock
+          // the dots off-center).
           <div
             ref={textRef}
             className={bubbleCss.text}
@@ -393,8 +357,14 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
               const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_PX
               if (atBottom !== autoStick) setAutoStick(atBottom)
             }}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
+          >
+            <MarkdownText
+              key={speech !== undefined ? `tts:${sweepKey}` : 'settled'}
+              text={renderSource}
+              streaming={speech === undefined && msg.streaming === true}
+              labels={labels}
+            />
+          </div>
         ) : null}
       </div>
       {/* Trail is rendered ONLY on the newest bubble (the one closest to
@@ -424,6 +394,7 @@ export function sameBubbleMessage(a: BubbleMessage, b: BubbleMessage): boolean {
     && a.kind === b.kind
     && a.think === b.think
     && a.running === b.running
+    && a.streaming === b.streaming
     && (a.speech === undefined
       ? b.speech === undefined
       : b.speech !== undefined
