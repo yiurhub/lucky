@@ -387,39 +387,41 @@ export function TtsPanel(): React.JSX.Element {
                       <span className={m('engine-meta')}>{meta}</span>
                     </div>
                   </div>
-                  {isActive ? (
-                    <span className={m('live-mark')} title={t('panel.activeTag')} aria-hidden="true">
-                      <i /><i /><i />
-                    </span>
-                  ) : null}
-                  <div className={m('engine-actions')}>
-                    {isActive ? null : (
+                  <div className={m('engine-trail')}>
+                    {isActive ? (
+                      <span className={m('live-mark')} title={t('panel.activeTag')} aria-hidden="true">
+                        <i /><i /><i />
+                      </span>
+                    ) : null}
+                    <div className={m('engine-actions')}>
+                      {isActive ? null : (
+                        <Button
+                          variant="ghost"
+                          iconOnly
+                          aria-label={t('common.switch')}
+                          title={t('common.switch')}
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            void promoteEngineToActive(e)
+                          }}
+                        >
+                          <Icon name="arrow-up-right" size={12} />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         iconOnly
-                        aria-label={t('common.switch')}
-                        title={t('common.switch')}
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
+                        className="list-del"
                         onClick={(ev) => {
                           ev.stopPropagation()
-                          void promoteEngineToActive(e)
+                          void deleteEngine(e.providerId, e.modelId)
                         }}
                       >
-                        <Icon name="arrow-up-right" size={12} />
+                        <Icon name="trash" size={14} />
                       </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      iconOnly
-                      aria-label={t('common.delete')}
-                      title={t('common.delete')}
-                      className="list-del"
-                      onClick={(ev) => {
-                        ev.stopPropagation()
-                        void deleteEngine(e.providerId, e.modelId)
-                      }}
-                    >
-                      <Icon name="trash" size={14} />
-                    </Button>
+                    </div>
                   </div>
                 </div>
               )
