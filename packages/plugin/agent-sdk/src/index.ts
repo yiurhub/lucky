@@ -2,7 +2,7 @@
  *  Cordis plugin (`apply` / `inject`) running on the host context: dsh's own
  *  services (`ctx.tools`, `ctx.skills`, `ctx.agents`, `ctx.sessionConsole`,
  *  `ctx.logger`, `ctx.on`) and lucky's product services (`ctx.tray`,
- *  `ctx.personas`, `ctx.adapters`, `ctx.luckyConfig`) sit directly on `ctx`.
+ *  `ctx.personas`, `ctx.adapters`, `ctx.config`) sit directly on `ctx`.
  *  The browser half of the same package declares `lucky.client` and exports
  *  `./client`. */
 
@@ -33,15 +33,15 @@ export interface AdaptersService {
   registerSource(source: RegistrySource): () => void
 }
 
-/** The live lucky configuration store (`ctx.luckyConfig`, hot-reloaded from
+/** The live lucky configuration store (`ctx.config`, hot-reloaded from
  *  `~/.lucky/config.json`). */
-export interface LuckyConfigService {
+export interface ConfigService {
   get(): LuckyConfig
 }
 
 /** The host context a lucky-agent host plugin runs on: dsh's Cordis context
  *  plus lucky's product services, provided by `@lucky/plugin-host`. */
-export interface LuckyContext extends Context {
+export interface HostContext extends Context {
   /** The desktop tray's plugin rows. */
   tray: TrayService
   /** Character cards on disk. */
@@ -49,14 +49,14 @@ export interface LuckyContext extends Context {
   /** Provider-catalog sources and adapters. */
   adapters: AdaptersService
   /** The live lucky configuration. */
-  luckyConfig: LuckyConfigService
+  config: ConfigService
 }
 
 /** A host plugin module: the same Cordis shape as every other plugin. */
 export interface PluginModule {
   /** Plugin identity for boot diagnostics. */
   name?: string
-  apply(ctx: LuckyContext): void | Promise<void>
+  apply(ctx: HostContext): void | Promise<void>
   inject?: string[]
 }
 

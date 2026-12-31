@@ -46,7 +46,7 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
     }
   }, [updates])
 
-  if (updates === undefined || state === null || (state.available === false && state.agent?.id === undefined)) return null
+  if (updates === undefined || state === null || state.available === false) return null
 
   // The main process broadcasts every transition on `update:state`; an action's
   // IPC reply is ignored here so a late reply cannot overwrite a newer push.
@@ -63,12 +63,9 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
     })
   }
 
-  const agent = state.agent
-  const stateActive = state.phase === 'checking' || state.phase === 'downloading'
+  const active = state.phase === 'checking' || state.phase === 'downloading'
     || state.phase === 'verifying' || state.phase === 'installing'
-  const agentActive = agent?.phase === 'checking' || agent?.phase === 'downloading' || agent?.phase === 'installing'
-  const active = stateActive || agentActive
-  const locked = active || state.phase === 'ready' || agent?.phase === 'ready'
+  const locked = active || state.phase === 'ready'
   const version = state.version
   const retryOperation = state.phase === 'error' && version !== undefined
     ? state.failedOperation === 'download'
@@ -102,7 +99,7 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
       </GroupRow>
       <GroupRow
         label={t('status.label')}
-        hint={actionError ?? (state.message !== undefined ? localizedError(state.message) : agent?.message !== undefined ? localizedError(agent.message) : t('status.hint'))}
+        hint={actionError ?? (state.message !== undefined ? localizedError(state.message) : t('status.hint'))}
         status={statusText(state, t)}
         statusTone={state.phase === 'error' ? 'muted' : 'live'}
       >

@@ -1,7 +1,7 @@
 {
   "name": "@lucky/plugin-host",
   "version": "1.0.0",
-  "description": "@lucky/plugin-host — provides lucky's host services (tray, personas, adapters, luckyConfig) on the dsh host context and bridges plugin-manager events",
+  "description": "@lucky/plugin-host — provides lucky's host services (tray, personas, adapters, config) on the dsh host context and bridges plugin-manager events",
   "type": "module",
   "exports": {
     ".": {

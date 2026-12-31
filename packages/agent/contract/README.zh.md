@@ -31,8 +31,6 @@ export function createProvider(): AgentRuntimeProvider {
 
 适配器包由 `config.json` 的 `agent.runtime` 选择：内置 id `dsh` 映射到 `@lucky/dsh-core/runtime-provider.js`；其它值按包名导入。安装包 + 改这一个字段就能把 lucky 适配到新引擎，不用改 lucky 源码。
 
-`AgentRuntimeProvider` 的可选成员 `updates` 是 agent 通用更新提供层：适配器为自己的实现层实现 `AgentUpdateProvider`（`info` / `check` / `prepare` / `apply`），lucky 桌面的自动更新经 `getAgentUpdateProvider()` 使用它。没有更新源的引擎直接省略 `updates`。
-
 必需服务列在 `REQUIRED_SERVICES`；`assertAgentContext` 在适配器缺能力时让启动直接失败，避免处理器里出现莫名其妙的 `null`。
 
 ### Remote 契约
@@ -47,7 +45,7 @@ import {
 } from '@lucky/agent-contract/remote.js'
 ```
 
-`REMOTE_NAMESPACES` 列出每个 lucky 托管的命名空间及其 Cordis 服务键与方法：基础（`skillStore`、`mcp`、`toolCatalog`、`providers`、`config`、`registry`、`usage`）、核心（`plugins`、`pluginManager`、`pluginInventory`、`pluginRegistryProbe`、`theme`、`model`、`dsh`、`agentUpdate`、`tray`）、媒体（`live2d`、`tts` 含 `synthesize`、`references`）、组织（`personas`、`permissions`、`memory`、`gateway`）与会话（`sessions`、`agents`、`chat` —— `send`、`attach`、`cancel`）。`createRemoteInfo()` 把该表转成客户端挂载的 Typert `TypertRemoteInfo`（输入是严格的 `z.record(string, unknown)` codec，结果 `unknown`，direct 调用）；`createRemoteHostContribution()` / `remoteDescriptors()` 把同一批描述符发布到宿主的 `ctx.typert` 注册表；`bindRemoteService(service, serviceKey, namespace?)` 把一个实时服务实例绑定为 Remote 命名空间接收方。
+`REMOTE_NAMESPACES` 列出每个 lucky 托管的命名空间及其 Cordis 服务键与方法：基础（`skillStore`、`mcp`、`toolCatalog`、`providers`、`config`、`registry`、`usage`）、核心（`plugins`、`pluginManager`、`pluginInventory`、`pluginRegistryProbe`、`theme`、`model`、`dsh`、`tray`）、媒体（`live2d`、`tts` 含 `synthesize`、`references`）、组织（`personas`、`permissions`、`memory`、`gateway`）与会话（`sessions`、`agents`、`chat` —— `send`、`attach`、`cancel`）。`createRemoteInfo()` 把该表转成客户端挂载的 Typert `TypertRemoteInfo`（输入是严格的 `z.record(string, unknown)` codec，结果 `unknown`，direct 调用）；`createRemoteHostContribution()` / `remoteDescriptors()` 把同一批描述符发布到宿主的 `ctx.typert` 注册表；`bindRemoteService(service, serviceKey, namespace?)` 把一个实时服务实例绑定为 Remote 命名空间接收方。
 
 ## Remote 传输分层
 

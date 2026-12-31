@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { app } from 'electron'
 import type {
   DesktopHostAgentRuntime,
@@ -112,17 +111,14 @@ async function waitExternalBackend(baseUrl: string): Promise<void> {
  *  the sibling CLI package in dev. Undefined when neither exists, so a
  *  missing CLI leaves the app backend-less instead of failing a spawn. */
 function backendEntry(): { entry: string; cwd: string; nodeFlags: string[] } | undefined {
-  const overlayFlag = (path: string): string[] => existsSync(path)
-    ? ['--import', pathToFileURL(path).href] : []
   if (app.isPackaged) {
     // The CLI package lives in the shipped closure (scripts/prepare-package.ts),
     // so the spawn entry, the profile's heal anchor and the install closure
-    // all name the same package.json.
+    // all name the same package.json. The release carries its matching agent
+    // packages; there is no separate runtime-installed agent layer.
     const dir = join(process.resourcesPath, 'backend')
     const entry = join(dir, 'node_modules', 'lucky', 'lib', 'bin.js')
-    return existsSync(entry)
-      ? { entry, cwd: dir, nodeFlags: overlayFlag(join(dir, 'node_modules', 'lucky', 'lib', 'agent-overlay.js')) }
-      : undefined
+    return existsSync(entry) ? { entry, cwd: dir, nodeFlags: [] } : undefined
   }
   const dir = join(app.getAppPath(), '..', 'cli')
   // A built CLI starts in a fraction of tsx's compile time. `lucky desktop`
@@ -130,11 +126,11 @@ function backendEntry(): { entry: string; cwd: string; nodeFlags: string[] } | u
   // no-build loop via LUCKY_SERVER_SRC=1 (or a tree without lib/).
   const built = join(dir, 'lib', 'bin.js')
   if (process.env.LUCKY_SERVER_SRC !== '1' && existsSync(built)) {
-    return { entry: built, cwd: dir, nodeFlags: overlayFlag(join(dir, 'lib', 'agent-overlay.js')) }
+    return { entry: built, cwd: dir, nodeFlags: [] }
   }
   const entry = join(dir, 'src', 'bin.ts')
   return existsSync(entry)
-    ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx', ...overlayFlag(join(dir, 'lib', 'agent-overlay.js'))] }
+    ? { entry, cwd: dir, nodeFlags: ['--import', 'tsx'] }
     : undefined
 }
 

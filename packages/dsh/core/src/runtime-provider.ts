@@ -9,7 +9,6 @@ import type {
   AgentTurnsService,
 } from '@lucky/agent-contract'
 import { createMessage } from '@deepseek-ai/dsh-llm'
-import { createDshUpdateProvider } from './updates.js'
 import * as loop from './loop.js'
 import {
   getDshContextSync,
@@ -70,6 +69,5 @@ export function createProvider(): AgentRuntimeProvider {
     turns() {
       return getDshContextSync() === undefined ? undefined : TURNS
     },
-    updates: createDshUpdateProvider(),
   }
 }

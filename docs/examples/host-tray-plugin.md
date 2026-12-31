@@ -38,11 +38,11 @@ lucky-plugin-tray/
 ## index.ts
 
 ```ts
-import type { LuckyContext } from '@lucky/agent-sdk'
+import type { HostContext } from '@lucky/agent-sdk'
 
 export const name = 'lucky-plugin-tray'
 
-export function apply(ctx: LuckyContext): void {
+export function apply(ctx: HostContext): void {
   ctx.effect(() => ctx.tray.register({
     id: 'lucky-plugin-tray:hello',
     label: '托盘测试项',

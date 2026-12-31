@@ -28,18 +28,11 @@ vi.mock('@lucky/client-runtime/host.js', () => ({ shell: { updates: h.updates } 
 
 const { DesktopUpdateCard } = await import('@lucky/ui-settings-general/general/update-card.js')
 
-const AGENT_AVAILABLE: DesktopUpdateState = {
+const AVAILABLE: DesktopUpdateState = {
   phase: 'available',
-  version: '0.5.0',
+  version: '1.1.0',
   channel: 'nightly',
-  available: false,
-  agent: {
-    id: 'dsh',
-    version: '0.4.0-rc.1',
-    availableVersion: '0.5.0',
-    updatable: true,
-    phase: 'available',
-  },
+  available: true,
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -63,49 +56,40 @@ function renderCard(): void {
 }
 
 describe('DesktopUpdateCard', () => {
-  it('downloads an agent-only update, renders pushed progress, then installs', async () => {
-    h.updates.status.mockResolvedValue(AGENT_AVAILABLE)
+  it('downloads the release, renders pushed progress, then installs and restarts', async () => {
+    h.updates.status.mockResolvedValue(AVAILABLE)
     h.updates.channel.get.mockResolvedValue('nightly')
-    h.updates.download.mockResolvedValue(AGENT_AVAILABLE)
-    h.updates.install.mockResolvedValue({ ...AGENT_AVAILABLE, phase: 'installing' })
+    h.updates.download.mockResolvedValue(AVAILABLE)
+    h.updates.install.mockResolvedValue({ ...AVAILABLE, phase: 'installing' })
     renderCard()
 
     const downloadButton = await screen.findByRole('button', { name: '下载' })
-    expect(screen.getByText('有新版本 v0.5.0')).toBeTruthy()
-    expect(screen.queryByText('可更新 v0.5.0（当前 v0.4.0-rc.1）')).toBeNull()
+    expect(screen.getByText('有新版本 v1.1.0')).toBeTruthy()
     fireEvent.click(downloadButton)
-    expect(h.updates.download).toHaveBeenCalledWith('0.5.0')
+    expect(h.updates.download).toHaveBeenCalledWith('1.1.0')
 
-    h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 30, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 30 } })
+    h.updates.emit({ ...AVAILABLE, phase: 'downloading', percent: 30 })
     expect(await screen.findByText('下载中 30%')).toBeTruthy()
-    expect(screen.queryByText('准备中 v0.5.0 30%')).toBeNull()
-
-    h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 70, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 70 } })
+    h.updates.emit({ ...AVAILABLE, phase: 'downloading', percent: 70 })
     expect(await screen.findByText('下载中 70%')).toBeTruthy()
-
-    h.updates.emit({ ...AGENT_AVAILABLE, phase: 'ready', agent: { ...AGENT_AVAILABLE.agent!, phase: 'ready', percent: undefined } })
+    h.updates.emit({ ...AVAILABLE, phase: 'ready' })
     await waitFor(() => { expect(screen.getByRole('button', { name: '安装并重启' })).toBeTruthy() })
     fireEvent.click(screen.getByRole('button', { name: '安装并重启' }))
-    expect(h.updates.install).toHaveBeenCalledWith('0.5.0')
+    expect(h.updates.install).toHaveBeenCalledWith('1.1.0')
   })
 
   it('keeps the newer pushed state when an action reply is stale and surfaces action errors', async () => {
-    const idle: DesktopUpdateState = {
-      phase: 'idle',
-      channel: 'nightly',
-      available: false,
-      agent: { id: 'dsh', version: '0.4.0-rc.1', phase: 'idle' },
-    }
-    h.updates.status.mockResolvedValue(AGENT_AVAILABLE)
+    const idle: DesktopUpdateState = { phase: 'idle', channel: 'nightly', available: true }
+    h.updates.status.mockResolvedValue(AVAILABLE)
     h.updates.channel.get.mockResolvedValue('nightly')
     const reply = deferred<DesktopUpdateState>()
     h.updates.download.mockReturnValue(reply.promise)
     renderCard()
 
     fireEvent.click(await screen.findByRole('button', { name: '下载' }))
-    h.updates.emit({ ...AGENT_AVAILABLE, phase: 'downloading', percent: 40, agent: { ...AGENT_AVAILABLE.agent!, phase: 'downloading', percent: 40 } })
+    h.updates.emit({ ...AVAILABLE, phase: 'downloading', percent: 40 })
     expect(await screen.findByText('下载中 40%')).toBeTruthy()
-    reply.resolve(AGENT_AVAILABLE)
+    reply.resolve(AVAILABLE)
     await waitFor(() => { expect(screen.getByText('下载中 40%')).toBeTruthy() })
 
     cleanup()
@@ -120,19 +104,11 @@ describe('DesktopUpdateCard', () => {
   it('retries a failed download with the offered version', async () => {
     const failed: DesktopUpdateState = {
       phase: 'error',
-      version: '0.5.0',
+      version: '1.1.0',
       channel: 'nightly',
-      available: false,
+      available: true,
       failedOperation: 'download',
       message: 'HTTP 500',
-      agent: {
-        id: 'dsh',
-        version: '0.4.0-rc.1',
-        availableVersion: '0.5.0',
-        phase: 'error',
-        failedOperation: 'download',
-        message: 'HTTP 500',
-      },
     }
     h.updates.status.mockResolvedValue(failed)
     h.updates.channel.get.mockResolvedValue('nightly')
@@ -141,7 +117,7 @@ describe('DesktopUpdateCard', () => {
 
     expect(await screen.findByText('下载失败')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    expect(h.updates.download).toHaveBeenCalledWith('0.5.0')
+    expect(h.updates.download).toHaveBeenCalledWith('1.1.0')
     expect(h.updates.check).not.toHaveBeenCalled()
   })
 })

@@ -2007,9 +2007,6 @@ importers:
       isbinaryfile:
         specifier: ^5.0.7
         version: 5.0.7
-      semver:
-        specifier: ^7.8.5
-        version: 7.8.6
 
   packages/gateway/gateway:
     dependencies:

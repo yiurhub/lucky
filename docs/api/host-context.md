@@ -1,18 +1,18 @@
 # 宿主 Context
 
-宿主插件由 lucky 的 host tree 加载。`ctx` 就是 Cordis 宿主上下文本身：dsh 的服务（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`、`ctx.logger`……）与 lucky 的产品服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.luckyConfig`）直接挂在上面，没有中间命名空间。类型来自 `@lucky/agent-sdk` 的 `LuckyContext`。
+宿主插件由 lucky 的 host tree 加载。`ctx` 就是 Cordis 宿主上下文本身：dsh 的服务（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`、`ctx.logger`……）与 lucky 的产品服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.config`）直接挂在上面，没有中间命名空间。类型来自 `@lucky/agent-sdk` 的 `HostContext`。
 
 ```ts
-import type { LuckyContext, PluginModule } from '@lucky/agent-sdk'
+import type { HostContext, PluginModule } from '@lucky/agent-sdk'
 
 export const inject = ['tray']
-export const apply: PluginModule['apply'] = (ctx: LuckyContext) => { /* ... */ }
+export const apply: PluginModule['apply'] = (ctx: HostContext) => { /* ... */ }
 ```
 
 ## lucky 的产品服务
 
 ```ts
-interface LuckyContext extends Context {
+interface HostContext extends Context {
   tray: {
     register(item: TrayMenuItem, click?: () => void | Promise<void>): () => void
   }
@@ -24,13 +24,13 @@ interface LuckyContext extends Context {
     register(registration: RegistryAdapterRegistration): () => void
     registerSource(source: RegistrySource): () => void
   }
-  luckyConfig: {
+  config: {
     get(): LuckyConfig
   }
 }
 ```
 
-- `ctx.luckyConfig.get()` 读实时配置（`~/.lucky/config.json`，热重载）；没有写入 API，写配置请用既有路由。
+- `ctx.config.get()` 读实时配置（`~/.lucky/config.json`，热重载）；没有写入 API，写配置请用既有路由。
 - `ctx.personas.list()` / `get(id)` 是异步磁盘读取，不要在每个渲染帧调用。
 - `ctx.tray.register` 与 `ctx.adapters.*` 的 disposer 必须由 `ctx.effect` 拥有。
 - 当前 profile 目录、日志、事件和 agent 能力都不在 lucky 的包装里：分别用 `ctx.profileContext.dir`、`ctx.logger`、`ctx.on(...)` 与 `ctx` 上的 dsh 服务（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`……）。

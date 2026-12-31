@@ -94,7 +94,7 @@ gh release create v1.0.0-nightly.20261230.1 --prerelease --title "Lucky Desktop 
 ## Known limitations
 
 - **macOS 签名与公证没有实现。** `electron-builder.config.mjs` 声明了 mac 目标及其图标，但没有 keychain 设置、没有双通道公证、也没有验签步骤。
-- **自动更新沿用 dsh desktop 的设计。** 协调器、调度、通道选择、feed 元数据头、旧目标清理与设置存储都来自 dsh：feed 版本经通道选择后做 semver 比较（服务器 feed 允许预发布、拒绝降级；GitHub stable 跟最新正式 release，nightly 跟 `nightly` 预发布 tag），在启动/聚焦/恢复时按指数退避检查；下载与安装只在用户明确操作后经带门禁的交接执行（先锁住请求准入、优雅停掉后端；停止不整洁则拒绝安装）。配置的 agent 适配器自身的更新 provider 会与桌面 feed 一同检查：只有 agent 层有新版本时同样提供并可安装；两者都有时一次操作一起安装。agent 检查走同一套基于完成态的调度与传输守卫——自动检查绝不会覆盖下载中、已暂存或安装中的传输——暂存进度由后端经 `/ws` 事件流推送。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`），只可能提供 agent 层更新。
+- **自动更新沿用 dsh desktop 的设计。** 协调器、调度、通道选择、feed 元数据头、旧目标清理与设置存储都来自 dsh：feed 版本经通道选择后做 semver 比较（服务器 feed 允许预发布、拒绝降级；GitHub stable 跟最新正式 release，nightly 跟 `nightly` 预发布 tag），在启动/聚焦/恢复时按指数退避检查；下载与安装只在用户明确操作后经带门禁的交接执行（先锁住请求准入、优雅停掉后端；停止不整洁则拒绝安装）。每个版本同时包含应用与匹配的 dsh agent 包（feed 请求携带 `x-client-bundled-dsh-version`），一次下载与安装同时更新 lucky 与 agent——不存在单独安装的 agent 层。`electron-builder` 总是以 `--publish never` 调用，所以安装包是被刻意上传的，而不是打包的副作用；unsigned 构建解析不出任何 feed（`publish` 为 `null`）。
 - **Windows 签名只接了环境驱动的那条路。** unsigned 路径已接好（`package:win:x64:unsigned` 剥掉 `CSC_*` 并关闭身份自动发现）；证书那条路没接。
 - **测试有限。** 纯配置、更新设置、构建版本、窗口与托盘位置等辅助逻辑在 `tests/` 下有单元测试；Electron 窗口注册表与 IPC 面靠实跑覆盖。
 

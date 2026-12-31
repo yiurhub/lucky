@@ -7,7 +7,7 @@
 宿主插件契约：
 
 ```ts
-import type { LuckyContext, PluginModule, TrayMenuItem } from '@lucky/agent-sdk'
+import type { HostContext, PluginModule, TrayMenuItem } from '@lucky/agent-sdk'
 ```
 
 客户端类型再导出：

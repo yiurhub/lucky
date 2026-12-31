@@ -5,11 +5,11 @@
 ## 模块
 
 ```ts
-import type { LuckyContext } from '@lucky/agent-sdk'
+import type { HostContext } from '@lucky/agent-sdk'
 
 export const name = 'lucky-plugin-example-host'
 
-export function apply(ctx: LuckyContext): void {
+export function apply(ctx: HostContext): void {
   ctx.effect(() => ctx.tray.register(
     { id: 'example:ping', label: 'Example Ping', order: 50 },
     () => { ctx.logger('lucky-plugin-example-host').info('example: ping') },
@@ -17,7 +17,7 @@ export function apply(ctx: LuckyContext): void {
 }
 ```
 
-- `ctx` 就是 Cordis 宿主上下文：lucky 的产品服务直接挂在上面，类型来自 `@lucky/agent-sdk` 的 `LuckyContext`。
+- `ctx` 就是 Cordis 宿主上下文：lucky 的产品服务直接挂在上面，类型来自 `@lucky/agent-sdk` 的 `HostContext`。
 - `ctx.effect` 托管一切注册；树 reload/卸载时回滚。
 - `inject` 声明需要的服务（如 `['tray']`）；服务由宿主树提供。
 
@@ -28,7 +28,7 @@ export function apply(ctx: LuckyContext): void {
 | `ctx.tray.register(item, click?)` | 注册托盘右键菜单行（`inject: ['tray']`） |
 | `ctx.personas.list()` / `get(id)` | 全部角色卡 / 单个角色卡（`inject: ['personas']`） |
 | `ctx.adapters.register(reg)` / `registerSource(source)` | 注册安装来源适配器 / 来源行（`inject: ['adapters']`） |
-| `ctx.luckyConfig.get()` | 实时 lucky 配置（热重载，`inject: ['luckyConfig']`） |
+| `ctx.config.get()` | 实时 lucky 配置（热重载，`inject: ['config']`） |
 
 其余直接用 dsh 宿主上下文自带的服务：`ctx.logger`、`ctx.profileContext.dir`、`ctx.on(...)`，以及 agent 服务树（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`……）。
 

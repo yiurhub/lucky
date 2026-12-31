@@ -1,5 +1,5 @@
 ---
-description: "在 dsh 宿主上下文上直接提供 lucky 的宿主服务——ctx.tray、ctx.personas、ctx.adapters 与 ctx.luckyConfig——把 lucky 的总线事件转发到 Cordis 上下文，并把 dsh 的 plugin-manager 事件转发到 lucky 的总线。"
+description: "在 dsh 宿主上下文上直接提供 lucky 的宿主服务——ctx.tray、ctx.personas、ctx.adapters 与 ctx.config——把 lucky 的总线事件转发到 Cordis 上下文，并把 dsh 的 plugin-manager 事件转发到 lucky 的总线。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@lucky/plugin-host` 是在宿主上下文上直接提供 lucky 产品服务的 dsh 行：`ctx.tray`（托盘行注册表）、`ctx.personas`（角色卡）、`ctx.adapters`（registry 来源与适配器）与 `ctx.luckyConfig`（热重载的 lucky 配置）。它把 lucky 的进程事件总线转发到 Cordis 上下文，宿主插件按 dsh 习惯用 `ctx.on(...)` 订阅；同时把 dsh 的 `plugin-manager/install-state`、`plugin-manager/install-log` 与 `plugin-manager/changed` 事件转接到 lucky 事件总线，让控制台的实时安装日志与 `plugins:changed` 刷新走同一个 socket。`builtinLuckyPlugins()` 从各内置包清单列出 `@lucky/cc-switch`、`@lucky/tts-default` 与 `@lucky/stt-default` 供插件清单使用；`./tray.js` 子路径持有宿主插件贡献的托盘行注册表。
+`@lucky/plugin-host` 是在宿主上下文上直接提供 lucky 产品服务的 dsh 行：`ctx.tray`（托盘行注册表）、`ctx.personas`（角色卡）、`ctx.adapters`（registry 来源与适配器）与 `ctx.config`（热重载的 lucky 配置）。它把 lucky 的进程事件总线转发到 Cordis 上下文，宿主插件按 dsh 习惯用 `ctx.on(...)` 订阅；同时把 dsh 的 `plugin-manager/install-state`、`plugin-manager/install-log` 与 `plugin-manager/changed` 事件转接到 lucky 事件总线，让控制台的实时安装日志与 `plugins:changed` 刷新走同一个 socket。`builtinLuckyPlugins()` 从各内置包清单列出 `@lucky/cc-switch`、`@lucky/tts-default` 与 `@lucky/stt-default` 供插件清单使用；`./tray.js` 子路径持有宿主插件贡献的托盘行注册表。
 
 ## 目录
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-lucky bundle patch 把它挂成 `lucky-host` 行。宿主插件是安装进当前 profile 的普通 dsh Cordis 插件；它们的行在 `inject` 里声明读取的服务名（如 `['tray']`、`['adapters']`），并把 `ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.luckyConfig` 与 dsh 上下文自带的服务（`ctx.tools`、`ctx.skills`、`ctx.sessionConsole`、`ctx.logger`、`ctx.on`）并排使用。已安装的 lucky 插件由 dsh 自己的 profile 加载器组合，安装/更新/选择走 dsh 的 `PluginManager`。
+lucky bundle patch 把它挂成 `lucky-host` 行。宿主插件是安装进当前 profile 的普通 dsh Cordis 插件；它们的行在 `inject` 里声明读取的服务名（如 `['tray']`、`['adapters']`），并把 `ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.config` 与 dsh 上下文自带的服务（`ctx.tools`、`ctx.skills`、`ctx.sessionConsole`、`ctx.logger`、`ctx.on`）并排使用。已安装的 lucky 插件由 dsh 自己的 profile 加载器组合，安装/更新/选择走 dsh 的 `PluginManager`。
 
 ### 何时选用
 
-每个 lucky 组合都需要它：没有这一行 `ctx.tray`、`ctx.personas`、`ctx.adapters` 与 `ctx.luckyConfig` 就缺席，注入其中任一个的宿主插件行都不会 apply。它不接受选项，也不拥有自己的配置——它暴露的是其他包已经拥有的服务。
+每个 lucky 组合都需要它：没有这一行 `ctx.tray`、`ctx.personas`、`ctx.adapters` 与 `ctx.config` 就缺席，注入其中任一个的宿主插件行都不会 apply。它不接受选项，也不拥有自己的配置——它暴露的是其他包已经拥有的服务。
 
 ### 这一行提供什么
 
@@ -38,7 +38,7 @@ lucky bundle patch 把它挂成 `lucky-host` 行。宿主插件是安装进当�
 | `ctx.tray.register(item, click?)` | 托盘行注册表；返回 disposer |
 | `ctx.personas.list()` / `.get(id)` | 经 `@lucky/persona` 读取角色卡 |
 | `ctx.adapters.register(reg)` / `.registerSource(source)` | registry 适配器与来源注册（`@lucky/registry`） |
-| `ctx.luckyConfig.get()` | 实时、热重载的 lucky 配置（`loadConfig()`） |
+| `ctx.config.get()` | 实时、热重载的 lucky 配置（`loadConfig()`） |
 
 profile 目录、日志、事件与 agent 服务不做包装：宿主插件直接用 dsh 自带的 `ctx.profileContext.dir`、`ctx.logger`、`ctx.on(...)`，以及已在 `ctx` 上的 agent 服务树（`ctx.tools`、`ctx.skills`、`ctx.agents`、`ctx.sessionConsole`……）。
 
@@ -63,7 +63,7 @@ profile 目录、日志、事件与 agent 服务不做包装：宿主插件直�
 
 ### 设计理念
 
-- **独立的 Cordis 服务，不是门面对象。** `Tray`、`Personas`、`Adapters` 与 `LuckyConfigStore` 各自继承 Cordis `Service` 并以自己的名字注册（`tray`、`personas`、`adapters`、`luckyConfig`）；每个都委托给拥有该事实的包（`@lucky/settings`、`@lucky/persona`、`@lucky/registry`），自己不留副本。
+- **独立的 Cordis 服务，不是门面对象。** `Tray`、`Personas`、`Adapters` 与 `ConfigStore` 各自继承 Cordis `Service` 并以自己的名字注册（`tray`、`personas`、`adapters`、`config`）；每个都委托给拥有该事实的包（`@lucky/settings`、`@lucky/persona`、`@lucky/registry`），自己不留副本。
 - **事件是翻译，不是原样转发。** dsh 的 plugin-manager 载荷变成 lucky 的扁平总线形状：安装日志块按行拆分并去尾空白、丢弃空行、忽略没有 `requestId` 的块。反方向上，lucky 的 `bus.onAny` 事件重发到 Cordis 上下文，宿主插件按 dsh 方式订阅。
 - **托盘行住在模块级映射里。** `src/tray.ts` 拥有有序注册表（`order ?? 100`，再按注册顺序）、只删除自己条目的 disposer，以及每次 plugin-manager 变化时执行的清空。
 - **内置元数据从清单读取。** `builtinLuckyPlugins()` 通过 `createRequire` 解析各内置包的 `package.json`，返回 `{ id, version?, description? }`。
@@ -82,7 +82,7 @@ profile 目录、日志、事件与 agent 服务不做包装：宿主插件直�
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [`@lucky/agent-sdk`](../agent-sdk/README.zh.md) —— 本行实现、宿主插件读取的 `LuckyContext` 与服务接口。
+- [`@lucky/agent-sdk`](../agent-sdk/README.zh.md) —— 本行实现、宿主插件读取的 `HostContext` 与服务接口。
 - [`@lucky/plugin-manager`](../manager/README.zh.md) —— 控制台插件页背后的 profile 读取器与插件清单。
 - [`@lucky/events`](../../util/events/README.zh.md) —— 被转发事件所走的过程级总线。
 - [`plugins/lucky-bundle/cordis.patch.yml`](../../../plugins/lucky-bundle/cordis.patch.yml) —— 挂载本插件的行。
@@ -113,6 +113,6 @@ profile 目录、日志、事件与 agent 服务不做包装：宿主插件直�
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-`name` 必须等于包名（`@lucky/plugin-host`），否则 dsh 不会加载这一行。转发的载荷形状是控制台监听的内容；改名总线事件或扁平化字段会静默破坏实时安装日志。托盘注册属于插件的 `ctx.effect`，所以返回的 disposer 在卸载时执行，`plugin-manager/changed` 清空映射会把已不在组合内的插件行移除。服务名声明在 `@lucky/agent-sdk` 的 `LuckyContext` 上——同一次提交里改两边，永远不要增强 `@deepseek-ai/cordis`。
+`name` 必须等于包名（`@lucky/plugin-host`），否则 dsh 不会加载这一行。转发的载荷形状是控制台监听的内容；改名总线事件或扁平化字段会静默破坏实时安装日志。托盘注册属于插件的 `ctx.effect`，所以返回的 disposer 在卸载时执行，`plugin-manager/changed` 清空映射会把已不在组合内的插件行移除。服务名声明在 `@lucky/agent-sdk` 的 `HostContext` 上——同一次提交里改两边，永远不要增强 `@deepseek-ai/cordis`。
 
 </details>

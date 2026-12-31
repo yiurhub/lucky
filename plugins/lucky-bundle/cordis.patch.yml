@@ -63,7 +63,7 @@
 
 - insert:
     # Provides lucky's product services directly on the host context — ctx.tray,
-    # ctx.personas, ctx.adapters, ctx.luckyConfig — and forwards lucky's bus
+    # ctx.personas, ctx.adapters, ctx.config — and forwards lucky's bus
     # events onto the Cordis context. Also relays dsh's plugin-manager events
     # onto lucky's bus.
     - id: lucky-host

@@ -40,7 +40,6 @@ import {
   getUpdateChannel,
   getUpdateState,
   installUpdate,
-  refreshAgentUpdate,
   setUpdateChannel,
   startAutoUpdate,
 } from './update.js'
@@ -1393,9 +1392,7 @@ app
         // this file's copy is what survives, so a supervised respawn re-binds.
         backendHost()?.onRespawnReady(() => {
           void restoreRememberedSession()
-          void refreshAgentUpdate()
         })
-        void refreshAgentUpdate()
       }
       await registerPluginWindows()
       warmupTrayMenu()
@@ -1407,7 +1404,7 @@ app
     // coordinator's gated handoff. A source run has no feed and no prepared
     // package, so the loop never starts.
     if (autoUpdateAvailable() || REMOTE_ORIGIN === null) {
-      stopAutoUpdate = await startAutoUpdate({ baseUrl: BASE_URL, localBackend: REMOTE_ORIGIN === null })
+      stopAutoUpdate = await startAutoUpdate()
       log.info('auto-update armed')
     }
   })
