@@ -69,6 +69,7 @@ Use it when something must happen in another part of the process as a consequenc
 | `PERSONAS_CHANGED` | `personas:changed` | A persona on disk was added, edited or removed |
 | `USAGE_RECORDED` | `usage:recorded` | A usage-log row was written |
 | `PERMISSION_MODE_CHANGED` | `permission:mode-changed` | The dsh permission default preset changed |
+| `TTS_DECODERS_CHANGED` | `tts:decoders-changed` | The TTS decoder install state moved (start or settle; payload carries `installing`/`ok`/`error`) |
 
 ### Observable success and failures
 

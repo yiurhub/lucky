@@ -48,10 +48,9 @@ let trayRendererReady = false
 let pendingActivation = false
 let lastMenuCloseAt = 0
 
-/** Window-level popup motion: the whole tray window slides up + fades in and
- *  slides down + fades out. Menu content has no entrance animation — it is
- *  already painted when the window shows. */
-const TRAY_IN_MS = 160
+/** Window-level popup motion: only the dismiss fades the window out. The open
+ *  shows the already-painted menu at its measured box at full opacity — an
+ *  entrance fade made every right-click feel 160 ms late. */
 const TRAY_OUT_MS = 110
 const TRAY_SLIDE_PX = 6
 const TRAY_ANIM_STEP_MS = 16
@@ -235,31 +234,25 @@ function showAnchored(win: BrowserWindow, width: number, height: number): void {
     shownAt = Date.now()
     stopMenuAnim()
     animatingOut = false
-    // Start one slide-step lower with alpha 0; the reveal rises into place.
-    win.setBounds({ ...placed, y: placed.y + TRAY_SLIDE_PX })
-    setWindowOpacity(win, 0)
+    // The renderer reports a box only after the menu painted; show it in
+    // place at full opacity — no entrance fade/slide to sit through.
+    win.setBounds(placed)
+    setWindowOpacity(win, 1)
     win.show()
     win.focus()
-    animateMenu(win, 1, TRAY_IN_MS)
     return
   }
-  if (animatingOut) {
-    // Reopened during the exit motion: reverse from live alpha/y into place.
+  if (animatingOut || animating || windowOpacity < 1) {
+    // Reopened during the exit fade (or re-measured): snap to the live box.
+    stopMenuAnim()
     animatingOut = false
+    win.setBounds(placed)
+    setWindowOpacity(win, 1)
+    win.show()
     win.focus()
-    animateMenu(win, 1, TRAY_IN_MS)
-    return
-  }
-  if (animating) {
-    // Content re-measured mid-reveal (e.g. submenu): retarget in place.
-    animToY = placed.y
     return
   }
   win.setBounds(placed)
-  if (windowOpacity < 1) {
-    win.focus()
-    animateMenu(win, 1, TRAY_IN_MS)
-  }
 }
 
 function sendTrayActivate(): void {
@@ -357,7 +350,8 @@ export function closeTrayMenu(immediate = false): void {
     animatingOut = false
     if (win.isDestroyed()) return
     if (menuOpen) {
-      animateMenu(win, 1, TRAY_IN_MS)
+      if (menuBounds !== null) win.setBounds(menuBounds)
+      setWindowOpacity(win, 1)
       return
     }
     win.hide()

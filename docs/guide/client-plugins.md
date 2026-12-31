@@ -106,19 +106,19 @@ esbuild src/client.tsx \
 
 ## 热重载
 
-安装/卸载/更新插件后，后端广播 `plugins:changed`。客户端 kernel：
+沿用 dsh `client-hmr` 的设计形态：清单是一张带 `rev` 的插件图（每行 `id`、带版本号的 `url`、`rev`），客户端按 `rev` 对账、只替换变更的条目。
 
-1. dispose 所有已安装插件的 fiber；
-2. 重新拉取 `/client-plugins/manifest.json`；
-3. 重新加载 bundle 并 apply。
+- 安装/卸载/更新插件后，后端广播 `plugins:changed`（图变更）。客户端重新拉取 `/client-plugins/manifest.json`，按 `rev` 对账：未变化的条目保留正在运行的 fiber，新增的加载，`rev` 变化的只替换该条目，被移除的 dispose。
+- 后端 `web-build-watch.ts` 按 dsh `client-hmr` 的 stat 轮询监视每个已安装插件的 `client.js` 与 `apps/web/dist/index.html`；变化时广播 `plugins:rebuilt` `{ id, rev }`。客户端只重新加载该插件的 bundle（先取新脚本，成功后再拆旧 fiber）；`id` 为 `@lucky/web` 时表示内置插件所在的文档已重建，整页 reload。
+- 每次事件 socket（重）连都会重新对账一次，作为基线。
 
 因此：
 
 - 所有资源注册都必须放在 `ctx.effect` 里；
 - 不要在模块顶层写定时器、全局监听、DOM 节点；
-- 刷新后状态会重建，持久状态请放后端或 `localStorage`。
+- 插件条目替换后状态会重建，持久状态请放后端或 `localStorage`。
 
-内置插件不参与这次 retract；它们只在窗口启动时加载。
+内置插件不参与已安装插件图的替换；它们编译进 web 文档，只在文档重建后随整页 reload 更新。
 
 ## 限制（请先读）
 

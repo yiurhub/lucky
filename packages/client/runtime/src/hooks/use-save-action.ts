@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InspectorSealState } from '@lucky/client-runtime/core/inspector-seal.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 export type { InspectorSealState }
 
@@ -155,7 +156,7 @@ export function useSaveAction<T>(opts: UseSaveActionOptions<T>): UseSaveActionRe
       }
     } catch (e: unknown) {
       if (!isMounted()) return
-      const msg = e instanceof Error ? e.message : String(e)
+      const msg = localizedError(e)
       setError(msg)
       commitPhase('error')
       if (onError) onError(msg)

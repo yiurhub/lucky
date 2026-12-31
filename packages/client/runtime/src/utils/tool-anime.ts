@@ -1,9 +1,6 @@
-// Tool-status bubble content as animated HTML. Replaces the old text
-// representation ("name · 执行中…" / "name · ✓ 完成") with a macOS-style
-// spinner for the running phase and a ring + checkmark draw-in for the
-// done phase. Hairline strokes, muted greys, macOS system green on the
-// check — the motion stays within the frosted-bubble aesthetic (a small
-// outBack bloom + a muted gold sparkle carry the 二次元 accent).
+// Animation for the tool-status bubble markup (built in tool-bubble-html.ts):
+// the running phase spins a macOS-style 12-tick spinner and the done phase
+// draws a ring + checkmark with an outBack bloom and a gold sparkle.
 //
 // The HTML string rides the bubble IPC opaque (see chat-store -> app.tsx ->
 // bubble-overlay -> Bubble), so it must be a self-contained string. Animation
@@ -13,40 +10,6 @@
 
 import { animate } from 'animejs'
 import { prefersReducedMotion } from './animations'
-import { t } from '@lucky/client-runtime/locales.js'
-
-/** Escape a tool name for safe interpolation into the anime HTML string. */
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c =>
-    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;',
-  )
-}
-
-// 12-tick radial spinner = the iconic macOS wait indicator. Each tick is
-// phased by `--i` (CSS rotates it to its angle and staggers the pulse via
-// animation-delay), so the running state costs a compositor-only CSS animation
-// instead of a perpetual JS rAF loop.
-const SPIN_TICKS = 12
-
-/** Build the animated HTML for a tool-status bubble.
- *  `name` is the tool name (escaped); `status` picks the running/done scene. */
-export function toolBubbleAnime(name: string, status: 'running' | 'done'): string {
-  const safe = escapeHtml(name)
-  const ticks = Array.from({ length: SPIN_TICKS }, (_, i) => `<i style="--i:${i}"></i>`).join('')
-  if (status === 'running') {
-    return `<span class="ta-name">${safe}</span>` + `<span class="ta-spin" aria-label="${escapeHtml(t('tool.running'))}">${ticks}</span>`
-  }
-  return (
-    `<span class="ta-name">${safe}</span>` +
-    `<span class="ta-done" aria-label="${escapeHtml(t('tool.done'))}">` +
-    '<svg class="ta-done-svg" viewBox="0 0 24 24">' +
-    '<circle class="ta-ring" cx="12" cy="12" r="10" pathLength="1"></circle>' +
-    '<path class="ta-check" d="M7 12.6l3.1 3.1 6.9-6.9" pathLength="1"></path>' +
-    '</svg>' +
-    '<span class="ta-sparkle" aria-hidden="true">✦</span>' +
-    '</span>'
-  )
-}
 
 /** Bind anime.js to the conventional `.ta-*` classes inside a bubble's anime
  *  root. Returns a cleanup that pauses every started animation (call on

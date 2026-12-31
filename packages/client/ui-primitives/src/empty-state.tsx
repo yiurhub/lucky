@@ -1,9 +1,9 @@
-// Unified loading / empty / error placeholder. The loading variant shows the
-// shared ring spinner above its title; the region stays aria-busy for
-// assistive tech.
+// Unified loading / empty / error placeholder. Uses claude-code's ✶
+// glyph + breathing-opacity animation for the loading variant — no
+// CSS spinner / three-dot / rotating ring anywhere in the renderer.
 
 import type { ReactNode } from 'react'
-import { LoadingIndicator } from './loading-indicator'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 type Variant = 'loading' | 'empty' | 'error'
 
@@ -22,10 +22,14 @@ export function EmptyState({ variant, title, hint, action }: EmptyStateProps): R
       aria-busy={variant === 'loading' || undefined}
     >
       <div className="ui-empty-icon" aria-hidden="true">
-        {variant === 'loading' ? <LoadingIndicator size={32} /> : variant === 'empty' ? <EmptyGlyph /> : <ErrorGlyph />}
+        {variant === 'loading' ? <LoadingGlyph /> : variant === 'empty' ? <EmptyGlyph /> : <ErrorGlyph />}
       </div>
       <div className="ui-empty-title">{title}</div>
-      {hint ? <div className="ui-empty-hint">{hint}</div> : null}
+      {hint ? (
+        <div className="ui-empty-hint">
+          {variant === 'error' && typeof hint === 'string' ? localizedError(hint) : hint}
+        </div>
+      ) : null}
       {action ? (
         <button type="button" className="ui-empty-action" onClick={action.onClick}>
           {action.label}
@@ -33,6 +37,11 @@ export function EmptyState({ variant, title, hint, action }: EmptyStateProps): R
       ) : null}
     </div>
   )
+}
+
+/** ✶ glyph sharing the breath keyframe declared in style.css. */
+function LoadingGlyph(): React.JSX.Element {
+  return <span className="ui-loading-glyph">✶</span>
 }
 
 /** Hollow circle — "nothing here yet" */

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Skill } from '@lucky/client-runtime/apis/skills.js'
 
@@ -24,7 +24,10 @@ const ui = vi.hoisted(() => ({
   toast: vi.fn<(text: string, durationMs?: number, onRetry?: () => void, kind?: string) => void>(),
 }))
 
-vi.mock('@lucky/client-runtime/apis/skills.js', () => api)
+vi.mock('@lucky/client-runtime/apis/skills.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@lucky/client-runtime/apis/skills.js')>()
+  return { ...actual, ...api }
+})
 vi.mock('@lucky/client-runtime/core/api-client.js', () => ({
   connectEvents: (onEvent: (event: string, payload: unknown) => void) => {
     events.handler = onEvent
@@ -36,6 +39,10 @@ vi.mock('@lucky/client-runtime/stores/ui-store.js', () => ({
 }))
 
 const { SkillsTab } = await import('@lucky/ui-settings-tools/tools/skills-tab.js')
+
+beforeEach(() => {
+  api.checkSkillUpdates.mockResolvedValue({})
+})
 
 afterEach(() => {
   cleanup()
@@ -142,6 +149,7 @@ describe('SkillsTab', () => {
     expect(await screen.findByRole('button', { name: '关闭 alpha（右键查看详情）' })).toBeTruthy()
     expect(api.checkSkillUpdates).toHaveBeenCalledWith(['alpha', 'beta'], false)
     expect(screen.queryByRole('button', { name: '更新 alpha' })).toBeNull()
+    expect(screen.getByRole('button', { name: '全部更新' }).hasAttribute('disabled')).toBe(true)
 
     await act(async () => {
       resolveCheck({
@@ -152,6 +160,9 @@ describe('SkillsTab', () => {
     })
     const updateBtn = await screen.findByRole('button', { name: '更新 alpha' })
     expect(screen.queryByRole('button', { name: '更新 beta' })).toBeNull()
+    expect(updateBtn.querySelector('svg')).toBeTruthy()
+    expect(updateBtn.textContent).toBe('')
+    expect(screen.getByRole('button', { name: '全部更新' }).hasAttribute('disabled')).toBe(false)
 
     fireEvent.click(updateBtn)
     await waitFor(() => {
@@ -162,5 +173,55 @@ describe('SkillsTab', () => {
       expect(api.listSkills.mock.calls.length).toBeGreaterThan(1)
       expect(screen.queryByRole('button', { name: '更新 alpha' })).toBeNull()
     })
+  })
+
+  it('updates all outdated skills from the icon-only update-all button', async () => {
+    api.listSkills.mockResolvedValue([
+      skill({ name: 'alpha', source: 'anthropics/skills' }),
+      skill({ name: 'beta', source: 'anthropics/skills' }),
+      skill({ name: 'gamma', source: 'anthropics/skills' }),
+    ])
+    api.checkSkillUpdates.mockResolvedValue({
+      alpha: { name: 'alpha', updateAvailable: true },
+      beta: { name: 'beta', updateAvailable: true },
+      gamma: { name: 'gamma', updateAvailable: false },
+    })
+    api.updateSkill.mockResolvedValue({ ok: true })
+    render(<SkillsTab />)
+    const allBtn = await screen.findByRole('button', { name: '全部更新' })
+    await waitFor(() => { expect(allBtn.hasAttribute('disabled')).toBe(false) })
+    expect(allBtn.querySelector('svg')).toBeTruthy()
+    expect(allBtn.textContent).toBe('')
+    fireEvent.click(allBtn)
+    await waitFor(() => { expect(api.updateSkill).toHaveBeenCalledTimes(2) })
+    expect(api.updateSkill.mock.calls.map(call => call[0])).toEqual(['alpha', 'beta'])
+    expect(ui.toast).toHaveBeenCalledWith('已更新 2 个技能', 2600, undefined, 'success')
+    await waitFor(() => { expect(api.listSkills.mock.calls.length).toBeGreaterThan(1) })
+  })
+
+  it('checks legacy installed skills from their owner/repo source and forces checks on refresh', async () => {
+    api.listSkills.mockResolvedValue([skill({ name: 'pdf', source: 'anthropics/skills' })])
+    api.checkSkillUpdates.mockResolvedValue({ pdf: { name: 'pdf', updateAvailable: true } })
+    render(<SkillsTab />)
+    const updateBtn = await screen.findByRole('button', { name: '更新 pdf' })
+    expect(updateBtn.querySelector('svg')).toBeTruthy()
+    expect(api.checkSkillUpdates).toHaveBeenNthCalledWith(1, ['pdf'], false)
+    expect(screen.getByText('1 个可用更新')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    await waitFor(() => {
+      expect(api.checkSkillUpdates).toHaveBeenCalledWith(['pdf'], true)
+    })
+  })
+
+  it('surfaces update-check failures subtly without showing update buttons', async () => {
+    api.listSkills.mockResolvedValue([skill({ name: 'pdf', source: 'anthropics/skills' })])
+    api.checkSkillUpdates.mockRejectedValue(new Error('network down'))
+    render(<SkillsTab />)
+    const status = await screen.findByText('更新检查失败')
+    expect(status.getAttribute('title')).toContain('network down')
+    expect(status.className).toContain('hit-tag')
+    expect(status.className).not.toContain('danger')
+    expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
   })
 })

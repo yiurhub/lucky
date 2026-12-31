@@ -10,8 +10,8 @@ kind: "package-reference"
 ## Summary
 
 托盘弹窗窗口，作为 client 插件贡献。任意 client 插件（不限于窗口插件）都可以通过
-`ctx.trayItems` 注册菜单行；tray 文档会加载全部内置 client 插件与已安装插件
-bundle，并合并宿主插件 `tray.menu` RPC 返回的行。渲染统一走
+`ctx.trayItems` 注册菜单行；tray 文档只加载贡献到托盘窗口的内置插件，已安装插件
+bundle 在首帧之后后台加载（不阻塞弹窗弹出），并合并宿主插件 `tray.menu` RPC 返回的行。渲染统一走
 `@lucky/ui-primitives/menu.js` 的 `TrayMenu` 组件（基于 dsh 菜单原语）。每行支持
 `{ icon（组件或节点）, label, group, order, type, checked, enabled, visible,
 danger, panel, run, keepOpen }`；`panel` 是二级面板组件，渲染在一级菜单左侧、

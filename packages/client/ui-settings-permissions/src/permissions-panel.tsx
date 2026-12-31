@@ -39,7 +39,7 @@ import {
 } from '@lucky/client-runtime/core/api-client.js'
 import css from './permissions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { NS } from './locales.js'
 
@@ -82,19 +82,21 @@ function permissionsPerGroup(room: number): number {
 // session end. user/policy are forward-looking but selectable.
 function layerItems(t: Translate) {
   return [
-    { value: 'local' as PermissionLayer, label: 'local', sub: t('layer.localHint') },
-    { value: 'session' as PermissionLayer, label: 'session', sub: t('layer.sessionHint') },
-    { value: 'project' as PermissionLayer, label: 'project', sub: t('layer.projectHint') },
-    { value: 'user' as PermissionLayer, label: 'user', sub: t('layer.userHint') },
-    { value: 'policy' as PermissionLayer, label: 'policy', sub: t('layer.policyHint') },
+    { value: 'local' as PermissionLayer, label: t('layer.local'), sub: t('layer.localHint') },
+    { value: 'session' as PermissionLayer, label: t('layer.session'), sub: t('layer.sessionHint') },
+    { value: 'project' as PermissionLayer, label: t('layer.project'), sub: t('layer.projectHint') },
+    { value: 'user' as PermissionLayer, label: t('layer.user'), sub: t('layer.userHint') },
+    { value: 'policy' as PermissionLayer, label: t('layer.policy'), sub: t('layer.policyHint') },
   ]
 }
 
-const BEHAVIOR_ITEMS = [
-  { value: 'allow' as PermissionBehavior, label: 'Allow' },
-  { value: 'ask' as PermissionBehavior, label: 'Ask' },
-  { value: 'deny' as PermissionBehavior, label: 'Deny' },
-]
+function behaviorItems(t: Translate) {
+  return [
+    { value: 'allow' as PermissionBehavior, label: t('behavior.allow') },
+    { value: 'ask' as PermissionBehavior, label: t('behavior.ask') },
+    { value: 'deny' as PermissionBehavior, label: t('behavior.deny') },
+  ]
+}
 
 /** dsh's own preset-label presentation and dictionaries: the host preset
  *  table carries raw ids, so dsh's client owns the built-in product labels and
@@ -172,7 +174,7 @@ export function PermissionsPanel(): React.JSX.Element {
       setPm(modeState)
       setLoadError(null)
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      setLoadError(localizedError(e))
     }
   }
 
@@ -229,7 +231,7 @@ export function PermissionsPanel(): React.JSX.Element {
       setSpec('')
       await reload()
     } catch (e) {
-      toastError(t('toast.addFailed', { error: errorMessage(e) }))
+      toastError(t('toast.addFailed', { error: localizedError(e) }))
     } finally {
       setAdding(false)
     }
@@ -243,7 +245,7 @@ export function PermissionsPanel(): React.JSX.Element {
       await deletePermissionRule(rule, rule.layer)
       await reload()
     } catch (e) {
-      toastError(t('toast.removeFailed', { error: errorMessage(e) }))
+      toastError(t('toast.removeFailed', { error: localizedError(e) }))
     } finally {
       setRemoving(null)
     }
@@ -255,7 +257,7 @@ export function PermissionsPanel(): React.JSX.Element {
     try {
       setPm(await setPermissionMode(next))
     } catch (e) {
-      toastError(t('toast.presetFailed', { error: errorMessage(e) }))
+      toastError(t('toast.presetFailed', { error: localizedError(e) }))
     } finally {
       setModeBusy(false)
     }
@@ -337,7 +339,7 @@ export function PermissionsPanel(): React.JSX.Element {
           aria-label={t('add.aria')}
         />
         <div className={sc('perm-add-decision')}>
-          <Dropdown value={behavior} items={BEHAVIOR_ITEMS} onValueChange={(v) => { setBehavior(v) }} variant="field" />
+          <Dropdown value={behavior} items={behaviorItems(t)} onValueChange={(v) => { setBehavior(v) }} variant="field" />
         </div>
         <div className={sc('perm-add-layer')}>
           <Dropdown value={layer} items={layerItems(t)} onValueChange={(v) => { setLayer(v) }} variant="field" />

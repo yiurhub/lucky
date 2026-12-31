@@ -17,6 +17,9 @@ import createLog from '@lucky/client-runtime/logging.js'
 const log = createLog('chat')
 
 let activeAbort: AbortController | null = null
+/** Monotonic turn counter: a newer sendMessage supersedes every older
+ *  stream, whose late frames and cleanup must not land in the new turn. */
+let activeTurn = 0
 
 /** Set to true when the current SSE stream receives an interrupt chunk.
  *  The pet window's approval:verdict handler reads this to decide whether
@@ -92,6 +95,8 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   if (activeAbort) activeAbort.abort()
   const abort = new AbortController()
   activeAbort = abort
+  const turn = ++activeTurn
+  const isCurrent = (): boolean => activeTurn === turn
   lastStreamInterrupted = false
 
   // Tag the chat store with the producing surface so the pet-overlay push
@@ -148,11 +153,21 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
     }
     agentWriters.clear()
   }
+  /** Drop this (superseded) stream's buffered text without emitting a boundary. */
+  const cancelBubble = (): void => {
+    writer?.cancel()
+    writer = null
+  }
+  const cancelAgentBubbles = (): void => {
+    for (const [, w] of agentWriters) w.cancel()
+    agentWriters.clear()
+  }
   ensureBubble()
   try {
     await streamChat(
       { message, system, resume, sessionId, signal: abort.signal },
       (token) => {
+        if (!isCurrent()) return
         // ensureBubble() must run before push so the chat store has a
         // fresh empty AI message at the tail of `messages` after a
         // message_start closed the previous bubble — otherwise the
@@ -178,6 +193,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
         })
       },
       (chunk) => {
+        if (!isCurrent()) return
         // The backend now emits upstream IResponseMessage frames natively —
         // content / thinking / tool_group / permission / ask / finish / tips.
         const frame = chunk as {
@@ -406,17 +422,35 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   } catch {
     // ignore — error already toasted
   } finally {
-    // Close any in-flight tool bubble so an aborted stream doesn't
-    // leave a "🔧 bash…" row stuck on screen.
-    closeBubble()
-    closeAgentBubbles()
-    bubble.done()
+    if (isCurrent()) {
+      // Close any in-flight tool bubble so an aborted stream doesn't
+      // leave a "🔧 bash…" row stuck on screen.
+      closeBubble()
+      closeAgentBubbles()
+      bubble.done()
+    } else {
+      // A newer sendMessage superseded this stream before its cleanup ran:
+      // its tail tokens and ai-end must not corrupt the new turn's bubble.
+      cancelBubble()
+      cancelAgentBubbles()
+    }
     if (onEnd) await onEnd(buffer)
     if (activeAbort === abort) activeAbort = null
   }
 }
 
 export function cancelActive(): void {
+  activeAbort?.abort()
+  activeAbort = null
+  lastStreamInterrupted = false
+}
+
+/** Drop the active stream without its normal end path: used when the window
+ *  leaves the session (switch / clear) and the old turn's tail must not land
+ *  in the new transcript. Bumps the turn so late frames and cleanup are
+ *  ignored by the stores. */
+export function discardActive(): void {
+  activeTurn += 1
   activeAbort?.abort()
   activeAbort = null
   lastStreamInterrupted = false

@@ -26,10 +26,11 @@ import type {
   TextareaHTMLAttributes,
 } from 'react'
 import { Icon } from './icon'
-import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
+
+const LOADING_GLYPH = '✶'
 
 export interface TextInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -300,7 +301,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   /** Square icon-only button — pads evenly so the icon reads centered
    *  and the hit area is big enough for a row-trailing button. */
   iconOnly?: boolean
-  /** Busy state: disables the button, sets aria-busy and shows the shared loading indicator. */
+  /** Busy state: disables the button, sets aria-busy and shows the shared loading glyph. */
   loading?: boolean
   children: ReactNode
 }
@@ -349,13 +350,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const isDisabled = disabled === true || loading
-  const content = loading ? (
+  const content = (
     <>
-      <LoadingIndicator size={size === 'md' ? 14 : 12} />
-      {iconOnly ? null : children}
+      {loading ? <span className="ui-loading-glyph" aria-hidden="true">{LOADING_GLYPH}</span> : null}
+      {children}
     </>
-  ) : (
-    children
   )
   if (variant === 'danger') {
     return (

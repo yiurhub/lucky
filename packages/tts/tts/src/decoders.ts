@@ -287,18 +287,29 @@ export function ffmpegInstalling(): boolean {
 
 /** Install ffmpeg in the background. False when there is nothing to do — a
  *  binary is already resolvable, so the decoder is selectable as it stands.
- *  The download takes minutes, so the caller answers at once and the status
- *  carries `installing` until it lands. */
-export function installFfmpeg(): boolean {
+ *  The download takes minutes, so the caller answers at once (with the
+ *  optional `onSettled` callback announced when the download lands or fails)
+ *  and the status carries `installing` until then. */
+export function installFfmpeg(
+  onSettled?: (result: { ok: true } | { ok: false; error: string }) => void,
+): boolean {
   if (installing) return true
   if (ffmpegBinary()) return false
   installing = true
+  let failure: string | undefined
   void install()
     .catch((e: unknown) => {
-      log.error(`ffmpeg install failed: ${errorMessage(e)}`)
+      failure = errorMessage(e)
+      log.error(`ffmpeg install failed: ${failure}`)
     })
     .finally(() => {
       installing = false
+      try {
+        if (failure === undefined) onSettled?.({ ok: true })
+        else onSettled?.({ ok: false, error: failure })
+      } catch {
+        /* a listener must not break install completion */
+      }
     })
   return true
 }

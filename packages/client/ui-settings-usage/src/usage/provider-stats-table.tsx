@@ -1,6 +1,7 @@
 // Provider stats table — cc-switch ProviderStatsTable parity: per-provider
 // requests / tokens / cost / success rate / avg latency, cost DESC.
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useProviderStats } from './query'
@@ -14,7 +15,7 @@ export function ProviderStatsTable({ range, session }: { range: TrendRange; sess
   const t = useT(NS)
   const { data, isLoading, error, refetch } = useProviderStats(range, session)
   const rows = data ?? []
-  const loadError = error ? error.message : null
+  const loadError = error ? localizedError(error) : null
   return (
     <div className={m('usage-table-card')}>
       {loadError ? (

@@ -70,6 +70,7 @@ The module is deliberately split between a singleton handle and a React binding.
 | File | Role |
 |---|---|
 | [`src/stage.ts`](src/stage.ts) | `createStage`, the `activeStage` handle |
+| [`src/resolvers.ts`](src/resolvers.ts) | Pure expression-definition and motion-target resolution rules |
 | [`src/stage-component.tsx`](src/stage-component.tsx) | The `Stage` component: mount, persona switch, readiness and anchor reporting |
 
 ### Where the model comes from

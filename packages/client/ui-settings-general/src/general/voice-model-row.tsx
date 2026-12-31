@@ -12,7 +12,7 @@ import { DataRow, Badge, Button, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
@@ -333,7 +333,7 @@ export function VoiceModelList({
       } catch (e) {
         // The rejected promise carries main's friendly message — surface it
         // instead of silently dropping the failure.
-        const msg = e instanceof Error ? errorMessage(e) : String(e)
+        const msg = localizedError(e)
         onToast(msg)
         setDownloading((d) => {
           const n = { ...d }

@@ -48,7 +48,7 @@ The bundle patch mounts it as the `lucky-skill` row pointing at `@lucky/dsh-skil
 
 | Method | Behavior |
 |---|---|
-| `list(options?)` | Rows straight from dsh's registry (`ctx.skills` under the default preset's standing scope). Rows whose directory lies under `~/.lucky/skills` are `managed: true` (source/installedAt plus the recorded `upstream` id/registry from the `.skill-source.json` sidecar); every other row is `managed: false`. The engine's invocation policy is the enabled flag. |
+| `list(options?)` | Rows straight from dsh's registry (`ctx.skills` under the default preset's standing scope). Rows whose directory lies under `~/.lucky/skills` are `managed: true` (source/installedAt plus `upstream` from the `.skill-source.json` sidecar, or derived from a legacy `owner/repo` source plus the skill name via `deriveSkillOrigin`); every other row is `managed: false`. The engine's invocation policy is the enabled flag. |
 | `get(name, options?)` | One row plus `content` — dsh's loaded skill body. Placeholder expansion belongs to the model-load path, not this read. |
 | `install(name, files, source?, origin?)` | Writes an already-quarantined bundle — `@lucky/skill`'s `fetchSkillBundle` runs the authoritative path-traversal and prompt-injection gate before any adapter's `install` is called. The write re-checks path containment defensively and writes the `.skill-source.json` sidecar (including the upstream id/registry when given). |
 | `update(name, files, source?, origin?)` | Replaces an installed skill from an already-quarantined bundle: stages the files, swaps the directory, keeps the recorded install time, provenance and enabled state, then triggers the catalog refresh. |
@@ -69,7 +69,7 @@ A skill is a directory bundle `<name>/SKILL.md` or a flat `<name>.md` at the top
 
 ### Observable success and failures
 
-A skill under either root appears in the catalog `ctx.skills` merges, tagged with the `lucky` provider, and loads by name. Editing a skill body needs no invalidation — every load re-reads the file — while adding, renaming or deleting a skill, or editing its frontmatter, triggers a refresh for the next step. A file with invalid frontmatter is skipped with a warning by dsh, so the model catalog shows no per-skill diagnostic. A programmatic write through `ctx.skillStore` changes the file on disk and the watcher is what carries it into the catalog; an update additionally emits the provider's `fs/observed` signal so the next list sees the new files immediately. Nothing in this package writes an engine-native skill, and a delete, toggle or update on one is refused by the route with a read-only message.
+A skill under either root appears in the catalog `ctx.skills` merges, tagged with the `lucky` provider, and loads by name. Editing a skill body needs no invalidation — every load re-reads the file — while adding, renaming or deleting a skill, or editing its frontmatter, triggers a refresh for the next step. A file with invalid frontmatter is skipped with a warning by dsh, so the model catalog shows no per-skill diagnostic. A programmatic write through `ctx.skillStore` changes the file on disk; install, update and remove additionally emit the provider's `fs/observed` signal so the RPC resolves after catalog invalidation and the caller's next list sees the change immediately without waiting for the filesystem watcher. Nothing in this package writes an engine-native skill, and a delete, toggle or update on one is refused by the route with a read-only message.
 
 -----
 

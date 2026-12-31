@@ -1,12 +1,30 @@
 // Skills API — the installed catalog, hub search/install, and per-skill detail
 // straight over dsh's Remote gateway (the skillStore service on the host tree).
 import type { BackendEnvelope, RegistryHit, RegistrySource, SearchSourceError, SkillPreview } from '@lucky/contracts/types.js'
-import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
+import { invoke, invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
 /** Where a managed skill was fetched from — the update check re-fetches it. */
 export interface SkillOrigin {
   id: string
   registryId?: string
+}
+
+/** Synthesize an upstream origin for legacy rows that carry only an
+ *  `owner/repo` source plus the skill name; explicit `upstream` wins. Anything
+ *  not exactly two clean path segments yields undefined. */
+export function deriveSkillUpstream(skill: { name: string; source: string; upstream?: SkillOrigin }): SkillOrigin | undefined {
+  if (skill.upstream?.id) return skill.upstream
+  const name = skill.name
+  if (!name || name === '.' || name === '..') return undefined
+  if (/[\\/:\x00-\x20]/.test(name) || name !== name.trim() || name.endsWith('.')) return undefined
+  const parts = skill.source.split('/')
+  if (parts.length !== 2) return undefined
+  for (const part of parts) {
+    if (!part || part === '.' || part === '..') return undefined
+    if (/[\\:\x00-\x20]/.test(part)) return undefined
+    if (part !== part.trim() || part.endsWith('.')) return undefined
+  }
+  return { id: `${skill.source}/${name}` }
 }
 
 /** One installed skill row. `enabled` is absent on a dsh-native row — the panel
@@ -60,14 +78,15 @@ export function uninstallSkill(name: string) {
 }
 
 /** Compare installed skills against their recorded upstream. `force` bypasses
- *  the backend's short-lived cache. */
+ *  the backend's short-lived cache; a transport failure rejects so callers can
+ *  surface it instead of mistaking it for "no updates". */
 export async function checkSkillUpdates(names: string[], force = false): Promise<Partial<Record<string, SkillUpdateStatus>>> {
-  const r = await invokeOrNull<{ updates: SkillUpdateStatus[] }>('skillStore.checkUpdates', {
+  const r = await invoke<{ updates: SkillUpdateStatus[] }>('skillStore.checkUpdates', {
     names,
     ...(force ? { force: true } : {}),
   })
   const out: Record<string, SkillUpdateStatus> = {}
-  for (const update of r?.updates ?? []) out[update.name] = update
+  for (const update of r.updates) out[update.name] = update
   return out
 }
 

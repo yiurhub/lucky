@@ -18,6 +18,7 @@ import {
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import css from './tts-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
@@ -48,9 +49,6 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // them with no gap), for the adaptive count until a row is rendered and its
 // real stride can be read off the DOM.
 const TTS_ROW_PX = 61
-
-/** How often the console re-reads the decoder while an install runs. */
-const DECODER_POLL_MS = 1500
 
 const m = makeScoped(css)
 
@@ -112,14 +110,26 @@ export function TtsPanel(): React.JSX.Element {
     })
   })
 
-  // The install runs in the backend, so the read route is the progress bar:
-  // poll while it is in flight, and let the unmount (or the flag going false)
-  // clear the interval.
-  useEffect(() => {
-    if (!decoders?.installing) return
-    const timer = setInterval(() => { void refreshDecoders() }, DECODER_POLL_MS)
-    return () => { clearInterval(timer) }
-  }, [decoders?.installing])
+  // The install runs in the backend; its start and settle arrive on the bus
+  // (relayed over the event socket), so the panel re-reads the decoder row by
+  // subscription instead of polling while the download is in flight.
+  useEffect(() => connectEvents(
+    (event, payload) => {
+      if (event === 'gateway.ready') {
+        // A reconnect can miss the settle event; resync once the socket is live.
+        void refreshDecoders().catch(() => { /* keep last good */ })
+        return
+      }
+      if (event !== 'tts.decoders-changed') return
+      void refreshDecoders().catch(() => { /* keep last good */ })
+      const p = (payload ?? {}) as { ok?: unknown; error?: unknown }
+      if (p.ok === false) {
+        const error = typeof p.error === 'string' && p.error !== '' ? p.error : t('common.unknownError')
+        bus.emit('ui:toast', { text: t('toast.ffmpegInstallFailed', { error }), durationMs: 4000 })
+      }
+    },
+    () => undefined,
+  ), [])
 
   async function refreshDecoders(): Promise<void> {
     setDecoders(await ttsDecoders())
@@ -149,7 +159,7 @@ export function TtsPanel(): React.JSX.Element {
     }
   }
 
-  /** Start the ffmpeg download; the poll above picks the flag up. */
+  /** Start the ffmpeg download; the settle event above flips the row. */
   async function installFFmpeg(): Promise<void> {
     try {
       const r = await installFfmpeg()
@@ -292,7 +302,7 @@ export function TtsPanel(): React.JSX.Element {
         )}
 
         <div className="skills-zone-head">
-          <span className="skills-zone-eyebrow">TTS ENGINES</span>
+          <span className="skills-zone-eyebrow">{t('panel.enginesEyebrow')}</span>
           <span className="skills-zone-meta">
             {t('engines.meta')}
           </span>
@@ -333,7 +343,7 @@ export function TtsPanel(): React.JSX.Element {
                   trailing={
                     <>
                       {isActive ? (
-                        <Badge variant="success">active</Badge>
+                        <Badge variant="success">{t('panel.activeTag')}</Badge>
                       ) : (
                         <Button
                           variant="ghost"

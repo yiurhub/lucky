@@ -66,7 +66,7 @@ The lucky bundle mounts the default-exported `TtsService` as the `lucky-tts` row
 
 `TtsService extends Service` from `@deepseek-ai/cordis` and registers itself as `tts`; its provider, voice and engine maps are instance state, scoped to the host tree's lifetime. The service declares `Context.tts` (and augments `AgentContext.tts` for the backend routes) through module augmentation. `rebuild()` derives a fresh engine map from the live provider store and `defaults.tts` config and swaps it in whole rather than patching entries.
 
-Provider implementations are deliberately outside the core: `@lucky/tts-default` owns the Edge engine (`node-edge-tts`), the generic HTTP engine (Bearer POST, `{{name}}` preset templating sent verbatim, declarative `response` decoding), and the built-in `edge` voice table. This package keeps what every provider shares: registry/lifecycle, routing, voice precedence, persona resolution, PCM delivery and decoding.
+Provider implementations are deliberately outside the core: `@lucky/tts-default` owns the Edge engine (`node-edge-tts`), the generic HTTP engine (Bearer POST, `{{name}}` preset templating sent verbatim through the shared `@lucky/util-core/template.js` engine, declarative `response` decoding), and the built-in `edge` voice table. This package keeps what every provider shares: registry/lifecycle, routing, voice precedence, persona resolution, PCM delivery and decoding.
 
 Streaming is a contract, not a request option: every engine returns a `ReadableStream`. Streaming *to the ear* (PCM/transcode) is a separate operator choice per engine via `defaults.tts.engineStreams`.
 
@@ -78,6 +78,7 @@ Streaming is a contract, not a request option: every engine returns a `ReadableS
 | [`src/voice.ts`](src/voice.ts) | `prepareSpokenText` |
 | [`src/voices.ts`](src/voices.ts) | `Voice` type and `providerFromEngine` |
 | [`src/pcm.ts`](src/pcm.ts) | `engineStream`, `pcmContentType`, `pcmStream` |
+| [`src/template.ts`](src/template.ts) | Re-exports the shared template engine's typed JSON substitution for preset consumers |
 | [`src/decoders.ts`](src/decoders.ts) | wasm MP3 decoder, ffmpeg resolution/pipe, pinned checksum-verified install |
 | `@lucky/tts-default` (`packages/tts/tts-default`) | Edge and generic HTTP provider channels and default voice tables |
 

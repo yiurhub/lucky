@@ -58,6 +58,7 @@ function collector() {
     'chat:ai-start',
     'chat:ai-token',
     'chat:ai-bubble-end',
+    'chat:ai-notice',
     'chat:delegate-start',
     'chat:delegate-token',
     'chat:delegate-bubble-end',
@@ -165,15 +166,61 @@ void test('bubble text writer coalesces tokens and flushes the tail at close', (
   )
 })
 
-void test('bubble show emits start, full text and boundary synchronously in order', () => {
+void test('bubble show emits a single notice event that cannot disturb a live stream', () => {
   const c = collector()
   bubble.show('one-shot')
   c.dispose()
   assert.deepEqual(c.events, [
-    { event: 'chat:ai-start', payload: { speak: false } },
-    { event: 'chat:ai-token', payload: 'one-shot' },
-    { event: 'chat:ai-bubble-end', payload: undefined },
+    { event: 'chat:ai-notice', payload: { text: 'one-shot' } },
   ])
+})
+
+void test('bubble show ignores empty or whitespace-only text', () => {
+  const c = collector()
+  bubble.show('')
+  bubble.show('   \n')
+  c.dispose()
+  assert.deepEqual(c.events, [])
+})
+
+void test('coalescer can be reused after cancel and closing an empty writer emits no token', () => {
+  const emitted: string[] = []
+  const c = createStreamCoalescer(t => emitted.push(t), {
+    intervalMs: STREAM_FLUSH_INTERVAL_MS,
+    now: () => frames.clock,
+    requestFrame: frames.requestFrame,
+    cancelFrame: frames.cancelFrame,
+  })
+  c.push('dropped')
+  c.cancel()
+  c.push('kept')
+  frames.step(0)
+  assert.deepEqual(emitted, ['kept'])
+
+  const events = collector()
+  const w = bubble.open('text')
+  w.close()
+  events.dispose()
+  assert.deepEqual(events.events.map(e => e.event), ['chat:ai-start', 'chat:ai-bubble-end'])
+  assert.equal(frames.pending(), 0)
+})
+
+void test('cancelling a superseded writer drops its tail without emitting a boundary', () => {
+  const c = collector()
+  const w = bubble.open('text')
+  w.push('old ')
+  w.cancel()
+  frames.step(0)
+  c.dispose()
+  assert.deepEqual(c.events.map(e => e.event), ['chat:ai-start'])
+
+  const c2 = collector()
+  const peer = bubble.openAgent('peer')
+  peer.push('stale')
+  peer.cancel()
+  frames.step(0)
+  c2.dispose()
+  assert.deepEqual(c2.events.map(e => e.event), ['chat:delegate-start', 'chat:delegate-bubble-end'])
 })
 
 void test('delegate writer coalesces per-peer tokens', () => {

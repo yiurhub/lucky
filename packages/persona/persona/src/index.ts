@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Persona } from '@lucky/settings'
 import { getLuckyDir } from '@lucky/home-paths'
-import { listModels, personaHasLive2dModel } from '@lucky/live2d/models.js'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import { atomicWriteJson } from '@lucky/settings/engine.js'
 import { dispatch, EVENTS } from '@lucky/events'
@@ -14,8 +13,7 @@ const CHARS_DIR = join(getLuckyDir(), 'characters')
 const DEFAULT_AVATAR_FILE = 'avatar.png'
 /** Resolves from both `src/index.ts` and the built `lib/index.js`. */
 const DEFAULT_AVATAR_ASSET = fileURLToPath(new URL('../assets/default-avatar.png', import.meta.url))
-/** Model id the old bundled seed bound the default persona to; existing
- *  installs drop it only when no such model is installed. */
+/** Model id the old bundled seed bound the default persona to. */
 const LEGACY_DEFAULT_MODEL_ID = 'lucky/model'
 
 export const DEFAULT_PERSONA: Persona = {
@@ -59,11 +57,12 @@ async function seedDefaultAvatar(dir: string): Promise<void> {
  *  avatar. Lazy: only runs when something actually asks for it (the first chat
  *  turn, or the persona panel). The file is written from `DEFAULT_PERSONA`
  *  only when it doesn't already exist; an existing persona keeps user edits,
- *  gains the default avatar only when it has none, and drops only a stale
- *  `live2d_model` pointing at the removed bundled model. To roll a default
- *  change out, delete `~/.lucky/characters/lucky/persona.json` and let the
- *  next lookup recreate it. Other persona ids are untouched here;
- *  `writePersona` owns their lifecycle. */
+ *  gets the bundled pixel avatar when no avatar was explicitly set (or the
+ *  avatar file is missing), and drops the removed bundled `live2d_model`
+ *  binding. To roll a default change out, delete
+ *  `~/.lucky/characters/lucky/persona.json` and let the next lookup recreate
+ *  it. Other persona ids are untouched here; `writePersona` owns their
+ *  lifecycle. */
 let defaultPersonaInFlight: Promise<void> | null = null
 
 export async function ensureDefaultPersona(): Promise<void> {
@@ -93,19 +92,20 @@ export async function ensureDefaultPersona(): Promise<void> {
       return
     }
     let changed = false
-    if (!(await pathExists(avatarPath))) {
+    // No avatar field means the legacy default (its avatar.png, if any, was an
+    // automatic frame grab): install the bundled pixel avatar and record it.
+    // An explicit avatar field (for example 'avatar.png' saved through the
+    // editor) owns the image and is never overwritten.
+    if (!existing.avatar) {
       await seedDefaultAvatar(dir)
-      if (!existing.avatar) {
-        existing.avatar = DEFAULT_AVATAR_FILE
-        changed = true
-      }
+      existing.avatar = DEFAULT_AVATAR_FILE
+      changed = true
+    } else if (existing.avatar === DEFAULT_AVATAR_FILE && !(await pathExists(avatarPath))) {
+      await seedDefaultAvatar(dir)
     }
     if (existing.live2d_model === LEGACY_DEFAULT_MODEL_ID) {
-      const models = await listModels()
-      if (!personaHasLive2dModel({ id: existing.id || 'lucky', live2d_model: existing.live2d_model }, models)) {
-        delete existing.live2d_model
-        changed = true
-      }
+      delete existing.live2d_model
+      changed = true
     }
     if (changed) {
       atomicWriteJson(file, existing)

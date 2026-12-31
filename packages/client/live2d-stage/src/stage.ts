@@ -9,11 +9,17 @@
 import { onShellEvent } from '@lucky/client-runtime/host.js'
 import { MODEL_FIT_SCALE } from '@lucky/client-runtime/core/config.js'
 import { attachStage } from '@lucky/live2d/tools.js'
-import { Application } from '@pixi/app'
+import type { Application as PixiApplication } from '@pixi/app'
 import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display/cubism4'
 import type { Point } from 'pixi.js'
 import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js'
 import createLog from '@lucky/client-runtime/logging.js'
+import {
+  resolveExpressionDefinitions,
+  resolveMotionTarget,
+  type ConfiguredExpression,
+  type RuntimeExpressionDef,
+} from './resolvers.js'
 export type { StageController } from '@lucky/live2d/stage-types.js'
 
 const log = createLog('stage')
@@ -92,13 +98,6 @@ async function ensureCubismCore(): Promise<void> {
   return cubismReady
 }
 
-// Mirrors CubismSpec.Expression (the runtime's definition row). Re-declared
-// locally so we don't reach into a 5000-line d.ts for a 2-field shape.
-interface RuntimeExpressionDef {
-  Name: string
-  File: string
-}
-
 // Module-level slot for the renderer's currently-live StageController. The
 // stage component sets this on mount (and null on unmount). The rest of the
 // renderer reads it through `activeStage` instead of threading the controller
@@ -119,18 +118,18 @@ export async function createStage(
   // Installs a `new Function`-free shader path on pixi's ShaderSystem prototype;
   // it must land before PIXI/SDK. The Cubism 4 entry is the only SDK imported.
   await import('@pixi/unsafe-eval')
-  const { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager } =
-    await import('pixi-live2d-display/cubism4')
+  const [{ Application }, { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager, MotionPriority }] =
+    await Promise.all([import('@pixi/app'), import('pixi-live2d-display/cubism4')])
 
   const w = Math.max(container.clientWidth, 1)
   const h = Math.max(container.clientHeight, 1)
 
-  const app = new Application({
+  const app: PixiApplication = new Application({
     backgroundAlpha: 0,
     width: w,
     height: h,
-    // Only the persona editor's avatar snapshot reads the canvas back via
-    // toDataURL — keep the drawing buffer there; the pet skips the copy.
+    // Off by default: snapshot callers draw via renderNow() and read the
+    // canvas in the same task, avoiding the per-frame preserved-buffer copy.
     preserveDrawingBuffer: opts?.preserveDrawingBuffer ?? false,
     // MSAA off — Live2D edges are texture-driven (alpha borders), so the
     // coverage sampling buys little visible quality but a real chunk of GPU
@@ -193,11 +192,15 @@ export async function createStage(
   // / breath / mouse tracking / physics are runtime-driven.
   let lipSyncParam = ''
   let idleMotionGroups: string[] = []
-  // Expression names to register with the runtime. Models with no
+  // Expression definitions to register with the runtime. Models with no
   // Expressions in model3.json ship an empty list, so without registering
   // these, model.expression(name) is a no-op. Registered at load (and
   // re-registered when the config changes) by registerExpressions().
   let expressionNames: string[] = []
+  let configuredExpressionDefs: ConfiguredExpression[] = []
+  // The model's own declared Expressions (model3.json), captured before the
+  // first registration overwrites settings.expressions.
+  let modelOwnExpressionDefs: RuntimeExpressionDef[] = []
   // Mirror of the SDK expression queue (just the names, in enqueue order) —
   // drives the undo stack and lets restoreLastExpressionStack know what to
   // re-enqueue. Reset on model swap and on resetExpressionStack.
@@ -352,7 +355,22 @@ export async function createStage(
   // "expressionLoadError" + warns, never throws), so we bind listeners to
   // surface the real cause (404 / URL encoding) — otherwise "nothing happened"
   // is un-diagnosable.
-  function registerExpressions(m: RuntimeModel, names: string[]): void {
+  /** The model's own Expressions as declared in model3.json (pre-registration). */
+  function readOwnExpressionDefs(m: RuntimeModel): RuntimeExpressionDef[] {
+    try {
+      const raw = (m.internalModel.settings as { expressions?: unknown } | undefined)?.expressions
+      if (!Array.isArray(raw)) return []
+      return raw
+        .filter((d): d is RuntimeExpressionDef =>
+          typeof (d as RuntimeExpressionDef | undefined)?.Name === 'string'
+          && typeof (d as RuntimeExpressionDef | undefined)?.File === 'string')
+        .map(d => ({ Name: d.Name, File: d.File }))
+    } catch {
+      return []
+    }
+  }
+
+  function registerExpressions(m: RuntimeModel): void {
     try {
       const internalModel = m.internalModel
       const mm = internalModel.motionManager as MotionManager | undefined
@@ -360,32 +378,61 @@ export async function createStage(
       // settings.json's expressions array — typed as `unknown[]` on the
       // abstract ModelSettings; Cubism4 narrows it to CubismSpec.Expression[].
       const settings = internalModel.settings as { expressions?: unknown } | undefined
-      const defs: RuntimeExpressionDef[] = names.map(n => ({ Name: n, File: `${n}.exp3.json` }))
+      const defs: RuntimeExpressionDef[] = resolveExpressionDefinitions(
+        configuredExpressionDefs,
+        expressionNames,
+        modelOwnExpressionDefs,
+      )
+      const em: ExpressionManager | undefined = mm.expressionManager
+      if (defs.length === 0) {
+        if (em && (em.definitions as unknown[]).length > 0) {
+          const mutable = em as unknown as { definitions: RuntimeExpressionDef[]; expressions: unknown[] }
+          mutable.definitions = []
+          mutable.expressions = []
+          if (settings) settings.expressions = []
+        }
+        return
+      }
       if (settings) settings.expressions = defs
+      let manager: ExpressionManager
       // Create the manager the runtime skipped when model3.json had no
       // Expressions. The constructor builds definitions from settings, and we
-      // overwrite them right after to guarantee they match `names` regardless.
-      if (!mm.expressionManager) {
-        mm.expressionManager = new Cubism4ExpressionManager(settings as never) as NonNullable<
-          typeof mm.expressionManager
-        >
+      // overwrite them right after to guarantee they match `defs` regardless.
+      if (!em) {
+        const created = new Cubism4ExpressionManager(settings as never)
+        mm.expressionManager = created
+        manager = created
+      } else {
+        manager = em
+        const current = em.definitions as RuntimeExpressionDef[]
+        const same = current.length === defs.length
+          && current.every((d, i) => d.Name === defs[i]?.Name && d.File === defs[i]?.File)
+        if (!same) {
+          // Loaded expressions are cached per definition index; changing the
+          // definitions invalidates that cache and the current expression
+          // reference, so reset both and let the next setExpression load fresh.
+          const mutable = em as unknown as {
+            definitions: RuntimeExpressionDef[]
+            expressions: unknown[]
+            reserveExpressionIndex: number
+            currentExpression?: unknown
+            defaultExpression?: unknown
+          }
+          mutable.definitions = defs
+          mutable.expressions = []
+          mutable.reserveExpressionIndex = -1
+          if (mutable.defaultExpression !== undefined) mutable.currentExpression = mutable.defaultExpression
+        }
       }
-      const em: ExpressionManager = mm.expressionManager
-      // `definitions` is declared `readonly` on the abstract ExpressionManager,
-      // but the Cubism 4 implementation mutates its own array field on
-      // construction; we follow the same pattern (overwrite the array contents
-      // rather than reassigning the field, which TS would reject as readonly).
-      const typedDefs = defs as unknown as typeof em.definitions;
-      (em as unknown as { definitions: typeof typedDefs }).definitions = typedDefs
       // Bind the diagnostic listeners once per ExpressionManager.
-      if (!expListenersBound.has(em)) {
-        expListenersBound.add(em);
-        (em as unknown as EmitterLike).on?.('expressionLoaded', (index: number) => {
-          const def = em.definitions[index] as RuntimeExpressionDef | undefined
+      if (!expListenersBound.has(manager)) {
+        expListenersBound.add(manager);
+        (manager as unknown as EmitterLike).on?.('expressionLoaded', (index: number) => {
+          const def = manager.definitions[index] as RuntimeExpressionDef | undefined
           log.debug({ name: def?.Name, index }, 'expression loaded')
         });
-        (em as unknown as EmitterLike).on?.('expressionLoadError', (index: number, e: unknown) => {
-          const def = em.definitions[index] as RuntimeExpressionDef | undefined
+        (manager as unknown as EmitterLike).on?.('expressionLoadError', (index: number, e: unknown) => {
+          const def = manager.definitions[index] as RuntimeExpressionDef | undefined
           log.warn({ name: def?.Name, index, err: e }, 'expression load failed')
         })
       }
@@ -419,10 +466,21 @@ export async function createStage(
       log.warn('setExpression: expressionManager.setExpression unavailable')
       return
     }
-    const defs = em.definitions as RuntimeExpressionDef[]
-    if (file && !defs.some(definition => definition.Name === name)) {
-      const next = [...defs, { Name: name, File: file }] as unknown as typeof em.definitions;
-      (em as unknown as { definitions: typeof next }).definitions = next
+    const defs = [...(em.definitions as RuntimeExpressionDef[])]
+    const idx = defs.findIndex(definition => definition.Name === name)
+    if (idx < 0 && !file) {
+      log.warn({ name }, 'setExpression: expression not registered')
+      return
+    }
+    if (file && (idx < 0 || defs[idx]?.File !== file)) {
+      if (idx < 0) defs.push({ Name: name, File: file })
+      else defs[idx] = { Name: name, File: file }
+      const mutable = em as unknown as { definitions: RuntimeExpressionDef[]; expressions?: unknown[] }
+      mutable.definitions = defs
+      const settings = currentModel.internalModel.settings as { expressions?: unknown } | undefined
+      if (settings) settings.expressions = defs
+      // A changed file invalidates the cached (possibly failed) load at that index.
+      if (idx >= 0 && Array.isArray(mutable.expressions)) mutable.expressions[idx] = undefined
     }
     try {
       const ret = em.setExpression(name)
@@ -521,9 +579,10 @@ export async function createStage(
       fitModel(model)
       app.stage.addChild(model)
       currentModel = model
-      // Register config expressions so model.expression(name) resolves. Safe
-      // if expressionNames is still empty.
-      registerExpressions(currentModel, expressionNames)
+      // Capture the model's own declared expressions before registration
+      // replaces settings.expressions, then register the effective set.
+      modelOwnExpressionDefs = readOwnExpressionDefs(model)
+      registerExpressions(currentModel)
       // Publish the live motion + expression lists to main so any open
       // flyout (motion/exp picker) re-renders with the new model's vocab.
       // Done after registerExpressions so the expression manager's
@@ -563,6 +622,14 @@ export async function createStage(
           // ignore
         }
         currentModel = null
+        modelOwnExpressionDefs = []
+      }
+    },
+    renderNow(): void {
+      try {
+        app.renderer.render(app.stage)
+      } catch (e) {
+        log.warn({ err: e }, 'renderNow failed')
       }
     },
     setMouthOpen(value: number): void {
@@ -575,22 +642,20 @@ export async function createStage(
       }
     },
     setLive2DConfig(cfg): void {
+      lipSyncParam = cfg.lipSyncParam
+      idleMotionGroups = cfg.idleMotionGroups
+      expressionNames = cfg.expressionNames
+      configuredExpressionDefs = Array.isArray(cfg.expressions)
+        ? cfg.expressions.map(e => ({ name: e.name, file: e.file }))
+        : []
       // Guard against calls after destroy() (e.g. persona-store update
       // landing during unmount) — currentModel is null and re-registering
       // would re-init the destroyed manager. The next load picks up the
       // new config on its own.
-      if (!currentModel) {
-        lipSyncParam = cfg.lipSyncParam
-        idleMotionGroups = cfg.idleMotionGroups
-        expressionNames = cfg.expressionNames
-        return
-      }
-      lipSyncParam = cfg.lipSyncParam
-      idleMotionGroups = cfg.idleMotionGroups
-      expressionNames = cfg.expressionNames
+      if (!currentModel) return
       // (Re)register expressions now if the model is loaded; otherwise
       // loadModel() registers them once it resolves.
-      registerExpressions(currentModel, expressionNames)
+      registerExpressions(currentModel)
     },
     setParam(paramId: string, value: number): void {
       const core = getCore()
@@ -746,19 +811,36 @@ export async function createStage(
       const model = currentModel
       if (!model) return false
       try {
-        // Loose motion files carry an empty group in the resources list;
-        // resolve them against the model's first registered motion group.
-        let resolved = group
-        if (!resolved) {
-          const manager = model.internalModel.motionManager as unknown as {
-            definitions?: { motions?: Record<string, unknown> }
-          }
-          const groups = Object.keys(manager.definitions?.motions ?? {})
-          resolved = groups.includes('') ? '' : (groups.at(0) ?? '')
+        const manager = model.internalModel.motionManager as unknown as {
+          definitions?: Record<string, unknown>
+          stopAllMotions?: () => void
         }
-        void model.motion(resolved, index)
+        const target = resolveMotionTarget(manager.definitions, group, index)
+        if (!target) {
+          log.warn({ group, index }, 'playMotion: model exposes no motion groups')
+          return false
+        }
+        // Restart from a clean state: the SDK rejects a NORMAL-priority motion
+        // while another plays and refuses to replay the active group/index.
+        try {
+          manager.stopAllMotions?.()
+        } catch {
+          // ignore teardown failure
+        }
+        const started = target.index === undefined
+          ? model.motion(target.group, undefined, MotionPriority.FORCE)
+          : model.motion(target.group, target.index, MotionPriority.FORCE)
+        void Promise.resolve(started).then(
+          (ok) => {
+            if (!ok) log.warn({ group, index, target }, 'playMotion: motion did not start')
+          },
+          (e: unknown) => {
+            log.warn({ group, index, target, err: e }, 'playMotion: motion failed')
+          },
+        )
         return true
-      } catch {
+      } catch (e) {
+        log.warn({ group, index, err: e }, 'playMotion threw')
         return false
       }
     },

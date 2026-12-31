@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import type { UsageResult } from '@lucky/api-types'
 import type { ProviderUsageConfig, UsageDetector } from '@lucky/providers/usage-types.js'
+import { renderTemplate } from '@lucky/util-core/template.js'
 import { providerUsageConfig, queryProviderUsage } from '@lucky/client-runtime/apis/providers.js'
 
 const USAGE_CONFIG_KEY = ['providerUsageConfig'] as const
@@ -37,9 +38,9 @@ export function templateTypeFor(config: ProviderUsageConfig | undefined, key: st
   return config?.templates.find(template => template.key === key)?.type
 }
 
-/** Fill `{{name}}` placeholders from cc-switch's message templates. */
+/** Fill `{{name}}` placeholders in cc-switch display templates; absent variables render empty. */
 export function fillTemplate(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => vars[name] ?? '')
+  return renderTemplate(template, vars, { missing: 'empty' })
 }
 
 /** How long a last-good value outlives the failure that followed it. */

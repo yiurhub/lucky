@@ -9,7 +9,8 @@
 // single Provider can mix kinds.
 
 import { useEffect, useRef, useState } from 'react'
-import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, LoadingIndicator } from '@lucky/ui-primitives'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
+import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
 import { Icon } from '@lucky/ui-primitives'
@@ -26,6 +27,7 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
 import { categoryHint, ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
 import { NS, t } from './locales.js'
+import { inspectPreset, presetDiagnosticText } from './template-support.js'
 import {
   addProvider,
   discoverProviderModels,
@@ -66,7 +68,15 @@ export const KIND_OPTIONS: readonly {
 ]
 
 function kindOptions(t: Translate): (typeof KIND_OPTIONS)[number][] {
-  return KIND_OPTIONS.map(k => ({ ...k, sub: k.value === 'audio' ? t('kind.audioSub') : k.sub }))
+  return KIND_OPTIONS.map(k => ({
+    ...k,
+    label: t(`kindLabel.${k.value}`),
+    sub: k.value === 'audio' ? t('kind.audioSub') : t(`kindSub.${k.value}`),
+  }))
+}
+
+function kindLabel(t: Translate, kind: ModelKind): string {
+  return t(`kindLabel.${kind}`)
 }
 
 const KIND_BY_VALUE: Record<ModelKind, (typeof KIND_OPTIONS)[number]> = Object.fromEntries(
@@ -175,22 +185,6 @@ function reasoningError(entries: EffortEntry[] | undefined, api: string): string
     return t('reasoning.emptyValue')
   }
   return null
-}
-
-/** The preset editor's text as the object the backend stores: `undefined` for
- *  empty (no template, so the flat body goes out), `null` for text that is not
- *  a JSON object — the save refuses that rather than posting something the
- *  provider cannot read. */
-function parsePreset(text: string): Record<string, unknown> | undefined | null {
-  const trimmed = text.trim()
-  if (!trimmed) return undefined
-  try {
-    const value = JSON.parse(trimmed) as unknown
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-    return value as Record<string, unknown>
-  } catch {
-    return null
-  }
 }
 
 const EMPTY_MODEL: ModelRow = {
@@ -513,11 +507,17 @@ export function ProviderAddModal({
       // touches. Same call the TTS panel's own editor made.
       for (const m of models) {
         if (m.kind !== 'tts' || !m.id.trim()) continue
-        const preset = parsePreset(m.preset)
-        if (preset === null) throw new Error(t('preset.invalidJsonModel', { id: m.id.trim() }))
+        const preset = inspectPreset(m.preset)
+        if (preset.value === null) throw new Error(t('preset.invalidJsonModel', { id: m.id.trim() }))
+        if (preset.diagnostic !== null) {
+          throw new Error(t('preset.syntaxErrorModel', {
+            id: m.id.trim(),
+            detail: presetDiagnosticText(preset.diagnostic, t),
+          }))
+        }
         const er = await updateTtsEngine(payload.name, m.id.trim(), {
           displayName: m.name.trim() || m.id.trim(),
-          preset: preset ?? {},
+          preset: preset.value ?? {},
           stream: m.stream,
           ...(m.stream
             ? { rate: parseIntOrUndef(m.rate) ?? 24000, channels: parseIntOrUndef(m.channels) ?? 1 }
@@ -555,7 +555,7 @@ export function ProviderAddModal({
       })
       if (seq !== discoverSeqRef.current) return
       if (!response.ok) {
-        bus.emit('ui:toast', { text: t('discover.failed', { error: response.error ?? t('common.unknownError') }), durationMs: 5000 })
+        bus.emit('ui:toast', { text: t('discover.failed', { error: localizedError(response.error ?? t('common.unknownError')) }), durationMs: 5000 })
         return
       }
       const found = response.data.models
@@ -573,7 +573,7 @@ export function ProviderAddModal({
     } catch (e) {
       if (seq === discoverSeqRef.current) {
         bus.emit('ui:toast', {
-          text: t('discover.failed', { error: e instanceof Error ? e.message : String(e) }),
+          text: t('discover.failed', { error: localizedError(e) }),
           durationMs: 5000,
         })
       }
@@ -851,42 +851,48 @@ export function ProviderAddModal({
           {iconPickerOpen ? (
             <div className={sc('tce-icon-picker')}>
               <div className={sc('tce-icon-picker-head')}>
-                <div>
-                  <span className={sc('tce-icon-picker-eyebrow')}>ICON</span>
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  className={sc('tce-icon-picker-back')}
+                  onClick={() => { setIconPickerOpen(false) }}
+                  title={t('icon.back')}
+                  aria-label={t('icon.back')}
+                >
+                  <Icon name="arrow-left" size={14} />
+                </Button>
+                <div className={sc('tce-icon-picker-heading')}>
+                  <span className={sc('tce-icon-picker-eyebrow')}>{t('form.eyebrowIcon')}</span>
                   <h3 className={sc('tce-icon-picker-title')}>{t('icon.choose')}</h3>
                 </div>
-                <Button variant="outline" onClick={() => { setIconPickerOpen(false) }}>
-                  {t('icon.back')}
-                </Button>
-              </div>
-              {/* Custom source: a local image (inline data URL) or a pasted
-                  image URL. Kept ahead of the registry grid so the first
-                  choice is the user's own art. */}
-              <div className={sc('tce-icon-custom')}>
-                <TextInput
-                  value={isCustomIconSource(icon) ? icon : ''}
-                  placeholder={t('icon.urlPlaceholder')}
-                  onValueChange={(v) => { setIcon(v); setIconUrl('') }}
-                  className="is-mono"
-                />
-                <div className={sc('tce-icon-custom-actions')}>
-                  <Button variant="outline" size="field" onClick={() => { iconFileRef.current?.click() }}>
-                    {t('icon.upload')}
-                  </Button>
-                  <Button variant="ghost" size="field" onClick={() => { setIcon(''); setIconUrl('') }}>
-                    {t('icon.clear')}
-                  </Button>
+                {/* Custom source: a local image (inline data URL) or a pasted
+                    image URL, fused into the header row ahead of the grid. */}
+                <div className={sc('tce-icon-custom')}>
+                  <TextInput
+                    value={isCustomIconSource(icon) ? icon : ''}
+                    placeholder={t('icon.urlPlaceholder')}
+                    onValueChange={(v) => { setIcon(v); setIconUrl('') }}
+                    className={`is-mono ${sc('tce-icon-url')}`}
+                  />
+                  <div className={sc('tce-icon-custom-actions')}>
+                    <Button variant="outline" size="field" onClick={() => { iconFileRef.current?.click() }}>
+                      {t('icon.upload')}
+                    </Button>
+                    <Button variant="ghost" size="field" onClick={() => { setIcon(''); setIconUrl('') }}>
+                      {t('icon.clear')}
+                    </Button>
+                  </div>
+                  <input
+                    ref={iconFileRef}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      pickIconFile(e.target.files?.[0])
+                      e.target.value = ''
+                    }}
+                  />
                 </div>
-                <input
-                  ref={iconFileRef}
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => {
-                    pickIconFile(e.target.files?.[0])
-                    e.target.value = ''
-                  }}
-                />
               </div>
               <IconPicker
                 icons={iconOptions ?? []}
@@ -912,7 +918,7 @@ export function ProviderAddModal({
               <div className="tce-strips">
                 <ChannelStrip
                   index="01"
-                  label="Provider id"
+                  label={t('form.providerId')}
                   hint={t('form.providerIdHint')}
                   status={editing ? 'ok' : nameStatus}
                 >
@@ -949,7 +955,7 @@ export function ProviderAddModal({
 
                 <ChannelStrip
                   index="05"
-                  label="Base URL"
+                  label={t('form.baseUrl')}
                   hint={category === 'official' ? t('form.baseUrlOfficialHint') : t('form.baseUrlHint')}
                   status={baseStatus}
                 >
@@ -978,7 +984,7 @@ export function ProviderAddModal({
 
                 <ChannelStrip
                   index="07"
-                  label="API Key"
+                  label={t('form.apiKey')}
                   hint={
                     category === 'official'
                       ? t('form.apiKeyOfficialHint')
@@ -1008,7 +1014,7 @@ export function ProviderAddModal({
                   </div>
                   <div className="tce-strip-body">
                     <div className="tce-strip-head">
-                      <span className="tce-strip-label">Models</span>
+                      <span className="tce-strip-label">{t('form.models')}</span>
                       <span className={sc('tce-model-add-group')}>
                         <Button
                           variant="outline"
@@ -1036,7 +1042,7 @@ export function ProviderAddModal({
                       <div className={sc('tce-candidates')} role="status" aria-label={t('discover.ariaLoading')} aria-busy="true">
                         <div className={sc('tce-candidates-head')}>
                           <span className={sc('tce-candidates-title')}>{t('discover.candidatesTitle')}</span>
-                          <span className={`${sc('tce-candidates-count')} ui-loading-inline`}><LoadingIndicator size={11} /> {t('common.loading')}</span>
+                          <span className={`${sc('tce-candidates-count')} ui-loading-inline`}><span className="ui-loading-glyph" aria-hidden="true">✶</span> {t('common.loading')}</span>
                         </div>
                         <div className={sc('tce-candidate-list')}>
                           {Array.from({ length: 4 }, (_, i) => (
@@ -1129,10 +1135,10 @@ export function ProviderAddModal({
 
         <aside className="tce-preview">
           <div className="tce-preview-head">
-            <span className="tce-preview-eyebrow">LIVE PREVIEW</span>
+            <span className="tce-preview-eyebrow">{t('preview.eyebrow')}</span>
             <span className="tce-preview-led">
               <span className={`tce-preview-led-dot ${canSubmit ? 'is-on' : ''}`} />
-              <span className="tce-preview-led-label">{canSubmit ? 'READY' : 'STANDBY'}</span>
+              <span className="tce-preview-led-label">{canSubmit ? t('preview.ready') : t('preview.standby')}</span>
             </span>
           </div>
 
@@ -1156,7 +1162,7 @@ export function ProviderAddModal({
           </button>
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">ENGINE ID</span>
+            <span className="tce-preview-label">{t('preview.engineId')}</span>
             {engineId ? (
               <EngineIdValue id={engineId} />
             ) : (
@@ -1165,7 +1171,7 @@ export function ProviderAddModal({
           </div>
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">NAME</span>
+            <span className="tce-preview-label">{t('preview.name')}</span>
             <span className={sc('tce-preview-brand')}>
               <span className="tce-preview-val" title={displayName.trim() || undefined}>
                 {displayName.trim() || <span className="tce-preview-empty">{t('preview.nameEmpty')}</span>}
@@ -1174,33 +1180,33 @@ export function ProviderAddModal({
           </div>
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">CATEGORY</span>
+            <span className="tce-preview-label">{t('preview.category')}</span>
             <span className="tce-preview-val" title={category || undefined}>
               {category || <span className="tce-preview-empty">{t('preview.categoryEmpty')}</span>}
             </span>
           </div>
 
           <div className={`tce-preview-block is-${baseStatus}`}>
-            <span className="tce-preview-label">ENDPOINT</span>
+            <span className="tce-preview-label">{t('preview.endpoint')}</span>
             <span className="tce-preview-val tce-preview-val-mono" title={baseUrl.trim() || undefined}>
               {baseUrl.trim() || <span className="tce-preview-empty">https://…</span>}
             </span>
           </div>
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">API</span>
+            <span className="tce-preview-label">{t('preview.api')}</span>
             <span className="tce-preview-val tce-preview-val-mono">{api}</span>
           </div>
 
           {api === 'anthropic' ? (
             <div className="tce-preview-block">
-              <span className="tce-preview-label">AUTH FIELD</span>
+              <span className="tce-preview-label">{t('preview.authField')}</span>
               <span className="tce-preview-val tce-preview-val-mono">{apiKeyField}</span>
             </div>
           ) : null}
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">KINDS</span>
+            <span className="tce-preview-label">{t('preview.kinds')}</span>
             <span
               className="tce-preview-val"
               title={[...new Set(models.filter(m => m.id).map(m => m.kind))].join(' · ') || undefined}
@@ -1212,7 +1218,7 @@ export function ProviderAddModal({
           </div>
 
           <div className="tce-preview-block">
-            <span className="tce-preview-label">MODELS</span>
+            <span className="tce-preview-label">{t('preview.models')}</span>
             <span className="tce-preview-val">
               {models.filter(m => m.id).length > 0
                 ? t('preview.modelCount', { count: models.filter(m => m.id).length })
@@ -1318,8 +1324,8 @@ function PresetEditorPanel({
   onBack: () => void
 }): React.JSX.Element {
   const t = useT(NS)
-  const parsed = parsePreset(model.preset)
-  const fields = parsed === null ? -1 : parsed === undefined ? 0 : Object.keys(parsed).length
+  const preset = inspectPreset(model.preset)
+  const invalid = preset.value === null || preset.diagnostic !== null
   const title = model.name.trim() || model.id.trim() || t('preset.newModel')
   return (
     <div className={sc('tce-preset-editor')}>
@@ -1334,11 +1340,15 @@ function PresetEditorPanel({
           <Icon name="arrow-left" size={16} />
         </Button>
         <div className={sc('tce-preset-head-text')}>
-          <span className={sc('tce-icon-picker-eyebrow')}>REQUEST BODY</span>
+          <span className={sc('tce-icon-picker-eyebrow')}>{t('form.eyebrowRequestBody')}</span>
           <h3 className={sc('tce-icon-picker-title')}>{t('preset.title', { name: title })}</h3>
         </div>
-        <span className={sc(`tce-preset-status${fields < 0 ? ' is-err' : ''}`)}>
-          {fields < 0 ? t('preset.invalidJson') : fields > 0 ? t('preset.fieldCount', { count: fields }) : t('preset.unset')}
+        <span className={sc(`tce-preset-status${invalid ? ' is-err' : ''}`)}>
+          {preset.value === null
+            ? t('preset.invalidJson')
+            : preset.diagnostic !== null
+              ? t('preset.syntaxErrorStatus')
+              : preset.fields > 0 ? t('preset.fieldCount', { count: preset.fields }) : t('preset.unset')}
         </span>
       </div>
       <CodeEditor
@@ -1348,6 +1358,9 @@ function PresetEditorPanel({
         value={model.preset}
         onValueChange={(value) => { onChange({ ...model, preset: value }) }}
       />
+      {preset.diagnostic !== null ? (
+        <p className={sc('tce-preset-error')} role="alert">{presetDiagnosticText(preset.diagnostic, t)}</p>
+      ) : null}
       <p className={sc('tce-preset-hint')}>
         {t('preset.hint')}
       </p>
@@ -1383,10 +1396,8 @@ function ModelEditor({
     { value: 'pcm', label: 'PCM', sub: t('stream.pcmSub') },
     { value: 'transcode', label: t('stream.transcode'), sub: t('stream.transcodeSub') },
   ]
-  const presetFields = (() => {
-    const parsed = parsePreset(model.preset)
-    return parsed === null ? -1 : parsed === undefined ? 0 : Object.keys(parsed).length
-  })()
+  const preset = inspectPreset(model.preset)
+  const presetInvalid = preset.value === null || preset.diagnostic !== null
   const reasoningSetup = reasoningLevelsFor(api)
   const reasoningEntries = Array.isArray(model.reasoningEfforts) ? model.reasoningEfforts : undefined
   const reasoningEnabled = reasoningEntries !== undefined
@@ -1472,7 +1483,7 @@ function ModelEditor({
               {summaryId || t('model.unnamed')}
             </span>
             {summaryName ? <span className={sc('tce-model-summary-name')}>{summaryName}</span> : null}
-            <span className={sc('tce-model-kind-chip')}>{KIND_BY_VALUE[model.kind].label}</span>
+            <span className={sc('tce-model-kind-chip')}>{kindLabel(t, model.kind)}</span>
           </button>
         )}
         <span className={sc('tce-model-head-spacer')} />
@@ -1492,7 +1503,7 @@ function ModelEditor({
       {expanded ? (
         <>
           <div className="tce-model-row">
-            <Field label="id">
+            <Field label={t('model.fieldId')}>
               <TextInput
                 value={model.id}
                 placeholder={model.kind === 'tts' ? 'tts-model' : 'claude-sonnet-4-6'}
@@ -1509,7 +1520,7 @@ function ModelEditor({
             </Field>
           </div>
           <div className="tce-model-row">
-            <Field label="input">
+            <Field label={t('model.fieldInput')}>
               <Dropdown
                 items={MODALITY_ITEMS}
                 multi
@@ -1520,7 +1531,7 @@ function ModelEditor({
                 placeholder={t('model.inputPlaceholder')}
               />
             </Field>
-            <Field label="output">
+            <Field label={t('model.fieldOutput')}>
               <Dropdown
                 items={MODALITY_ITEMS}
                 multi
@@ -1535,7 +1546,7 @@ function ModelEditor({
           {isLlmLike ? (
             <>
               <div className="tce-model-row">
-                <Field label="context">
+                <Field label={t('model.fieldContext')}>
                   <TextInput
                     value={model.contextWindow}
                     placeholder="200000"
@@ -1543,7 +1554,7 @@ function ModelEditor({
                     className="is-mono"
                   />
                 </Field>
-                <Field label="max out">
+                <Field label={t('model.fieldMaxOut')}>
                   <TextInput
                     value={model.maxTokens}
                     placeholder="8192"
@@ -1551,7 +1562,7 @@ function ModelEditor({
                     className="is-mono"
                   />
                 </Field>
-                <Field label="cost in $/M">
+                <Field label={t('model.fieldCostIn')}>
                   <TextInput
                     value={model.costInput}
                     placeholder="3"
@@ -1559,7 +1570,7 @@ function ModelEditor({
                     className="is-mono"
                   />
                 </Field>
-                <Field label="cost out $/M">
+                <Field label={t('model.fieldCostOut')}>
                   <TextInput
                     value={model.costOutput}
                     placeholder="15"
@@ -1569,7 +1580,7 @@ function ModelEditor({
                 </Field>
               </div>
               <div className="tce-model-row">
-                <Field label="cache read $/M">
+                <Field label={t('model.fieldCacheRead')}>
                   <TextInput
                     value={model.costCacheRead}
                     placeholder="0.3"
@@ -1577,7 +1588,7 @@ function ModelEditor({
                     className="is-mono"
                   />
                 </Field>
-                <Field label="cache write $/M">
+                <Field label={t('model.fieldCacheWrite')}>
                   <TextInput
                     value={model.costCacheWrite}
                     placeholder="3.75"
@@ -1655,7 +1666,7 @@ function ModelEditor({
           ) : (
             <>
               <div className={sc('tce-model-row tce-model-row-full')}>
-                <Field label="URL" hint="generation endpoint · http(s)://">
+                <Field label={t('model.fieldUrl')} hint={t('model.urlHint')}>
                   <TextInput
                     value={model.url}
                     placeholder="https://api.example.com/v1/tts"
@@ -1701,11 +1712,11 @@ function ModelEditor({
                   <div className={sc('tce-model-row tce-model-row-full')}>
                     <Field label={t('model.preset')}>
                       <Button
-                        variant={presetFields < 0 ? 'danger' : 'outline'}
+                        variant={presetInvalid ? 'danger' : 'outline'}
                         size="field"
                         onClick={onEditPreset}
                       >
-                        {presetFields < 0 ? t('model.presetFix') : t('model.presetEdit')}
+                        {presetInvalid ? t('model.presetFix') : t('model.presetEdit')}
                       </Button>
                     </Field>
                   </div>
@@ -1713,17 +1724,17 @@ function ModelEditor({
               )}
               <div className="tce-model-row">
                 <Field
-                  label="cost in $"
+                  label={t('model.fieldCostInUnit')}
                   hint={
                     model.kind === 'image'
-                      ? 'per image'
+                      ? t('model.costHintImage')
                       : model.kind === 'video'
-                        ? 'per second'
+                        ? t('model.costHintVideo')
                         : model.kind === 'audio'
-                          ? 'per minute'
+                          ? t('model.costHintAudio')
                           : model.kind === 'embedding'
-                            ? 'per 1M tokens'
-                            : 'per call'
+                            ? t('model.costHintEmbedding')
+                            : t('model.costHintCall')
                   }
                 >
                   <TextInput
@@ -1734,17 +1745,17 @@ function ModelEditor({
                   />
                 </Field>
                 <Field
-                  label="cost out $"
+                  label={t('model.fieldCostOutUnit')}
                   hint={
                     model.kind === 'image'
-                      ? 'per image'
+                      ? t('model.costHintImage')
                       : model.kind === 'video'
-                        ? 'per second'
+                        ? t('model.costHintVideo')
                         : model.kind === 'audio'
-                          ? 'per minute'
+                          ? t('model.costHintAudio')
                           : model.kind === 'embedding'
-                            ? 'per 1M tokens'
-                            : 'per call'
+                            ? t('model.costHintEmbedding')
+                            : t('model.costHintCall')
                   }
                 >
                   <TextInput

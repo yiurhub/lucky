@@ -4,11 +4,14 @@
 // `actions` array renders as just the body — avoids a stray empty row.
 
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from '@lucky/chat/locales.js'
 import type { GuActionProps } from '@lucky/chat/generative-ui/types.js'
 
 export function ActionCard({ props }: { props: GuActionProps }): React.JSX.Element {
+  const t = useT(NS)
   return (
-    <div className="gu-action-card" role="group" aria-label={props.title ?? 'Action card'}>
+    <div className="gu-action-card" role="group" aria-label={props.title ?? t('gu.actionCardAria')}>
       {props.title ? <div className="gu-action-title">{props.title}</div> : null}
       {props.body ? <div className="gu-action-body">{props.body}</div> : null}
       {props.actions.length > 0 ? (

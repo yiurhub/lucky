@@ -17,6 +17,10 @@
       "types": "./src/icon-sprite.ts",
       "default": "./src/icon-sprite.ts"
     },
+    "./icon.js": {
+      "types": "./src/icon.tsx",
+      "default": "./src/icon.tsx"
+    },
     "./menu.js": {
       "types": "./src/menu.tsx",
       "default": "./src/menu.tsx"

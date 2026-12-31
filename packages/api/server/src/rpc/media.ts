@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { AgentContext } from '@lucky/agent-contract'
 import { DEFAULT_SESSION } from '@lucky/agent/index.js'
 import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
-import { dispatch } from '@lucky/events'
+import { dispatch, EVENTS } from '@lucky/events'
 import { listModels, modelResources, resolveModel, watchModelTree } from '@lucky/live2d/models.js'
 import { getSessionPersona } from '@lucky/persona'
 import type { TtsService, Voice } from '@lucky/tts'
@@ -360,7 +360,12 @@ const tts: Record<string, Handler> = {
     return { ok: true, ...decoders() }
   },
   installFfmpeg() {
-    return startFfmpegInstall() ? { started: true } : { ok: true }
+    const started = startFfmpegInstall((result) => {
+      dispatch(EVENTS.TTS_DECODERS_CHANGED, { installing: false, ...result })
+    })
+    if (!started) return { ok: true }
+    dispatch(EVENTS.TTS_DECODERS_CHANGED, { installing: true })
+    return { started: true }
   },
   async synthesize(input) {
     const parsed = TTSRequestSchema.safeParse(input)

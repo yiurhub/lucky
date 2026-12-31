@@ -1,4 +1,5 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
+import { renderTemplate, type TemplateVars } from '@lucky/util-core/template.js'
 /** Usage-script executor — port of cc-switch's `usage_script.rs`. The script
  *  never does I/O: it evaluates to `{request, extractor}`, the host sends the
  *  request and hands the response back to the extractor. Each eval runs in a
@@ -31,13 +32,18 @@ const MAX_TIMEOUT_SECS = 30
 /** Script CPU budget, matching cc-switch's quickjs interrupt deadline. */
 const SCRIPT_TIMEOUT_MS = 5_000
 
-/** Substitutes the template variables. Done host-side so the placeholders never
- *  appear in a script that could exfiltrate them elsewhere. */
+/** Substitutes the template variables through the shared template engine.
+ *  Done host-side so the placeholders never appear in a script that could
+ *  exfiltrate them elsewhere; missing credentials render empty, optional
+ *  access token/user id stay literal when unset. */
 export function buildScriptWithVars(code: string, vars: UsageVars): string {
-  let out = code.replaceAll('{{apiKey}}', vars.apiKey ?? '').replaceAll('{{baseUrl}}', vars.baseUrl ?? '')
-  if (vars.accessToken !== undefined) out = out.replaceAll('{{accessToken}}', vars.accessToken)
-  if (vars.userId !== undefined) out = out.replaceAll('{{userId}}', vars.userId)
-  return out
+  const values: TemplateVars = {
+    apiKey: vars.apiKey ?? '',
+    baseUrl: vars.baseUrl ?? '',
+  }
+  if (vars.accessToken !== undefined) values.accessToken = vars.accessToken
+  if (vars.userId !== undefined) values.userId = vars.userId
+  return renderTemplate(code, values, { missing: 'leave' })
 }
 
 /** localhost / loopback v4 / loopback v6 — the hosts exempt from the HTTPS

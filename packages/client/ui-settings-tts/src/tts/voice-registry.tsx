@@ -322,7 +322,7 @@ export function AddVoiceModal({
         error={phase === 'error'}
         confirmLoading={phase === 'saving'}
         confirmDisabled={!canSubmit}
-        title="01 — VOICE REGISTRY"
+        title={t('addVoice.title')}
         confirmLabel={confirmLabel}
         confirmVariant="primary"
         onConfirm={() => {
@@ -366,7 +366,7 @@ export function AddVoiceModal({
                           <span className="add-voice-channel-name">{p.id}</span>
                           <span className="add-voice-channel-meta">{p.baseUrl || '—'}</span>
                         </span>
-                        <span className="add-voice-channel-id">{engines.length} engine</span>
+                        <span className="add-voice-channel-id">{t('addVoice.engineCount', { count: engines.length })}</span>
                       </button>
                     )
                   })
@@ -376,10 +376,10 @@ export function AddVoiceModal({
 
             <div className="add-voice-col add-voice-col--right">
               <div className="add-voice-eyebrow">{t('addVoice.params')}</div>
-              <h3 className="add-voice-h">Voice</h3>
+              <h3 className="add-voice-h">{t('addVoice.section')}</h3>
 
               <Field
-                label="Voice ID"
+                label={t('voiceField.id')}
                 required
                 hint={t('voiceField.idHint')}
                 htmlFor="voice-add-id"
@@ -516,10 +516,10 @@ export function EditVoiceModal({
 
           <div className="add-voice-col add-voice-col--form">
             <div className="add-voice-eyebrow">{providerId || '—'}</div>
-            <h3 className="add-voice-h">Voice</h3>
+            <h3 className="add-voice-h">{t('addVoice.section')}</h3>
 
             <Field
-              label="Voice ID"
+              label={t('voiceField.id')}
               required
               hint={t('voiceField.idHint')}
               htmlFor="voice-edit-id"

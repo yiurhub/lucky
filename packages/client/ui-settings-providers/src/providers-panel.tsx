@@ -1,4 +1,4 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 // Providers panel — manage LLM providers + TTS engines in one surface.
 //
 // `source: 'default'` entries are read-only (edit/delete hidden); `source:
@@ -12,7 +12,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
+import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
@@ -137,7 +137,7 @@ export function ProvidersPanel(): React.JSX.Element {
       setActiveTts(engines?.active ?? '')
       setLoadError(null)
     } catch (e) {
-      if (rows === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      if (rows === null) setLoadError(localizedError(e))
     }
   }
   const refresh = async (): Promise<void> => {
@@ -163,7 +163,7 @@ export function ProvidersPanel(): React.JSX.Element {
           if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
           await fetchRows()
         })
-        .catch((e: unknown) => { toastError(t('toast.deleteFailed', { error: errorMessage(e) })) })
+        .catch((e: unknown) => { toastError(t('toast.deleteFailed', { error: localizedError(e) })) })
         .finally(() => {
           setRemoving((prev) => {
             const next = new Set(prev)
@@ -181,7 +181,7 @@ export function ProvidersPanel(): React.JSX.Element {
       // The refreshed list carries the new default — no local write to mirror.
       await fetchRows()
     } catch (e) {
-      toastError(t('toast.setDefaultFailed', { error: errorMessage(e) }))
+      toastError(t('toast.setDefaultFailed', { error: localizedError(e) }))
     }
   }
 
@@ -193,7 +193,7 @@ export function ProvidersPanel(): React.JSX.Element {
       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       await fetchRows()
     } catch (e) {
-      toastError(t('toast.setActiveEngineFailed', { error: errorMessage(e) }))
+      toastError(t('toast.setActiveEngineFailed', { error: localizedError(e) }))
     }
   }
 
@@ -210,7 +210,7 @@ export function ProvidersPanel(): React.JSX.Element {
     <section className={`panel-page panel-page--list ${sc('providers-panel')}`}>
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>Providers</h3>
+          <h3>{t('panel.title')}</h3>
           <span className="panel-page-sub">
             {t('panel.subtitle')}
           </span>
@@ -241,8 +241,8 @@ export function ProvidersPanel(): React.JSX.Element {
 
       <div className="skills-installed">
         <div className="skills-zone-head">
-          <span className="skills-zone-eyebrow">CONFIGURED</span>
-          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><LoadingIndicator size={12} /> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
+          <span className="skills-zone-eyebrow">{t('panel.eyebrow')}</span>
+          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><span className="ui-loading-glyph" aria-hidden="true">✶</span> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
           <span className="skills-zone-meta">
             {rows
               ? t('panel.sourceCounts', {
@@ -343,7 +343,7 @@ export function ProvidersPanel(): React.JSX.Element {
       />
       <Modal
         open={catalogOpen}
-        title="Providers Catalog"
+        title={t('panel.catalogTitle')}
         size="lg"
         shellClassName={sc('catalog-modal')}
         hideConfirm
@@ -421,14 +421,14 @@ function ProviderCard({
   // Render the kind breakdown in a fixed slot order so two providers
   // with the same kinds read as one row.
   const tiles: string[] = []
-  if (counts.llm > 0) tiles.push(`${counts.llm} LLM`)
-  if (counts.tts > 0) tiles.push(`${counts.tts} TTS`)
-  if (counts.image > 0) tiles.push(`${counts.image} IMG`)
-  if (counts.video > 0) tiles.push(`${counts.video} VID`)
-  if (counts.audio > 0) tiles.push(`${counts.audio} AUD`)
-  if (counts.embedding > 0) tiles.push(`${counts.embedding} EMB`)
+  if (counts.llm > 0) tiles.push(t('card.tileLlm', { count: counts.llm }))
+  if (counts.tts > 0) tiles.push(t('card.tileTts', { count: counts.tts }))
+  if (counts.image > 0) tiles.push(t('card.tileImage', { count: counts.image }))
+  if (counts.video > 0) tiles.push(t('card.tileVideo', { count: counts.video }))
+  if (counts.audio > 0) tiles.push(t('card.tileAudio', { count: counts.audio }))
+  if (counts.embedding > 0) tiles.push(t('card.tileEmbedding', { count: counts.embedding }))
   if (tiles.length === 0 && provider.models.length > 0) {
-    tiles.push(`${provider.models.length} model${provider.models.length > 1 ? 's' : ''}`)
+    tiles.push(t('card.tileModels', { count: provider.models.length }))
   }
   const cardClass = [
     'hit-card',
@@ -518,7 +518,7 @@ function ProviderCard({
       <div className="hit-card-info">
         <div className="hit-card-name-line">
           <span className="hit-card-name">{provider.displayName}</span>
-          {!isLocal ? <Badge variant="neutral">{provider.source === 'default' ? t('card.dshDefault') : 'LOCKED'}</Badge> : null}
+          {!isLocal ? <Badge variant="neutral">{provider.source === 'default' ? t('card.dshDefault') : t('card.locked')}</Badge> : null}
         </div>
         <div className="hit-card-byline" title={provider.baseUrl}>
           <Icon name="globe" size={10} /> {provider.baseUrl}

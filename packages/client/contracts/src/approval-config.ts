@@ -65,7 +65,7 @@ export const APPROVAL_DEFAULTS = {
     height: 540,
     minWidth: 460,
     minHeight: 540,
-    title: '审批',
+    title: 'Lucky',
     alwaysOnTop: 'modal-panel' as const,
     chrome: 'frameless' as const,
   },

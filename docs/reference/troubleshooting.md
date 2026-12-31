@@ -25,7 +25,7 @@ factory 返回的对象缺少 `apply`，或 client 文件是 `export default` �
 - 是否声明 `dsh.bundle.patch` 且文件存在？
 - patch 的 `name` 是否能从 profile 根解析？
 - 包是否在 `dsh.profile.bundles` 中？
-- 看 `plugins:changed` 后是否 reload；失败会进 `failed` 列表。
+- 看 `plugins:changed` / `plugins:rebuilt` 后是否对账；失败会进 `installedPluginState` 的 `failures` 列表。
 
 ## JSX 报 `React is not defined`
 

@@ -92,7 +92,7 @@ kind: "package-reference"
 | [`src/presets.ts`](src/presets.ts) | 来源接缝与添加弹窗共用的 provider 预置形状 |
 | [`src/usage-types.ts`](src/usage-types.ts) | 用量行 / 结果形状，以及来源侧的检测表、模板与配置形状 |
 | [`src/usage-query.ts`](src/usage-query.ts) | 分派器——provider 来源适配器钩子 vs provider 自己的脚本 |
-| [`src/usage-script.ts`](src/usage-script.ts) | 脚本执行器：变量替换、URL 校验、worker + `node:vm` 沙箱、结果校验 |
+| [`src/usage-script.ts`](src/usage-script.ts) | 脚本执行器：共享模板替换、URL 校验、worker + `node:vm` 沙箱、结果校验 |
 | [`tests/usage-script.spec.ts`](tests/usage-script.spec.ts) | 替换、URL 防护与结果校验的 vitest 检查 |
 
 ### 快照与它的持久归宿
@@ -113,7 +113,7 @@ kind: "package-reference"
 
 ### 用量查询与脚本沙箱
 
-分派器按注册顺序询问每个 provider 来源适配器的 `usageQuery` 钩子；第一个返回结果的适配器回答该脚本（cc-switch 拥有原生 coding-plan 与余额查询，其 `usageConfig` 钩子携带控制台的模板、检测表、默认值与展示文案）。没有适配器认领的原生模板以明确的“没有用量查询适配器”错误失败；其余模板运行 provider 自己的 JS。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
+分派器按注册顺序询问每个 provider 来源适配器的 `usageQuery` 钩子；第一个返回结果的适配器回答该脚本（cc-switch 拥有原生 coding-plan 与余额查询，其 `usageConfig` 钩子携带控制台的模板、检测表、默认值与展示文案）。没有适配器认领的原生模板以明确的“没有用量查询适配器”错误失败；其余模板运行 provider 自己的 JS。非空时脚本值覆盖 provider 自己的值，base URL 去掉尾部斜杠，`{{baseUrl}}/path` 不会出现双斜杠。执行器在宿主侧通过共享的 `@lucky/util-core/template.js` 引擎替换 `{{apiKey}}` / `{{baseUrl}}` / `{{accessToken}}` / `{{userId}}`（`\{{`、`\}}` 与 `\\` 转义；缺失的 `apiKey`/`baseUrl` 渲染为空串，未设的 `accessToken`/`userId` 保持原样；非法占位符在控制台编辑器与执行时都会被拒）——占位符绝不出现在可能外泄它们的脚本中——然后每个阶段一个 worker（先 `request`，后 `response`）。worker 源码是字符串，因此执行器作为单文件发布，旁边没有构建产物。URL 被拒或脚本结果错误时，中文错误文案会原样到达用户；这些消息是 UI 的契约。
 
 </details>
 

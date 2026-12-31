@@ -15,8 +15,6 @@ import { fillTemplate, useProviderUsage, useUsageConfig } from './usage-query'
 
 const sc = makeScoped(css)
 
-const RELATIVE_TICK_MS = 30_000
-
 interface Tier {
   name: string
   utilization: number
@@ -185,15 +183,27 @@ function UsageFooterBody({
   const s = (key: string): string => config?.strings[key] ?? key
   const { usage, loading, isError, lastQueriedAt, refetch } = useProviderUsage(providerId, {
     enabled: enabled && config !== undefined,
-    // The polling repeat belongs to the default provider alone.
+    // The configured auto-query cadence (cc-switch autoQueryInterval, minutes)
+    // belongs to the default provider alone.
     autoQueryInterval: isDefault ? (script.autoQueryInterval ?? 0) : 0,
   })
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!lastQueriedAt) return
-    const timer = window.setInterval(() => { setNow(Date.now()) }, RELATIVE_TICK_MS)
-    return () => { window.clearInterval(timer) }
+    setNow(Date.now())
+    let timer = 0
+    const schedule = (): void => {
+      // The age and reset labels are minute-granular: wake just past the next
+      // boundary instead of ticking on a fixed interval.
+      const delay = 60_000 - (Date.now() % 60_000) + 50
+      timer = window.setTimeout(() => {
+        setNow(Date.now())
+        schedule()
+      }, delay)
+    }
+    schedule()
+    return () => { window.clearTimeout(timer) }
   }, [lastQueriedAt])
 
   if (!script.enabled) return null

@@ -16,7 +16,9 @@ export interface HealthSnapshot {
 }
 
 export const initialHealth: HealthSnapshot = {
-  state: 'offline',
+  // Neutral until the first probe resolves: an unprobed backend must not
+  // flash the offline error color on first paint (dsh's connecting state).
+  state: 'probing',
   lastCheckedAt: null,
   baseUrl: null,
   hostReady: false,

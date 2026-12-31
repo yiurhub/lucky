@@ -44,6 +44,21 @@ void test('template variables are substituted host-side', () => {
   assert.equal(out, 'https://a.example/x?k=sk-1&t=at-2&u=u-3')
 })
 
+void test('missing credentials follow the shared template missing policy', () => {
+  const out = buildScriptWithVars('{{baseUrl}}/x?k={{apiKey}}&t={{accessToken}}&u={{ userId }}', {})
+  assert.equal(out, '/x?k=&t={{accessToken}}&u={{ userId }}')
+  assert.equal(buildScriptWithVars('{{ accessToken }}', { accessToken: '' }), '')
+})
+
+void test('usage scripts use the shared escapes and reject malformed placeholders', () => {
+  assert.equal(
+    buildScriptWithVars('const r=/\\{{baseUrl}}/; "{{apiKey}}"', { apiKey: 'k', baseUrl: 'b' }),
+    'const r=/{{baseUrl}}/; "k"',
+  )
+  assert.throws(() => buildScriptWithVars('{{baseUrl', {}), /Unclosed/u)
+  assert.throws(() => buildScriptWithVars('{{bad name}}', {}), /Invalid/u)
+})
+
 void test('loopback detection covers localhost and both loopback families', () => {
   assert.equal(isLoopbackHost(new URL('http://localhost:1')), true)
   assert.equal(isLoopbackHost(new URL('http://127.0.0.1:1')), true)

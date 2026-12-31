@@ -13,7 +13,7 @@ import { Icon } from '@lucky/ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { registryCatalog, setRegistries } from '@lucky/client-runtime/apis/registries.js'
 import { navigateTo } from '@lucky/ui-settings/panels.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
@@ -37,7 +37,7 @@ const EMPTY_DRAFT = { id: '', name: '', baseUrl: '', adapter: '' }
 const CUSTOM_ADAPTER = '__custom__'
 
 function msg(e: unknown): string {
-  return e instanceof Error ? errorMessage(e) : String(e)
+  return localizedError(e)
 }
 
 /** http/https only — the adapters fetch, so file:/ftp: forms are junk. */
@@ -76,7 +76,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           // Backend reachable but the read failed — list renders its
           // empty states instead of stale rows from a previous open.
           setAll([])
-          setError(env.error ?? t('sources.catalogLoadFailed', { status: env.status }))
+          setError(env.error ? localizedError(env.error) : t('sources.catalogLoadFailed', { status: env.status }))
         }
       })
       .catch((e: unknown) => {
@@ -264,7 +264,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 }}
               >
                 <label className={m('sources-field')}>
-                  <span className={m('sources-field-label')}>ID</span>
+                  <span className={m('sources-field-label')}>{t('sources.fieldId')}</span>
                   <TextInput
                     className={m('sources-field-input')}
                     placeholder={t('sources.idPlaceholder')}
@@ -282,7 +282,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   />
                 </label>
                 <label className={m('sources-field')}>
-                  <span className={m('sources-field-label')}>Base URL</span>
+                  <span className={m('sources-field-label')}>{t('sources.fieldBaseUrl')}</span>
                   <TextInput
                     className={m('sources-field-input')}
                     placeholder={selected?.baseUrlPlaceholder ?? 'https://…'}

@@ -10,9 +10,10 @@ English | [中文](README.zh.md)
 ## Summary
 
 The Tray popup window, contributed as a client plugin. Any client plugin
-(not just window plugins) can register rows on `ctx.trayItems`; installed
-bundles and every built-in client plugin boot in the tray document, merged with
-host-plugin rows from the `tray.menu` RPC. Rendering goes through the shared
+(not just window plugins) can register rows on `ctx.trayItems`; the tray
+document boots the built-in plugins that contribute to the tray window and
+loads installed bundles after its first paint (never holding the popup behind
+the manifest fetch), merged with host-plugin rows from the `tray.menu` RPC. Rendering goes through the shared
 `TrayMenu` component from `@lucky/ui-primitives/menu.js` (dsh menu primitives). Each row supports `{ icon (component or node),
 label, group, order, type, checked, enabled, visible, danger, panel, run,
 keepOpen }`; `panel` is a React component rendered as the level-2 panel to the

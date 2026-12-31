@@ -35,16 +35,14 @@ export function webDistRoot(): string {
   return join(app.getAppPath(), '..', 'web', 'dist')
 }
 
-/** The document URL for one window. In dev the web app's own vite server is the
- *  document; a packaged run serves the built tree over the app scheme. `entry`
- *  names a dedicated document (ask.html / approval.html); without one the
- *  shared index.html answers, picked apart by its query. */
+/** The document URL for one window: the configured remote origin or the
+ *  built web tree over the app scheme. `entry` names a dedicated document
+ *  (ask.html / approval.html); without one the shared index.html answers,
+ *  picked apart by its query. */
 export function appUrl(query: Record<string, string>, entry?: string): string {
   const search = new URLSearchParams(query).toString()
   const suffix = `${entry ?? ''}${search === '' ? '' : `?${search}`}`
   if (remoteBaseUrl !== null) return `${remoteBaseUrl}/${suffix}`
-  const devUrl = process.env.ELECTRON_RENDERER_URL
-  if (devUrl) return `${devUrl}/${suffix}`
   return `${APP_SCHEME}://${APP_HOST}/${suffix}`
 }
 
@@ -81,14 +79,13 @@ async function serveAppDocument(request: Request): Promise<Response> {
     .catch(() => new Response(null, { status: 404 }))
 }
 
-/** Whether a URL is one of this app's own documents: the app scheme in a
- *  packaged run, the web app's dev server in development. Anything else — the
- *  dsh host's page the agents view shows — is a foreign document that brings
- *  its own policy, so this app's CSP must not be laid over it. */
+/** Whether a URL is one of this app's own documents: the app scheme or the
+ *  configured remote origin. Anything else — the dsh host's page the agents
+ *  view shows — is a foreign document that brings its own policy, so this
+ *  app's CSP must not be laid over it. */
 export function ownsDocument(url: string): boolean {
   if (remoteBaseUrl !== null && url.startsWith(`${remoteBaseUrl}/`)) return true
-  const devBase = (process.env.ELECTRON_RENDERER_URL ?? '').replace(/\/+$/u, '')
-  return url.startsWith(`${APP_SCHEME}://`) || (devBase !== '' && url.startsWith(`${devBase}/`))
+  return url.startsWith(`${APP_SCHEME}://`)
 }
 
 /** Scheme privileges, declared before `app` is ready. */

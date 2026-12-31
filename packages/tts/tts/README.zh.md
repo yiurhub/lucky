@@ -66,7 +66,7 @@ lucky bundle 把默认导出的 `TtsService` 挂载为 `lucky-tts` 行，在 Cor
 
 `TtsService extends Service`（来自 `@deepseek-ai/cordis`），以 `tts` 注册自身；其提供方、音色与引擎表都是实例状态，随宿主树生命周期存在。服务通过模块增强声明 `Context.tts`（并为后端路由增强 `AgentContext.tts`）。`rebuild()` 从实时 provider 存储与 `defaults.tts` 配置派生全新引擎映射并整体替换，而非逐条修补。
 
-提供方实现刻意留在核心之外：`@lucky/tts-default` 拥有 Edge 引擎（`node-edge-tts`）、通用 HTTP 引擎（Bearer POST、`{{name}}` 预设模板原样发送、声明式 `response` 解码）以及 `edge` 内置音色表。本包保留所有提供方共享的部分：注册表与生命周期、路由、音色优先级、人设解析、PCM 投递与解码。
+提供方实现刻意留在核心之外：`@lucky/tts-default` 拥有 Edge 引擎（`node-edge-tts`）、通用 HTTP 引擎（Bearer POST、`{{name}}` 预设模板经共享的 `@lucky/util-core/template.js` 引擎渲染后原样发送、声明式 `response` 解码）以及 `edge` 内置音色表。本包保留所有提供方共享的部分：注册表与生命周期、路由、音色优先级、人设解析、PCM 投递与解码。
 
 流式是契约而非请求选项：每个引擎都返回 `ReadableStream`。投递到"耳朵"（PCM/transcode）则是通过 `defaults.tts.engineStreams` 按引擎配置的独立运维选择。
 
@@ -78,6 +78,7 @@ lucky bundle 把默认导出的 `TtsService` 挂载为 `lucky-tts` 行，在 Cor
 | [`src/voice.ts`](src/voice.ts) | `prepareSpokenText` |
 | [`src/voices.ts`](src/voices.ts) | `Voice` 类型与 `providerFromEngine` |
 | [`src/pcm.ts`](src/pcm.ts) | `engineStream`、`pcmContentType`、`pcmStream` |
+| [`src/template.ts`](src/template.ts) | 为预设消费者转出共享模板引擎的有类型 JSON 替换 |
 | [`src/decoders.ts`](src/decoders.ts) | wasm MP3 解码器、ffmpeg 解析/管道、固定校验和的安装器 |
 | `@lucky/tts-default`（`packages/tts/tts-default`） | Edge 与通用 HTTP 提供通道及默认音色表 |
 

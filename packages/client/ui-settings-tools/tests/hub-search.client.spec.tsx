@@ -28,14 +28,18 @@ vi.mock('@lucky/client-runtime/apis/mcp.js', () => ({
   searchMcp: api.searchMcp,
   mcpSources: api.mcpSources,
 }))
-vi.mock('@lucky/client-runtime/apis/skills.js', () => ({
-  installSkill: api.installSkill,
-  previewSkill: api.previewSkill,
-  searchSkills: api.searchSkills,
-  skillSources: api.skillSources,
-  checkSkillUpdates: api.checkSkillUpdates,
-  updateSkill: api.updateSkill,
-}))
+vi.mock('@lucky/client-runtime/apis/skills.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@lucky/client-runtime/apis/skills.js')>()
+  return {
+    ...actual,
+    installSkill: api.installSkill,
+    previewSkill: api.previewSkill,
+    searchSkills: api.searchSkills,
+    skillSources: api.skillSources,
+    checkSkillUpdates: api.checkSkillUpdates,
+    updateSkill: api.updateSkill,
+  }
+})
 vi.mock('@lucky/client-runtime/apis/providers.js', () => ({
   providerCatalog: api.providerCatalog,
   providerSources: api.providerSources,
@@ -119,7 +123,7 @@ async function advance(ms: number): Promise<void> {
 }
 
 function setQuery(value: string): void {
-  fireEvent.change(screen.getByRole('textbox'), { target: { value } })
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value } })
 }
 
 function ok(results: RegistryHit[], errors: SearchSourceError[] = []): SearchResponse {
@@ -133,6 +137,8 @@ beforeEach(() => {
   api.providerSources.mockResolvedValue([PROVIDER])
   api.searchMcp.mockResolvedValue(ok([]))
   api.searchSkills.mockResolvedValue(ok([]))
+  api.checkSkillUpdates.mockResolvedValue({})
+  api.updateSkill.mockResolvedValue({ ok: true })
   api.providerCatalog.mockResolvedValue({ results: [], total: 0 })
 })
 
@@ -304,7 +310,7 @@ describe('HubSearch', () => {
     expect(api.searchMcp).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole('button', { name: '清空搜索' }))
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
     await act(async () => {
       pending.resolve(ok([hit({ id: 'git', name: 'git-mcp' })]))
       await Promise.resolve()
@@ -382,7 +388,7 @@ describe('HubSearch', () => {
         kind="skill"
         placeholder="搜索 Skill"
         installedKeys={new Set(['anthropics/skills/pdf'])}
-        installedSkills={[{ name: 'pdf', source: 'anthropics/skills', upstream: { id: 'anthropics/skills/pdf' } }]}
+        installedSkills={[{ name: 'pdf', source: 'anthropics/skills' }]}
         onUpdated={onUpdated}
       />,
     )
@@ -394,6 +400,8 @@ describe('HubSearch', () => {
     expect(api.checkSkillUpdates).toHaveBeenCalledWith(['pdf'])
     await flush()
     const updateBtn = screen.getByRole('button', { name: '更新 pdf' })
+    expect(updateBtn.querySelector('svg')).toBeTruthy()
+    expect(updateBtn.textContent).toBe('')
     expect(screen.queryByText('Installed')).toBeNull()
     await act(async () => {
       fireEvent.click(updateBtn)
@@ -404,7 +412,7 @@ describe('HubSearch', () => {
     expect(api.updateSkill).toHaveBeenCalledExactlyOnceWith('pdf')
     expect(onUpdated).toHaveBeenCalledExactlyOnceWith('pdf')
     expect(ui.toast).toHaveBeenCalledWith('「pdf」更新成功', 2600, undefined, 'success')
-    expect(screen.getByText('Installed')).toBeTruthy()
+    expect(screen.getByText('已安装')).toBeTruthy()
   })
 
   it('keeps the installed badge when the installed skill is current', async () => {
@@ -420,14 +428,61 @@ describe('HubSearch', () => {
         kind="skill"
         placeholder="搜索 Skill"
         installedKeys={new Set(['anthropics/skills/pdf'])}
-        installedSkills={[{ name: 'pdf', source: 'anthropics/skills', upstream: { id: 'anthropics/skills/pdf' } }]}
+        installedSkills={[{ name: 'pdf', source: 'anthropics/skills' }]}
       />,
     )
     await flush()
     setQuery('pdf')
     await advance(300)
     await flush()
-    expect(screen.getByText('Installed')).toBeTruthy()
+    expect(screen.getByText('已安装')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
+  })
+
+  it('shows a subtle check failure status for installed hits without offering an update', async () => {
+    api.skillSources.mockResolvedValue([
+      { id: 'skills.sh', kind: 'skill', name: 'skills.sh', baseUrl: 'https://skills.sh', builtin: true, adapter: 'skillsh' },
+    ])
+    api.searchSkills.mockResolvedValue(ok([
+      hit({ id: 'anthropics/skills/pdf', name: 'pdf', registryId: 'skills.sh', source: 'anthropics/skills' }),
+    ]))
+    api.checkSkillUpdates.mockRejectedValue(new Error('network down'))
+    render(
+      <HubSearch
+        kind="skill"
+        placeholder="搜索 Skill"
+        installedKeys={new Set(['anthropics/skills/pdf'])}
+        installedSkills={[{ name: 'pdf', source: 'anthropics/skills' }]}
+      />,
+    )
+    await flush()
+    setQuery('pdf')
+    await advance(300)
+    await flush()
+    const status = screen.getByText('更新检查失败')
+    expect(status.getAttribute('title')).toContain('network down')
+    expect(status.className).toContain('hit-tag')
+    expect(status.className).not.toContain('danger')
+    expect(screen.getByText('已安装')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
+  })
+
+  it('renders a dotted pulse instead of the breathing glyph in search status text', async () => {
+    const pending = deferred<SearchResponse>()
+    api.searchSkills.mockReturnValue(pending.promise)
+    const view = render(<HubSearch kind="skill" placeholder="搜索 Skill" />)
+    await flush()
+    setQuery('pdf')
+    await advance(300)
+    const meta = view.container.querySelector('.skills-zone-meta')
+    expect(meta?.querySelector('.ui-loading-inline')).toBeTruthy()
+    expect(meta?.querySelector('.ui-loading-glyph')).toBeNull()
+    expect(meta?.querySelectorAll('i')).toHaveLength(3)
+    expect(meta?.textContent).toContain('搜索中')
+    await act(async () => {
+      pending.resolve(ok([]))
+      await Promise.resolve()
+    })
+    await flush()
   })
 })

@@ -386,6 +386,12 @@
   font: 400 11px/16px var(--lucky-font-family);
   color: var(--lucky-alias-label-tertiary);
 }
+.tce-preset-error {
+  flex: none;
+  margin: 0;
+  font: 400 11px/16px var(--lucky-font-family);
+  color: var(--lucky-alias-state-error-primary);
+}
 
 /* Model card controls keep the primitive scale (docs/guide/styling.md): 32px
    fields and field-variant dropdowns, 32px in-form buttons, 28px icon buttons. */
@@ -407,10 +413,21 @@
 .tce-icon-picker-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--lucky-alias-border-l1);
+}
+.tce-icon-picker-back:global(.ui-btn.icon-only) {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+.tce-icon-picker-heading {
+  flex: none;
+  min-width: 0;
 }
 .tce-icon-picker-eyebrow {
   display: block;
@@ -421,18 +438,23 @@
 }
 .tce-icon-picker-title {
   margin: 4px 0 0;
-  font: 500 16px/1.3 var(--lucky-font-family);
+  font: 500 16px/20px var(--lucky-font-family);
   color: var(--lucky-alias-label-primary);
+  white-space: nowrap;
 }
 .tce-icon-custom {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--lucky-alias-border-l1);
+  justify-content: flex-end;
+  gap: 6px;
 }
-.tce-icon-custom-actions { display: flex; gap: 6px; }
+.tce-icon-url {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.tce-icon-custom-actions { display: flex; flex: none; gap: 6px; }
 .tce-icon-picker :global(.icon-picker) { gap: 10px; min-height: 0; }
 .tce-icon-picker :global(.icon-picker-grid) {
   max-height: min(52vh, 440px);
@@ -565,6 +587,7 @@
 }
 .cp-card-title { font: 600 12.5px/1.4 var(--lucky-font-family); color: var(--lucky-alias-label-primary); }
 .cp-hint { font: 400 11px/1.6 var(--lucky-font-family); color: var(--lucky-alias-label-tertiary); }
+.cp-error { font: 400 11px/1.6 var(--lucky-font-family); color: var(--lucky-alias-state-error-primary); }
 .cp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .cp-templates { display: flex; flex-wrap: wrap; gap: 6px; }
 .cp-template { padding: 5px 11px; border: 1px solid var(--lucky-alias-border-l1); border-radius: 9px; background: transparent; color: var(--lucky-alias-label-secondary); font: 500 11.5px/1.4 var(--lucky-font-family); cursor: pointer; transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out); }

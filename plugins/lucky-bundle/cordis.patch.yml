@@ -51,9 +51,12 @@
       - cache
       - data
 
-# The web composition's client transport stat-polls every client bundle every
-# 500 ms. A packaged install's tree cannot change, so the poll backs off to
-# hourly; the graph and configuration event stream stays mounted.
+# dsh's client-hmr transport for dsh's own web client graph (the agents
+# window): the web composition stat-polls every dsh client bundle every 500 ms.
+# Lucky's plugin graph and built web document use the same poll design in
+# packages/api/server/src/web-build-watch.ts. A packaged install's tree cannot
+# change, so the poll backs off to hourly; the graph and configuration event
+# stream stays mounted.
 - id: client-hmr
   config:
     pollIntervalMs: !!js "process.env.LUCKY_PACKAGED === '1' ? 3600000 : 500"

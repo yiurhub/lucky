@@ -1,6 +1,5 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import { installIconSprite } from '@lucky/ui-primitives/icon-sprite.js'
 import { bootClientPlugins, clientWindows, setBuiltinPluginInfo } from '@lucky/client-runtime/plugins/host.js'
 import { windowTitle } from '@lucky/ui-window/window-title.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
@@ -8,7 +7,6 @@ import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
 import './style.css'
 import '@lucky/chat/generative-ui/gu.css'
-import { pluginModules } from '@web/plugin-modules.js'
 import { BUILTIN_PLUGIN_INFO, BUILTIN_PLUGINS } from 'virtual:lucky-client-plugins'
 
 // Only plugin-declared windows fall through to the standard chrome; the pet
@@ -36,10 +34,14 @@ document.documentElement.dataset.window = winName
 // cascade is active before any component paints. The theme plugin adopts the
 // same runtime once the kernel boots.
 applyDshTheme()
-// dsh's product icons reference `<symbol>` ids in a document sprite; mount it
-// before any window renders so icons never paint empty while a lazy component
-// has yet to load.
-installIconSprite()
+// dsh's product icons reference `<symbol>` ids in a document sprite. The
+// artwork table is ~90 KB of boot-path parse that the pet's first frame never
+// uses, so mount it in the next task (menus still import it synchronously).
+setTimeout(() => {
+  void import('@lucky/ui-primitives/icon-sprite.js')
+    .then((m) => { m.installIconSprite() })
+    .catch(() => undefined)
+}, 0)
 // Connect the dsh theme token bridge — receives community theme plugin
 // overrides from the agents window and applies them locally.
 connectDshThemeBridge()
@@ -51,13 +53,21 @@ setBuiltinPluginInfo(BUILTIN_PLUGIN_INFO)
 // Each built-in plugin declares the window documents it can contribute to.
 // Filtering the loaders here keeps the pet window from importing every
 // settings page (and vice versa) just to have apply(ctx) return early.
-const builtinForWindow = BUILTIN_PLUGINS
+const pluginsForWindow = BUILTIN_PLUGINS
   .filter(row => row.windows.includes('*') || row.windows.includes(winName))
-  .map(row => row.load())
-const pluginBoot: Promise<unknown> = bootClientPlugins(pluginModules, winName, {
-  plugins: builtinForWindow,
-  thirdParty: !SHELL_WINDOWS.has(winName),
-}).catch((e: unknown) => {
+const builtinForWindow = pluginsForWindow.map(row => row.load())
+// A document a built-in plugin mounts (pet, console, tray, …) can paint before
+// installed bundles arrive; only plugin-declared windows must wait for them.
+const hasBuiltinWindow = pluginsForWindow.some(row => row.windows.includes(winName))
+const pluginBoot: Promise<unknown> = bootClientPlugins(
+  () => import('@web/plugin-modules.js').then(m => m.pluginModules),
+  winName,
+  {
+    plugins: builtinForWindow,
+    thirdParty: !SHELL_WINDOWS.has(winName),
+    deferThirdParty: hasBuiltinWindow,
+  },
+).catch((e: unknown) => {
   console.error('[lucky] client plugin boot failed', e)
 })
 

@@ -1,4 +1,4 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { EmptyState, AdaptiveGridSkeleton, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
@@ -55,12 +55,12 @@ function toolIconName(name: string, source: ToolSource): IconName {
 // could in principle tag a tool skill-sourced). `agent` is the connected
 // engine's native registry — the same read-only rows the skills page lists
 // beside lucky's own store.
-const GROUP_ORDER: readonly { key: ToolSource; label: string; noteKey?: string }[] = [
-  { key: 'builtin', label: 'BUILTIN' },
-  { key: 'skill', label: 'SKILL' },
-  { key: 'live2d', label: 'LIVE2D' },
-  { key: 'agent', label: 'AGENT', noteKey: 'tools.groupAgentNote' },
-  { key: 'mcp', label: 'MCP', noteKey: 'tools.groupMcpNote' },
+const GROUP_ORDER: readonly { key: ToolSource; labelKey: string; noteKey?: string }[] = [
+  { key: 'builtin', labelKey: 'tools.groupBuiltin' },
+  { key: 'skill', labelKey: 'tools.groupSkill' },
+  { key: 'live2d', labelKey: 'tools.groupLive2d' },
+  { key: 'agent', labelKey: 'tools.groupAgent', noteKey: 'tools.groupAgentNote' },
+  { key: 'mcp', labelKey: 'tools.groupMcp', noteKey: 'tools.groupMcpNote' },
 ]
 
 export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
@@ -118,7 +118,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       setData({ tools: Array.isArray(env.tools) ? env.tools : [], enabled: env.enabled })
       setLoadError(null)
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      setLoadError(localizedError(e))
     }
   }
   function refreshNow(): void {
@@ -152,7 +152,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           }
           : prev,
       )
-      toastError(t('common.toggleFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }))
+      toastError(t('common.toggleFailed', { message: localizedError(e) }))
     } finally {
       window.setTimeout(() => {
         setToggling((prev) => {
@@ -174,6 +174,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
 
   const groups = GROUP_ORDER.map(g => ({
     ...g,
+    label: t(g.labelKey),
     note: g.noteKey ? t(g.noteKey) : undefined,
     items: filteredTools.filter(tool => tool.source === g.key),
   })).filter(g => g.items.length > 0)
@@ -185,7 +186,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     <section className="panel-page panel-page--list" hidden={hidden}>
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>Tools</h3>
+          <h3>{t('tools.title')}</h3>
           <span className="panel-page-sub">{t('tools.subtitle')}</span>
         </div>
         <div className="panel-page-actions">

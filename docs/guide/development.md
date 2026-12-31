@@ -42,6 +42,14 @@ git fetch origin --prune
 - 每个文件恰好一个结尾换行；提交前运行 `git diff --cached --check`。
 - 不跳过或禁用仓库检查；需要修正时改代码而不是绕过检查。
 
+## 开发热更新
+
+沿用 dsh 的形态，没有 vite dev server：窗口加载的是后端（或桌面壳 `lucky-app://`）提供的构建产物。
+
+- **Host 模块**：`plugins/lucky-bundle/cordis.patch.yml` 的 `hmr` 行（dsh 的 `@deepseek-ai/dsh-hmr`）监听 `plugins/` 与 `packages/`；`pnpm dev:web` / `pnpm dev` 里的 `node scripts/build-plugins.mjs --watch` 重建 `plugins/*/lib` 与 `packages/*/*/lib`，对应条目在宿主树热替换（dispose + 重新导入），进程本身不需要重启。
+- **Web 文档与已安装 client 插件**：`vite build --watch` 重建 `apps/web/dist`；后端 `packages/api/server/src/web-build-watch.ts` 沿用 dsh `client-hmr` 的 stat 轮询（`mtime` / `ctime` / `size` 哈希成 `rev`，500ms，打包态降为每小时），监视每个已安装插件的 `client.js` 和 `apps/web/dist/index.html`，变化时在总线发出 `plugins:rebuilt` `{ id, rev }`（dsh rebuilt 帧形状）。
+- **浏览器**：内置插件 `@lucky/client-plugins-hmr` 监听 `plugins:changed`（图变更，按 `rev` 对账，只替换变更项）与 `plugins:rebuilt`（只替换该插件条目）；`id` 为 `@lucky/web` 时说明内置插件所在的文档已重建，整页 reload。每次事件 socket（重）连都会重新对账一次作为基线。
+
 ## 开发与修复流程
 
 1. **先读再改**：从真实调用链确认根因；涉及 dsh 行为时读安装的 `node_modules/@deepseek-ai/*` 或 deepseek-harness 源码，不凭想象实现。

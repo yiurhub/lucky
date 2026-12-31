@@ -26,7 +26,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { AgentSkillDefinition, AgentSkillOrigin, AgentSkillRow, AgentSkillStoreService } from '@lucky/agent-contract'
-import { PROJECT_SKILLS_DIR, USER_SKILLS_DIR } from '@lucky/skill'
+import { PROJECT_SKILLS_DIR, USER_SKILLS_DIR, deriveSkillOrigin } from '@lucky/skill'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
@@ -137,6 +137,9 @@ const ZERO_META: DirMeta = { installedAt: 0, managed: false }
 /** One console row from a registry summary plus its cached directory metadata. */
 function rowFromSummary(s: SkillSummaryFace, dir: string, meta: DirMeta): AgentSkillRow {
   const enabled = s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false
+  const upstream = meta.managed
+    ? (meta.upstream ?? deriveSkillOrigin(meta.source, s.name))
+    : undefined
   return {
     name: s.name,
     description: s.description,
@@ -147,7 +150,7 @@ function rowFromSummary(s: SkillSummaryFace, dir: string, meta: DirMeta): AgentS
     enabled,
     managed: meta.managed,
     installedAt: meta.installedAt,
-    ...(meta.upstream ? { upstream: meta.upstream } : {}),
+    ...(upstream ? { upstream } : {}),
     ...(s.invocation ? { invocation: s.invocation } : {}),
     body: '',
   }
@@ -357,6 +360,9 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
   ): Promise<void> {
     await writeSkillBundle(name, files, source ?? 'local', origin)
     this.resetMeta()
+    // Invalidate the catalog before the RPC returns so the caller's next list
+    // sees the new skill without waiting for the filesystem watcher.
+    this.emitObserved(join(USER_SKILLS_DIR, name, 'SKILL.md'))
   }
 
   /** Replace an installed skill's files with a new upstream bundle: stage the
@@ -423,6 +429,7 @@ class DshSkillStore extends Service implements AgentSkillStoreService {
     if (!(await pathExists(dir))) throw new Error(`Skill "${name}" not installed.`)
     await rm(dir, { recursive: true, force: true })
     this.resetMeta()
+    this.emitObserved(join(dir, 'SKILL.md'))
   }
 
   /** Switch one installed skill off or on by rewriting its own frontmatter —

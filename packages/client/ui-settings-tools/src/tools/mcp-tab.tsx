@@ -1,6 +1,6 @@
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, Button, AdaptiveGridSkeleton, LoadingIndicator, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -134,7 +134,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       }
       return mapped
     } catch (e) {
-      if (servers === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      if (servers === null) setLoadError(localizedError(e))
       return []
     }
   }
@@ -145,7 +145,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       setServers(Array.isArray(list) ? list : [])
       setLoadError(null)
     } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      setLoadError(localizedError(e))
     } finally {
       setRefreshing(false)
     }
@@ -199,7 +199,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     } catch (e) {
       // Toggle threw after the optimistic flip — revert.
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled: !enabled } : s)))
-      toastError(t('common.toggleFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }))
+      toastError(t('common.toggleFailed', { message: localizedError(e) }))
     } finally {
       window.setTimeout(() => {
         setToggling((prev) => {
@@ -273,7 +273,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
           await fetchFresh()
         })
-        .catch((e: unknown) => { toastError(t('mcp.removeFailed', { message: e instanceof Error ? errorMessage(e) : String(e) })) })
+        .catch((e: unknown) => { toastError(t('mcp.removeFailed', { message: localizedError(e) })) })
         .finally(() => {
           setRemoving((prev) => {
             const next = new Set(prev)
@@ -310,7 +310,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       void fetchFast()
     } catch (e) {
       markAuthorizing(id, false)
-      toastError(e instanceof Error ? errorMessage(e) : String(e))
+      toastError(localizedError(e))
     }
   }
 
@@ -343,12 +343,12 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     <section className="panel-page panel-page--list" hidden={hidden}>
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>MCP Servers</h3>
+          <h3>{t('mcp.title')}</h3>
           <span className="panel-page-sub">
             {refreshing
               ? (
                 <span className="ui-loading-inline">
-                  <LoadingIndicator size={11} />
+                  <span className="ui-loading-glyph" aria-hidden="true">✶</span>
                   {t('mcp.restarting')}
                 </span>
               )
@@ -381,7 +381,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
 
       <div className="skills-installed">
         <div className="skills-zone-head">
-          <span className="skills-zone-eyebrow">SERVERS</span>
+          <span className="skills-zone-eyebrow">{t('mcp.eyebrow')}</span>
           <span className="skills-zone-meta">
             {servers === null
               ? t('common.loading')
@@ -608,7 +608,7 @@ function McpCard({
           <span className={m(`hit-tag hit-card-status${statusTagClass}`)}>{stateLabel}</span>
           {authorizing ? (
             <span className={m('hit-tag hit-tag--accent')} title={t('mcp.oauthWaitingHint')}>
-              <LoadingIndicator size={10} />
+              <span className="ui-loading-glyph" aria-hidden="true">✶</span>
               {t('mcp.authorizing')}
             </span>
           ) : null}

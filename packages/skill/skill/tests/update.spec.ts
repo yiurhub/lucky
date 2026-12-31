@@ -13,9 +13,13 @@ process.env.USERPROFILE = tempHome
 process.env.HOME = tempHome
 const skillRoot = join(tempHome, '.lucky', 'skills')
 
-const { checkSkillUpdate, install, skillDirDigest, skillBundleDigest, updateSkill } = await import('@lucky/skill')
+const { checkSkillUpdate, deriveSkillOrigin, downloadHub, install, searchHub, skillDirDigest, skillBundleDigest, updateSkill } = await import('@lucky/skill')
 
 type File = { path: string; contents: string }
+
+function abortError(): Error {
+  return Object.assign(new Error('This operation was aborted'), { name: 'AbortError' })
+}
 
 function mockHub(files: File[]): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (url: string) => {
@@ -151,4 +155,94 @@ void test('install records the hub id and registry id in the store origin', asyn
   assert.equal(installs.length, 1)
   assert.equal(installs[0]?.[0], 'freshdoc')
   assert.deepEqual(installs[0]?.[3], { id: 'anthropics/skills/freshdoc', registryId: 'skills.sh' })
+})
+
+void test('deriveSkillOrigin synthesizes owner/repo + name and rejects non-hub sources', () => {
+  assert.deepEqual(deriveSkillOrigin('anthropics/skills', 'pdf'), { id: 'anthropics/skills/pdf' })
+  assert.equal(deriveSkillOrigin('https://github.com/anthropics/skills', 'pdf'), undefined)
+  assert.equal(deriveSkillOrigin('anthropics/skills/nested', 'pdf'), undefined)
+  assert.equal(deriveSkillOrigin('local', 'pdf'), undefined)
+  assert.equal(deriveSkillOrigin('owner/..', 'pdf'), undefined)
+  assert.equal(deriveSkillOrigin('anthropics/skills', '../escape'), undefined)
+  assert.equal(deriveSkillOrigin(undefined, 'pdf'), undefined)
+})
+
+void test('legacy row with only source derives the upstream id and checks skills.sh', async () => {
+  const dir = writeSkill('legacy-pdf', BASE)
+  const fetchMock = mockHub(BASE)
+  const row = { name: 'legacy-pdf', path: dir, source: 'anthropics/skills' }
+  assert.equal((await checkSkillUpdate(row)).updateAvailable, false)
+  assert.match(String(fetchMock.mock.calls[0]?.[0]), /\/api\/download\/anthropics\/skills\/legacy-pdf$/)
+
+  mockHub([{ path: 'SKILL.md', contents: '---\nname: legacy-pdf\ndescription: PDF skill\n---\n\n# Body v2\n' }])
+  assert.equal((await checkSkillUpdate(row)).updateAvailable, true)
+
+  const noFetch = vi.fn()
+  vi.stubGlobal('fetch', noFetch)
+  assert.equal((await checkSkillUpdate({ name: 'x', path: dir, source: 'https://example.test/a/b' })).updateAvailable, false)
+  assert.equal(noFetch.mock.calls.length, 0)
+})
+
+void test('download retries once on an abort and succeeds on the second attempt', async () => {
+  const fetchMock = vi.fn()
+    .mockRejectedValueOnce(abortError())
+    .mockResolvedValueOnce(new Response(JSON.stringify({ files: BASE }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  vi.stubGlobal('fetch', fetchMock)
+  const files = await downloadHub('anthropics/skills/xlsx', 'https://skills.sh')
+  assert.deepEqual(files, BASE)
+  assert.equal(fetchMock.mock.calls.length, 2)
+})
+
+void test('persistent abort fails after one retry and reports a download error', async () => {
+  const fetchMock = vi.fn().mockRejectedValue(abortError())
+  vi.stubGlobal('fetch', fetchMock)
+  const dir = writeSkill('aborted', BASE)
+  const result = await checkSkillUpdate({
+    name: 'aborted',
+    path: dir,
+    upstream: { id: 'anthropics/skills/aborted', registryId: 'skills.sh' },
+  })
+  assert.equal(result.updateAvailable, false)
+  assert.match(result.error ?? '', /download failed: This operation was aborted/)
+  assert.equal(fetchMock.mock.calls.length, 2)
+})
+
+void test('search timeout is 30s and download timeout is 120s', async () => {
+  vi.useFakeTimers()
+  try {
+    const makeFetch = (counter: { calls: number }, payload: () => unknown) => vi.fn((_url: unknown, init?: RequestInit) => {
+      counter.calls += 1
+      if (counter.calls > 1) {
+        return Promise.resolve(new Response(JSON.stringify(payload()), { status: 200, headers: { 'content-type': 'application/json' } }))
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal
+        const onAbort = (): void => { reject(abortError()) }
+        if (signal?.aborted) onAbort()
+        else signal?.addEventListener('abort', onAbort, { once: true })
+      })
+    })
+
+    const download = { calls: 0 }
+    vi.stubGlobal('fetch', makeFetch(download, () => ({ files: BASE })))
+    const pending = downloadHub('anthropics/skills/big', 'https://skills.sh')
+    await vi.advanceTimersByTimeAsync(30_000)
+    assert.equal(download.calls, 1)
+    await vi.advanceTimersByTimeAsync(89_999)
+    assert.equal(download.calls, 1)
+    await vi.advanceTimersByTimeAsync(1)
+    assert.equal(download.calls, 2)
+    assert.deepEqual(await pending, BASE)
+
+    const search = { calls: 0 }
+    vi.stubGlobal('fetch', makeFetch(search, () => ({ skills: [] })))
+    const searching = searchHub('pdf', 'https://skills.sh')
+    await vi.advanceTimersByTimeAsync(29_999)
+    assert.equal(search.calls, 1)
+    await vi.advanceTimersByTimeAsync(1)
+    assert.equal(search.calls, 2)
+    assert.deepEqual(await searching, [])
+  } finally {
+    vi.useRealTimers()
+  }
 })

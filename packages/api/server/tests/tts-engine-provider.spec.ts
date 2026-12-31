@@ -24,6 +24,9 @@ interface ProviderRow {
 const state = vi.hoisted(() => ({
   store: undefined as unknown as ProviderRow,
   writes: [] as Array<{ op: 'add' | 'update'; id: string; payload: Record<string, unknown> }>,
+  installStarted: true,
+  installSettled: undefined as undefined | ((result: { ok: true } | { ok: false; error: string }) => void),
+  events: [] as Array<{ event: string; payload: unknown }>,
 }))
 
 vi.mock('@lucky/providers', () => ({
@@ -42,7 +45,10 @@ vi.mock('@lucky/providers', () => ({
 vi.mock('@lucky/tts/decoders.js', () => ({
   decoderStatus: () => [],
   ffmpegInstalling: () => false,
-  installFfmpeg: () => false,
+  installFfmpeg: (onSettled?: (result: { ok: true } | { ok: false; error: string }) => void) => {
+    state.installSettled = onSettled
+    return state.installStarted
+  },
   selectedDecoder: () => 'wasm',
 }))
 
@@ -84,7 +90,10 @@ vi.mock('@lucky/agent-runtime', () => ({
 
 vi.mock('@lucky/agent/index.js', () => ({ DEFAULT_SESSION: 'main' }))
 
-vi.mock('@lucky/events', () => ({ dispatch: () => undefined }))
+vi.mock('@lucky/events', () => ({
+  dispatch: (event: string, payload?: unknown) => { state.events.push({ event, payload }) },
+  EVENTS: { TTS_DECODERS_CHANGED: 'tts:decoders-changed' },
+}))
 
 const { handlers } = await import('@lucky/api-server/rpc/media.js')
 
@@ -108,6 +117,9 @@ const provider = (): ProviderRow => ({
 beforeEach(() => {
   state.store = provider()
   state.writes.length = 0
+  state.installStarted = true
+  state.installSettled = undefined
+  state.events.length = 0
 })
 
 void test('createEngine keeps the existing provider facts and appends the engine model', async () => {
@@ -141,4 +153,18 @@ void test('updateEngine does not store the effective row source tag', async () =
   assert.equal('source' in payload, false)
   assert.equal(payload.iconColor, '#123456')
   assert.deepEqual(payload.meta, { usage_script: { enabled: true } })
+})
+
+void test('installFfmpeg pushes decoder start and settle state to the bus', () => {
+  assert.deepEqual(handlers['tts.installFfmpeg']({}), { started: true })
+  state.installSettled?.({ ok: false, error: 'offline' })
+  assert.deepEqual(state.events, [
+    { event: 'tts:decoders-changed', payload: { installing: true } },
+    { event: 'tts:decoders-changed', payload: { installing: false, ok: false, error: 'offline' } },
+  ])
+
+  state.events.length = 0
+  state.installStarted = false
+  assert.deepEqual(handlers['tts.installFfmpeg']({}), { ok: true })
+  assert.deepEqual(state.events, [])
 })

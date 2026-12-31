@@ -6,10 +6,8 @@ import { Stage } from '@lucky/live2d-stage/stage-component.js'
 import { Input } from '@lucky/chat/input.js'
 import { ActionPanel } from '@lucky/ui-components/action-panel.js'
 import { ToastItem } from '@lucky/ui-components/toast.js'
-import { LoadingIndicator } from '@lucky/ui-primitives'
 import { petSurfaces } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
-import { shell } from '@lucky/client-runtime/host.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './menu/locales.js'
 import { usePetView } from './pet-view.js'
@@ -39,11 +37,8 @@ export function StageSlot(): React.JSX.Element {
         </>
       ) : (
         <>
-          <LoadingIndicator size={28} />
+          <div className="compaction-progress-glyph">✶</div>
           <div>{t('stage.loadingPersona')}</div>
-          <div style={{ fontSize: 10, opacity: 0.55, marginTop: 4 }}>
-            lucky={shell === null ? 'none' : 'shell'} · list={view.personaCount}
-          </div>
         </>
       )}
     </div>

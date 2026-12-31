@@ -1,8 +1,8 @@
 /** Permission store — sync mtime-cached singleton over
- *  ~/.lucky/permissions.json. Atomic rename-bak write + watchFile hot-reload.
- *  Mirrors config/index.ts so the sync approval gate reads in-memory without
- *  per-call file I/O. */
-import { readFileSync, copyFileSync, existsSync, statSync, watchFile } from 'fs'
+ *  ~/.lucky/permissions.json. Atomic rename-bak write + directory-watch
+ *  hot-reload. Mirrors config/index.ts so the sync approval gate reads
+ *  in-memory without per-call file I/O. */
+import { readFileSync, copyFileSync, existsSync, realpathSync, statSync, watch, type FSWatcher } from 'fs'
 import { join } from 'path'
 import type { PermissionLayers, PermissionMode, PermissionRule } from './types.js'
 import { VALID_MODES } from './types.js'
@@ -27,6 +27,17 @@ let layers: PermissionLayers = EMPTY_LAYERS()
 let mode: PermissionMode = 'default'
 let permCachedMtime = 0
 let permWatcherStarted = false
+let permWatcher: FSWatcher | null = null
+let permWatchTimer: NodeJS.Timeout | null = null
+/** Coalesce a burst of watcher events (an atomic save reports several). */
+const WATCH_DEBOUNCE_MS = 100
+
+/** permissions.json and the temp names its atomic write uses. */
+function isPermissionsFile(name: string | Buffer | null): boolean {
+  if (name === null) return true
+  const s = name.toString()
+  return s === 'permissions.json' || s.startsWith('permissions.json.tmp.')
+}
 
 /** Coerce a parsed blob into a clean PermissionLayers, dropping malformed rules
  *  so a hand-edit typo can't crash the approval gate. */
@@ -52,20 +63,43 @@ function normalizeLayers(raw: PermissionFile | null | undefined): PermissionLaye
 }
 
 function startPermissionWatcher(): void {
-  if (permWatcherStarted || !existsSync(PERMISSIONS_PATH)) return
+  if (permWatcherStarted) return
+  const dir = getLuckyDir()
+  if (!existsSync(dir)) return
   permWatcherStarted = true
-  watchFile(PERMISSIONS_PATH, { interval: 2000 }, () => {
-    try {
-      reload()
-    } catch {
-      /* keep last good */
-    }
-  })
+  const schedule = (): void => {
+    if (permWatchTimer !== null) clearTimeout(permWatchTimer)
+    permWatchTimer = setTimeout(() => {
+      permWatchTimer = null
+      try {
+        reload()
+      } catch {
+        /* keep last good */
+      }
+    }, WATCH_DEBOUNCE_MS)
+    permWatchTimer.unref()
+  }
+  try {
+    // Realpath expands Windows 8.3 short paths; libuv's fs.watch asserts when
+    // the watched root and the reported event path disagree.
+    const watcher = watch(realpathSync.native(dir), { persistent: false }, (_event, filename) => {
+      if (isPermissionsFile(filename)) schedule()
+    })
+    watcher.on('error', () => {
+      watcher.close()
+      if (permWatcher === watcher) permWatcher = null
+      permWatcherStarted = false
+    })
+    permWatcher = watcher
+  } catch {
+    permWatcherStarted = false
+  }
 }
 
 /** Sync reload with mtime cache — re-reads the file only when its mtime
  *  changes, then refreshes both the rule layers and the persisted mode. */
 function reload(): void {
+  startPermissionWatcher()
   if (!existsSync(PERMISSIONS_PATH)) {
     layers = EMPTY_LAYERS()
     mode = 'default'
@@ -82,7 +116,6 @@ function reload(): void {
   } catch {
     // keep the last good in-memory state on parse failure (config parity: never clobber)
   }
-  startPermissionWatcher()
 }
 
 /** Sync load with mtime cache — returns the in-memory layers singleton

@@ -41,7 +41,7 @@ Use it wherever a tool call is about to run and nobody has approved it yet: the 
 
 ### Mount and configure
 
-There is no composition row to mount — the package is imported by name. What you configure is the store file, `~/.lucky/permissions.json`, written atomically with a `.bak` of the previous version and re-read by a 2-second `watchFile` poll:
+There is no composition row to mount — the package is imported by name. What you configure is the store file, `~/.lucky/permissions.json`, written atomically with a `.bak` of the previous version and re-read by a debounced directory `fs.watch` filtered to `permissions.json` and its atomic-write temp names:
 
 ```json
 {
@@ -98,7 +98,7 @@ Three decisions define the package. **Deny wins globally, checked first** — th
 |---|---|
 | [`src/index.ts`](src/index.ts) | Re-export center — types, store, matcher, and the two bash modules |
 | [`src/types.ts`](src/types.ts) | CC-parity permission types and the `VALID_MODES` list |
-| [`src/store.ts`](src/store.ts) | The `~/.lucky/permissions.json` singleton: normalize-on-load, mtime cache, `watchFile` reload, atomic `.bak` write |
+| [`src/store.ts`](src/store.ts) | The `~/.lucky/permissions.json` singleton: normalize-on-load, mtime cache, `fs.watch` reload, atomic `.bak` write |
 | [`src/match.ts`](src/match.ts) | Layer matching, prefix extraction, approval persistence, the `evaluateToolApproval` decision, and the `cd`+write compound guard |
 | [`src/readonly-bash.ts`](src/readonly-bash.ts) | The read-only regex set and the quote-awareness that gates it; exports `splitCompound` for the match layer |
 | [`src/bash/security.ts`](src/bash/security.ts) | Injection patterns, the zsh-dangerous set, and the single-shot `checkBashInjection` scan |
@@ -140,7 +140,7 @@ These limits define when the rule engine is a poor fit or needs operational care
 - **The bash classifier is a regex set, not a parser** — there is no AST, no per-flag validation and no sandbox (the CC pieces for those were deliberately not ported). Any command that is not in the read-only list prompts; a novel mutating spelling of a listed command is the failure mode this design accepts.
 - **Only `allowed-always` grants are remembered** — `rememberApproval` writes an allow rule for the destination the caller passes (default `localSettings`); `allowed-once` writes nothing and `reject` writes nothing.
 - **Guards cover specific shapes** — the injection scan, the zsh blocklist and the `cd`+write guard each catch their own pattern; they are targeted filters on top of the rule layers, not a general shell analysis.
-- **The store is a polled file** — the watcher runs `watchFile` every 2 seconds and the in-memory state survives a parse failure, so a hand-edit takes effect on the next tick, and a broken file is silently ignored rather than surfaced.
+- **The store reloads on filesystem events** — a debounced directory `fs.watch` on `~/.lucky` filtered to `permissions.json` and its atomic-write temp names reloads on saves, and the in-memory state survives a parse failure, so a hand-edit lands shortly after the write, and a broken file is silently ignored rather than surfaced. A filesystem that delivers no watch events does not refresh until the next process boot.
 
 <a id="dev-note"></a>
 ### Dev Note

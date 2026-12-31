@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
+    "@lucky/home-paths": "workspace:*",
     "@lucky/memory": "workspace:*",
     "@lucky/persona": "workspace:*"
   },

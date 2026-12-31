@@ -1482,13 +1482,25 @@ button.ui-btn.icon-only {
   .ui-refresh-glyph.is-busy { animation: none; }
 }
 
-/* Inline loading cue — spinner + status label on one centred line. The
-   spinner itself is @lucky/ui-primitives' LoadingIndicator. */
+/* Inline loading cue — glyph + status label on one centred line. */
 .ui-loading-inline {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   vertical-align: middle;
+}
+
+/* ✶ loading glyph with breath animation — the canonical loader across
+   the whole renderer. Same vocabulary claude-code uses for its TUI
+   spinner. */
+.ui-loading-glyph {
+  font-family: var(--lucky-font-family-code);
+  color: var(--lucky-alias-state-business-primary);
+  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
+  display: inline-block;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-loading-glyph { animation: none; opacity: 1; }
 }
 
 /* Toggle — pill checkbox; track/knob ride the alias tokens. */

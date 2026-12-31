@@ -60,6 +60,23 @@ describe('settings console CSS scoping contract', () => {
     }
   })
 
+  it('uses lucky alias tokens instead of literal colors in owned feature stylesheets', () => {
+    for (const rel of [
+      'packages/client/chat/src/generative-ui/gu.css',
+      'packages/client/ui-settings-tools/src/tools-panel.module.css',
+    ]) {
+      const css = read(rel).replace(/\/\*[\s\S]*?\*\//gu, ' ')
+      expect(css, rel).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu)
+    }
+    const gu = read('packages/client/chat/src/generative-ui/gu.css')
+    expect(gu).toMatch(/\.gu-action-button\.is-primary\s*\{[^}]*--lucky-alias-button-primary-fill/s)
+    expect(gu).toMatch(/\.gu-action-button\.is-primary:hover\s*\{[^}]*--lucky-alias-button-primary-hover/s)
+    expect(gu).toMatch(/\.gu-action-button\.is-primary:active\s*\{[^}]*--lucky-alias-button-primary-dimmed/s)
+    const tools = read('packages/client/ui-settings-tools/src/tools-panel.module.css')
+    expect(tools).toMatch(/\.is-flash-ok \.reg-card-flash\s*\{[^}]*--lucky-alias-state-success-primary/s)
+    expect(tools).toMatch(/\.is-flash-err \.reg-card-flash\s*\{[^}]*--lucky-alias-state-error-primary/s)
+  })
+
   it('gives every panel Toggle a non-empty accessible label', () => {
     const offenders: string[] = []
     for (const root of panelRoots) {

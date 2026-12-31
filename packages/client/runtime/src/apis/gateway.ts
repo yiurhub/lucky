@@ -10,6 +10,7 @@
 // addressable.
 
 import { invoke, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 /** Live state of one instance: the id that addresses it plus the adapter type
  *  running it. */
@@ -104,7 +105,7 @@ const EMPTY_STATUS: GatewayStatusSnapshot = {
 
 /** Normalize a failed RPC action into the `{ok, error}` result callers expect. */
 function failed(e: unknown): { ok: false; error: string } {
-  return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  return { ok: false, error: localizedError(e) }
 }
 
 /** Status snapshot. The backend answers an empty available:false body while

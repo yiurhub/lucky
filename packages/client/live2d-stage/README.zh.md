@@ -70,6 +70,7 @@ activeStage?.playMotion('Tap');
 | File | Role |
 |---|---|
 | [`src/stage.ts`](src/stage.ts) | `createStage`、`activeStage` 句柄 |
+| [`src/resolvers.ts`](src/resolvers.ts) | 纯函数：表情定义与动作目标的解析规则 |
 | [`src/stage-component.tsx`](src/stage-component.tsx) | `Stage` 组件：挂载、persona 切换、就绪与锚点上报 |
 
 ### Where the model comes from

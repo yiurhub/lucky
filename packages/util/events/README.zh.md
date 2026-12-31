@@ -69,6 +69,7 @@ off(); offAny();
 | `PERSONAS_CHANGED` | `personas:changed` | 磁盘上的人格被新增、编辑或删除 |
 | `USAGE_RECORDED` | `usage:recorded` | 写入了一行用量记录 |
 | `PERMISSION_MODE_CHANGED` | `permission:mode-changed` | dsh 的权限默认预设变化 |
+| `TTS_DECODERS_CHANGED` | `tts:decoders-changed` | TTS 解码器安装状态变化（开始或落定；载荷带 `installing`/`ok`/`error`） |
 
 ### 可观察的成功与失败
 

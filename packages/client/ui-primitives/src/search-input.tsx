@@ -1,11 +1,10 @@
 // Shared search field: leading magnifier, controlled/uncontrolled value,
-// optional loading indicator, optional trailing actions slot and a clear button.
+// optional loading glyph, optional trailing actions slot and a clear button.
 // Token-styled from the same vocabulary as every other control so search boxes
 // across panels share one height, radius, padding and focus treatment.
 
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Icon } from './icon'
-import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
@@ -21,7 +20,7 @@ export interface SearchInputProps extends Omit<
   placeholder?: string
   /** Density: `md` (32px, default) or `sm` (28px). */
   size?: 'sm' | 'md'
-  /** Shows the shared loading indicator and marks the field busy. */
+  /** Shows the shared loading glyph and marks the field busy. */
   loading?: boolean
   /** Accessible label of the clear button. */
   clearLabel?: string
@@ -97,7 +96,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
       <span className={css.actions}>
         {loading ? (
           <span className={css.loading} aria-hidden="true">
-            <LoadingIndicator size={13} />
+            <span className="ui-loading-glyph">✶</span>
           </span>
         ) : null}
         {actions}

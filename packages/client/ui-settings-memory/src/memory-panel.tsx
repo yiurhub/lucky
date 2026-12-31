@@ -5,6 +5,7 @@
 // same hierarchy with traceable membership edges, and the right rail exposes
 // the blocks without opening the graph canvas.
 import { useEffect, useMemo, useState } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { animate } from 'animejs'
 import { useQuery } from '@tanstack/react-query'
 import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
@@ -94,8 +95,8 @@ function MemorySummary({
         onValueChange={(v) => { onFocus(v === 'all' ? 'all' : Number(v) as MemoryLayer) }}
       />
       <div className={m('memory-budget')}>
-        <Budget label="MEMORY" target={payload.memory} />
-        <Budget label="USER" target={payload.user} />
+        <Budget label={t('summary.memory')} target={payload.memory} />
+        <Budget label={t('summary.user')} target={payload.user} />
         <span className={m('memory-budget-session')}>{t('summary.session', { id: payload.sessionId })}</span>
       </div>
     </div>
@@ -240,7 +241,7 @@ export function MemoryPanel(): React.JSX.Element {
   const locale = getLocaleSnapshot().locale
   const graph = useMemo(() => (payload ? buildGraph(payload) : null), [payload, locale])
   const selectedNode = graph?.nodes.find(n => n.id === selected) ?? null
-  const loadError = error instanceof Error ? error.message : null
+  const loadError = error ? localizedError(error) : null
   const allEmpty = graph !== null && graph.nodes.length === 0
   async function distill(): Promise<void> {
     setDistilling(true)
@@ -253,7 +254,7 @@ export function MemoryPanel(): React.JSX.Element {
       })
     } catch (e) {
       bus.emit('ui:toast', {
-        text: t('toast.distillFailed', { error: e instanceof Error ? e.message : String(e) }),
+        text: t('toast.distillFailed', { error: localizedError(e) }),
         durationMs: 6000,
       })
     } finally {

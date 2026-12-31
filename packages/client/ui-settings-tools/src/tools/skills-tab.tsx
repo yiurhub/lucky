@@ -1,10 +1,10 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
-import { listSkills, toggleSkill, uninstallSkill, checkSkillUpdates, updateSkill } from '@lucky/client-runtime/apis/skills.js'
+import { listSkills, toggleSkill, uninstallSkill, checkSkillUpdates, updateSkill, deriveSkillUpstream } from '@lucky/client-runtime/apis/skills.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -50,7 +50,12 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   // Update availability per skill name, filled asynchronously after the list
   // renders so a slow hub never blocks the installed rows.
   const [updates, setUpdates] = useState<Record<string, boolean | undefined>>({})
+  const [updateCheckErrors, setUpdateCheckErrors] = useState<Record<string, string>>({})
+  const [updateCheckFailed, setUpdateCheckFailed] = useState<string | null>(null)
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
+  const checkSeq = useRef(0)
   const [updating, setUpdating] = useState<Set<string>>(new Set())
+  const [updatingAll, setUpdatingAll] = useState(false)
   // True while HubSearch is showing hit rows / the direct-install card —
   // the INSTALLED list below steps aside so the results replace it, and
   // returns once the query is cleared.
@@ -109,18 +114,37 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     }
   }
   function refreshUpdates(list: InstalledSkill[], force = false): void {
-    const names = list.filter(s => s.upstream?.id).map(s => s.name)
+    const names = list.filter(s => deriveSkillUpstream(s)).map(s => s.name)
+    const seq = ++checkSeq.current
+    setUpdateCheckFailed(null)
+    setUpdateCheckErrors({})
     if (names.length === 0) {
       setUpdates({})
+      setCheckingUpdates(false)
       return
     }
+    setCheckingUpdates(true)
     void checkSkillUpdates(names, force)
       .then((statuses) => {
+        if (seq !== checkSeq.current) return
         const next: Record<string, boolean> = {}
-        for (const name of names) next[name] = Boolean(statuses[name]?.updateAvailable)
+        const errors: Record<string, string> = {}
+        for (const name of names) {
+          next[name] = Boolean(statuses[name]?.updateAvailable)
+          const error = statuses[name]?.error
+          if (error) errors[name] = error
+        }
         setUpdates(next)
+        setUpdateCheckErrors(errors)
       })
-      .catch(() => { /* best-effort: the list stays usable without badges */ })
+      .catch((e: unknown) => {
+        if (seq !== checkSeq.current) return
+        setUpdates({})
+        setUpdateCheckFailed(e instanceof Error ? errorMessage(e) : String(e))
+      })
+      .finally(() => {
+        if (seq === checkSeq.current) setCheckingUpdates(false)
+      })
   }
   function refreshNow(): void {
     setRefreshing(true)
@@ -128,17 +152,15 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   }
   useRefreshOnActivate(() => { void reload() })
 
-  async function update(name: string): Promise<void> {
-    if (updating.has(name)) return
+  async function performUpdate(name: string): Promise<{ ok: boolean; error?: string }> {
     setUpdating(prev => new Set(prev).add(name))
     try {
       const r = await updateSkill(name)
-      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
-      toast(t('hub.updatedToast', { name }), 2600, undefined, 'success')
+      if (!r.ok) return { ok: false, error: r.error ?? `HTTP ${r.status}` }
       setUpdates(prev => ({ ...prev, [name]: false }))
-      await reload()
+      return { ok: true }
     } catch (e) {
-      toast(t('hub.updateFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }), 4000)
+      return { ok: false, error: e instanceof Error ? errorMessage(e) : String(e) }
     } finally {
       setUpdating((prev) => {
         const next = new Set(prev)
@@ -147,26 +169,34 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       })
     }
   }
-
-  // Poll the installed list until the just-installed entry appears. The
-  // backend writes the skill's sidecar asynchronously, so an immediate
-  // reload can miss it; backoff retries close the "list didn't refresh"
-  // race. `key` is the hit's display name - matched against name OR source
-  // so it lands regardless of how the backend stores the install origin.
-  async function reloadUntilFound(key?: string): Promise<void> {
-    const want = key?.trim().toLowerCase()
-    const found = (list: InstalledSkill[]): boolean =>
-      !want ||
-      list.some(
-        s =>
-          s.name.toLowerCase() === want ||
-          s.source.toLowerCase() === want ||
-          s.source.toLowerCase().includes(want),
-      )
-    if (found(await reload())) return
-    for (const d of [400, 900, 1500, 2200]) {
-      await new Promise(resolve => window.setTimeout(resolve, d))
-      if (found(await reload())) return
+  async function update(name: string): Promise<void> {
+    if (updatingAll || updating.has(name)) return
+    const result = await performUpdate(name)
+    if (!result.ok) {
+      toast(t('hub.updateFailed', { message: result.error ?? '' }), 4000)
+      return
+    }
+    toast(t('hub.updatedToast', { name }), 2600, undefined, 'success')
+    await reload()
+  }
+  async function updateAll(): Promise<void> {
+    if (updatingAll) return
+    const names = (skills ?? []).filter(s => updates[s.name]).map(s => s.name)
+    if (names.length === 0) return
+    setUpdatingAll(true)
+    let ok = 0
+    let failed = 0
+    try {
+      for (const name of names) {
+        const result = await performUpdate(name)
+        if (result.ok) ok += 1
+        else failed += 1
+      }
+      if (failed === 0) toast(t('skills.updatedAllToast', { count: ok }), 2600, undefined, 'success')
+      else toast(t('skills.updateAllFailed', { ok, failed }), 4000)
+      await reload()
+    } finally {
+      setUpdatingAll(false)
     }
   }
 
@@ -215,22 +245,25 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     }, 280)
   }
 
-  // Hub ids look like "owner/repo/slug"; a recorded upstream id matches a
-  // search hit exactly, while `${source}/${name}` remains the fallback for
-  // installs from before provenance was recorded.
+  // Hub ids look like "owner/repo/slug"; a recorded upstream id (or the
+  // legacy synthesized `${source}/${name}`) matches a search hit exactly,
+  // while `${source}/${name}` stays the plain fallback.
   const installedKeys = useMemo(
-    () => new Set((skills ?? []).flatMap(s => [
-      ...(s.upstream?.id ? [s.upstream.id] : []),
-      `${s.source}/${s.name}`,
-    ])),
+    () => new Set((skills ?? []).flatMap((s) => {
+      const upstream = deriveSkillUpstream(s)
+      return [...(upstream ? [upstream.id] : []), `${s.source}/${s.name}`]
+    })),
     [skills],
   )
   const installedSkillRefs = useMemo(
-    () => (skills ?? []).map(s => ({
-      name: s.name,
-      source: s.source,
-      ...(s.upstream ? { upstream: s.upstream } : {}),
-    })),
+    () => (skills ?? []).map((s) => {
+      const upstream = deriveSkillUpstream(s)
+      return {
+        name: s.name,
+        source: s.source,
+        ...(upstream ? { upstream } : {}),
+      }
+    }),
     [skills],
   )
   const visibleSkills = useMemo(() => {
@@ -238,6 +271,10 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     const rows = skills ?? []
     return q === '' ? rows : rows.filter(s => `${s.name} ${s.description} ${s.source}`.toLowerCase().includes(q))
   }, [skills, deferredFilter])
+  const updateCount = (skills ?? []).filter(s => updates[s.name]).length
+  const updateErrorCount = Object.keys(updateCheckErrors).length
+  const updateErrorText = updateCheckFailed
+    ?? Object.entries(updateCheckErrors).map(([name, err]) => `${name}: ${err}`).join('; ')
 
   return (
     // No wrapping Card — the panel IS the page: dsh-style header row
@@ -245,7 +282,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     <section className="panel-page panel-page--list" hidden={hidden}>
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>Skills</h3>
+          <h3>{t('skills.pageTitle')}</h3>
           <span className="panel-page-sub">{t('skills.subtitle')}</span>
         </div>
         <div className="panel-page-actions">
@@ -276,12 +313,44 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
 
       <div className="skills-installed">
         <div className="skills-zone-head">
-          <span className="skills-zone-eyebrow">INSTALLED</span>
+          <span className="skills-zone-eyebrow">{t('skills.installedEyebrow')}</span>
           <span className="skills-zone-meta">
             {skills === null
               ? t('common.loading')
               : t('skills.countOfTotal', { visible: visibleSkills.length, total: skills.length })}
           </span>
+          {checkingUpdates ? (
+            <span className="skills-zone-meta" role="status">
+              <span className="ui-loading-inline">
+                <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
+                {t('skills.checkingUpdates')}
+              </span>
+            </span>
+          ) : null}
+          {!checkingUpdates && updateCount > 0 ? (
+            <span className="skills-zone-meta">{t('skills.updatesAvailable', { count: updateCount })}</span>
+          ) : null}
+          {updateErrorText ? (
+            <span className="hit-tag" role="status" title={updateErrorText}>
+              {updateCheckFailed
+                ? t('skills.updateCheckFailedShort')
+                : t('skills.updateCheckFailedCount', { count: updateErrorCount })}
+            </span>
+          ) : null}
+          {skills !== null && skills.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              loading={updatingAll}
+              disabled={updateCount === 0 || updating.size > 0 || removing.size > 0}
+              onClick={() => { void updateAll() }}
+              title={t('skills.updateAll')}
+              aria-label={t('skills.updateAll')}
+            >
+              {updatingAll ? null : <Icon name="download" size={14} />}
+            </Button>
+          ) : null}
         </div>
 
         {loadError ? (
@@ -316,6 +385,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
                 skill={s}
                 updateAvailable={Boolean(updates[s.name])}
                 updating={updating.has(s.name)}
+                allBusy={updatingAll}
                 onUpdate={() => { void update(s.name) }}
                 onUninstall={() => { uninstall(s.name) }}
                 onView={() => { setDetailName(s.name) }}
@@ -341,8 +411,8 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           kind="skill"
           installedKeys={installedKeys}
           installedSkills={installedSkillRefs}
-          onInstalled={(key) => {
-            void reloadUntilFound(key)
+          onInstalled={() => {
+            void reload()
             setInstallOpen(false)
           }}
           onUpdated={() => { void reload() }}
@@ -359,6 +429,7 @@ function InstalledCard({
   skill,
   updateAvailable,
   updating,
+  allBusy,
   onUpdate,
   onUninstall,
   onView,
@@ -370,6 +441,7 @@ function InstalledCard({
   skill: InstalledSkill
   updateAvailable: boolean
   updating: boolean
+  allBusy: boolean
   onUpdate: () => void
   onUninstall: () => void
   onView: () => void
@@ -456,17 +528,19 @@ function InstalledCard({
         <span className="hit-card-source">{t('skills.installedOn', { date: dateStr })}</span>
         {readOnly ? null : updateAvailable ? (
           <Button
-            variant="primary"
+            variant="ghost"
             size="sm"
+            iconOnly
             loading={updating}
-            disabled={removing}
+            disabled={removing || allBusy}
             onClick={(e) => {
               e.stopPropagation()
               onUpdate()
             }}
+            title={t('skills.updateNamed', { name: skill.name })}
             aria-label={t('skills.updateNamed', { name: skill.name })}
           >
-            {updating ? t('common.updating') : t('common.update')}
+            {updating ? null : <Icon name="download" size={14} />}
           </Button>
         ) : null}
         {readOnly ? null : (

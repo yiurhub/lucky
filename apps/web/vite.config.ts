@@ -8,7 +8,23 @@ import { join, resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { tokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
-import { WEB_PORT } from '@lucky/contracts/app-config.js'
+
+/** Standalone vite serve is not lucky's dev loop: every window loads the
+ *  built tree the backend (or the desktop shell's scheme) serves, and a bare
+ *  vite server has no `/api`. dsh rejects the same command in its apps/web. */
+function rejectStandaloneServe(): Plugin {
+  return {
+    name: 'lucky:reject-standalone-web-serve',
+    config(_config, env) {
+      if (env.command === 'serve') {
+        throw new Error(
+          'apps/web is not a standalone application: windows load the built tree served by the backend. '
+          + 'Run `pnpm dev:web` to watch-build the app and libs beside the host, or `pnpm web` to build and serve.',
+        )
+      }
+    },
+  }
+}
 
 /** dsh ships its design tokens as strings build-inlined into the theme
  *  package's client bundle, not as stylesheets (`@lucky/ui-theme/dsh-tokens`).
@@ -151,12 +167,15 @@ function dshPrimitivesSideEffects(): Plugin {
     name: 'lucky:dsh-primitives-side-effects',
     enforce: 'pre',
     async resolveId(source, importer, options) {
-      if (importer === undefined) return null
-      if (!importer.replace(/\\/gu, '/').includes(pkg)) return null
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
       if (resolved === null || resolved.external) return resolved
       const id = resolved.id.replace(/\\/gu, '/')
-      if (!id.includes(pkg) || !/\.(ts|tsx)$/u.test(id)) return resolved
+      if (!id.includes(pkg)) return resolved
+      // The package's own modules and the barrel itself must be side-effect
+      // free regardless of who imports them — an external consumer importing
+      // one icon from `/client` otherwise retains every re-export in the
+      // barrel (Markdown, KaTeX, shiki, the plugin-manager panel).
+      if (!/\.(ts|tsx)$/u.test(id) && !id.endsWith('/index.ts')) return resolved
       return { ...resolved, moduleSideEffects: false }
     },
   }
@@ -166,13 +185,7 @@ export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,
   base: './',
   appType: 'mpa',
-  // Pinned port: the renderer's origin IS the storage origin. localStorage
-  // holds the window's own prefs (nav layout, theme mirror), so a dev-server
-  // port that drifts to 5174 because a stale instance still holds 5173 is a
-  // different origin with an empty store — the prefs silently read as
-  // defaults. `strictPort` turns that into a loud failure instead.
-  server: { port: WEB_PORT, strictPort: true },
-  plugins: [dshTokenSheetPlugin(), dshPrimitivesSideEffects(), rechartsWarmupSubset(), pruneOrphanFonts(), clientPlugins(), react()],
+  plugins: [rejectStandaloneServe(), dshTokenSheetPlugin(), dshPrimitivesSideEffects(), rechartsWarmupSubset(), pruneOrphanFonts(), clientPlugins(), react()],
   resolve: {
     alias: [
       // Every syntax-highlight consumer (diff viewer, console vendor warmup)
@@ -250,19 +263,26 @@ export default defineConfig(({ mode }) => ({
             // Cordis is the window kernel's runtime, so it boots with every
             // window; dsh's client UI is not, and stays out of the boot graph.
             { name: 'vendor-cordis', test: chunkTest('/@deepseek-ai/cordis/', '/@deepseek-ai/cordis-plugin-', '/@deepseek-ai/cosmokit/'), priority: 95, includeDependenciesRecursively: false },
-            // The stores' only dsh runtime dependency is the tiny crypto util;
-            // keeping it out of the UI-primitives chunk is what lets a window
-            // boot without dsh's markdown/KaTeX/shiki tree.
-            { name: 'vendor-dsh-util', test: chunkTest('/@deepseek-ai/dsh-util-'), priority: 92, includeDependenciesRecursively: false },
+            // No catch-all @deepseek-ai/dsh-util-* group either: it lumped the
+            // tiny crypto util used by every store with text-search (fuzzysort)
+            // and other node-side utils, whose deps got merged into the console
+            // plugin-manager chunk — booting randomUUID pulled that whole tree.
             // The icon-artwork data table boots with every window (the icon
             // sprite mounts before first render); keeping it out of the dsh
             // component chunk keeps that boot load to the glyph table alone.
             { name: 'vendor-dsh-icons', test: chunkTest('/@deepseek-ai/dsh-client-ui-primitives/src/client/icons/artwork'), priority: 91, includeDependenciesRecursively: false },
-            { name: 'vendor-dsh', test: chunkTest('/@deepseek-ai/'), priority: 90, includeDependenciesRecursively: false },
+            // No catch-all @deepseek-ai group: it forced every dsh module used
+            // anywhere in the app (the locale dictionaries every window's i18n
+            // loads, the menu atoms the tray loads, and the markdown/KaTeX/
+            // plugin-panel trees only the console pages load) into one ~430 KB
+            // chunk, so opening the tray or pet dragged the whole graph in.
+            // Left to the import graph, each window loads only what it reaches.
             { name: 'vendor-editor', test: chunkTest('/codemirror/', '/@codemirror/', '/@uiw/react-codemirror/', '/@lezer/'), priority: 70, includeDependenciesRecursively: false },
             { name: 'vendor-highlight', test: chunkTest('/highlight.js/', '/shiki/', '/refractor/'), priority: 70, includeDependenciesRecursively: false },
             { name: 'vendor-charts', test: chunkTest('/echarts/', '/zrender/', '/recharts/'), priority: 70, includeDependenciesRecursively: false },
-            { name: 'vendor-markdown', test: chunkTest('/react-markdown/', '/remark-', '/rehype-', '/unified/', '/mdast-', '/hast-', '/micromark', '/markdown-it/'), priority: 60, includeDependenciesRecursively: false },
+            // No shared markdown group: it fused markdown-it (the pet's own
+            // bubble renderer) with dsh's react-markdown/shiki stack, so loading
+            // the pet bubble pulled the console's markdown/DSH-UI tree.
             // Live2D — pet only; isolated so non-pet windows never load it.
             { name: 'vendor-pixi', test: chunkTest('/pixi.js/', '/pixi-live2d-display/', '/@pixi/'), priority: 60, includeDependenciesRecursively: false },
             { name: 'vendor-katex', test: chunkTest('/katex/'), priority: 50, includeDependenciesRecursively: false },

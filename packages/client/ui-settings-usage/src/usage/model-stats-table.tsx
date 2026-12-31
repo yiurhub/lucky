@@ -1,6 +1,7 @@
 // Model stats table — cc-switch ModelStatsTable parity: per-model requests /
 // tokens / total cost / avg cost per request, cost DESC.
 import { EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useModelStats } from './query'
@@ -14,7 +15,7 @@ export function ModelStatsTable({ range, session }: { range: TrendRange; session
   const t = useT(NS)
   const { data, isLoading, error, refetch } = useModelStats(range, session)
   const rows = data ?? []
-  const loadError = error ? error.message : null
+  const loadError = error ? localizedError(error) : null
   return (
     <div className={m('usage-table-card')}>
       {loadError ? (

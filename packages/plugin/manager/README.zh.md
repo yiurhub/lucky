@@ -13,7 +13,7 @@ kind: "package-reference"
 
 ## 使用
 
-`listPlugins()` 读取当前 profile 清单，把每个 lucky 依赖解析成浏览器入口、宿主入口和 bundle patch，并报告其 bundle 是否在 `dsh.profile.bundles` 中被选中。`pluginRootPath()` 返回当前 profile 目录。`searchPlugins(query)` 在 npm registry 搜索 `lucky-agent`。
+`listPlugins()` 读取当前 profile 清单，把每个 lucky 依赖解析成浏览器入口、宿主入口和 bundle patch，并报告其 bundle 是否在 `dsh.profile.bundles` 中被选中。`pluginRootPath()` 返回当前 profile 目录。`searchPlugins(query)` 在 npm registry 搜索 `lucky-agent`。`clientPluginGraph()` 发布浏览器插件图（`{ rev, plugins }`，每行带 `id`、带版本号的 `url` 与来自 `artifactRevision()` 的 dsh 产物 `rev`——mtime/ctime/size 哈希）；`bundleUrl(id, rev)` 生成该带版本号的 URL。
 
 `packages/api/server/src/rpc/core.ts` 用本包提供 `plugins.list` / `plugins.search`，并把 dsh 形态的 `pluginManager.*` RPC 原样转给 dsh 的 `PluginManager`。
 

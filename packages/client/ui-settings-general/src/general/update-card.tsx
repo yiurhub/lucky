@@ -6,6 +6,7 @@ import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
 import { Button, Dropdown } from '@lucky/ui-primitives'
 import type { DesktopAgentUpdateState, DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
 import { shell } from '@lucky/client-runtime/host.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { NS } from './update-card-locales.js'
 import { GroupCard, GroupRow } from './layout'
 
@@ -70,7 +71,7 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
     setBusy(true)
     setActionError(undefined)
     void action().catch((error: unknown) => {
-      setActionError(error instanceof Error ? error.message : String(error))
+      setActionError(localizedError(error))
     }).finally(() => {
       running.current = false
       setBusy(false)
@@ -120,7 +121,6 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
           hint={agent.message ?? (agent.id === undefined ? t('agent.currentHint') : t('agent.versionHint', { id: agent.id }))}
           status={agentStatusText(agent, t)}
           statusTone={agent.phase === 'error' ? 'muted' : 'live'}
-          statusLoading={agentActive}
         >
           {null}
         </GroupRow>
@@ -130,7 +130,6 @@ export function DesktopUpdateCard(): React.JSX.Element | null {
         hint={actionError ?? state.message ?? t('status.hint')}
         status={statusText(state, t)}
         statusTone={state.phase === 'error' ? 'muted' : 'live'}
-        statusLoading={stateActive}
       >
         {state.phase === 'available' && version !== undefined ? (
           <Button variant="primary" disabled={busy} onClick={() => { run(() => updates.download(version)) }}>

@@ -6,6 +6,7 @@
 // The plugin's status/logs are boot-scoped memory — 503 while the dsh host
 // boots renders the offline state, never an error page.
 import { useEffect, useMemo, useState } from 'react'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -208,7 +209,7 @@ export function GatewayPanel(): React.JSX.Element {
   useEffect(() => {
     if (config && !dirty) setDraft(config)
   }, [config, dirty])
-  const configLoadError = configError instanceof Error ? configError.message : null
+  const configLoadError = configError ? localizedError(configError) : null
   const changed = draft !== null && config !== undefined
     && !sameValue(editableConfigValue(draft), editableConfigValue(config))
 
@@ -366,7 +367,7 @@ export function GatewayPanel(): React.JSX.Element {
                   </span>
                   <span className={m('gw-conn-name')}>{p.id}</span>
                   <span className={m('gw-conn-key')}>{platformMeta(p.platform).label}</span>
-                  {p.error && <span className={m('gw-conn-error')}>{p.error}</span>}
+                  {p.error && <span className={m('gw-conn-error')}>{localizedError(p.error)}</span>}
                 </li>
               ))}
             </ul>

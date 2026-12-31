@@ -11,16 +11,18 @@
  * initiating agent for the tool.
  *
  * The context provider must be synchronous, so the prompt renders from an
- * in-memory mirror of those files: seeded at apply, refreshed on a timer (a
- * hand-edit reaches the next turn) and rewritten on every tool write.
+ * in-memory mirror of those files: seeded at apply, refreshed when the notes
+ * tree changes (a hand-edit reaches the next turn) and rewritten on every tool
+ * write.
  */
 
+import { mkdirSync, watch, type FSWatcher } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import { hasInjectionPattern } from '@lucky/util-core'
-import { buildMemoryLayers, searchMemoryLayers } from '@lucky/memory'
+import { NOTES_DIR, buildMemoryLayers, searchMemoryLayers } from '@lucky/memory'
 import { getSessionPersona } from '@lucky/persona'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
@@ -56,7 +58,8 @@ async function notesStore(): Promise<NotesModule> {
 // ── Notes semantics ────────────────────────────────────────────
 type Target = 'memory' | 'user'
 const HEADERS = { memory: 'MEMORY (your personal notes)', user: 'USER (user profile)' } as const
-const REFRESH_MS = 60_000
+/** Coalesce a burst of watcher events (an atomic save reports several). */
+const WATCH_DEBOUNCE_MS = 150
 const FAIL_CAP = 3
 const FAIL_WINDOW_MS = 90_000
 const BLOCKED_ENTRY =
@@ -453,6 +456,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     let disposed = false
     const sync = async (): Promise<void> => {
+      if (disposed) return
       try {
         await reload()
       } catch (e) {
@@ -460,9 +464,27 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       }
     }
     void sync()
-    const timer = setInterval(() => {
-      if (!disposed) void sync()
-    }, REFRESH_MS)
+    let debounce: NodeJS.Timeout | undefined
+    const schedule = (): void => {
+      if (disposed) return
+      if (debounce !== undefined) clearTimeout(debounce)
+      debounce = setTimeout(() => {
+        debounce = undefined
+        void sync()
+      }, WATCH_DEBOUNCE_MS)
+      debounce.unref()
+    }
+    let watcher: FSWatcher | undefined
+    try {
+      mkdirSync(NOTES_DIR, { recursive: true })
+      watcher = watch(NOTES_DIR, { recursive: true, persistent: false }, schedule)
+      watcher.on('error', (e) => {
+        ctx.logger.warn(`lucky-memory: notes watch failed: ${String(e)}`)
+        watcher?.close()
+      })
+    } catch (e) {
+      ctx.logger.warn(`lucky-memory: notes watch failed: ${String(e)}`)
+    }
     const disposeContext = ctx.systemPrompt.context({
       name: 'lucky:memory',
       order: 119,
@@ -584,7 +606,8 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     const disposeTool = ctx.tools.register(definition)
     return () => {
       disposed = true
-      clearInterval(timer)
+      if (debounce !== undefined) clearTimeout(debounce)
+      watcher?.close()
       disposeContext()
       untrackCatalog()
       disposeTool()

@@ -8,7 +8,7 @@ const zh = {
   'loading': '加载中',
   'panel.error': '面板「{label}」加载失败',
   'panel.retry': '重试',
-  'home.title': '通用 · 角色: {persona} · 会话: {session}',
+  'home.title': '通用 · 角色：{persona} · 会话：{session}',
   'home.expandSidebar': '展开侧边栏',
   'home.general': '通用',
   'live2d.missingModel': '该角色未找到 Live2D 模型',

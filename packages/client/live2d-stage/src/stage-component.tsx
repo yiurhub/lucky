@@ -6,7 +6,7 @@ export type { StageController } from '@lucky/live2d-stage/stage.js'
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import type { Live2DConfig, Persona } from '@lucky/contracts/types.js'
-import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
@@ -179,8 +179,8 @@ export const Stage = memo(function Stage({ personaId, persona, onReady, onAnchor
       } catch (e) {
         log.error({ err: e }, 'error')
         if (isAlive()) {
-          setError(errorMessage(e))
-          setStatus(`stage error: ${errorMessage(e)}`)
+          setError(localizedError(e))
+          setStatus(`stage error: ${localizedError(e)}`)
         }
       }
     })()
@@ -402,7 +402,7 @@ export const Stage = memo(function Stage({ personaId, persona, onReady, onAnchor
         requestAnimationFrame(reportAnchor)
       } catch (e) {
         if (stale()) return
-        const msg = errorMessage(e)
+        const msg = localizedError(e)
         setError(msg)
         setStatus(`load error: ${msg}`)
         loadedIdRef.current = null

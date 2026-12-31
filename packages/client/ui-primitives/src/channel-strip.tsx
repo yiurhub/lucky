@@ -1,5 +1,7 @@
 // Numbered field row: rail/index + label + status pill + control.
 // The provider add/edit modal composes its form from these strips.
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 interface ChannelStripProps {
   index: string
@@ -10,6 +12,7 @@ interface ChannelStripProps {
 }
 
 export function ChannelStrip({ index, label, hint, status, children }: ChannelStripProps): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div className={`tce-strip is-${status}`}>
       <div className="tce-strip-rail" aria-hidden>
@@ -20,7 +23,7 @@ export function ChannelStrip({ index, label, hint, status, children }: ChannelSt
           <span className="tce-strip-label">{label}</span>
           <span className={`tce-strip-pill is-${status}`}>
             <span className="tce-strip-pill-dot" aria-hidden />
-            {status === 'ok' ? 'READY' : status === 'err' ? 'INVALID' : 'PENDING'}
+            {status === 'ok' ? t('channel.ready') : status === 'err' ? t('channel.invalid') : t('channel.pending')}
           </span>
         </div>
         <div className="tce-strip-control">{children}</div>

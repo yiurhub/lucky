@@ -10,13 +10,14 @@
  *  module only reads the profile's lucky faces for the browser route and
  *  searches the npm registry. */
 
-import { readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, statSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { activeProfileName } from '@lucky/home-paths'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { readProfileManifest } from '@deepseek-ai/dsh-app-boot'
-import type { ClientPluginWindowSpec } from '@lucky/contracts/client-plugins.js'
+import type { ClientPluginManifest, ClientPluginWindowSpec } from '@lucky/contracts/client-plugins.js'
 
 /** The npm keyword a package must carry to be recognized as a lucky plugin. */
 export const PLUGIN_TAG = 'lucky-agent'
@@ -32,6 +33,8 @@ export interface InstalledPlugin {
   dir: string
   /** Absolute path of the browser bundle, when the package has a client face. */
   file?: string
+  /** Revision of the browser bundle artifact (dsh's mtime/ctime/size hash). */
+  clientRev?: string
   /** Absolute path of the Node entry, when the package has a host face. */
   hostEntry?: string
   /** Absolute paths of the bundle patch files (`dsh.bundle.patch`). */
@@ -95,13 +98,16 @@ function statSig(path: string): string | null {
   }
 }
 
-function fileExists(path: string): boolean {
+function statFile(path: string): Stats | null {
   try {
-    statSync(path)
-    return true
+    return statSync(path)
   } catch {
-    return false
+    return null
   }
+}
+
+function fileExists(path: string): boolean {
+  return statFile(path) !== null
 }
 
 function readManifest(root: string): ProfileManifest {
@@ -214,13 +220,16 @@ export function listPlugins(): InstalledPlugin[] {
     const patches = bundlePatches(pkg, dir)
     if (!validFile && !validHost && patches.length === 0 && pkg.lucky === undefined) continue
     const windows = Array.isArray(pkg.lucky?.windows) ? pkg.lucky.windows.filter(isWindowSpec) : []
+    const clientFile = validFile ? file : null
+    const fileStat = clientFile === null ? null : statFile(clientFile)
     rows.push({
       id: name,
       version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
       ...(typeof pkg.description === 'string' && pkg.description !== '' ? { description: pkg.description } : {}),
       spec,
       dir,
-      ...(validFile ? { file } : {}),
+      ...(clientFile === null ? {} : { file: clientFile }),
+      ...(fileStat === null ? {} : { clientRev: artifactRevision(fileStat) }),
       ...(validHost ? { hostEntry } : {}),
       ...(patches.length > 0 ? { bundlePatches: patches } : {}),
       ...(windows.length > 0 ? { windows } : {}),
@@ -253,7 +262,42 @@ export async function searchPlugins(query: string): Promise<PluginSearchRow[]> {
   })
 }
 
-/** The manifest row the web shells consume for one installed plugin. */
-export function bundleUrl(id: string): string {
-  return `/client-plugins/${encodeURIComponent(id)}/client.js`
+/** Revision length dsh's client-modules uses for artifact/url hashes. */
+const REVISION_LENGTH = 12
+
+function shortHash(input: string): string {
+  return createHash('sha1').update(input).digest('hex').slice(0, REVISION_LENGTH)
+}
+
+function framedHash(domain: string, parts: readonly string[]): string {
+  const hash = createHash('sha1').update(domain).update('\0')
+  for (const part of parts) hash.update(`${String(Buffer.byteLength(part))}:`).update(part)
+  return hash.digest('hex').slice(0, REVISION_LENGTH)
+}
+
+/** dsh's client artifact revision: a framed hash over the bundle's
+ *  filesystem metadata (mtimeMs, ctimeMs, size) — no content read. */
+export function artifactRevision(stat: { mtimeMs: number; ctimeMs: number; size: number }): string {
+  return framedHash('plugin-artifact', [String(stat.mtimeMs), String(stat.ctimeMs), String(stat.size)])
+}
+
+/** The revisioned bundle URL the web shells consume for one installed plugin. */
+export function bundleUrl(id: string, rev?: string): string {
+  const path = `/client-plugins/${encodeURIComponent(id)}/client.js`
+  return rev === undefined ? path : `${path}?rev=${encodeURIComponent(rev)}`
+}
+
+/** The complete client plugin graph the backend publishes: every installed
+ *  plugin row plus the anchor over them (dsh's boot-graph shape). */
+export function clientPluginGraph(): ClientPluginManifest {
+  const plugins = listPlugins()
+    .filter((plugin): plugin is InstalledPlugin & { file: string; clientRev: string } =>
+      plugin.file !== undefined && plugin.clientRev !== undefined)
+    .map(({ id, clientRev, windows }) => ({
+      id,
+      url: bundleUrl(id, clientRev),
+      rev: clientRev,
+      ...(windows === undefined ? {} : { windows }),
+    }))
+  return { rev: shortHash(JSON.stringify(plugins)), plugins }
 }

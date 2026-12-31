@@ -99,6 +99,10 @@ const UpdateSchema = z.object({
 
 const personaMethods: Record<string, Handler> = {
   async list() {
+    // Seed the built-in persona + its bundled pixel avatar before listing, so a
+    // fresh install (or one missing avatar.png) shows the default card on the
+    // very first panel/pet read instead of waiting for a getPersona hit.
+    await persona.ensureDefaultPersona()
     const personas = await persona.listPersonas()
     // `hasAvatar` rides the row so the client can point an <img> at the avatar
     // route without probing it — and can keep its own placeholder when none.

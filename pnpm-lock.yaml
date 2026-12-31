@@ -1509,6 +1509,9 @@ importers:
       '@lucky/ui-settings-tools':
         specifier: workspace:*
         version: link:../ui-settings-tools
+      '@lucky/util-core':
+        specifier: workspace:*
+        version: link:../../util/core
       '@tanstack/react-query':
         specifier: ^5.101.4
         version: 5.108.4(@types/react@18.3.32)(react@18.3.1)
@@ -2095,9 +2098,6 @@ importers:
       '@lucky/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
-      '@lucky/live2d':
-        specifier: workspace:*
-        version: link:../../live2d/live2d
       '@lucky/settings':
         specifier: workspace:*
         version: link:../../settings/settings
@@ -2496,6 +2496,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.21.0
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../packages/util/home-paths
       '@lucky/memory':
         specifier: workspace:*
         version: link:../../packages/memory/memory

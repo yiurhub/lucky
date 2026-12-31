@@ -9,7 +9,7 @@ import { getLocaleSnapshot, subscribeLocale } from '@lucky/client-runtime/i18n.j
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { trayClick, trayItems, trayMenuConfig, type TrayMenuContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
-import { Icon, type IconName } from '@lucky/ui-primitives'
+import { Icon, type IconName } from '@lucky/ui-primitives/icon.js'
 import { TrayMenu as TrayMenuView, type TrayMenuIcon, type TrayMenuSection } from '@lucky/ui-primitives/menu.js'
 import { buildTrayModel, mergeTrayConfig, type TrayRow } from './model.js'
 
@@ -104,6 +104,16 @@ export function TrayMenu(): React.JSX.Element {
           : { petVisible, petAvailable, visible }
       ))
     }
+    let hostTimer: ReturnType<typeof setTimeout> | null = null
+    // Loading the host rows pulls the lazy remote stack; do it after the
+    // hidden window's first paint so it never delays the menu's own render.
+    const scheduleHost = (): void => {
+      if (hostTimer !== null) return
+      hostTimer = setTimeout(() => {
+        hostTimer = null
+        if (alive) refreshHost()
+      }, 0)
+    }
     const openMenu = (raw: unknown): void => {
       const next = (typeof raw === 'object' && raw !== null ? raw : {}) as TrayOpenPayload
       applyState(next)
@@ -113,7 +123,8 @@ export function TrayMenu(): React.JSX.Element {
     void shell?.tray.state().then((state) => {
       if (!alive) return
       if (state.open) openMenu(state)
-    }).catch(() => undefined)
+      else scheduleHost()
+    }).catch(() => { scheduleHost() })
     // Left-click on the tray icon: run the plugin-registered activation action
     // (the menu itself is right-click only). The shell queues the click until
     // this document reports ready, so a cold click is never lost.
@@ -133,7 +144,6 @@ export function TrayMenu(): React.JSX.Element {
       }
       void Promise.resolve(first.value.run(context)).catch(() => undefined)
     }
-    refreshHost()
     const off = onShellEvent('tray:open', (payload) => {
       openMenu(payload)
     })
@@ -141,6 +151,7 @@ export function TrayMenu(): React.JSX.Element {
     void shell?.tray.ready().catch(() => undefined)
     return () => {
       alive = false
+      if (hostTimer !== null) clearTimeout(hostTimer)
       off()
       offActivate()
     }

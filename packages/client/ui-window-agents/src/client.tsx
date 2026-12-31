@@ -4,7 +4,7 @@ import { lazy, Suspense } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { openShellWindow } from '@lucky/client-runtime/host.js'
-import { Icon } from '@lucky/ui-primitives'
+import { Icon } from '@lucky/ui-primitives/icon.js'
 import { t } from './locales.js'
 
 const Component = lazy(async () => {

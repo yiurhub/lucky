@@ -44,7 +44,11 @@
       "types": "./src/dsh-tokens.ts",
       "default": "./src/dsh-tokens.ts"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon-feedback.js": {
+      "types": "./src/icon-feedback.ts",
+      "default": "./src/icon-feedback.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

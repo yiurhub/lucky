@@ -10,6 +10,50 @@ export const AVATAR_HEAD_FOCUS = 0.1
 /** Fit multiplier that crops the whole-body fit down to the head. */
 export const AVATAR_FIT_SCALE = 2.8
 
+export interface PreviewMetrics {
+  /** Stage (canvas) size in logical pixels. */
+  w: number
+  h: number
+  /** Whole-body fit scale for the fullscreen viewport. */
+  base: number
+}
+
+export interface PointLike {
+  x: number
+  y: number
+}
+
+/** Model pose for the fullscreen preview: the whole model is fitted to the
+ *  viewport and centred, with pan applied on top; zoom scales about that
+ *  centre. The capture frame is a crop guide only and never shifts the model. */
+export function previewPose(
+  met: PreviewMetrics,
+  zoom: number,
+  pan: PointLike,
+): { scale: number; x: number; y: number } {
+  return {
+    scale: met.base * zoom,
+    x: met.w / 2 + pan.x,
+    y: met.h / 2 + pan.y,
+  }
+}
+
+/** New pan that keeps the viewport point under (px, py) — measured from the
+ *  viewport centre — fixed while the zoom changes from `zoom` to `next`. */
+export function zoomPreviewView(
+  zoom: number,
+  pan: PointLike,
+  next: number,
+  px: number,
+  py: number,
+): PointLike {
+  const k = next / zoom
+  return {
+    x: px - k * (px - pan.x),
+    y: py - k * (py - pan.y),
+  }
+}
+
 export type AvatarClickMode = 'upload' | 'preview'
 
 /** A persona with a matched Live2D model opens the model studio; one without
@@ -71,7 +115,7 @@ export async function captureModelAvatar(modelUrl: string): Promise<string | nul
   let ctrl: StageController | null = null
   try {
     const { createStage } = await import('@lucky/live2d-stage/stage.js')
-    ctrl = await createStage(el, { preserveDrawingBuffer: true })
+    ctrl = await createStage(el)
     const m = await ctrl.loadModel(modelUrl)
     // The stage re-fits once mesh bounds exist; re-measure and re-apply for a
     // few frames (mirroring the on-screen capture preview) before reading pixels.
@@ -102,8 +146,12 @@ export async function captureModelAvatar(modelUrl: string): Promise<string | nul
       requestAnimationFrame(tick)
     })
     const canvas = el.querySelector('canvas')
-    const dataUrl = canvas?.toDataURL('image/png') ?? null
-    return dataUrl?.startsWith('data:image/png') ? dataUrl : null
+    if (!canvas) return null
+    // The stage no longer keeps a preserved drawing buffer (that copy is a
+    // full-frame cost every tick): draw synchronously, then read in this task.
+    ctrl.renderNow()
+    const dataUrl = canvas.toDataURL('image/png')
+    return dataUrl.startsWith('data:image/png') ? dataUrl : null
   } catch {
     return null
   } finally {

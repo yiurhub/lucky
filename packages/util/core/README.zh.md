@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@lucky/util-core` 收纳那些被不止一棵树需要、且没有别的归属的小型辅助函数：基于 pino 的进程日志器、守护 memory 笔记与技能安装的提示词注入模式扫描、兼容 GBK 的缓冲解码器、中止截止时间组合器、应用包定位器、系统浏览器交接，以及一个单函数原语（数组比较）。路由、包或插件按名字 import 它，同一份日志器、路径或模式在各处生效。它刻意是打包体而不是服务：不在 `ctx` 上注册任何东西，除日志器的文件目标外不持有单例，也不携带任何领域语义。
+`@lucky/util-core` 收纳那些被不止一棵树需要、且没有别的归属的小型辅助函数：基于 pino 的进程日志器、守护 memory 笔记与技能安装的提示词注入模式扫描、兼容 GBK 的缓冲解码器、中止截止时间组合器、应用包定位器、系统浏览器交接、共享的 `{{name}}` 模板引擎（通过子路径可在浏览器使用），以及一个单函数原语（数组比较）。路由、包或插件按名字 import 它，同一份日志器、路径或模式在各处生效。它刻意是打包体而不是服务：不在 `ctx` 上注册任何东西，除日志器的文件目标外不持有单例，也不携带任何领域语义。
 
 ## 目录
 
@@ -54,6 +54,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 - **日志器**（`logger.ts`）—— 默认导出（`logger(name)` → 一个 pino 实例，其记录携带 `scope: "<name>"`）、具名类型 `ScopedLogger`、绑定 scope 的唯一方式 `scoped(instance, name)`（pino 会拼接子绑定而不是替换，因此必须唯一）、供自持目标的进程复用的 pino 选项 `logOptions(level)`、用于调用方自有轮转文件的 `fileLogger(name, path)`、把 `process` 事件接进按类别命名日志文件的 `installProcessLog(opts)`。
 - **注入扫描**（`scan.ts`）—— `hasInjectionPattern(content)`：固定模式清单；命中的字符串在写入时被拒，在读取时渲染为被拦截的占位内容。
 - **应用路径**（`app-paths.ts`）—— `appPackageJson()`：`lucky` 应用包在 node 解析中的唯一锚点，从 `process.argv[1]` 向上查找。仅子路径——不在汇总出口中。
+- **模板引擎**（`template.ts`，浏览器可用子路径 `@lucky/util-core/template.js`）—— TTS 预设、用量脚本构建器与控制台编辑器共用的已编译 `{{name}}` 解析器：`compileTemplate` / `renderTemplate`（字符串模式，`missing: 'error' | 'empty' | 'leave'`）、`substituteTemplate`（有类型 JSON 树模式：整串占位符保留 JSON 类型，串内占位符字符串化）、`validateTemplate` / `validateTemplateTree`（带位置的 `unclosed` / `invalid` 编辑器诊断）与 `TemplateSyntaxError`；`\{{`、`\}}` 与 `\\` 转义字面量，解析结果按源码缓存。
 
 ### 可观察的成功与失败
 
@@ -71,7 +72,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 
 ### 设计理念
 
-这里的每个模块都是纯函数或惰性创建的单例，模块之间没有共享状态：日志器唯一的状态是它缓存的文件目标，其余辅助函数则完全不持有状态。正因如此，这个打包体可以从任何地方安全 import——包括加载进 dsh 树的插件，否则第二份模块实例就会成为问题。
+这里的每个模块都是纯函数或惰性创建的单例，模块之间没有共享状态：日志器唯一的状态是它缓存的文件目标，模板引擎只保留有界的按源码解析缓存，其余辅助函数则完全不持有状态。正因如此，这个打包体可以从任何地方安全 import——包括加载进 dsh 树的插件，否则第二份模块实例就会成为问题——而 `template.ts` 不 import 任何东西，浏览器编辑器可以直接取用它而不加载 pino。
 
 ### 源码地图
 
@@ -81,6 +82,7 @@ installProcessLog({ category: 'shutdown', events: ['SIGINT', 'SIGTERM'], fatal: 
 | [`src/logger.ts`](src/logger.ts) | 日志器工厂、它的文件目标与轮转、`fileLogger`、`installProcessLog`、`ScopedLogger` |
 | [`src/scan.ts`](src/scan.ts) | 提示词注入模式清单与 `hasInjectionPattern` |
 | [`src/app-paths.ts`](src/app-paths.ts) | `appPackageJson`——`lucky` 包锚点，从进程入口向上查找 |
+| [`src/template.ts`](src/template.ts) | 共享 `{{name}}` 模板引擎：编译/渲染（字符串与有类型 JSON）、校验诊断与有界编译缓存 |
 | [`src/browser.ts`](src/browser.ts) | `openDefaultBrowser`——`open` 包的系统浏览器交接（dsh 自己用的 opener），查询串不会被截断 |
 
 ### 日志器机制

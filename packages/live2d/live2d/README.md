@@ -80,7 +80,7 @@ Each tool is `ToolMeta({ displayKeys })(defineTool(body, declaration))`: `define
 
 ### The stage type surface
 
-The interface is written as the stage's contract, not as its implementation: it names what a caller may do (load a model, drive the lip-sync parameter, register expression names, play a motion group, read/write/blip a parameter, hit-test a part, list what the model exposes) and deliberately excludes what the `pixi-live2d-display` runtime owns — eye blink, breath, mouse tracking and physics are not configurable surface here. `RuntimeModel` fixes the Cubism 4 variant so `internalModel.coreModel` and the motion manager are typed without cast chains.
+The interface is written as the stage's contract, not as its implementation: it names what a caller may do (load a model, draw synchronously for a canvas snapshot, drive the lip-sync parameter, register expression names or exact name/file definitions, play a motion group, read/write/blip a parameter, hit-test a part, list what the model exposes) and deliberately excludes what the `pixi-live2d-display` runtime owns — eye blink, breath, mouse tracking and physics are not configurable surface here. `RuntimeModel` fixes the Cubism 4 variant so `internalModel.coreModel` and the motion manager are typed without cast chains.
 
 ### The model resolver
 

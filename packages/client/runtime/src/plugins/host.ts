@@ -187,9 +187,16 @@ export interface BootOptions {
   plugins?: ReadonlyArray<Promise<ClientPluginModule>>
   /** Load installed profile bundles too; shell-owned windows skip them. */
   thirdParty?: boolean
+  /** Start installed bundles after the built-ins are live instead of holding
+   *  the first paint behind the manifest fetch + bundle downloads. Windows a
+   *  built-in plugin mounts use this; plugin-declared windows must wait. */
+  deferThirdParty?: boolean
 }
 
 export type ModuleTable = Readonly<Record<string, unknown>>
+/** The plugin module table, or a loader for it — the heavy shared barrel table
+ *  is only imported when its document actually boots installed bundles. */
+export type ModuleTableSource = ModuleTable | (() => Promise<ModuleTable>)
 
 export interface PluginBootResult {
   loaded: string[]
@@ -234,9 +241,8 @@ export function getPluginContext(): Context | null {
 /** Load one plugin bundle as a Blob module. A blob URL keeps bundles off the
  *  document's origin rules, so the same code rides the web head and the
  *  desktop's `lucky-app://` document without a new protocol route. */
-async function importBundle(url: string, cacheBust = false): Promise<void> {
-  const target = cacheBust ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : url
-  const res = await fetch(target, { signal: AbortSignal.timeout(15_000) })
+async function importBundle(url: string): Promise<void> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const code = await res.text()
   const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
@@ -247,87 +253,258 @@ async function importBundle(url: string, cacheBust = false): Promise<void> {
   }
 }
 
-async function fetchManifest(): Promise<ClientPluginManifestRow[]> {
+/** Validate the manifest wire — dsh's boot-graph boundary: a malformed graph
+ *  fails loud instead of booting a partial roster. */
+export function parsePluginGraph(raw: unknown): ClientPluginManifest {
+  const body = raw as { rev?: unknown; plugins?: unknown } | null
+  if (body === null || typeof body !== 'object' || !Array.isArray(body.plugins)) {
+    throw new Error('client plugins: manifest must carry a plugins array')
+  }
+  const plugins: ClientPluginManifestRow[] = []
+  for (const value of body.plugins as unknown[]) {
+    const row = value as Partial<ClientPluginManifestRow> | null
+    if (row === null || typeof row !== 'object'
+      || typeof row.id !== 'string' || typeof row.url !== 'string' || typeof row.rev !== 'string') {
+      throw new Error('client plugins: manifest row must carry string id/url/rev')
+    }
+    plugins.push(value as ClientPluginManifestRow)
+  }
+  return { rev: typeof body.rev === 'string' ? body.rev : '', plugins }
+}
+
+async function fetchGraph(): Promise<ClientPluginManifest> {
   const base = await getBackendUrl()
   const res = await fetch(new URL('/client-plugins/manifest.json', base), { signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const body = (await res.json()) as ClientPluginManifest
-  return Array.isArray(body.plugins) ? body.plugins : []
+  return parsePluginGraph(await res.json())
 }
 
-/** Module table of the live boot; hot reload reuses it. */
+/** What a graph reconciliation does to one row (dsh ClientEntries.reconcile):
+ *  unchanged revisions keep their running fiber; only changed rows replace. */
+export type PluginReconcileAction = 'keep' | 'add' | 'replace'
+
+export function reconcileActions(
+  installed: ReadonlyMap<string, string>,
+  rows: readonly ClientPluginManifestRow[],
+): { actions: Array<{ row: ClientPluginManifestRow; action: PluginReconcileAction }>; remove: string[] } {
+  const wanted = new Set(rows.map(row => row.id))
+  const remove = [...installed.keys()].filter(id => !wanted.has(id))
+  const actions = rows.map((row) => {
+    const rev = installed.get(row.id)
+    if (rev === undefined) return { row, action: 'add' as const }
+    return { row, action: rev === row.rev ? 'keep' as const : 'replace' as const }
+  })
+  return { actions, remove }
+}
+
+/** dsh's ClientEntryState: page-local installed-plugin sync state. */
+export interface InstalledPluginState {
+  readonly syncing: boolean
+  readonly failures: readonly { readonly id: string; readonly message: string }[]
+}
+
+let pluginState: InstalledPluginState = { syncing: false, failures: [] }
+const stateListeners = new Set<() => void>()
+
+export const installedPluginState = {
+  getSnapshot: (): InstalledPluginState => pluginState,
+  subscribe: (listener: () => void): (() => void) => {
+    stateListeners.add(listener)
+    return () => { stateListeners.delete(listener) }
+  },
+}
+
+function publishState(state: InstalledPluginState): void {
+  pluginState = state
+  for (const listener of stateListeners) {
+    try {
+      listener()
+    } catch {
+      /* a listener must not break reconciliation */
+    }
+  }
+}
+
+function failureText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+interface InstalledEntry {
+  row: ClientPluginManifestRow
+  fiber: Fiber
+}
+
+/** Module table source of the live boot; resolved lazily and reused by hot reload. */
+let bootModulesSource: ModuleTableSource | null = null
 let bootModules: ModuleTable | null = null
 let bootThirdParty = false
-let installedFibers: Array<{ id: string; fiber: Fiber }> = []
+let thirdPartyTask: Promise<void> | null = null
+let bootSettled: Promise<void> = Promise.resolve()
+let installedEntries = new Map<string, InstalledEntry>()
 
-async function activate(
+async function resolveBootModules(): Promise<ModuleTable> {
+  if (bootModules !== null) return bootModules
+  if (bootModulesSource === null) throw new Error('plugin module table is not bound')
+  bootModules = typeof bootModulesSource === 'function' ? await bootModulesSource() : bootModulesSource
+  return bootModules
+}
+
+function requireFrom(modules: ModuleTable): (specifier: string) => unknown {
+  return (specifier) => {
+    if (!(specifier in modules)) throw new Error(`module "${specifier}" is not in the plugin module table`)
+    return modules[specifier]
+  }
+}
+
+/** Swap the rev query while preserving the URL form (dsh client-modules' `atRevision`). */
+function withRev(url: string, rev: string): string {
+  if (!/[?&]rev=[^&#]*/.test(url)) throw new Error(`client plugin bundle URL ${url} has no revision`)
+  return url.replace(/([?&]rev=)[^&#]*/, `$1${encodeURIComponent(rev)}`)
+}
+
+type PluginLoader = {
+  require: (specifier: string) => unknown
+  base: string
+}
+
+async function resolveLoader(): Promise<PluginLoader | null> {
+  try {
+    return { require: requireFrom(await resolveBootModules()), base: await getBackendUrl() }
+  } catch (e) {
+    log.warn(`plugin module table unavailable: ${failureText(e)}`)
+    return null
+  }
+}
+
+async function activateBuiltins(
   ctx: Context,
   entries: Array<{ id: string; module: ClientPluginModule }>,
   result: PluginBootResult,
-  owned: boolean,
 ): Promise<void> {
   for (const { id, module } of entries) {
     try {
       if (typeof module.apply !== 'function') throw new Error('client plugin has no apply()')
-      const fiber = await ctx.plugin({
+      await ctx.plugin({
         inject: module.inject,
         apply: (pluginCtx: Context) => module.apply(pluginCtx),
       })
-      if (owned) installedFibers.push({ id, fiber })
       result.loaded.push(id)
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e)
+      const error = failureText(e)
       log.warn(`plugin ${id} failed: ${error}`)
       result.failed.push({ id, error })
     }
   }
 }
 
-async function loadThirdParty(
-  modules: ModuleTable,
-  result: PluginBootResult,
-  cacheBust: boolean,
-): Promise<Array<{ id: string; module: ClientPluginModule }>> {
-  const activated: Array<{ id: string; module: ClientPluginModule }> = []
+/** Fetch and execute one bundle script and return the entry it registered. A
+ *  failed fetch/import leaves any running fiber untouched (dsh's reload order:
+ *  prefetch first, then tear down). */
+async function fetchBundleEntry(row: ClientPluginManifestRow, base: string): Promise<ClientPluginEntry> {
+  const mark = pending.length
   try {
-    const rows = await fetchManifest()
-    const base = await getBackendUrl()
-    for (const row of rows) {
-      try {
-        await importBundle(new URL(row.url, base).href, cacheBust)
-      } catch (e) {
-        const error = e instanceof Error ? e.message : String(e)
-        log.warn(`bundle ${row.id} failed: ${error}`)
-        result.failed.push({ id: row.id, error })
-      }
+    await importBundle(new URL(row.url, base).href)
+  } catch (error) {
+    pending.length = mark
+    throw error
+  }
+  const added = pending.splice(mark)
+  const entry = added.find(item => item.id === row.id)
+  if (entry === undefined) {
+    const names = added.map(item => item.id).join(', ')
+    throw new Error(`bundle ${row.id} registered no plugin entry${names === '' ? '' : ` (registered: ${names})`}`)
+  }
+  if (typeof entry.factory !== 'function') throw new Error(`bundle ${row.id} has no factory`)
+  return entry
+}
+
+async function disposeEntry(entry: InstalledEntry): Promise<void> {
+  try {
+    await entry.fiber.dispose()
+  } catch (e) {
+    log.warn(`plugin dispose failed: ${failureText(e)}`)
+  }
+}
+
+/** Replace (or create) one installed entry: the new script is fetched while
+ *  the old fiber still serves, then the old fiber is torn down and the new
+ *  module activated. A download failure leaves the old entry running. */
+async function replaceEntry(ctx: Context, row: ClientPluginManifestRow, loader: PluginLoader): Promise<void> {
+  const entry = await fetchBundleEntry(row, loader.base)
+  const previous = installedEntries.get(row.id)
+  if (previous !== undefined) {
+    await disposeEntry(previous)
+    installedEntries.delete(row.id)
+  }
+  const module = entry.factory(loader.require)
+  if (typeof module.apply !== 'function') throw new Error('client plugin has no apply()')
+  const fiber = await ctx.plugin({
+    inject: module.inject,
+    apply: (pluginCtx: Context) => module.apply(pluginCtx),
+  })
+  installedEntries.set(row.id, { row, fiber })
+}
+
+async function reconcileGraph(graph: ClientPluginManifest, result: PluginBootResult): Promise<PluginBootResult> {
+  const ctx = hostContext
+  if (ctx === null) return result
+  publishState({ syncing: true, failures: [] })
+  const installedRevs = new Map([...installedEntries].map(([id, entry]) => [id, entry.row.rev]))
+  const { actions, remove } = reconcileActions(installedRevs, graph.plugins)
+  const failures: { id: string; message: string }[] = []
+  for (const id of remove) {
+    const entry = installedEntries.get(id)
+    if (entry === undefined) continue
+    await disposeEntry(entry)
+    installedEntries.delete(id)
+  }
+  let loader: PluginLoader | null | undefined
+  for (const { row, action } of actions) {
+    if (action === 'keep') continue
+    if (loader === undefined) loader = await resolveLoader()
+    if (loader === null) break
+    try {
+      await replaceEntry(ctx, row, loader)
+      result.loaded.push(row.id)
+    } catch (error) {
+      const message = failureText(error)
+      log.warn(`plugin ${row.id} failed: ${message}`)
+      result.failed.push({ id: row.id, error: message })
+      failures.push({ id: row.id, message })
     }
+  }
+  publishState({ syncing: false, failures })
+  return result
+}
+
+/** First activation of the installed roster; false only when the manifest did
+ *  not answer (the deferred path re-reads on the event stream's sync). */
+async function installInitial(quiet: boolean, result: PluginBootResult): Promise<boolean> {
+  let graph: ClientPluginManifest
+  try {
+    graph = await fetchGraph()
   } catch (e) {
     // A missing manifest must not take the built-in windows down.
-    log.warn(`manifest unavailable: ${e instanceof Error ? e.message : String(e)}`)
+    if (!quiet) log.warn(`manifest unavailable: ${failureText(e)}`)
+    return false
   }
-  if (pending.length === 0) return activated
-  const require = (specifier: string): unknown => {
-    if (!(specifier in modules)) throw new Error(`module "${specifier}" is not in the plugin module table`)
-    return modules[specifier]
-  }
-  for (const entry of pending) {
-    try {
-      activated.push({ id: entry.id, module: entry.factory(require) })
-    } catch (e) {
-      const error = e instanceof Error ? e.message : String(e)
-      log.warn(`plugin ${entry.id} failed: ${error}`)
-      result.failed.push({ id: entry.id, error })
-    }
-  }
-  pending.length = 0
-  return activated
+  if (graph.plugins.length > 0) await reconcileGraph(graph, result)
+  return true
+}
+
+let syncQueue: Promise<unknown> = Promise.resolve()
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = syncQueue.then(task)
+  syncQueue = run.then(() => undefined, () => undefined)
+  return run
 }
 
 /** Load built-in plugins, then installed bundles, then activate both on one
  *  cordis context. `modules` is the frozen table a bundle's `require` resolves
- *  against; built-ins import their packages directly. */
+ *  against (or a loader for it); built-ins import their packages directly. */
 export async function bootClientPlugins(
-  modules: ModuleTable,
+  modules: ModuleTableSource,
   windowName: string,
   options: BootOptions = {},
 ): Promise<PluginBootResult> {
@@ -347,9 +524,6 @@ export async function bootClientPlugins(
   }
 
   const thirdParty = options.thirdParty !== false
-  const installed = thirdParty ? await loadThirdParty(modules, result, false) : []
-  if (builtins.length === 0 && installed.length === 0) return result
-
   const ctx = new Context()
   ctx.provide('pages', pages)
   ctx.provide('petActions', petActions)
@@ -362,31 +536,88 @@ export async function bootClientPlugins(
   ctx.provide('slots', slots)
   ctx.provide('windowName', windowName)
   setRemoteContext(ctx)
-  await activate(ctx, builtins, result, false)
-  await activate(ctx, installed, result, true)
   hostContext = ctx
-  bootModules = modules
+  bootModulesSource = modules
+  bootModules = null
   bootThirdParty = thirdParty
+  thirdPartyTask = null
+  let settleBoot!: () => void
+  bootSettled = new Promise<void>((resolve) => { settleBoot = resolve })
+  installedEntries = new Map()
+  pending.length = 0
+  publishState({ syncing: false, failures: [] })
+
+  await activateBuiltins(ctx, builtins, result)
+
+  if (thirdParty) {
+    if (options.deferThirdParty === true) {
+      // Fire once after the built-ins are live; a backend that answers later
+      // is picked up by the event stream's `gateway.ready` / `plugins.changed`
+      // sync (client-plugins-hmr), never by a timer loop.
+      thirdPartyTask = installInitial(true, result).then(() => undefined)
+    } else {
+      await installInitial(false, result)
+    }
+  }
+  settleBoot()
   log.info(`client plugins loaded=${result.loaded.length} failed=${result.failed.length}`)
   return result
 }
 
-/** Retract every installed plugin and apply the current manifest again on the
- *  live context. Built-in windows stay mounted; only `lucky-agent` plugins
- *  reload. Called when the backend announces `plugins:changed`. */
-export async function reloadInstalledPlugins(): Promise<PluginBootResult> {
+/** Reconcile the installed plugin entries against the backend's current graph
+ *  (dsh's ClientEntries.sync): added rows load, removed rows dispose, and a
+ *  changed rev replaces only its own entry. Called on `plugins.changed` and on
+ *  every event-socket (re)connect — the reconnect is the stream's baseline. */
+export async function syncInstalledPlugins(): Promise<PluginBootResult> {
   const result: PluginBootResult = { loaded: [], failed: [] }
-  if (!bootThirdParty || bootModules === null || hostContext === null) return result
-  for (const { fiber } of installedFibers.reverse()) {
+  if (!bootThirdParty || bootModulesSource === null || hostContext === null) return result
+  await bootSettled
+  if (thirdPartyTask !== null) await thirdPartyTask.catch(() => undefined)
+  return enqueue(async () => {
     try {
-      await fiber.dispose()
-    } catch (e) {
-      log.warn(`plugin dispose failed: ${e instanceof Error ? e.message : String(e)}`)
+      await reconcileGraph(await fetchGraph(), result)
+    } catch (error) {
+      log.warn(`manifest unavailable: ${failureText(error)}`)
     }
-  }
-  installedFibers = []
-  const entries = await loadThirdParty(bootModules, result, true)
-  await activate(hostContext, entries, result, true)
-  log.info(`client plugins reloaded loaded=${result.loaded.length} failed=${result.failed.length}`)
-  return result
+    return result
+  })
+}
+
+/** Replace one installed entry's code with a rebuilt revision (dsh's
+ *  ClientEntries.reload): the rest of the roster keeps running. */
+export async function reloadInstalledPlugin(id: string, rev: string): Promise<void> {
+  if (!bootThirdParty || bootModulesSource === null || hostContext === null) return
+  await bootSettled
+  if (thirdPartyTask !== null) await thirdPartyTask.catch(() => undefined)
+  await enqueue(async () => {
+    const ctx = hostContext
+    if (ctx === null) return
+    const current = installedEntries.get(id)
+    if (current === undefined) {
+      // A row this page never created (a graph change it has not seen yet):
+      // reconcile against the current manifest, as dsh's reload fallback does.
+      try {
+        await reconcileGraph(await fetchGraph(), { loaded: [], failed: [] })
+      } catch (error) {
+        log.warn(`manifest unavailable: ${failureText(error)}`)
+      }
+      return
+    }
+    if (current.row.rev === rev) return
+    const row: ClientPluginManifestRow = { ...current.row, rev, url: withRev(current.row.url, rev) }
+    publishState({ syncing: true, failures: pluginState.failures.filter(failure => failure.id !== id) })
+    try {
+      const loader = await resolveLoader()
+      if (loader === null) throw new Error('plugin module table unavailable')
+      await replaceEntry(ctx, row, loader)
+      publishState({ syncing: false, failures: pluginState.failures })
+    } catch (error) {
+      const message = failureText(error)
+      log.warn(`plugin ${id} reload failed: ${message}`)
+      publishState({
+        syncing: false,
+        failures: [...pluginState.failures.filter(failure => failure.id !== id), { id, message }],
+      })
+    }
+  })
 }

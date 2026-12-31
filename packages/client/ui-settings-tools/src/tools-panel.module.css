@@ -16,7 +16,12 @@
 .tools-panel > :global(.ui-nav-tabs) { margin-bottom: 8px; align-self: flex-start; }
 .tools-panel :global(.panel-page-head) { margin-bottom: 16px; align-items: center; }
 .tools-panel :global(.panel-page-title) { align-items: center; row-gap: 4px; }
-.tools-panel :global(.skills-zone-head) { margin-top: 0; margin-bottom: 8px; }
+.tools-panel :global(.skills-zone-head) {
+  margin-top: 0;
+  margin-bottom: 8px;
+  align-items: center;
+  line-height: 18px;
+}
 .tools-panel :global(.skills-zone-eyebrow) {
   font-size: 12px;
   line-height: 18px;
@@ -24,6 +29,41 @@
   letter-spacing: .04em;
   text-transform: uppercase;
   color: var(--lucky-alias-label-tertiary);
+}
+.tools-panel :global(.skills-zone-meta) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  line-height: 18px;
+}
+
+/* Inline three-dot pulse for text statuses — keeps labels aligned on the
+   line box without the breathing ✶ glyph. Sizes ride the copy's em. */
+.ui-loading-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22em;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.ui-loading-dots > i {
+  display: block;
+  width: 0.25em;
+  height: 0.25em;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--lucky-alias-state-business-primary);
+  opacity: 0.25;
+  animation: ui-loading-dot-pulse 1s ease-in-out infinite;
+}
+.ui-loading-dots > i:nth-child(2) { animation-delay: 0.16s; }
+.ui-loading-dots > i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes ui-loading-dot-pulse {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-loading-dots > i { animation: none; opacity: 0.7; transform: none; }
 }
 
 .skills-stat {
@@ -69,84 +109,8 @@
   flex: 1;
   min-height: 0;
 }
-.skills-search-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 10px;
-  padding: 0 7px 0 10px;
-  height: 32px;
-  transition:
-    background-color var(--lucky-transition-duration) var(--lucky-ease-in-out),
-    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.skills-search-bar:focus-within {
-  background: var(--lucky-specific-input-major);
-  border-color: var(--lucky-alias-state-business-primary);
-}
-.skills-search-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 4px;
-  flex-shrink: 0;
-}
-.skills-search-icon {
-  color: var(--lucky-alias-label-secondary);
-  display: inline-flex;
-  transition: transform var(--lucky-transition-duration) var(--ease-spring), color var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.skills-search-bar:focus-within .skills-search-icon { color: var(--lucky-alias-state-business-primary); transform: scale(1.1); }
-.skills-search-input {
-  flex: 1;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  padding: 6px 0;
-  font-family: var(--lucky-font-family);
-  font-size: 12.5px;
-  color: var(--lucky-alias-label-primary);
-}
-.skills-search-input::placeholder {
-  color: var(--lucky-alias-label-secondary);
-  opacity: 1;
-}
-.skills-search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
-  cursor: pointer;
-  border-radius: 50%;
- corner-shape: round;
-  padding: 0;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring);
-}
-.skills-search-clear:hover { background: var(--lucky-alias-interactive-bg-hover); color: var(--lucky-alias-label-primary); transform: rotate(90deg); }
-.skills-search-gear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
-  border-radius: 50%;
- corner-shape: round;
-  cursor: pointer;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring);
-}
-.skills-search-gear:hover { background: var(--lucky-alias-state-business-tertiary); color: var(--lucky-alias-state-business-primary); }
-.skills-search-gear svg { transition: transform var(--lucky-transition-duration) var(--ease-spring); }
-.skills-search-gear:hover svg { transform: rotate(45deg); }
+.skills-search-control { width: 100%; }
+.skills-search-gear:global(.ui-btn.icon-only) { width: 24px; height: 24px; padding: 4px; border-radius: 999px; corner-shape: round; }
 .skills-search-live {
   position: absolute;
   width: 1px;
@@ -448,10 +412,10 @@
   z-index: 3;
 }
 :global(.hit-card).is-flash-ok .reg-card-flash {
-  background: radial-gradient(120% 100% at 50% 25%, rgba(52, 199, 89, 0.20), rgba(52, 199, 89, 0.05) 60%, transparent);
+  background: radial-gradient(120% 100% at 50% 25%, color-mix(in srgb, var(--lucky-alias-state-success-primary) 20%, transparent), color-mix(in srgb, var(--lucky-alias-state-success-primary) 5%, transparent) 60%, transparent);
 }
 :global(.hit-card).is-flash-err .reg-card-flash {
-  background: radial-gradient(120% 100% at 50% 25%, rgba(217, 107, 107, 0.20), rgba(217, 107, 107, 0.05) 60%, transparent);
+  background: radial-gradient(120% 100% at 50% 25%, color-mix(in srgb, var(--lucky-alias-state-error-primary) 20%, transparent), color-mix(in srgb, var(--lucky-alias-state-error-primary) 5%, transparent) 60%, transparent);
 }
 .reg-card-flash-pill {
   display: inline-flex;
@@ -1004,7 +968,7 @@ aside.manifest-aside {
   overflow-y: auto;
 }
 /* Keep the search field and prompt chips in place while results scroll. */
-.install-modal :global(.skills-search-bar) {
+.install-modal :global(.skills-search-control) {
   max-width: 460px;
   position: sticky;
   top: 0;

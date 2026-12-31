@@ -1,8 +1,8 @@
 // FormModal — the one save/create modal chrome. dsh Modal skeleton
 // (header / body / footer with the dsh primitives' paddings) plus the
 // shared save behaviours: phase status line under the title, busy
-// confirm button (spinner + label swap + disabled), inline error line,
-// and the failure vignette from ModalShell.
+// confirm button (label swap + disabled — no spinner, no morph),
+// inline error line, and the failure vignette from ModalShell.
 //
 // The caller owns the phase machine (`useSaveAction`) and the body;
 // add/edit dual mode is just different labels, step flows ride
@@ -12,8 +12,9 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from '@lucky/ui-primitives'
-import { Button, LoadingIndicator, ModalShell, useControllableState } from '@lucky/ui-primitives'
+import { Button, ModalShell, useControllableState } from '@lucky/ui-primitives'
 import type { SavePhase } from '@lucky/client-runtime/hooks/use-save-action.js'
+import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from '@lucky/ui-components/locales.js'
 
@@ -148,12 +149,12 @@ export function FormModal({
             role={phase === 'error' ? 'alert' : undefined}
           >
             {phase === 'saving'
-              ? <span className="ui-loading-inline"><LoadingIndicator size={12} />{saving}</span>
+              ? <span className="ui-loading-inline"><span className="ui-loading-glyph" aria-hidden="true">✶</span>{saving}</span>
               : phase === 'success'
                 ? success
                 : phase === 'error'
                   ? error
-                    ? t('formModal.failed', { hint: hintText, error })
+                    ? t('formModal.failed', { hint: hintText, error: localizedError(error) })
                     : t('formModal.failedRetry', { hint: hintText })
                   : idleHint}
           </span>

@@ -7,12 +7,12 @@
 // A segmented switch at the top flips between the two sources so both
 // live in one panel without doubling the chrome. Each source runs its
 // own load state machine — the backend binds its port after init, so a
-// status-0 read backs off and re-probes before surfacing as an error.
+// status-0 read re-probes on the event socket's gateway.ready handshake
+// and on config.changed instead of a retry timer.
 
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import type { BackendEnvelope, Settings } from '@lucky/contracts/types.js'
-import { LoadingIndicator } from '@lucky/ui-primitives'
 import { Button, EmptyState, RefreshButton, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
@@ -24,6 +24,7 @@ import { NS } from './locales.js'
 import { getSettings } from '@lucky/client-runtime/stores/index.js'
 import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
 import { exportConfig } from '@lucky/client-runtime/apis/config.js'
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { animate, stagger } from 'animejs'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 
@@ -36,10 +37,7 @@ type Source = 'frontend' | 'backend'
 type SourceState =
   | { phase: 'loading' }
   | { phase: 'ok'; data: unknown }
-  | { phase: 'error'; status: number; error: string; retriesLeft: number }
-
-/** Connectivity failures re-probe on this backoff before handing retry to the user. */
-const BACKOFF_MS = [2000, 4000, 8000]
+  | { phase: 'error'; status: number; error: string }
 
 export function BackendPanel(): React.JSX.Element {
   const t = useT(NS)
@@ -95,7 +93,7 @@ export function BackendPanel(): React.JSX.Element {
         if (!cancelled) setFrontend({ phase: 'ok', data: c })
       })
       .catch((e: unknown) => {
-        if (!cancelled) setFrontend({ phase: 'error', status: 0, error: String(e), retriesLeft: 0 })
+        if (!cancelled) setFrontend({ phase: 'error', status: 0, error: String(e) })
       })
     return () => {
       cancelled = true
@@ -103,47 +101,42 @@ export function BackendPanel(): React.JSX.Element {
   }, [frontendTick])
 
   // Backend config — the agent's config.json (read-only export). Status 0
-  // usually means the panel mounted before serve bound its port, so re-probe
-  // on the backoff timer (error stays visible) and only then require a manual
-  // retry; any other status fails straight through.
+  // usually means the panel mounted before serve bound its port; the event
+  // socket's gateway.ready (sent on every accept and boot-state change)
+  // re-probes when the backend/host comes up, and config.changed keeps the view
+  // live — no retry timer. Any other status fails straight through to Retry.
   useEffect(() => {
     let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let attempt = 0
-
     const apply = (r: BackendEnvelope<unknown>): void => {
       if (cancelled) return
       if (r.ok) {
         setBackend({ phase: 'ok', data: r.data })
         return
       }
-      const retrying = r.status === 0 && attempt < BACKOFF_MS.length
-      setBackend({
-        phase: 'error',
-        status: r.status,
-        error: r.error ?? '',
-        retriesLeft: retrying ? BACKOFF_MS.length - attempt : 0,
-      })
-      if (retrying) {
-        timer = setTimeout(() => {
-          attempt += 1
-          probe()
-        }, BACKOFF_MS[attempt])
-      }
+      setBackend({ phase: 'error', status: r.status, error: r.error ?? '' })
     }
-
-    const probe = (): void => {
-      exportConfig()
-        .then(apply)
-        .catch((e: unknown): void => { apply({ ok: false, status: 0, error: String(e) }) })
-    }
-
-    probe()
+    exportConfig()
+      .then(apply)
+      .catch((e: unknown): void => { apply({ ok: false, status: 0, error: String(e) }) })
     return () => {
       cancelled = true
-      clearTimeout(timer)
     }
   }, [backendTick])
+
+  // The event socket re-probes the backend view on its accept/boot handshake
+  // and on config writes; the explicit Refresh button covers the rest.
+  useEffect(
+    () =>
+      connectEvents(
+        (event) => {
+          if (event === 'gateway.ready' || event === 'config.changed') setBackendTick(n => n + 1)
+        },
+        () => undefined,
+        undefined,
+        { sessionFilter: false },
+      ),
+    [],
+  )
 
   const state = source === 'frontend' ? frontend : backend
   const meta = files[source]
@@ -244,7 +237,7 @@ export function BackendPanel(): React.JSX.Element {
         <div className={m('backend-file-path')}>
           <span className={m('backend-file-path-icon')} aria-hidden />
           <span className={m('backend-file-path-text')}>{meta.path}</span>
-          <span className={m('backend-file-path-tag')}>live</span>
+          <span className={m('backend-file-path-tag')}>{t('backend.liveTag')}</span>
           <button
             type="button"
             className={m('backend-file-copy')}
@@ -272,12 +265,6 @@ export function BackendPanel(): React.JSX.Element {
                 {state.error ? <span>{state.error}</span> : null}
                 {state.status === 0 && source === 'backend' ? (
                   <span>{t('error.checkBackend', { base: apiBase || t('error.defaultBase') })}</span>
-                ) : null}
-                {state.retriesLeft > 0 ? (
-                  <span className="ui-loading-inline">
-                    <LoadingIndicator size={11} />
-                    {t('error.retrying')}
-                  </span>
                 ) : null}
               </span>
             }
@@ -342,7 +329,7 @@ function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Eleme
   return (
     <div className={m('config-form')}>
       <FormSection title={t('backend.defaultsTitle')} hint={t('backend.defaultsHint')}>
-        <FormRow label="TTS Engine">
+        <FormRow label={t('backend.ttsEngine')}>
           <code className={m('config-form-code')}>{config.defaults?.tts?.primary ?? '—'}</code>
         </FormRow>
       </FormSection>

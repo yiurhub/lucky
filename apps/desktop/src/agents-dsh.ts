@@ -1,8 +1,9 @@
 /**
  * Agents window integration with deepseek-harness host.
  *
- * The agents window polls the backend for dsh readiness, then loads the dsh web UI
- * (branding ships with the dsh web bundle).
+ * The agents window follows the backend's pushed dsh host state (agent-host IPC
+ * for a spawned backend, one initial read for an adopted/external one), then
+ * loads the dsh web UI (branding ships with the dsh web bundle).
  *
  * Theme token bridge: samples alias tokens from the dsh page's computed style
  * and broadcasts them to all renderer windows.  This is what makes community
@@ -232,6 +233,13 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
     view?.webContents.close()
     view = null
     agentsView = null
+    bridgeReady = false
+    if (pendingOpenSession !== null) {
+      clearTimeout(pendingOpenSession.timer)
+      const pending = pendingOpenSession
+      pendingOpenSession = null
+      pending.resolve(false)
+    }
   })
 
   const host = watchDshHost(win, baseUrl, (url, listening) => {
@@ -251,6 +259,7 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
         log.warn(`agents view load failed ${code} ${description} ${url}`)
       })
       view.webContents.on('console-message', (details) => {
+        if (details.message.includes(BRIDGE_READY_MARKER)) onBridgeReady()
         if (details.level === 'warning' || details.level === 'error') {
           log.warn(`[agents view] ${details.message} (${details.sourceId}:${String(details.lineNumber)})`)
         }
@@ -260,13 +269,14 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
       agentsView = view.webContents
     }
     applyBounds()
+    bridgeReady = false
     void view.webContents.loadURL(url)
     // dsh's client can restore a session whose controller reference was
     // released (a host restart or a gateway-driven session), which cascades
     // into `sessions service unavailable` and empty file previews. Re-open the
     // backend's active session through dsh's own workspace bridge — the same
     // `__OPEN_SESSION__` seam the console uses for session clicks.
-    void openActiveSessionInView(view.webContents, baseUrl)
+    void openActiveSessionInView(baseUrl)
   })
   port = host.port()
 }
@@ -275,30 +285,79 @@ export function setupAgentsWindow(win: BrowserWindow, baseUrl: string): void {
  *  request executes in. One agents window exists by design. */
 let agentsView: WebContents | null = null
 
+/** Marker the `@lucky/dsh-bridge` client plugin logs once it has installed
+ *  the page's `__OPEN_SESSION__` global (console-message is our channel into
+ *  a foreign document that carries no preload). */
+const BRIDGE_READY_MARKER = '__lucky_bridge_ready__'
+/** One queued open waits at most this long for the bridge before lapsing. */
+const OPEN_SESSION_TIMEOUT_MS = 30_000
+interface PendingOpenSession {
+  sessionId: string
+  resolve: (opened: boolean) => void
+  timer: NodeJS.Timeout
+}
+let bridgeReady = false
+let pendingOpenSession: PendingOpenSession | null = null
+
+/** The id rides as an embedded JSON literal, never as code. */
+function openSessionScript(sessionId: string): string {
+  return `typeof window.__OPEN_SESSION__ === 'function' && (window.__OPEN_SESSION__(${JSON.stringify(sessionId)}), true)`
+}
+
+async function runOpenSession(sessionId: string): Promise<boolean> {
+  const wc = agentsView
+  if (wc === null || wc.isDestroyed()) return false
+  try {
+    return await wc.executeJavaScript(openSessionScript(sessionId), true) === true
+  } catch {
+    // Navigated or gone mid-boot.
+    return false
+  }
+}
+
+function queueOpenSession(sessionId: string): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      if (pendingOpenSession?.resolve === resolve) pendingOpenSession = null
+      resolve(false)
+    }, OPEN_SESSION_TIMEOUT_MS)
+    timer.unref()
+    pendingOpenSession = { sessionId, resolve, timer }
+  })
+}
+
+/** Queue one open until the bridge announces itself, unless the view is ready
+ *  now. A newer request supersedes the one still waiting. */
+function openSessionInView(sessionId: string): Promise<boolean> {
+  if (pendingOpenSession !== null) {
+    clearTimeout(pendingOpenSession.timer)
+    const stale = pendingOpenSession.resolve
+    pendingOpenSession = null
+    stale(false)
+  }
+  if (!bridgeReady) return queueOpenSession(sessionId)
+  return runOpenSession(sessionId).then(opened => opened ? true : queueOpenSession(sessionId))
+}
+
+/** The bridge plugin mounted (or remounted): flush the open that was waiting. */
+function onBridgeReady(): void {
+  bridgeReady = true
+  const pending = pendingOpenSession
+  if (pending === null) return
+  pendingOpenSession = null
+  clearTimeout(pending.timer)
+  void runOpenSession(pending.sessionId).then(pending.resolve)
+}
+
 /** `dsh:open-session` — open a session in the agents window's dsh app. The
  *  window opens-or-focuses, then the page global lucky's dsh client bundle
  *  exposes (`__OPEN_SESSION__`, a thin call on dsh's own
- *  uiWorkspace.openSession) runs inside the view. The global arrives with the
- *  page's boot, so a first-open click retries briefly; past that window the
- *  request lapses and the page's own restore logic decides what shows. */
+ *  uiWorkspace.openSession) runs once the bridge announces it is mounted. */
 export function registerDshOpenSession(): void {
   ipcMain.handle('dsh:open-session', async (_e, sessionId: unknown): Promise<boolean> => {
     if (typeof sessionId !== 'string' || sessionId === '') return false
     openWindow('agents')
-    // The id rides as an embedded JSON literal, never as code.
-    const script = `typeof window.__OPEN_SESSION__ === 'function' && (window.__OPEN_SESSION__(${JSON.stringify(sessionId)}), true)`
-    for (let attempt = 0; attempt < 60; attempt++) {
-      const wc = agentsView
-      if (wc !== null && !wc.isDestroyed()) {
-        try {
-          if (await wc.executeJavaScript(script, true) === true) return true
-        } catch {
-          // Navigated or gone mid-boot — the next attempt re-reads the view.
-        }
-      }
-      await new Promise((resolve) => { setTimeout(resolve, 500) })
-    }
-    return false
+    return openSessionInView(sessionId)
   })
 }
 
@@ -561,7 +620,7 @@ function hashTokens(tokens: Record<string, string>): string {
 
 /** Open the backend's active session in the agents view through dsh's own
  *  workspace-open bridge once the page has booted it. */
-async function openActiveSessionInView(wc: WebContents, baseUrl: string): Promise<void> {
+async function openActiveSessionInView(baseUrl: string): Promise<void> {
   let sessionId = ''
   try {
     const body = await apiRpc<{ id?: unknown }>(baseUrl, 'sessions.active')
@@ -570,14 +629,5 @@ async function openActiveSessionInView(wc: WebContents, baseUrl: string): Promis
     return
   }
   if (!sessionId) return
-  const script = `typeof window.__OPEN_SESSION__ === 'function' && (window.__OPEN_SESSION__(${JSON.stringify(sessionId)}), true)`
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (wc.isDestroyed()) return
-    try {
-      if (await wc.executeJavaScript(script, true) === true) return
-    } catch {
-      /* the page is still booting */
-    }
-    await new Promise((resolve) => { setTimeout(resolve, 500) })
-  }
+  await openSessionInView(sessionId)
 }

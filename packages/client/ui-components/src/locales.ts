@@ -28,6 +28,7 @@ const zh = {
   'toast.collapse': '收起',
   'toast.expand': '展开',
   'toast.retry': '重试',
+  'diff.unknownFile': '未知文件',
 } as const
 
 const en = {
@@ -56,6 +57,7 @@ const en = {
   'toast.collapse': 'Collapse',
   'toast.expand': 'Expand',
   'toast.retry': 'Retry',
+  'diff.unknownFile': 'Unknown file',
 } satisfies Record<keyof typeof zh, string>
 
 registerMessages(NS, { zh, en })

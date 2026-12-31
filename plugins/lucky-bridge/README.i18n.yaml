@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object plugins/lucky-bridge/README.md plugins/lucky-bridge/README.zh.md
-README.md: 9f5b4e988e6c2147bd0f10e4e69831784a228795
-README.zh.md: e6a1a941eac57947b0b6c17681c0f398eda4fc2f
+README.md: 19331d8c9e8c30220cf67e59070561d746bb80e7
+README.zh.md: 5d9062e665212153550f5d9bcaf807d6d7169ab1

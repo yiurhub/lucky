@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises'
 import { healthFacts } from '@lucky/bootstrap'
 import { getRegistryAdapter } from '@lucky/registry'
-import { bundleUrl, listPlugins } from '@lucky/plugin-manager'
+import { clientPluginGraph, listPlugins } from '@lucky/plugin-manager'
 import { sendBytes, sendEmpty, sendJson, type HttpContext, type HttpRoute } from '@lucky/api-server/http.js'
 
 function serveHealth(ctx: HttpContext): void {
@@ -25,14 +25,7 @@ function serveProviderIcon(ctx: HttpContext): void {
 }
 
 function serveClientPluginManifest(ctx: HttpContext): void {
-  const rows = listPlugins().filter(plugin => plugin.file !== undefined)
-  sendJson(ctx.res, 200, {
-    plugins: rows.map(({ id, windows }) => ({
-      id,
-      url: bundleUrl(id),
-      ...(windows === undefined ? {} : { windows }),
-    })),
-  })
+  sendJson(ctx.res, 200, clientPluginGraph())
 }
 
 async function serveClientPluginBundle(ctx: HttpContext): Promise<void> {
@@ -47,7 +40,10 @@ async function serveClientPluginBundle(ctx: HttpContext): Promise<void> {
     sendEmpty(ctx.res, 404)
     return
   }
-  sendBytes(ctx.res, 200, new Uint8Array(file), { 'Content-Type': 'text/javascript; charset=utf-8' })
+  sendBytes(ctx.res, 200, new Uint8Array(file), {
+    'Content-Type': 'text/javascript; charset=utf-8',
+    'Cache-Control': 'no-cache',
+  })
 }
 
 export const coreRoutes: HttpRoute[] = [

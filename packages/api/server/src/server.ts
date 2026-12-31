@@ -296,10 +296,11 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // answer. Background boot phases keep settling behind the UI.
   sendDesktopReady()
 
-  // The served document's rebuild signal: `pnpm dev:web` rebuilds the trees,
-  // this announces the change and every window reloads onto the new bundle.
-  // The same seam whether or not THIS head serves the document — the desktop's
-  // windows read the same tree over the app scheme and the same event socket.
+  // The served client artifacts' rebuild signal: `pnpm dev:web` rebuilds the
+  // trees, this stat-polls the plugin bundles and the built document and
+  // announces dsh-shaped `rebuilt` frames — the same seam whether or not THIS
+  // head serves the document (desktop windows read the same tree over the app
+  // scheme and the same event socket).
   watchWebBuild()
 
   // Warm the usage dashboard's default windows off the request path once the

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { UsageScript } from '@lucky/settings'
 import type { ProviderUsageConfig } from '@lucky/providers/usage-types.js'
+import { validateTemplate } from '@lucky/util-core/template.js'
 import { Field, TextInput, Toggle } from '@lucky/ui-primitives'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
@@ -18,6 +19,7 @@ import { usageKeys, detectUsageProvider, templateTypeFor, useUsageConfig } from 
 import { saveProviderUsage } from '@lucky/client-runtime/apis/providers.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
+import { templateDiagnosticText } from './template-support.js'
 
 const sc = makeScoped(css)
 
@@ -148,6 +150,7 @@ function UsageScriptForm({
   const template = script.templateType ?? config.templates.at(0)?.type ?? ''
   const templateMeta = config.templates.find(item => item.type === template)
   const isNative = templateMeta?.native ?? false
+  const templateIssue = isNative || !script.enabled ? null : validateTemplate(script.code ?? '')
   const isCopilot = provider?.providerType === 'github_copilot'
   const isOfficialSubscription = templateMeta?.key === 'OFFICIAL_SUBSCRIPTION'
   const isNewApi = templateMeta?.key === 'NEW_API'
@@ -160,6 +163,7 @@ function UsageScriptForm({
     action: async () => {
       if (!provider) throw new Error(t('usageModal.noProvider'))
       if (!isNative && script.enabled && !(script.code ?? '').trim()) throw new Error(s('usageScript.scriptEmpty'))
+      if (!isNative && script.enabled && templateIssue !== null) throw new Error(templateDiagnosticText(templateIssue, t))
       const r = await saveProviderUsage(provider.id, script)
       if ('error' in r) throw new Error(r.error)
       await queryClient.invalidateQueries({ queryKey: usageKeys.script(provider.id) })
@@ -242,7 +246,7 @@ function UsageScriptForm({
               <span className={sc('cp-card-title')}>{s('usageScript.supportedVariables')}</span>
               <span className={sc('cp-hint')}>{s('usageScript.variablesHint')}</span>
               <div className={sc('cp-grid')}>
-                <Field label="API Key">
+                <Field label={t('form.apiKey')}>
                   <TextInput
                     value={script.apiKey ?? ''}
                     placeholder={s('usageScript.apiKeyPlaceholder')}
@@ -327,7 +331,7 @@ function UsageScriptForm({
                     className="is-mono"
                   />
                 </Field>
-                <Field label={`API Key (${s('usageScript.optional')})`}>
+                <Field label={`${t('form.apiKey')} (${s('usageScript.optional')})`}>
                   <TextInput
                     type="password"
                     value={script.apiKey ?? ''}
@@ -373,7 +377,7 @@ function UsageScriptForm({
                     className="is-mono"
                   />
                 </Field>
-                <Field label="API Key">
+                <Field label={t('form.apiKey')}>
                   <TextInput
                     type="password"
                     value={script.apiKey ?? ''}
@@ -465,6 +469,10 @@ function UsageScriptForm({
                 language="javascript"
                 height="360px"
               />
+              <span className={sc('cp-hint')}>{t('usageScript.templateHint')}</span>
+              {templateIssue !== null ? (
+                <span className={sc('cp-error')} role="alert">{templateDiagnosticText(templateIssue, t)}</span>
+              ) : null}
             </div>
           ) : null}
 
