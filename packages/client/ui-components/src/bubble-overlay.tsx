@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useReducer, useRef } from 'react'
 import { Bubble, sameBubbleMessage, type BubbleMessage } from '@lucky/chat/bubble.js'
 import { bubbleIsSpeaking } from '@lucky/chat/bubble-stack.js'
-import { CHAT_LIMITS } from '@lucky/client-runtime/core/config.js'
 import overlayCss from './bubble-overlay.module.css'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
@@ -69,13 +68,11 @@ type OverlayAction =
 export function overlayReducer(state: OverlayState, action: OverlayAction): OverlayState {
   switch (action.type) {
     case 'set-messages': {
-      // Hard display cap: only the newest CHAT_LIMITS.maxVisible entries are
-      // in the stack. A bubble absent from the payload is only hidden by the
-      // projection (thinking row superseding the placeholder, speech queue) —
-      // it is not destroyed and may return on a later push; the dead set is
-      // recorded by `drop` alone.
-      const windowed = action.next.slice(-CHAT_LIMITS.maxVisible)
-      const capped = windowed.filter(m => !state.dead.has(m.id))
+      // The projection owns the stack composition (speech queue, Think/tool
+      // row caps); the overlay only filters destroyed ids. A bubble absent
+      // from the payload is hidden by the projection, not destroyed, and may
+      // return on a later push; the dead set is recorded by `drop` alone.
+      const capped = action.next.filter(m => !state.dead.has(m.id))
       // The pet re-pushes the whole stack on every stream frame; when not a
       // single bubble changed, reuse the previous entries and skip the
       // re-render (the overlay must not churn every frame).
@@ -164,12 +161,12 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
 /** Bubble overlay window — click-through, paints the chat bubble stack
  *  above the pet's head. The pet window is the source of truth and
  *  pushes the render-ready bubble list + head anchor (already in the
- *  overlay's own client coords) via IPC. The stack cap is the only state
- *  it owns: at most CHAT_LIMITS.maxVisible bubbles render, and every one
- *  of them — error lines and one-shot bubbles included — is destroyed
- *  BUBBLE_LIFETIME_MS after it stops being the newest one (or after the
- *  round ends), whichever comes first. When the stack empties, main hides
- *  the window: an idle overlay costs the compositor nothing. */
+ *  overlay's own client coords) via BroadcastChannel. Every rendered bubble
+ *  — error lines and one-shot bubbles included — is destroyed
+ *  BUBBLE_LIFETIME_MS after it stops being the newest one (a still-sounding
+ *  prose bubble is exempt), or after the round ends, whichever comes first.
+ *  When the stack empties, main hides the window: an idle overlay costs the
+ *  compositor nothing. */
 export function BubbleOverlay(): React.JSX.Element {
   const [state, dispatch] = useReducer(overlayReducer, {
     bubbles: [],

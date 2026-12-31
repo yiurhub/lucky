@@ -84,6 +84,24 @@ const EMPTY_THINKING: ThinkingPhase = { active: false, label: '', text: '', id: 
  *  trailing prose placeholder (the row `ai-start` opened) stays after the
  *  Think row so the reply keeps its row id — the TTS speech range is keyed
  *  to that id. */
+/** Trim stored history without touching the live round: a multi-step turn
+ *  appends one Think, prose and tool row per step, so rows from the last user
+ *  message on are never trimmed — only history before it is capped. */
+function trimMessages(messages: ChatMessage[]): ChatMessage[] {
+  if (messages.length <= MAX_MESSAGES) return messages
+  let lastUser = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') {
+      lastUser = i
+      break
+    }
+  }
+  // No user anchor (a resumed/attached turn without a local send): keep the
+  // rows intact rather than guessing which side of the cap they belong to.
+  if (lastUser === -1) return messages
+  return messages.slice(Math.max(0, messages.length - Math.max(MAX_MESSAGES, messages.length - lastUser)))
+}
+
 function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPhase: ThinkingPhase } {
   const p = state.thinkingPhase
   // Whitespace-only reasoning (a trailing blank delta) is not a thought and
@@ -104,7 +122,7 @@ function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPh
   const messages = isPlaceholder
     ? [...msgs.slice(0, -1), thinkMsg, last]
     : [...msgs, thinkMsg]
-  return { messages: messages.slice(-MAX_MESSAGES), thinkingPhase: EMPTY_THINKING }
+  return { messages: trimMessages(messages), thinkingPhase: EMPTY_THINKING }
 }
 
 export type ChatAction =
@@ -174,7 +192,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       // A new round starts: the previous round's one-shot notices belong to
       // the old stack, not this turn.
-      return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES), notices: [] }
+      return { ...state, messages: trimMessages([...state.messages, msg]), notices: [] }
     }
     case 'ai-start': {
       const msg: ChatMessage = {
@@ -186,7 +204,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         aiSideCounter: state.aiSideCounter + 1,
-        messages: [...state.messages, msg].slice(-MAX_MESSAGES),
+        messages: trimMessages([...state.messages, msg]),
         streaming: '',
       }
     }
@@ -208,12 +226,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const last = committed.messages.at(-1)
       const needsPlaceholder = !(last && last.role === 'ai' && last.kind === undefined && !last.anime && last.text === '')
       const messages = needsPlaceholder
-        ? [...committed.messages, {
+        ? trimMessages([...committed.messages, {
           id: randomUUID(),
           role: 'ai' as const,
           text: '',
           createdAt: Date.now(),
-        }].slice(-MAX_MESSAGES)
+        }])
         : committed.messages
       return {
         ...state,
@@ -357,7 +375,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const nextMessages = replaceEmpty ? [...messages.slice(0, -1), msg] : [...messages, msg]
       return {
         ...state,
-        messages: nextMessages.slice(-MAX_MESSAGES),
+        messages: trimMessages(nextMessages),
         streaming,
         thinkingPhase: retired.thinkingPhase,
         toolBubbles: { ...state.toolBubbles, [key]: { id: msg.id, name: action.toolName } },
@@ -387,7 +405,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         anime: action.anime,
         createdAt: Date.now(),
       }
-      return { ...state, messages: [...state.messages, msg].slice(-MAX_MESSAGES) }
+      return { ...state, messages: trimMessages([...state.messages, msg]) }
     }
     case 'push-notice': {
       if (!action.text) return state
