@@ -8,9 +8,10 @@
   </head>
   <body>
     <div id="app">
-      <!-- Pre-bundle boot state: a styled loading surface (titlebar + brand +
-           ring spinner) so the console and installed plugin windows never
-           paint raw or bare text while their plugin bundles load.
+      <!-- Pre-bundle boot state: the same surface as the agents window —
+           titlebar + 48px icon + title + 14px ring spinner with the starting
+           line — so the console and installed plugin windows never paint raw
+           or bare text while their plugin bundles load.
            anti-fouc-critical.js hides it on the pet and transparent overlays;
            the window plugin frame or main.tsx replaces it on first render. -->
       <div id="lucky-boot" role="status" aria-live="polite">
@@ -23,7 +24,7 @@
           <div class="agents-shell-placeholder">
             <img src="/favicon.ico" alt="Lucky" width="48" height="48" style="border-radius:10px;margin-bottom:12px" draggable="false" />
             <h1>Lucky</h1>
-            <p><span class="lucky-boot-spinner" aria-hidden="true"></span><span class="lucky-boot-label lucky-boot-label--zh">正在启动</span><span class="lucky-boot-label lucky-boot-label--en">Starting</span></p>
+            <p><span class="lucky-boot-spinner" aria-hidden="true"></span><span class="lucky-boot-label lucky-boot-label--zh">正在启动 Lucky</span><span class="lucky-boot-label lucky-boot-label--en">Starting Lucky</span></p>
           </div>
         </div>
       </div>

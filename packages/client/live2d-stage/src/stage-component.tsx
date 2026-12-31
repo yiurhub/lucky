@@ -11,7 +11,6 @@ import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
-import { LoadingIndicator } from '@lucky/ui-primitives'
 
 const log = createLog('stage')
 
@@ -482,7 +481,7 @@ export const Stage = memo(function Stage({ personaId, persona, onReady, onAnchor
       )}
       {loading && !error && (
         <div className="stage-placeholder">
-          <LoadingIndicator size={22} />
+          <div className="compaction-progress-glyph" aria-hidden="true">✶</div>
           <div>{t('loading')}</div>
         </div>
       )}

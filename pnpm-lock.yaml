@@ -1074,9 +1074,6 @@ importers:
       '@lucky/live2d':
         specifier: workspace:*
         version: link:../../live2d/live2d
-      '@lucky/ui-primitives':
-        specifier: workspace:*
-        version: link:../ui-primitives
       '@pixi/app':
         specifier: ^7.4.3
         version: 7.4.3(@pixi/core@7.4.3)(@pixi/display@7.4.3(@pixi/core@7.4.3))
