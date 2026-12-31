@@ -65,7 +65,7 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [`@lucky/plugin-host`](../host/README.zh.md) —— 在宿主树上提供 `ctx.lucky`，并转发控制台监听的 plugin-manager 事件。
+- [`@lucky/plugin-host`](../host/README.zh.md) —— 在宿主上下文上提供 lucky 的宿主服务，并转发控制台监听的 plugin-manager 事件。
 - [`packages/api/server/src/rpc/core.ts`](../../api/server/src/rpc/core.ts) —— 覆盖本包与 dsh `PluginManager` 的 RPC 面。
 - [`packages/client/ui-settings-plugins/src/bridge.ts`](../../client/ui-settings-plugins/src/bridge.ts) —— 插件页如何加载客户端内置包及其 README。
 - [`apps/web/vite.config.ts`](../../../apps/web/vite.config.ts) —— 产出详情资源的客户端插件构建。

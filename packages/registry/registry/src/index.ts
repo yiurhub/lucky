@@ -831,11 +831,11 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
         const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
         const a = custom?.skill
           ?? (Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter as SkillAdapter] : undefined)
-        if (!a) throw new Error(`未注册的 skill 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+        if (!a) throw new Error(`未注册的 skill 适配器 "${adapter}" — 由插件通过 ctx.adapters.register 注册`)
         searchP = a.search(src, q)
       } else if (src.kind === 'mcp') {
         if (adapter !== 'catalog' && adapter !== 'official') {
-          throw new Error(`未注册的 MCP 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+          throw new Error(`未注册的 MCP 适配器 "${adapter}" — 由插件通过 ctx.adapters.register 注册`)
         }
         searchP = adapter === 'catalog'
           ? Promise.resolve(catalogMcpSearch(q))
@@ -843,7 +843,7 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
       } else {
         // Provider sources are plugin-defined adapters (registered above via
         // registerRegistryAdapter) — core ships no provider search source.
-        throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+        throw new Error(`未注册的 provider 适配器 "${adapter}" — 由插件通过 ctx.adapters.register 注册`)
       }
       const outcome = await Promise.race([
         searchP,
@@ -931,7 +931,7 @@ export async function resolveSkillAdapter(
   if (custom?.skill) return custom.skill
   const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
   if (!Object.hasOwn(SKILL_ADAPTERS, id)) {
-    throw new Error(`未注册的 skill 适配器 "${id}" — 由插件通过 ctx.lucky.adapters.register 注册`)
+    throw new Error(`未注册的 skill 适配器 "${id}" — 由插件通过 ctx.adapters.register 注册`)
   }
   return SKILL_ADAPTERS[id as SkillAdapter]
 }

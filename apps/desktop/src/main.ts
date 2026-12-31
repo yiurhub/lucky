@@ -5,7 +5,7 @@ import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
 import { getApiPort } from '@lucky/settings/store.js'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import type {
-  Settings,
+  ShellSettings,
 } from '@lucky/contracts/types.js'
 import type { ClientPluginManifest } from '@lucky/contracts/client-plugins.js'
 import { WINDOW_DEFAULTS, WINDOW_PRESETS, ICON_PATH } from './window-options.js'
@@ -123,7 +123,7 @@ function isLoopback(origin: string): boolean {
 let mainWindow: BrowserWindow | null = null
 /** Auto-update loop, armed only in a packaged run. */
 let stopAutoUpdate: (() => void) | null = null
-let settings: Settings = loadSettings()
+let settings: ShellSettings = loadSettings()
 /** The one backend origin this shell talks to. A configured `baseUrl` (the
  *  user's own edit in the console) wins; otherwise it is the
  *  bundled backend on the port the settings store names 鈥?the same read the
@@ -564,7 +564,7 @@ function sendBubbleAnchor(): void {
 
 // Re-bind a different sessionId to the pet window 鈥?settings follow, and the
 // renderer re-reads the persona triple off the broadcast below.
-function rebindSession(next: Settings): void {
+function rebindSession(next: ShellSettings): void {
   settings = next
   saveSettings(settings)
   // The window's own state, not a file observation: the WebSocket carries
@@ -896,7 +896,7 @@ function registerIpc(): void {
         /* non-URL patch — schema already validated it, keep as sent */
       }
     }
-    const next: Settings = { ...settings, ...parsed.data }
+    const next: ShellSettings = { ...settings, ...parsed.data }
     if (parsed.data.sessionId && parsed.data.sessionId !== settings.sessionId) {
       rebindSession(next)
     } else {

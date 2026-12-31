@@ -58,6 +58,7 @@ function collector() {
     'chat:ai-start',
     'chat:ai-token',
     'chat:ai-bubble-end',
+    'chat:ai-notice',
     'chat:delegate-start',
     'chat:delegate-token',
     'chat:delegate-bubble-end',
@@ -165,13 +166,21 @@ void test('bubble text writer coalesces tokens and flushes the tail at close', (
   )
 })
 
-void test('bubble show emits start, full text and boundary synchronously in order', () => {
+void test('display-only bubble show rides the notice channel and never touches the stream', () => {
   const c = collector()
   bubble.show('one-shot')
+  bubble.show('   ')
+  c.dispose()
+  assert.deepEqual(c.events, [{ event: 'chat:ai-notice', payload: { text: 'one-shot' } }])
+})
+
+void test('spoken bubble show keeps the streaming writer path', () => {
+  const c = collector()
+  bubble.show('spoken', 'text', { speak: true })
   c.dispose()
   assert.deepEqual(c.events, [
-    { event: 'chat:ai-start', payload: { speak: false } },
-    { event: 'chat:ai-token', payload: 'one-shot' },
+    { event: 'chat:ai-start', payload: { speak: true } },
+    { event: 'chat:ai-token', payload: 'spoken' },
     { event: 'chat:ai-bubble-end', payload: undefined },
   ])
 })

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Settings, SessionStats } from '@lucky/contracts/types.js'
+import type { SessionStats, ShellSettings } from '@lucky/contracts/types.js'
 
 import { AGENTS_TITLEBAR_CHANNEL } from '@lucky/contracts/dsh-host.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from '@lucky/contracts/update.js'
@@ -54,11 +54,11 @@ const invoke = <T>(ch: string, ...args: unknown[]): Promise<T> => ipcRenderer.in
 
 const api = {
   settings: {
-    get: (): Promise<Settings> => invoke<Settings>('settings:get'),
+    get: (): Promise<ShellSettings> => invoke<ShellSettings>('settings:get'),
     // The Zod-parsed default settings, used by the renderer's
     // "reset to default" affordances. Source of truth stays in
     // main/settings.ts.
-    update: (patch: Partial<Settings>): Promise<Settings> => invoke<Settings>('settings:update', patch),
+    update: (patch: Partial<ShellSettings>): Promise<ShellSettings> => invoke<ShellSettings>('settings:update', patch),
   },
   system: {
     /** Build + runtime info. Sourced from package.json + process.versions

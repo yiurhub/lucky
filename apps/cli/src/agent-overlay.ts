@@ -1,17 +1,24 @@
 /** Preloaded by the backend Node process (`--import`): when the user applied a
- *  newer dsh agent layer, `@deepseek-ai/*` imports resolve from that staged
- *  overlay before the bundled backend closure. Stale overlays (not newer than
- *  the bundled dsh version) are ignored. */
+ *  newer dsh agent layer, imports from the backend and from the staged
+ *  packages resolve the overlay's copies ahead of the bundled closure. Stale
+ *  or incomplete overlays (not newer than the bundled dsh version, or not
+ *  matching their ready manifest) are ignored. */
 import { existsSync, readFileSync } from 'node:fs'
 import * as nodeModule from 'node:module'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 interface ActiveUpdate {
   readonly id?: unknown
   readonly version?: unknown
   readonly path?: unknown
+}
+
+interface StagedReady {
+  readonly id?: unknown
+  readonly version?: unknown
+  readonly manifest?: unknown
 }
 
 function versionNumbers(value: string): { numbers: [number, number, number]; prerelease?: string } | undefined {
@@ -71,6 +78,27 @@ function bundledDshVersion(manifestPath: string): string | undefined {
   }
 }
 
+/** Validate the staged tree against its ready manifest: every recorded
+ *  package must exist at its exact version. A legacy (manifest-less) or
+ *  partial staging reads as invalid and never shadows the bundled closure. */
+function overlayTreeValid(root: string, version: string): boolean {
+  try {
+    const ready = JSON.parse(readFileSync(join(dirname(root), 'ready.json'), 'utf8')) as StagedReady
+    if (ready.id !== 'dsh' || ready.version !== version) return false
+    if (ready.manifest === null || typeof ready.manifest !== 'object' || Array.isArray(ready.manifest)) return false
+    const entries = Object.entries(ready.manifest as Record<string, unknown>)
+    if (entries.length === 0) return false
+    for (const [installPath, expected] of entries) {
+      if (typeof expected !== 'string') return false
+      const manifest = JSON.parse(readFileSync(join(root, ...installPath.split('/'), 'package.json'), 'utf8')) as { version?: unknown }
+      if (manifest.version !== expected) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 function activeOverlay(): { version: string; root: string; closureAnchor: string } | undefined {
   try {
     const manifestPath = bundledDshManifestPath()
@@ -80,6 +108,10 @@ function activeOverlay(): { version: string; root: string; closureAnchor: string
     if (active.id !== 'dsh' || typeof active.version !== 'string' || typeof active.path !== 'string') return undefined
     if (!existsSync(join(active.path, '@deepseek-ai'))) return undefined
     if (bundled !== undefined && !newer(active.version, bundled)) return undefined
+    if (!overlayTreeValid(active.path, active.version)) {
+      process.stderr.write(`[lucky] agent overlay ${active.version} ignored: staged tree does not match its ready manifest\n`)
+      return undefined
+    }
     return { version: active.version, root: active.path, closureAnchor: pathToFileURL(manifestPath).href }
   } catch {
     return undefined
@@ -122,20 +154,31 @@ if (overlay !== undefined && typeof registerHooks === 'function') {
   const overlayRoot = resolve(overlay.root)
   registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (specifier.startsWith('@deepseek-ai/')) {
+      const inside = isInsideOverlay(overlayRoot, context.parentURL)
+      // Backend imports of a staged @deepseek-ai package use the overlay copy
+      // so the family (cordis included) stays one module instance.
+      if (!inside && specifier.startsWith('@deepseek-ai/')) {
         const packageName = specifier.split('/').slice(0, 2).join('/')
         if (existsSync(join(overlay.root, ...packageName.split('/'), 'package.json'))) {
           return nextResolve(specifier, { ...context, parentURL: anchor })
         }
       }
-      // Overlay packages only stage the @deepseek-ai release family; every
-      // other bare dependency resolves from the bundled closure so third-party
-      // packages exist and shared core packages (cordis, schemastery) stay one
-      // module instance with the lucky backend.
-      if (isBareSpecifier(specifier) && isInsideOverlay(overlayRoot, context.parentURL)) {
-        return nextResolve(specifier, { ...context, parentURL: overlay.closureAnchor })
+      try {
+        // Imports from an overlay package resolve the overlay's own staged
+        // copies first (nested, then top-level node_modules).
+        return nextResolve(specifier, context)
+      } catch (error) {
+        // The overlay stages only what the release needs beyond the bundled
+        // closure; everything else resolves from the bundled closure.
+        if (inside && isBareSpecifier(specifier)) {
+          try {
+            return nextResolve(specifier, { ...context, parentURL: overlay.closureAnchor })
+          } catch {
+            /* report the original resolution failure below */
+          }
+        }
+        throw error
       }
-      return nextResolve(specifier, context)
     },
   })
 }

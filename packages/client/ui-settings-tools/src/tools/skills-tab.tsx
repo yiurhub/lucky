@@ -343,13 +343,14 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
               variant="ghost"
               size="sm"
               iconOnly
-              loading={updatingAll}
-              disabled={updateCount === 0 || updating.size > 0 || removing.size > 0}
+              disabled={updateCount === 0 || updatingAll || updating.size > 0 || removing.size > 0}
               onClick={() => { void updateAll() }}
               title={t('skills.updateAll')}
               aria-label={t('skills.updateAll')}
             >
-              {updatingAll ? null : <Icon name="download" size={14} className={m('skills-update-icon')} />}
+              <span className={m(`skills-update-glyph${updatingAll ? ' is-updating' : ''}`)} aria-hidden="true">
+                <Icon name="download" size={14} />
+              </span>
             </Button>
           ) : null}
         </div>
@@ -532,8 +533,7 @@ function InstalledCard({
             variant="ghost"
             size="sm"
             iconOnly
-            loading={updating}
-            disabled={removing || allBusy}
+            disabled={removing || allBusy || updating}
             onClick={(e) => {
               e.stopPropagation()
               onUpdate()
@@ -541,7 +541,9 @@ function InstalledCard({
             title={t('skills.updateNamed', { name: skill.name })}
             aria-label={t('skills.updateNamed', { name: skill.name })}
           >
-            {updating ? null : <Icon name="download" size={14} className={m('skills-update-icon')} />}
+            <span className={m(`skills-update-glyph${updating ? ' is-updating' : ''}`)} aria-hidden="true">
+              <Icon name="download" size={14} />
+            </span>
           </Button>
         ) : null}
         {readOnly ? null : (

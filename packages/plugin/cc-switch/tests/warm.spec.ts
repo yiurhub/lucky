@@ -59,7 +59,7 @@ const fakeHostCtx = (): { ctx: unknown; dispose: () => void } => {
       if (typeof dispose === 'function') disposers.push(dispose)
       return dispose
     },
-    lucky: { adapters: { register: off, registerSource: off } },
+    adapters: { register: off, registerSource: off },
   }
   return {
     ctx,

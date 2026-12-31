@@ -97,12 +97,11 @@ function defaultHandler(event: string, payload: unknown): void {
     return
   }
   if (event === 'cron.result' || event === 'task.result') {
-    // Inject as a plain AI bubble. Empty payload is dropped silently.
+    // Inject as a display-only notice bubble; empty payload is dropped
+    // silently and no turn boundary is emitted (the notice channel owns its
+    // own lifetime and never ends an active turn).
     const text = extractText(payload)
-    if (text) {
-      bubble.show(text, 'text', { speak: false })
-      bubble.done()
-    }
+    if (text) bubble.show(text, 'text', { speak: false })
     return
   }
   if (event === 'agent.done') {
@@ -119,10 +118,7 @@ function defaultHandler(event: string, payload: unknown): void {
       : result
         ? `[background agent @${name} completed]\n${result}`
         : `[background agent @${name} completed]`
-    if (text) {
-      bubble.show(text, 'text', { speak: false })
-      bubble.done()
-    }
+    if (text) bubble.show(text, 'text', { speak: false })
     return
   }
   if (event === 'approval.pending') {

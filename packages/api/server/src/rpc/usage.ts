@@ -1,5 +1,5 @@
-/** Usage console methods hosted on the `ctx.lucky` service: the panels call
- *  these through dsh's Typert gateway instead of a REST route. */
+/** Usage console methods hosted on the provider-layer RPC surface: the
+ *  panels call these through dsh's Typert gateway instead of a REST route. */
 import { bus, EVENTS } from '@lucky/events'
 import {
   readUsageFoldRows,

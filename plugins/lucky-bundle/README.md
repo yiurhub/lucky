@@ -39,7 +39,7 @@ Add the package to a profile whenever that profile should run lucky's dsh surfac
 
 | Row id | Package | Surface it opens |
 |---|---|---|
-| `lucky-host` | `@lucky/plugin-host` | `ctx.lucky` (config, events, agent, sessions, personas, adapters, tray) for lucky-agent plugin rows, and the plugin-manager event relay |
+| `lucky-host` | `@lucky/plugin-host` | lucky's host services directly on `ctx` (`ctx.tray`, `ctx.personas`, `ctx.adapters`, `ctx.luckyConfig`) plus the lucky-bus event bridge for lucky-agent plugin rows, and the plugin-manager event relay |
 | `lucky-cc-switch` | `@lucky/cc-switch` | The built-in provider source: presets, model catalog, icons and native usage queries from the local cc-switch app |
 | `lucky-tts` | `@lucky/tts` | The `tts` Cordis service (`ctx.tts`) |
 | `lucky-tts-default` | `@lucky/tts-default` | The Edge and generic HTTP TTS channels and the built-in `edge` voice table |

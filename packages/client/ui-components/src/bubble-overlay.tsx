@@ -119,14 +119,14 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
     case 'mark-retiring': {
       // Intersect with currently-rendered ids: callers snapshot refs that can
       // be one batch behind a drop, and a countdown without a rendered bubble
-      // would linger as a dead entry in state. A still-sounding bubble is
-      // left to its speech completion push instead of fading mid-sentence.
-      const rendered = new Map(state.bubbles.map(m => [m.id, m]))
+      // would linger as a dead entry in state. `ai-end` arrives only once the
+      // turn's voice has drained (or TTS is off), so a stale speaking field on
+      // the last push must not keep a rendered bubble from retiring.
+      const rendered = new Set(state.bubbles.map(m => m.id))
       let changed = false
       const retiring = new Set(state.retiring)
       for (const id of action.ids) {
-        const bubble = rendered.get(id)
-        if (bubble !== undefined && !retiring.has(id) && !bubbleIsSpeaking(bubble)) {
+        if (rendered.has(id) && !retiring.has(id)) {
           retiring.add(id)
           changed = true
         }
@@ -229,9 +229,12 @@ export function BubbleOverlay(): React.JSX.Element {
   useEffect(() => {
     const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('lucky:bubbles')
     const onChannel = (event: MessageEvent): void => {
-      const data = event.data as { type?: string; bubbles?: BubbleMsg[] } | null
+      const data = event.data as { type?: string; bubbles?: BubbleMsg[]; ids?: unknown } | null
       if (data?.type === 'messages' && Array.isArray(data.bubbles)) {
         dispatch({ type: 'set-messages', next: data.bubbles })
+      } else if (data?.type === 'retire' && Array.isArray(data.ids)) {
+        const ids = data.ids.filter((id): id is string => typeof id === 'string')
+        if (ids.length > 0) dispatch({ type: 'mark-retiring', ids })
       } else if (data?.type === 'ai-end') {
         dispatch({ type: 'mark-retiring', ids: bubblesRef.current.map(m => m.id) })
       }

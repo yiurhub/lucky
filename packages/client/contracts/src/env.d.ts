@@ -5,7 +5,7 @@
 
 
 import type {
-  Settings,
+  ShellSettings,
 } from './types.js'
 import type { DesktopUpdateChannel, DesktopUpdateState } from './update.js'
 import type { TrayWindowState } from './tray.js'
@@ -17,8 +17,8 @@ import type { ProviderMeta, UsageScript } from '@lucky/settings'
 
 export interface LuckyAPI {
   settings: {
-    get(): Promise<Settings>
-    update(patch: Partial<Settings>): Promise<Settings>
+    get(): Promise<ShellSettings>
+    update(patch: Partial<ShellSettings>): Promise<ShellSettings>
   }
   system: {
     info(): Promise<{

@@ -8,6 +8,7 @@ import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { maxSatisfying, satisfies } from 'semver'
 import type {
   AgentUpdateApplication,
   AgentUpdateCheck,
@@ -41,15 +42,38 @@ interface DistInfo {
 interface VersionManifest {
   dist?: DistInfo
   dependencies?: Record<string, unknown>
+  peerDependencies?: Record<string, unknown>
+  peerDependenciesMeta?: Record<string, { optional?: unknown } | undefined>
+  optionalDependencies?: Record<string, unknown>
 }
 
 interface Packument {
   versions?: Record<string, VersionManifest | undefined>
 }
 
-interface ReleaseTarget {
+/** One package the overlay must provide: a resolved version installed at
+ *  `installPath` inside the overlay's `node_modules` (nested on conflict). */
+interface PlannedPackage {
   readonly name: string
+  readonly version: string
   readonly dist: DistInfo
+  readonly installPath: string
+}
+
+interface RequirementSource {
+  readonly parentPath: string | null
+  readonly parentName: string
+}
+
+/** `ready.json` of a complete staging tree. `manifest` maps every install path
+ *  to its exact version; the boot preload validates the tree against it so a
+ *  partial or legacy staging never shadows the bundled closure. */
+export interface StagedAgentRelease {
+  readonly id: 'dsh'
+  readonly version: string
+  readonly packages: number
+  readonly manifest: Record<string, string>
+  readonly stagedAt: number
 }
 
 interface ParsedVersion {
@@ -255,8 +279,73 @@ function stagingDir(version: string): string {
   return join(getLuckyDir(), 'agent-updates', 'dsh', version)
 }
 
+/** Read and validate a staging tree's ready record. A legacy or partial
+ *  staging (no manifest, wrong shape) reads as absent and is restaged. */
+export function readStagedRelease(dir: string): StagedAgentRelease | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8')) as {
+      id?: unknown
+      version?: unknown
+      packages?: unknown
+      stagedAt?: unknown
+      manifest?: unknown
+    }
+    if (parsed.id !== 'dsh' || typeof parsed.version !== 'string') return undefined
+    if (typeof parsed.packages !== 'number' || typeof parsed.stagedAt !== 'number') return undefined
+    const rawManifest = parsed.manifest
+    if (rawManifest === null || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) return undefined
+    const manifest: Record<string, string> = {}
+    for (const [installPath, version] of Object.entries(rawManifest)) {
+      if (typeof version !== 'string') return undefined
+      manifest[installPath] = version
+    }
+    if (Object.keys(manifest).length === 0) return undefined
+    return { id: 'dsh', version: parsed.version, packages: parsed.packages, manifest, stagedAt: parsed.stagedAt }
+  } catch {
+    return undefined
+  }
+}
+
 function readyMarker(dir: string): boolean {
-  return existsSync(join(dir, 'ready.json')) && existsSync(join(dir, 'node_modules'))
+  return existsSync(join(dir, 'node_modules')) && readStagedRelease(dir) !== undefined
+}
+
+/** Installed version of one package in the bundled closure (top-level layout). */
+function installedVersion(nodeModulesRoot: string, name: string): string | undefined {
+  try {
+    const manifest = JSON.parse(readFileSync(join(nodeModulesRoot, ...name.split('/'), 'package.json'), 'utf8')) as DshManifest
+    return typeof manifest.version === 'string' ? manifest.version : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Platform and architecture tokens of a platform-specific optional package
+ *  name (npm's os/cpu filter expressed by the package's own name). */
+const PLATFORM_TOKENS = new Set(['darwin', 'linux', 'win32', 'freebsd', 'openbsd', 'android', 'wasm32', 'wasm'])
+const ARCH_TOKENS = new Set(['x64', 'arm64', 'ia32', 'arm', 'ppc64', 'riscv64', 'loong64', 's390x'])
+
+/** Whether an optional dependency targets this host; an optionless name is a
+ *  regular dependency and always applies. */
+function optionalAppliesToHost(name: string): boolean {
+  const parts = name.slice(name.lastIndexOf('/') + 1).split('-')
+  const platforms = parts.filter(part => PLATFORM_TOKENS.has(part))
+  if (platforms.length === 0) return true
+  if (!platforms.includes(process.platform)) return false
+  const archs = parts.filter(part => ARCH_TOKENS.has(part))
+  return archs.length === 0 || archs.includes(process.arch)
+}
+
+/** Pick the npm release satisfying `range`: an exact published version first,
+ *  then the highest published version semver admits for the range. */
+function resolveVersion(packument: Packument, range: string): string | undefined {
+  const versions = packument.versions ?? {}
+  if (versions[range] !== undefined) return range
+  try {
+    return maxSatisfying(Object.keys(versions), range) ?? undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
@@ -384,38 +473,146 @@ function verifyTarball(archive: Buffer, dist: DistInfo | undefined, name: string
   }
 }
 
-/** Walk the target release's @deepseek-ai dependency graph wave by wave so a
- *  new release may add packages that did not exist in the installed family. */
-async function collectReleaseTargets(
+/** Resolve the target release into the exact set of overlay packages: every
+ *  installed `@deepseek-ai` package at the target version plus its dependency
+ *  and peer closure, staging a package only when the bundled closure's copy
+ *  does not already satisfy the required range. Semver ranges decide (so a
+ *  core package the release bumps, like cordis, is staged at the version the
+ *  release needs), and conflicting requirements nest under the requiring
+ *  package. */
+async function collectReleasePlan(
   seed: readonly string[],
   version: string,
+  nodeModulesRoot: string,
   signal?: AbortSignal,
-): Promise<ReleaseTarget[]> {
-  const visited = new Set<string>(seed)
-  let wave = [...seed]
-  const targets: ReleaseTarget[] = []
-  while (wave.length > 0) {
-    const discovered: Array<{ name: string; dist: DistInfo; dependencies: string[] }> = []
-    await eachLimit(wave, CONCURRENCY, async (name) => {
-      const packument = await fetchPackument(name, signal)
-      const manifest = packument.versions?.[version]
-      const dist = manifest?.dist
-      if (manifest === undefined || typeof dist?.tarball !== 'string') return
-      const dependencies = Object.keys(manifest.dependencies ?? {}).filter(dependency => dependency.startsWith('@deepseek-ai/'))
-      discovered.push({ name, dist, dependencies })
+): Promise<PlannedPackage[]> {
+  const packuments = new Map<string, Promise<Packument>>()
+  const loadPackument = (name: string): Promise<Packument> => {
+    let pending = packuments.get(name)
+    if (pending === undefined) {
+      pending = fetchPackument(name, signal)
+      packuments.set(name, pending)
+    }
+    return pending
+  }
+  const planned = new Map<string, PlannedPackage>()
+  const locks = new Map<string, Promise<void>>()
+  const queue: Array<{ planned: PlannedPackage; manifest: VersionManifest }> = []
+  /** Serialize resolution per package name so concurrent requirements agree
+   *  on one version and one install path. */
+  const withNameLock = <T>(name: string, run: () => Promise<T>): Promise<T> => {
+    const previous = locks.get(name) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    locks.set(name, next.then(() => undefined, () => undefined))
+    return next
+  }
+  const resolveFrom = (parentPath: string | null, name: string): PlannedPackage | undefined => {
+    let dir = parentPath
+    while (dir !== null) {
+      const nested = planned.get(`${dir}/node_modules/${name}`)
+      if (nested !== undefined) return nested
+      const marker = dir.lastIndexOf('/node_modules/')
+      dir = marker === -1 ? null : dir.slice(0, marker)
+    }
+    return planned.get(name)
+  }
+  const requirePackage = (source: RequirementSource, name: string, range: string, optional: boolean): Promise<void> =>
+    withNameLock(name, async () => {
+      const existing = resolveFrom(source.parentPath, name)
+      if (existing !== undefined) {
+        if (satisfies(existing.version, range)) return
+        if (existing.installPath !== name) {
+          throw new Error(`agent update: ${source.parentName} requires ${name}@${range}, nested copy is ${existing.version}`)
+        }
+      }
+      const bundled = installedVersion(nodeModulesRoot, name)
+      if (bundled !== undefined && satisfies(bundled, range)) return
+      const packument = await loadPackument(name)
+      const resolved = resolveVersion(packument, range)
+      const manifest = resolved === undefined ? undefined : packument.versions?.[resolved]
+      if (resolved === undefined || manifest === undefined || typeof manifest.dist?.tarball !== 'string') {
+        if (optional) return
+        throw new Error(`agent update: ${name}@${range} required by ${source.parentName} is not published`)
+      }
+      const top = planned.get(name)
+      let installPath = name
+      if (top !== undefined && !satisfies(top.version, range)) {
+        if (source.parentPath === null) {
+          throw new Error(`agent update: conflicting versions required for ${name}: ${top.version} and ${resolved}`)
+        }
+        installPath = `${source.parentPath}/node_modules/${name}`
+      }
+      const entry: PlannedPackage = { name, version: resolved, dist: manifest.dist, installPath }
+      planned.set(installPath, entry)
+      queue.push({ planned: entry, manifest })
     })
-    const next: string[] = []
-    for (const item of discovered.sort((left, right) => left.name.localeCompare(right.name))) {
-      targets.push({ name: item.name, dist: item.dist })
-      for (const dependency of item.dependencies) {
-        if (visited.has(dependency)) continue
-        visited.add(dependency)
-        next.push(dependency)
+  const addRequirements = async (source: RequirementSource, manifest: VersionManifest): Promise<void> => {
+    const tasks: Promise<void>[] = []
+    const add = (name: string, range: unknown, optional: boolean): void => {
+      if (typeof range === 'string') tasks.push(requirePackage(source, name, range, optional))
+    }
+    for (const [name, range] of Object.entries(manifest.dependencies ?? {})) add(name, range, false)
+    for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
+      add(name, range, manifest.peerDependenciesMeta?.[name]?.optional === true)
+    }
+    for (const [name, range] of Object.entries(manifest.optionalDependencies ?? {})) {
+      if (optionalAppliesToHost(name)) add(name, range, true)
+    }
+    await Promise.all(tasks)
+  }
+  const rootSource: RequirementSource = { parentPath: null, parentName: 'lucky' }
+  await eachLimit(seed, CONCURRENCY, async (name) => {
+    if (name !== RELEASE_PACKAGE) {
+      const packument = await loadPackument(name)
+      if (packument.versions?.[version] === undefined) return
+    }
+    await requirePackage(rootSource, name, version, name !== RELEASE_PACKAGE)
+  })
+  while (queue.length > 0) {
+    const wave = queue.splice(0)
+    await eachLimit(wave, CONCURRENCY, async ({ planned: entry, manifest }) => {
+      await addRequirements({ parentPath: entry.installPath, parentName: `${entry.name}@${entry.version}` }, manifest)
+    })
+  }
+  return [...planned.values()]
+}
+
+/** Verify the staged tree satisfies every required dependency range of the
+ *  staged packages themselves (overlay copies first, bundled closure second).
+ *  Fails loud so a broken overlay is never marked ready. */
+function verifyStagedRelease(nodeModules: string, plan: readonly PlannedPackage[], bundledRoot: string): void {
+  const byPath = new Map(plan.map(entry => [entry.installPath, entry]))
+  const lookup = (parentPath: string, name: string): { version: string; source: string } | undefined => {
+    let dir: string | null = parentPath
+    while (dir !== null) {
+      const nested = byPath.get(`${dir}/node_modules/${name}`)
+      if (nested !== undefined) return { version: nested.version, source: nested.installPath }
+      const marker = dir.lastIndexOf('/node_modules/')
+      dir = marker === -1 ? null : dir.slice(0, marker)
+    }
+    const top = byPath.get(name)
+    if (top !== undefined) return { version: top.version, source: top.installPath }
+    const bundled = installedVersion(bundledRoot, name)
+    return bundled === undefined ? undefined : { version: bundled, source: 'bundled closure' }
+  }
+  for (const entry of plan) {
+    const dir = join(nodeModules, ...entry.installPath.split('/'))
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as DshManifest & VersionManifest
+    if (manifest.name !== entry.name || manifest.version !== entry.version) {
+      throw new Error(`agent update: staged ${entry.installPath} is ${String(manifest.name)}@${String(manifest.version)}, expected ${entry.name}@${entry.version}`)
+    }
+    const required: Array<[string, unknown]> = [
+      ...Object.entries(manifest.dependencies ?? {}),
+      ...Object.entries(manifest.peerDependencies ?? {}).filter(([dep]) => manifest.peerDependenciesMeta?.[dep]?.optional !== true),
+    ]
+    for (const [dep, range] of required) {
+      if (typeof range !== 'string') continue
+      const hit = lookup(entry.installPath, dep)
+      if (hit === undefined || !satisfies(hit.version, range)) {
+        throw new Error(`agent update: staged ${entry.name}@${entry.version} requires ${dep}@${range}, ${hit === undefined ? 'missing' : `found ${hit.version} (${hit.source})`}`)
       }
     }
-    wave = next
   }
-  return targets
 }
 
 async function stagePackage(
@@ -423,12 +620,13 @@ async function stagePackage(
   version: string,
   dist: DistInfo,
   destination: string,
+  installPath: string,
   signal?: AbortSignal,
   onProgress?: (fraction: number) => void,
 ): Promise<void> {
   if (typeof dist.tarball !== 'string') throw new Error(`agent update: ${name}@${version} has no tarball`)
   const url = dist.tarball
-  const packageDir = join(destination, ...name.split('/'))
+  const packageDir = join(destination, ...installPath.split('/'))
   let best = 0
   const report = (fraction: number): void => {
     if (fraction <= best) return
@@ -514,7 +712,10 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
     async prepare(version: string, options?: AgentUpdatePrepareOptions): Promise<AgentUpdatePreparation> {
       if (parseVersion(version) === undefined) throw new Error(`agent update: invalid dsh version ${JSON.stringify(version)}`)
       const finalDir = stagingDir(version)
-      if (readyMarker(finalDir)) return { id: 'dsh', version, ready: true }
+      const stagedRelease = readStagedRelease(finalDir)
+      if (stagedRelease !== undefined && stagedRelease.version === version && existsSync(join(finalDir, 'node_modules'))) {
+        return { id: 'dsh', version, ready: true }
+      }
       const installed = readInstalledDshVersion()
       const closure = installedClosure()
       if (installed === undefined || closure === undefined) {
@@ -529,9 +730,9 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
       mkdirSync(nodeModules, { recursive: true })
       try {
         options?.onProgress?.({ percent: 0 })
-        const targets = await collectReleaseTargets(seed, version, options?.signal)
-        if (targets.length === 0) throw new Error(`agent update: dsh ${version} published no matching packages`)
-        const total = targets.length
+        const plan = await collectReleasePlan(seed, version, closure.nodeModulesRoot, options?.signal)
+        if (plan.length === 0) throw new Error(`agent update: dsh ${version} published no matching packages`)
+        const total = plan.length
         const fractions = new Array<number>(total).fill(0)
         let reported = -1
         const report = (): void => {
@@ -543,8 +744,8 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
           options?.onProgress?.({ percent, done: fractions.filter(value => value >= 1).length, total })
         }
         report()
-        await eachLimit(targets, CONCURRENCY, async (target, index) => {
-          await stagePackage(target.name, version, target.dist, nodeModules, options?.signal, (fraction) => {
+        await eachLimit(plan, CONCURRENCY, async (target, index) => {
+          await stagePackage(target.name, target.version, target.dist, nodeModules, target.installPath, options?.signal, (fraction) => {
             fractions[index] = fraction
             report()
           })
@@ -552,8 +753,19 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
           report()
         })
         report()
-        const staged = targets.length
-        writeFileSync(join(tempDir, 'ready.json'), `${JSON.stringify({ id: 'dsh', version, packages: staged, stagedAt: Date.now() }, null, 2)}\n`)
+        verifyStagedRelease(nodeModules, plan, closure.nodeModulesRoot)
+        const manifest: Record<string, string> = {}
+        for (const entry of [...plan].sort((left, right) => left.installPath.localeCompare(right.installPath))) {
+          manifest[entry.installPath] = entry.version
+        }
+        const ready: StagedAgentRelease = {
+          id: 'dsh',
+          version,
+          packages: plan.length,
+          manifest,
+          stagedAt: Date.now(),
+        }
+        writeFileSync(join(tempDir, 'ready.json'), `${JSON.stringify(ready, null, 2)}\n`)
         rmSync(finalDir, { recursive: true, force: true })
         renameSync(tempDir, finalDir)
         return { id: 'dsh', version, ready: true }
@@ -565,7 +777,8 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
 
     apply(version: string): Promise<AgentUpdateApplication> {
       const finalDir = stagingDir(version)
-      if (!readyMarker(finalDir)) {
+      const stagedRelease = readyMarker(finalDir) ? readStagedRelease(finalDir) : undefined
+      if (stagedRelease === undefined || stagedRelease.version !== version) {
         return Promise.resolve({ id: 'dsh', version, applied: false, restartRequired: false, message: 'agent update is not prepared' })
       }
       const root = join(getLuckyDir(), 'agent-updates', 'dsh')

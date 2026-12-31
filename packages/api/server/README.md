@@ -117,7 +117,7 @@ Performance rules are structural rather than per-handler: the process-wide semap
 | [`src/rpc/chat.ts`](src/rpc/chat.ts) | `chat.send`, `chat.attach`, `chat.cancel` — background turns publishing `chat:frame` / `chat:done` / `chat:error` bus events |
 | [`src/rpc/org.ts`](src/rpc/org.ts) | `personas`, `permissions`, `memory`, `gateway` handlers |
 | [`src/rpc/media.ts`](src/rpc/media.ts) | `live2d`, `tts` (incl. `synthesize`) and `references` handlers |
-| [`src/rpc/usage.ts`](src/rpc/usage.ts) | `usage` handlers (the `ctx.lucky` usage methods) |
+| [`src/rpc/usage.ts`](src/rpc/usage.ts) | `usage` handlers (the `usage` RPC namespace) |
 | [`src/rpc/visibility.ts`](src/rpc/visibility.ts) | `isVisibleSession` — the console session-list rule kept free of route imports for its test |
 | [`src/schemas.ts`](src/schemas.ts) | `ChatRequestSchema`, `TTSRequestSchema`, `CreateEngineSchema`, `UpdateEngineSchema` |
 | [`src/session-console.ts`](src/session-console.ts) | `sessionConsole()` — the connected agent's `AgentSessionConsoleService` |

@@ -29,8 +29,8 @@ kind: "package-reference"
 
 lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@lucky/plugin-host` 的 `builtinLuckyPlugins()` 会把它与其他内置包一起列进插件清单；无需配置。其注册由 effect 托管，因此 dsh HMR 可以干净地注销并重新注册。插件注册：
 
-- 通过 `ctx.lucky.adapters.registerSource` 注册 provider 来源（`kind: provider`，id `cc-switch`，内置，适配器 `cc-switch`）
-- 通过 `ctx.lucky.adapters.register` 注册适配器：`search`（统一 provider 搜索）、`presets`（添加 provider 的快速填充列表）、`icon`（图标字节，经 `/media/providers/:source/:slug` 提供）、`icons`（图标元数据目录，供 `providers.providerIcons` RPC）、`catalog`（`providers.providerCatalog` 模型行）、`detail`（`providers.catalogDetail`）、`usageQuery`（原生 `token_plan` / `balance` 查询）、`usageScriptDefaults`（新添加 provider 时播种的配置）与 `usageConfig`（模板、检测表、默认值与展示文案，供 `providers.providerUsageConfig`）
+- 通过 `ctx.adapters.registerSource` 注册 provider 来源（`kind: provider`，id `cc-switch`，内置，适配器 `cc-switch`）
+- 通过 `ctx.adapters.register` 注册适配器：`search`（统一 provider 搜索）、`presets`（添加 provider 的快速填充列表）、`icon`（图标字节，经 `/media/providers/:source/:slug` 提供）、`icons`（图标元数据目录，供 `providers.providerIcons` RPC）、`catalog`（`providers.providerCatalog` 模型行）、`detail`（`providers.catalogDetail`）、`usageQuery`（原生 `token_plan` / `balance` 查询）、`usageScriptDefaults`（新添加 provider 时播种的配置）与 `usageConfig`（模板、检测表、默认值与展示文案，供 `providers.providerUsageConfig`）
 
 ### 何时选用
 
@@ -75,8 +75,8 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [`@lucky/agent-sdk`](../agent-sdk/README.zh.md) —— lucky host 插件契约（`ctx.lucky`）与 `ctx.lucky.adapters` 注册。
-- [`@lucky/plugin-host`](../host/README.zh.md) —— 提供 `ctx.lucky` 并列出内置 lucky 包的宿主行。
+- [`@lucky/agent-sdk`](../agent-sdk/README.zh.md) —— lucky host 插件契约（`LuckyContext`）与 `ctx.adapters` 注册。
+- [`@lucky/plugin-host`](../host/README.zh.md) —— 提供 `ctx.adapters` 并列出内置 lucky 包的宿主行。
 - [`@lucky/registry`](../../registry/registry/README.zh.md) —— provider 来源与适配器接缝。
 - [`@lucky/providers`](../../providers/providers/README.zh.md) —— 读取适配器钩子的 provider 路由。
 - [`plugins/lucky-bundle/cordis.patch.yml`](../../../plugins/lucky-bundle/cordis.patch.yml) —— 挂载本插件的 `lucky-cc-switch` 行。

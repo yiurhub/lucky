@@ -324,13 +324,14 @@ export function PreviewModal({
                   variant="ghost"
                   size="sm"
                   iconOnly
-                  disabled={installing}
-                  loading={updating}
+                  disabled={installing || updating}
                   onClick={() => void onUpdate(reg)}
                   title={t('skills.updateNamed', { name: reg.name })}
                   aria-label={t('skills.updateNamed', { name: reg.name })}
                 >
-                  {updating ? null : <Icon name="download" size={14} className={tp('skills-update-icon')} />}
+                  <span className={tp(`skills-update-glyph${updating ? ' is-updating' : ''}`)} aria-hidden="true">
+                    <Icon name="download" size={14} />
+                  </span>
                 </Button>
               ) : (
                 <span className={m('pv-installed')}>

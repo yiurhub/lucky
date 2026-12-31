@@ -150,3 +150,49 @@ void test('peer streams supersede the empty placeholder and tool rows stay cappe
   assert.equal(toolRows.length, 3)
   assert.ok(!toolStack.some(b => b.kind === undefined && b.text === ''))
 })
+
+void test('a reasoning turn keeps speech synced on the prose bubble', () => {
+  const state = reduce(
+    { type: 'push-user', text: 'hi' },
+    { type: 'ai-start', id: 'a1' },
+    { type: 'thinking-start', label: 'Thinking' },
+    { type: 'thinking-token', token: 'hmm' },
+    { type: 'ai-token', token: 'Hello world.' },
+  )
+  const meta = new Map<string, BubbleSpeechMeta>([['a1', { base: 0, speak: true }]])
+  const stack = deriveBubbleStack(state, { revealTo: 6, current: 'Hello' }, true, meta)
+  const prose = stack.at(-1)
+  assert.equal(prose?.id, 'a1')
+  assert.equal(prose?.text, 'Hello world.')
+  assert.deepEqual(prose?.speech, { revealTo: 6, current: 'Hello' })
+})
+
+void test('peer and notice rows pass a speaking prose bubble untouched', () => {
+  const first = 'First sentence.'
+  const state = reduce(
+    { type: 'push-user', text: 'hi' },
+    { type: 'ai-start', id: 'a1' },
+    { type: 'ai-token', token: first },
+    { type: 'peer-start', agent: 'peer-a' },
+    { type: 'peer-token', agent: 'peer-a', token: 'working' },
+    { type: 'push-notice', id: 'n1', text: 'cron done' },
+  )
+  const meta = new Map<string, BubbleSpeechMeta>([['a1', { base: 0, speak: true }]])
+  const stack = deriveBubbleStack(state, { revealTo: 5, current: 'First' }, true, meta)
+  assert.deepEqual(stack.map(b => b.id), ['a1', 'peer:peer-a', 'n1'])
+  assert.equal(stack[0]?.speech?.current, 'First')
+  assert.equal(stack[2]?.kind, 'notice')
+})
+
+void test('a hydrated transcript shows notices only', () => {
+  let state = reduce(
+    { type: 'push-user', text: 'old' },
+    { type: 'ai-start', id: 'a1' },
+    { type: 'ai-token', token: 'old reply' },
+    { type: 'ai-end' },
+  )
+  state = { ...state, hydrated: true, notices: [{ id: 'n1', text: 'task done' }] }
+  const stack = deriveBubbleStack(state, null, false, new Map())
+  assert.deepEqual(stack.map(b => b.id), ['n1'])
+  assert.equal(stack[0]?.kind, 'notice')
+})

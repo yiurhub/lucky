@@ -3,7 +3,7 @@
 桌面托盘**右键**弹出由窗口文档 `tray.html` 渲染的自定义菜单（随主题、可带图标与二级菜单），不再使用原生菜单；**左键**不打开菜单，而是执行插件注册的托盘点击动作（`ctx.trayClick`，内置由 `@lucky/ui-window-agents` 注册为打开智能体窗口）。壳里不写死任何业务动作。菜单行有两个来源：
 
 - **任意 client 插件**（不要求提供窗口）：tray 文档会加载全部内置 client 插件与已安装插件 bundle，`apply(ctx)` 里可直接调用 `ctx.trayItems` 注册行/二级面板组件（`ctx.windowName === 'tray'` 标识 tray 文档）。内置的 `显示/隐藏角色`、`控制台`、`智能体`、`退出` 由 `@lucky/ui-window-pet` / `@lucky/ui-window-console` / `@lucky/ui-window-agents` 注册；普通功能插件同样可以注册。
-- **任意 host 插件**：通过 `ctx.lucky.tray.register` 注册，桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。双面孔插件可在 client 面孔注册组件行/面板，在 host 面孔处理点击。
+- **任意 host 插件**：通过 `ctx.tray.register` 注册（`inject: ['tray']`），桌面每次打开时经 `tray.menu` RPC 拉取，点击经 `tray.click` 回到插件。双面孔插件可在 client 面孔注册组件行/面板，在 host 面孔处理点击。
 
 ## client 插件注册（任何插件，不需要是窗口插件）
 
@@ -101,7 +101,7 @@ ctx.effect(() => ctx.trayItems.register('my-plugin:panel', {
 ## host 插件注册（任意 host 插件）
 
 ```ts
-ctx.effect(() => ctx.lucky.tray.register({
+ctx.effect(() => ctx.tray.register({
   id: 'my-plugin:hello',
   label: 'Hello',
   order: 50,

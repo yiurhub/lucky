@@ -146,11 +146,12 @@ export interface BubbleMessage {
   /** Raw HTML rendered as an animated bubble (tool status). When set, the
    *  markdown text + thinking-dots path is bypassed. */
   anime?: string
-  /** `'tool'` = tool-status card; `'thinking'` = the dsh Think row. The
+  /** `'tool'` = tool-status card; `'thinking'` = the dsh Think row;
+   *  `'notice'` = a display-only one-shot notice rendered as plain prose. The
    *  live streaming phase arrives with `running: true`; once the phase
    *  retires, the store commits it as a settled message (running false)
    *  that keeps its chronological slot as an old bubble. */
-  kind?: 'tool' | 'thinking'
+  kind?: 'tool' | 'thinking' | 'notice'
   /** Accumulated chain-of-thought text for the thinking bubble. Present
    *  only while `kind === 'thinking'`; empty → loading dots phase. */
   think?: string

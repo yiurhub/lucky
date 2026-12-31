@@ -51,7 +51,7 @@
 **Lucky 自有**：
 
 - `ctx.pages` / `ctx.windows` / `ctx.petSurfaces` / `ctx.petActions` / `ctx.petTools` 注册表；
-- `ctx.lucky` 产品服务面；
+- 直接挂在宿主 `ctx` 上的产品服务（`ctx.tray`、`ctx.personas`、`ctx.adapters`、`ctx.luckyConfig`）；
 - 托盘菜单注入；
 - `ctx.slots` 的最小实现（宠物窗口）；
 - 插件管理器 UI/API。
