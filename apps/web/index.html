@@ -18,13 +18,25 @@
         <div class="ui-titlebar ui-titlebar--standard">
           <span class="ui-titlebar-icon" aria-hidden="true"><img src="/favicon.ico" alt="" draggable="false" /></span>
           <span class="ui-titlebar-dot" aria-hidden="true"></span>
-          <div class="ui-titlebar-title"><span class="lucky-boot-text--zh">控制台</span><span class="lucky-boot-text--en">Console</span></div>
+          <div class="ui-titlebar-title"></div>
+          <div class="app-window-controls" data-no-drag>
+            <button type="button" class="app-window-controls__button" data-win="minimize" aria-label="Minimize">
+              <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 9h9" stroke-linecap="round" /></svg>
+            </button>
+            <button type="button" class="app-window-controls__button" data-win="maximize" aria-label="Maximize">
+              <svg data-win-icon="maximize" width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3.5" y="3.5" width="11" height="11" rx="1.2" /></svg>
+              <svg data-win-icon="restore" width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" hidden><rect x="4.75" y="6.75" width="8" height="8" rx="1.1" /><path d="M6.5 5.25V4.5c0-.7.57-1.25 1.25-1.25h5c.69 0 1.25.56 1.25 1.25v5c0 .69-.56 1.25-1.25 1.25h-.7" stroke-width="1.2" /></svg>
+            </button>
+            <button type="button" class="app-window-controls__button app-window-controls__button--close" data-win="close" aria-label="Close">
+              <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 5l8 8" stroke-linecap="round" /><path d="M13 5l-8 8" stroke-linecap="round" /></svg>
+            </button>
+          </div>
         </div>
         <div class="lucky-boot-body">
           <div class="agents-shell-placeholder">
             <img src="/favicon.ico" alt="Lucky" width="48" height="48" style="border-radius:10px;margin-bottom:12px" draggable="false" />
-            <h1><span class="lucky-boot-text--zh">控制台</span><span class="lucky-boot-text--en">Console</span></h1>
-            <p><span class="lucky-boot-spinner" aria-hidden="true"></span><span class="lucky-boot-label lucky-boot-label--zh">正在启动 控制台</span><span class="lucky-boot-label lucky-boot-label--en">Starting Console</span></p>
+            <h1 hidden></h1>
+            <p><span class="lucky-boot-spinner" aria-hidden="true"></span><span class="lucky-boot-label lucky-boot-label--zh">正在启动</span><span class="lucky-boot-label lucky-boot-label--en">Starting</span></p>
           </div>
         </div>
       </div>

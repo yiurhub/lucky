@@ -149,7 +149,7 @@ export function FormModal({
             role={phase === 'error' ? 'alert' : undefined}
           >
             {phase === 'saving'
-              ? saving
+              ? <span className="ui-loading-inline"><span className="ui-loading-glyph" aria-hidden="true">✶</span>{saving}</span>
               : phase === 'success'
                 ? success
                 : phase === 'error'
