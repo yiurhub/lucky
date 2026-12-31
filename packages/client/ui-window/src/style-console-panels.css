@@ -1665,6 +1665,12 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid color-mix(in srgb, hsl(var(--hue) 72% 62%) 65%, transparent);
   animation: voice-halo 1.7s var(--lucky-ease-in-out) 0.5s infinite;
 }
+/* Engine/decoder selection uses the same picked circle with a static check —
+   no heartbeat halo; only the sticker-in pop plays when it becomes current. */
+.voice-card-picked.is-check {
+  animation: voice-sticker-in 0.42s var(--ease-spring);
+}
+.voice-card-picked.is-check::after { animation: none; opacity: 0; }
 @keyframes voice-sticker-in {
   from { transform: scale(0.2); opacity: 0; }
   70% { transform: scale(1.18); opacity: 1; }
@@ -1686,7 +1692,9 @@ input[type="range"]::-moz-range-thumb {
   .voice-card.is-current::before,
   .voice-card.is-current::after,
   .voice-card-picked,
-  .voice-card-picked::after { animation: none; }
+  .voice-card-picked::after,
+  .voice-card-picked.is-check,
+  .voice-card-picked.is-check::after { animation: none; }
 }
 /* The engine window's second view, whose title carries the router's edge: a
    back button in the header, so one window holds the engine form and the body

@@ -200,9 +200,17 @@ html[data-window='ask'] {
   0%, 100% { opacity: 0.45; }
   50%      { opacity: 1; }
 }
+/* Live2D stage placeholders (persona / model load) keep the breathing glyph. */
+.compaction-progress-glyph {
+  font-size: 13px;
+  color: var(--lucky-alias-state-business-primary);
+  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
+  flex-shrink: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   /* Host-prefixed because the console sheets declare the same classes at
      equal specificity and load AFTER this one. */
+  html .compaction-progress-glyph,
   html .ui-loading-glyph,
   html .manifest-status-dots,
   html .manifest-confirm-dots { animation: none; }

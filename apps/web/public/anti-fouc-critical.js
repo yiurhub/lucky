@@ -42,7 +42,6 @@
   var border = dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,17,21,0.06)';
   var accent = dark ? '#7aaaff' : '#4176e6';
   var accentRing = dark ? 'rgba(122,170,255,0.18)' : 'rgba(65,118,230,0.16)';
-  var ringTrack = dark ? 'rgba(207,211,214,0.25)' : 'rgba(97,102,107,0.25)';
   var base = 'html,body,#app{width:100%;height:100%;margin:0;padding:0;overflow:hidden;}'
     + 'body{background:var(--bg-1,' + bg + ');}';
   if (SHELL_WINDOWS[win]) {
@@ -76,11 +75,12 @@
     + '#lucky-boot .agents-shell-placeholder h1{font-size:18px;font-weight:600;margin:0 0 8px;color:' + fg + ';}'
     + '#lucky-boot .agents-shell-placeholder p{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin:0;color:' + fgSubtle + ';}'
     + hideZh + hideEn
-    + '#lucky-boot .lucky-boot-spinner{box-sizing:border-box;display:inline-block;width:14px;height:14px;'
-    + 'border:1.5px solid ' + ringTrack + ';border-top-color:' + fgSubtle + ';border-radius:50%;corner-shape:round;'
+    + '#lucky-boot .lucky-boot-spinner{box-sizing:border-box;display:inline-block;flex:none;width:14px;height:14px;'
+    + 'vertical-align:middle;border:max(1.5px,calc(14px / 10)) solid color-mix(in srgb,currentColor 22%,transparent);'
+    + 'border-top-color:currentColor;border-radius:50%;corner-shape:round;'
     + 'animation:lucky-boot-spin .8s linear infinite;will-change:transform;}'
     + '@keyframes lucky-boot-spin{to{transform:rotate(360deg)}}'
-    + '@media (prefers-reduced-motion:reduce){#lucky-boot .lucky-boot-spinner{animation:none;will-change:auto;}}');
+    + '@media (prefers-reduced-motion:reduce){#lucky-boot .lucky-boot-spinner{animation:none;will-change:auto;border-top-color:color-mix(in srgb,currentColor 45%,transparent);}}');
   // The shell passes the window's declared title in the URL; stamp it onto the
   // boot screen once the body is parsed (before the module bundle runs).
   function fillBootTitle() {

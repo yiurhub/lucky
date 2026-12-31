@@ -25,7 +25,7 @@ Control how replies are voiced: choose the decoder for streaming playback, manag
 <a id="use-this-package"></a>
 ## Use this package
 
-The page is registered as the console's `tts` page (`order: 90`, icon `nav-tts`) and mounts only in the console window. The decoder row offers JS/WASM (the built-in default) and FFmpeg; selecting FFmpeg while it is not installed starts the backend download instead of switching, and the row flips to available when the backend announces the install finished. The engines zone lists every engine with its URL (or built-in marker), voice and stream shape (format, sample rate, channels); the active engine carries a badge and the others a switch action, and deleting the active engine makes the backend fall back to primary. The voice library has provider chips for providers with at least one TTS engine, voice cards showing name, ID and description, a delete action, and a set-current action for the active engine's provider; clicking a card edits it. Adding a voice picks a provider channel, requires an ID and display name, and previews the card live.
+The page is registered as the console's `tts` page (`order: 90`, icon `nav-tts`) and mounts only in the console window. Decoder cards, reusing the voice-card grid, offer JS/WASM (built in) and FFmpeg; selecting FFmpeg while it is not installed starts the backend download instead of switching, and the card status changes when the backend announces the install finished. The engines zone lists each engine in the same voice-card grid with its provider icon, display name, engine ID and one meta line (stream shape plus URL host, or whole-file playback); the active engine carries the picked check and the others reveal switch and delete actions on hover, and deleting the active engine makes the backend fall back to primary. The voice library has provider chips for providers with at least one TTS engine, voice cards showing name, ID and description, a delete action, and a set-current action for the active engine's provider; clicking a card edits it. Adding a voice picks a provider channel, requires an ID and display name, and previews the card live.
 
 -----
 
@@ -42,7 +42,7 @@ The page is registered as the console's `tts` page (`order: 90`, icon `nav-tts`)
 | File | Role |
 |---|---|
 | [`src/client.tsx`](src/client.tsx) | Console page registration (`tts`, order 90) |
-| [`src/tts-panel.tsx`](src/tts-panel.tsx) | Decoder row, engine list, voice zone wiring, event socket |
+| [`src/tts-panel.tsx`](src/tts-panel.tsx) | Decoder and engine cards, voice zone wiring, event socket |
 | [`src/tts/voice-registry.tsx`](src/tts/voice-registry.tsx) | Provider-filtered voice cards, add/edit voice modals |
 | [`src/tts/locales.ts`](src/tts/locales.ts) | `tts` namespace messages (zh/en) |
 
