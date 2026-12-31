@@ -397,28 +397,7 @@
   justify-content: space-between;
   gap: 8px;
 }
-.memory-side-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 999px;
- corner-shape: round;
-  color: var(--lucky-alias-label-secondary);
-  font-size: 10px;
-  white-space: nowrap;
-}
-.memory-side-badge.is-l3 { border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 35%, transparent); color: var(--lucky-alias-state-business-primary); }
-.memory-side-badge.is-l2 { border-color: var(--lucky-alias-border-l1); color: var(--lucky-alias-label-secondary); }
-.memory-side-badge.is-l1 { border-color: var(--lucky-alias-border-l1); color: var(--lucky-alias-label-tertiary); }
-.memory-side-badge-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
- corner-shape: round;
-  background: currentColor;
-}
+.memory-side-badge { gap: 5px }
 .memory-side-title {
   margin: 12px 0 4px;
   color: var(--lucky-alias-label-primary);

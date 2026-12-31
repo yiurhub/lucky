@@ -6,7 +6,7 @@
 - `ai-token` merges into the trailing prose message; a token arriving while a reasoning phase is active commits the Think row first, preserving the placeholder.
 - One-shot system notices live in `notices` (own channel `chat:ai-notice`, `push-notice`/`remove-notice`, `NOTICE_LIFETIME_MS`), never in `streaming`/`messages`; `push-user`/`reset` clear them. They must never emit a turn boundary (`ai-end`).
 - `reset`/hydrate clears live streaming and sets `hydrated` so projections treat loaded history as history (only notices reach the overlay).
-- `MAX_MESSAGES` trimming: active-AI is computed as messages after the last user message; do not let trimming reorder or resurrect older turns' rows in the projection.
+- `MAX_MESSAGES` trimming never touches the live round: `trimMessages` drops only rows before the last user message, so a multi-step turn keeps every Think/prose/tool row — and the TTS speech bases keyed to them — however long it runs.
 
 ## Bubble projection (`packages/client/chat/src/bubble-stack.ts`)
 
@@ -14,7 +14,7 @@
 - `bubbleSpeech`: reveal is `clamp(absolute - meta.base, 0, text.length)`; `current` belongs only to the bubble whose raw range ends at the sounding segment (`absolute > base && absolute <= end`).
 - Queue gate: a visible prose bubble that is still speaking blocks LATER spoken prose bubbles (they queue and appear when it finishes). Tool/thinking/notice/peer rows keep their slots; TTS-off prose has no `speech` and passes through.
 - `bubbleIsSpeaking` = `revealTo < text.length || current !== null` for prose with a `speech` field.
-- Display cap: keep at most `CHAT_LIMITS.maxVisible` bubbles, but never evict a speaking prose bubble — include it and drop the oldest non-speaking row in the window instead. Tool rows cap at `maxToolBubbles`.
+- Display cap: Think/tool rows are capped (`maxVisible` intermediate rows, `maxToolBubbles` tool rows); prose is never capped. The sounding prose bubble takes the primary (last) slot and later prose stays queued behind it.
 - A live Think row supersedes the empty prose placeholder; the placeholder must survive as a message so it reappears with the streamed text.
 
 ## Overlay reducer (`packages/client/ui-components/src/bubble-overlay.tsx`)

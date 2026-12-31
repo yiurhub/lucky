@@ -4,6 +4,7 @@
 // 高级点击反应(从模型实际部位加载 + 可搜索)。
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createPortal } from 'react-dom'
 import { Button, TextInput, ChipInput, Dropdown, Icon } from '@lucky/ui-primitives'
 import { MenuSeparator } from '@lucky/ui-primitives/menu.js'
@@ -544,9 +545,9 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               {name.trim() || <span className={sc('psn-hero-name-empty')}>{t('hero.unnamed')}</span>}
             </h2>
             <div className={sc('psn-hero-tags')}>
-              <span className={sc('psn-hero-tag')}>{id || t('hero.noId')}</span>
-              {live2d ? <span className={sc('psn-hero-tag is-accent')}>Live2D · {live2dLabel}</span> : null}
-              {traits.length > 0 ? <span className={sc('psn-hero-tag')}>{t('hero.traitsCount', { count: traits.length })}</span> : null}
+              <Tag tone="outline">{id || t('hero.noId')}</Tag>
+              {live2d ? <Tag tone="info">Live2D · {live2dLabel}</Tag> : null}
+              {traits.length > 0 ? <Tag tone="outline">{t('hero.traitsCount', { count: traits.length })}</Tag> : null}
             </div>
             {avatarError ? <p className={sc('psn-hero-avatar-error')} role="alert">{avatarError}</p> : null}
           </div>
@@ -759,7 +760,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
 
           <div className={sc('psn-preview-stage')}>
             <div ref={captureFrameRef} className={sc('psn-capture-frame')}>
-              <span className={sc('psn-capture-tag')}>{t('preview.frameTag')}</span>
+              <span className={sc('psn-capture-tag')}><Tag tone="solid">{t('preview.frameTag')}</Tag></span>
             </div>
           </div>
 

@@ -10,6 +10,7 @@
 // every answer. Single-question asks ride the same path with one tab.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import appIcon from '@lucky/assets/favicon.ico'
 import { Icon, Tabs, TextInput } from '@lucky/ui-primitives'
@@ -197,7 +198,7 @@ function MultiQuestionView({
                     <span className="ask-option-text">
                       <span className="ask-option-line">
                         <span className="ask-option-label">{display.label}</span>
-                        {display.recommended && <span className="ask-option-badge">{t('recommended')}</span>}
+                        {display.recommended && <Tag tone="info">{t('recommended')}</Tag>}
                         {opt.description && <span className="ask-option-desc">{opt.description}</span>}
                         {checked && currentQuestion.multiSelect && (
                           <span className="ask-option-check" aria-hidden>

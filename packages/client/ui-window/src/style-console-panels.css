@@ -1452,32 +1452,6 @@ input[type="range"]::-moz-range-thumb {
   text-transform: uppercase;
 }
 .engine-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.engine-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px 5px 14px;
-  border-radius: 999px;
- corner-shape: round;
-  border: 1px solid var(--lucky-alias-border-l2);
-  background: var(--lucky-alias-bg-layer-1);
-  color: var(--lucky-alias-label-primary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out), transform var(--lucky-transition-duration) var(--ease-spring), box-shadow var(--lucky-transition-duration) var(--lucky-ease-in-out);
-}
-.engine-chip:hover {
-  background: var(--lucky-alias-interactive-bg-hover-solid);
-  border-color: var(--lucky-alias-border-l3);
-  transform: translateY(-1px);
-}
-.engine-chip.active {
-  background: var(--lucky-alias-state-business-tertiary);
-  border-color: transparent;
-  color: var(--lucky-alias-state-business-primary);
-  font-weight: 600;
-}
 .engine-chip-name { font-size: 12px; letter-spacing: 0.01em; }
 .engine-chip-count {
   display: inline-flex;
@@ -1494,10 +1468,6 @@ input[type="range"]::-moz-range-thumb {
   font-variant-numeric: tabular-nums;
   color: var(--lucky-alias-label-secondary);
   border: 1px solid var(--lucky-alias-border-l1);
-}
-.engine-chip.active .engine-chip-count {
-  background: var(--lucky-alias-bg-layer-1);
-  color: var(--lucky-alias-state-business-primary);
 }
 
 .voice-grid {
@@ -1706,8 +1676,8 @@ input[type="range"]::-moz-range-thumb {
 /* Right slot: ACTIVE badge (always visible) or hover-revealed mini
    actions (cc-switch pattern — quiet state is pure info). */
 @media (prefers-reduced-motion: reduce) {
-  .voice-card, .engine-chip, .voice-card .ui-btn { transition: none; }
-  .voice-card[role="button"]:hover, .engine-chip:hover { transform: none; }
+  .voice-card, .voice-card .ui-btn { transition: none; }
+  .voice-card[role="button"]:hover { transform: none; }
 }
 /* ============================================================================
    Add-voice modal — "Studio Monitor" variant
@@ -2841,46 +2811,7 @@ input[type='number'] { -moz-appearance: textfield; }
   letter-spacing: 0.005em;
 }
 /* status pill on the right side of each strip head */
-.tce-strip-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px 2px 7px;
-  border-radius: var(--r-pill);
- corner-shape: round;
-  font-family: var(--lucky-font-family);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  background: color-mix(in srgb, var(--lucky-alias-label-tertiary) 10%, transparent);
-  color: var(--lucky-alias-label-tertiary);
-  border: 1px solid var(--lucky-alias-border-l1);
-}
-.tce-strip-pill-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
- corner-shape: round;
-  background: var(--lucky-alias-label-tertiary);
-}
-.tce-strip-pill.is-ok {
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 14%, transparent);
-  color: var(--lucky-alias-state-business-primary);
-  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
-}
-.tce-strip-pill.is-ok .tce-strip-pill-dot {
-  background: var(--lucky-alias-state-business-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent);
-}
-.tce-strip-pill.is-err {
-  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
-  color: var(--lucky-alias-state-error-primary);
-  border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
-}
-.tce-strip-pill.is-err .tce-strip-pill-dot {
-  background: var(--lucky-alias-state-error-primary);
-}
+.tce-strip-pill { gap: 5px }
 
 .tce-strip-control { display: flex; flex-direction: column; }
 .tce-strip-hint {

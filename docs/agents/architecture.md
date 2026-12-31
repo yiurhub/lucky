@@ -51,7 +51,7 @@ Turns run on the engine's native driver (`@lucky/dsh-core` drives dsh through fo
 - **Interrupt/resume** — an interactive park suspends the turn and emits a park frame; the client's verdict (a `chat.send` call carrying a `resume` payload) resolves it through `resolvePark`. `installAnswerers` registers lucky's answerers on dsh's `approval/request` and `user-questions/request` waterfalls (chat-driven sessions land on the Live2D windows; everything else keeps dsh's inline card).
 - **Unattended turns** (gateway, skill-learner, subagents) set `approvalPolicy: 'never'` so they never park.
 - **Usage** — `packages/usage/usage/src/store.ts` writes one row per model call on the `assistant/message` tap to `~/.lucky/usage.db`; `input_tokens` is stored total (input + cache read + cache write); usage survives session reset/delete.
-- **Tools** — `@lucky/tools` is the single tool contract (`defineTool`, `ToolMeta`: `displayKeys`, `customLabel`, `mutates`, `readOnly`). The catalog a turn binds is dsh's `ctx.tools`: native rows plus plugin rows (`live2d_*`, `play_motion`, `memory`, `edit_persona`, `mcp__<server>__<tool>`). Live2D stage tools are declared in `@lucky/live2d` because their bodies run in the pet window (`client-tool:<name>` / `client-tool-end:<name>` frames dispatched in `apps/web/src/app.tsx`); the host-side body returns a stub.
+- **Tools** — `@lucky/tools` is the single tool contract (`defineTool`, `ToolMeta`: `displayKeys`, `customLabel`, `mutates`, `readOnly`). The catalog a turn binds is dsh's `ctx.tools`: native rows plus plugin rows (`live2d_*`, `play_motion`, `memory`, `edit_persona`, `mcp__<server>__<tool>`). Live2D stage tools are declared in `@lucky/live2d` because their bodies run in the pet window (`client-tool:<name>` / `client-tool-end:<name>` bus events dispatched in `packages/client/ui-window-pet/src/pet.tsx`); the host-side body returns a stub.
 
 ## Services on ctx and the plugin model
 
@@ -82,16 +82,15 @@ MCP belongs to the connected agent: the dsh manager owns connections, persists e
 
 ```
 ~/.lucky/
-  config.json            (settings singleton, Zod-validated, mtime hot reload + last-known-good)
-  .env
+  config.json  .env                    settings singleton + secrets
   characters/<id>/persona.json
   knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
   memory/{USER.md,<sid>/MEMORY.md}
-  skills/<name>/SKILL.md
-  tts/ stt/        provider-owned model and engine state
-  live2d/          desktop-owned model tree
-  live2d-config.json  desktop host only: apiBaseUrl, alwaysOnTop
-  registries.json  gateway.json  file-history/  usage.db  logs/
+  skills/<name>/SKILL.md  agents/<name>.json
+  live2d/  voice-models/               desktop-owned: model tree + STT models
+  live2d-config.json                   desktop host only: apiBaseUrl, alwaysOnTop
+  registries.json  gateway.json  file-history/<sid>/__blobs__/
+  usage.db  logs/
 ```
 
 - `packages/settings/settings/src/index.ts` — singleton `config`; an unparseable or invalid file is backed up and the process serves last-known-good; `watchFile` fires `onConfigChange`.
@@ -129,13 +128,13 @@ dsh's client packages ship browser module-loader bundles plus their sources; luc
 The pet window owns chat state (`packages/client/runtime/src/stores/chat-store.ts`) and the TTS queue (`tts/queue.ts`); the overlay window is display-only and owns no chat state.
 
 1. **Stream** — `sse-client.ts` consumes `chat.frame` envelopes: `content` deltas push into the store's `streaming` buffer; `thinking` deltas into the live thinking phase; `tool_call` frames open/close tool rows; `tool_call` first sighting closes the current prose writer.
-2. **Projection** — `deriveBubbleStack` (`packages/client/chat/src/bubble-stack.ts`) builds the visible stack: active AI rows after the last user message, peer streams, the live Think row, notices. Spoken prose bubbles carry a `speech` field (`revealTo`, `current`) computed from the turn's raw TTS offset minus the bubble's `speechMeta` base. A prose bubble that is still speaking holds the stage: later prose bubbles queue and appear when its TTS finishes. Tool rows are capped (`CHAT_LIMITS.maxToolBubbles`); the total stack is capped at `CHAT_LIMITS.maxVisible` without evicting a sounding prose bubble.
+2. **Projection** — `deriveBubbleStack` (`packages/client/chat/src/bubble-stack.ts`) builds the visible stack: active AI rows after the last user message, peer streams, the live Think row, notices. Spoken prose bubbles carry a `speech` field (`revealTo`, `current`) computed from the turn's raw TTS offset minus the bubble's `speechMeta` base. A prose bubble that is still speaking holds the stage: later prose bubbles queue and appear when its TTS finishes. Think and tool rows are capped (`CHAT_LIMITS.maxToolBubbles`, `maxVisible`); prose bubbles are never evicted by a count, and the sounding prose bubble holds the primary (newest) slot.
 3. **Transport** — the pet's `BubbleSync` pushes the stack over a same-origin `BroadcastChannel` at most once per animation frame (only when the payload changed) and calls `window.lucky.bubble.show()` when a new bubble starts; main reveals/hides the transparent fullscreen overlay window (`bubble:show` / `bubble:empty`).
 4. **Overlay** — `overlayReducer` (`packages/client/ui-components/src/bubble-overlay.tsx`) applies pushes, retire countdowns (older bubbles fade after 3s), and exit animations. Only an actual `drop` after an exit marks an id `dead`; a bubble absent from one push (hidden by the queue, or the empty placeholder superseded by the Think row) is merely absent and returns on a later push.
-5. **Rendering** — `bubble.tsx` renders markdown with a dedicated markdown-it instance (`html: false`, `linkify: false`, unsafe `href` stripped) and paints the TTS prefix as raw markdown; the sounding sentence is wrapped by `markSounding` (sentinels inside block syntax) and rendered with the `.ttsLiveText` sweep span.
+5. **Rendering** — `bubble.tsx` renders markdown with dsh's `MarkdownText` (chrome copy from `useMarkdownLabels`) and feeds it the TTS prefix as markdown source; the sounding sentence's text nodes are then wrapped with the `.ttsLiveText` sweep span in the rendered DOM (`tts-sweep.ts`).
 6. **Voice** — `ttsQueue` splits streamed text on sentence boundaries, synthesizes via the configured provider (`api/tts`), schedules decoded buffers on one `AudioContext` timeline, publishes speech state (`onSpeaking` → pet `setSpeech`), drives lip sync (`setLipSync` → analyser RMS → `ctrl.setMouthOpen`), and resolves `whenIdle()` when the turn's audio drains.
 
-Language-model-facing text always arrives from the user's own session stream; still, raw HTML in markdown is escaped (`html: false`), and `bubble.show` routes display-only notices through `chat:ai-notice` so a one-shot system notice never touches an in-flight turn's buffer or TTS hold.
+Language-model-facing text always arrives from the user's own session stream; still, MarkdownText renders raw HTML as literal text rather than markup, and `bubble.show` routes display-only notices through `chat:ai-notice` so a one-shot system notice never touches an in-flight turn's buffer or TTS hold.
 
 ## Desktop update design
 

@@ -50,7 +50,7 @@ The backend serves `apps/web/dist`; the desktop serves the same tree over `lucky
 ## Version management and release
 
 - All released manifests (root, `packages/*/*`, `apps/*`, `plugins/*`) share one version. Bump with `pnpm release:lucky <major|minor|patch|x.y.z>` (updates manifests + lockfile and commits `release(lucky): <version>`); a human tags `lucky-v<version>` after merge to `master`. Never hand-edit one manifest's version.
-- The default dsh agent version is declared once in `pnpm-workspace.yaml` catalog `@deepseek-ai/dsh`; every `@deepseek-ai/dsh*` catalog entry, literal dependency/peer pin, and plugin dsh peer pin (equal to the CLI's dsh line) mirrors it. Bump with `pnpm release:dsh-agent <x.y.z>` (eds catalog + pins, refreshes lockfile, commits; needs registry access).
+- The default dsh agent version is declared once in `pnpm-workspace.yaml` catalog `@deepseek-ai/dsh`; every `@deepseek-ai/dsh*` catalog entry, literal dependency/peer pin, and plugin dsh peer pin (equal to the CLI's dsh line) mirrors it. Bump with `pnpm release:dsh-agent <x.y.z>` (rewrites the catalog line with those pins, refreshes the lockfile, commits; needs registry access).
 - `pnpm check:versions` and `pnpm release:verify` fail on drift.
 - Desktop releases follow the same version; test/nightly builds use `--build-version`; production uploads record `desktop-v<version>`. `LUCKY_DESKTOP_UPDATE_SOURCE=github` packages a GitHub Releases update source (channel/tag rules in `apps/desktop/README.md`).
 

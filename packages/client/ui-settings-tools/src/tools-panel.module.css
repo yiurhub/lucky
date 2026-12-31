@@ -301,14 +301,6 @@
   font-family: var(--lucky-font-family); font-size: 13.5px; font-weight: 600;
   color: var(--lucky-alias-label-primary);
 }
-.sources-row-tag {
-  font-family: var(--lucky-font-family-code);
-  font-size: 8.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--lucky-alias-label-primary-foreground); background: var(--lucky-alias-state-business-primary);
-  padding: 1px 6px; border-radius: var(--r-pill);
- corner-shape: round;
-}
-.sources-row-tag.is-custom { background: var(--lucky-static-deepseek-500); }
 .sources-row-url {
   font-family: var(--lucky-font-family-code); font-size: 11px; color: var(--lucky-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

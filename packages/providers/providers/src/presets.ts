@@ -46,3 +46,24 @@ export interface ProviderPresetItem extends Pick<
   /** Which preset source produced the row. */
   source?: 'cc-switch' | 'builtin'
 }
+
+/** Other wire-protocol spellings a source may declare (pi-ai protocol ids,
+ *  legacy names) → the `ClaudeApiFormat` vocabulary the store speaks. Applied
+ *  at the merged-view choke point so every consumer sees one vocabulary. */
+export const API_ALIASES: Record<string, string> = {
+  'anthropic-messages': 'anthropic',
+  'google-generative-ai': 'gemini_native',
+  openai: 'openai_chat',
+  'openai-completions': 'openai_chat',
+  'openai-responses': 'openai_responses',
+  ollama: 'openai_chat',
+}
+
+/** The wire protocol a provider source declared, in the cc-switch
+ *  `ClaudeApiFormat` vocabulary; undefined when it declared none this vocabulary knows. */
+export function wireApi(declared: string | undefined): Provider['api'] | undefined {
+  if (!declared) return undefined
+  const value = declared.trim().toLowerCase()
+  if (['anthropic', 'openai_chat', 'openai_responses', 'gemini_native'].includes(value)) return value
+  return API_ALIASES[value]
+}

@@ -26,6 +26,7 @@ import type {
 import { ProvidersRecordSchema, type Model, type Provider } from '@lucky/settings'
 import type { RegistrySource } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
+import { API_ALIASES } from './presets.js'
 
 const log = logger('providers')
 const FETCH_TIMEOUT_MS = 30_000
@@ -223,16 +224,6 @@ export async function initProvidersBridge(getCtx: () => Promise<AgentContext>): 
 
 // ── Effective (merged) accessors ─────────────────────────────────────
 
-/** Legacy wire-protocol spellings → the cc-switch `ClaudeApiFormat` vocabulary
- *  (anthropic / openai_chat / openai_responses / gemini_native) the store now
- *  speaks. Normalized at the merged-view choke point so every consumer (LLM
- *  factory, probes, api routes) sees one vocabulary while pre-migration data on
- *  disk keeps working. */
-const API_ALIASES: Record<string, string> = {
-  'anthropic-messages': 'anthropic',
-  openai: 'openai_chat',
-  ollama: 'openai_chat',
-}
 
 export type ProviderSource = 'local' | 'default'
 

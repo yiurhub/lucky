@@ -22,6 +22,10 @@
       "types": "./src/tools/skills-tab.tsx",
       "default": "./src/tools/skills-tab.tsx"
     },
+    "./tools/sources-modal.js": {
+      "types": "./src/tools/sources-modal.tsx",
+      "default": "./src/tools/sources-modal.tsx"
+    },
     "./*.css": "./src/*.css"
   },
   "lucky": {
