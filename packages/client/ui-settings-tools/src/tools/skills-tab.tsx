@@ -321,15 +321,15 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
               : t('skills.countOfTotal', { visible: visibleSkills.length, total: skills.length })}
           </span>
           {checkingUpdates ? (
-            <span className="skills-zone-meta" role="status">
-              <span className="ui-loading-inline">
-                <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
-                {t('skills.checkingUpdates')}
-              </span>
+            <span className="hit-tag" role="status">
+              <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
+              {t('skills.checkingUpdates')}
             </span>
           ) : null}
           {!checkingUpdates && updateCount > 0 ? (
-            <span className="skills-zone-meta">{t('skills.updatesAvailable', { count: updateCount })}</span>
+            <span className={m('hit-tag hit-tag--accent')} role="status">
+              {t('skills.updatesAvailable', { count: updateCount })}
+            </span>
           ) : null}
           {updateErrorText ? (
             <span className="hit-tag" role="status" title={updateErrorText}>

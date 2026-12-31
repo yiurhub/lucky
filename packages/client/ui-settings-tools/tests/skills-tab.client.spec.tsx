@@ -206,7 +206,7 @@ describe('SkillsTab', () => {
     const updateBtn = await screen.findByRole('button', { name: '更新 pdf' })
     expect(updateBtn.querySelector('svg')).toBeTruthy()
     expect(api.checkSkillUpdates).toHaveBeenNthCalledWith(1, ['pdf'], false)
-    expect(screen.getByText('1 个可用更新')).toBeTruthy()
+    expect(screen.getByText('1 个可用更新').className).toContain('hit-tag')
 
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => {
