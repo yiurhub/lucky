@@ -200,12 +200,24 @@ html[data-window='ask'] {
   0%, 100% { opacity: 0.45; }
   50%      { opacity: 1; }
 }
-/* Live2D stage placeholders (persona / model load) keep the breathing glyph. */
+/* Live2D stage placeholders (persona / model load): the star turns on the
+   compositor while it breathes — transform + opacity only. */
 .compaction-progress-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 13px;
+  line-height: 1;
   color: var(--lucky-alias-state-business-primary);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
+  transform-origin: center;
+  animation: compaction-glyph-turn 2.2s linear infinite;
+  will-change: transform, opacity;
   flex-shrink: 0;
+}
+@keyframes compaction-glyph-turn {
+  0%   { transform: rotate(0deg) scale(0.9); opacity: 0.55; }
+  50%  { transform: rotate(180deg) scale(1.12); opacity: 1; }
+  100% { transform: rotate(360deg) scale(0.9); opacity: 0.55; }
 }
 @media (prefers-reduced-motion: reduce) {
   /* Host-prefixed because the console sheets declare the same classes at

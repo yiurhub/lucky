@@ -21,7 +21,11 @@ import { getLuckyDir } from '@lucky/home-paths'
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org'
 const RELEASE_PACKAGE = '@deepseek-ai/dsh'
 const FETCH_TIMEOUT_MS = 30_000
-const CONCURRENCY = 12
+/** Retries for transient connect/read failures against the npm registry/CDN. */
+const FETCH_ATTEMPTS = 5
+const RETRY_BASE_MS = 300
+const RETRY_MAX_MS = 2_400
+const CONCURRENCY = 6
 
 interface DshManifest {
   name?: unknown
@@ -125,13 +129,65 @@ function requestSignal(signal?: AbortSignal): AbortSignal {
   return signal === undefined ? timeout : AbortSignal.any([signal, timeout])
 }
 
+interface HttpStatusError extends Error {
+  readonly httpStatus: number
+}
+
+function httpStatusError(url: string, status: number): HttpStatusError {
+  return Object.assign(new Error(`npm registry answered HTTP ${String(status)} for ${url}`), { httpStatus: status })
+}
+
+/** Turn a final fetch/stream failure into a message that keeps the underlying
+ *  cause (ECONNRESET, UND_ERR_CONNECT_TIMEOUT, …) and matches the client's
+ *  network-error copy instead of a bare "fetch failed". */
+function networkFailure(url: string, error: unknown): Error {
+  if (error instanceof Error && 'httpStatus' in error) return error
+  const message = error instanceof Error ? error.message : String(error)
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined
+  const code = cause === undefined ? undefined : (cause as { code?: unknown }).code
+  const detail = cause === undefined
+    ? message
+    : `${message}: ${cause.message}${typeof code === 'string' ? ` (${code})` : ''}`
+  if (/^(?:fetch failed|other side closed|terminated|socket|connect|read ECONN|ECONN|UND_ERR|The operation was aborted)/iu.test(message)) {
+    return new Error(`fetch failed for ${url}: ${detail}`)
+  }
+  return error instanceof Error ? error : new Error(message)
+}
+
+function retryDelay(attempt: number): number {
+  return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt)
+}
+
+async function waitBeforeRetry(attempt: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('agent update aborted')
+  await new Promise<void>((resolve) => { setTimeout(resolve, retryDelay(attempt)) })
+}
+
 async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, {
-    headers: { Accept: 'application/vnd.npm.install-v1+json' },
-    signal: requestSignal(signal),
-  })
-  if (!response.ok) throw new Error(`npm registry answered HTTP ${String(response.status)} for ${url}`)
-  return await response.json()
+  let lastError: unknown
+  for (let attempt = 0; attempt < FETCH_ATTEMPTS; attempt += 1) {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('agent update aborted')
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/vnd.npm.install-v1+json' },
+        signal: requestSignal(signal),
+      })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined)
+        const error = httpStatusError(url, response.status)
+        if (response.status !== 429) throw error
+        lastError = error
+      } else {
+        return await response.json()
+      }
+    } catch (error) {
+      if (error instanceof Error && 'httpStatus' in error && (error as HttpStatusError).httpStatus !== 429) throw error
+      if (signal?.aborted) throw error
+      lastError = error
+    }
+    if (attempt < FETCH_ATTEMPTS - 1) await waitBeforeRetry(attempt, signal)
+  }
+  throw networkFailure(url, lastError)
 }
 
 let registryMemo: string | undefined
@@ -371,33 +427,58 @@ async function stagePackage(
   onProgress?: (fraction: number) => void,
 ): Promise<void> {
   if (typeof dist.tarball !== 'string') throw new Error(`agent update: ${name}@${version} has no tarball`)
-  const response = await fetch(dist.tarball, { signal: requestSignal(signal) })
-  if (!response.ok) throw new Error(`agent update: HTTP ${String(response.status)} downloading ${name}@${version}`)
-  const contentLength = Number(response.headers.get('content-length'))
-  const hasLength = Number.isFinite(contentLength) && contentLength > 0
-  const chunks: Buffer[] = []
-  let received = 0
-  if (response.body !== null) {
-    const reader = response.body.getReader()
-    for (;;) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      const bytes = chunk.value as Uint8Array
-      chunks.push(Buffer.from(bytes))
-      received += bytes.byteLength
-      onProgress?.(hasLength ? Math.min(0.8, (0.8 * received) / contentLength) : 0.4)
-    }
-  } else {
-    const buffer = Buffer.from(await response.arrayBuffer())
-    chunks.push(buffer)
-  }
-  const archive = Buffer.concat(chunks)
-  onProgress?.(0.8)
-  verifyTarball(archive, dist, name)
+  const url = dist.tarball
   const packageDir = join(destination, ...name.split('/'))
-  rmSync(packageDir, { recursive: true, force: true })
-  extractTarball(archive, packageDir)
-  onProgress?.(1)
+  let best = 0
+  const report = (fraction: number): void => {
+    if (fraction <= best) return
+    best = fraction
+    onProgress?.(fraction)
+  }
+  let lastError: unknown
+  for (let attempt = 0; attempt < FETCH_ATTEMPTS; attempt += 1) {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('agent update aborted')
+    try {
+      const response = await fetch(url, { signal: requestSignal(signal) })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined)
+        throw httpStatusError(url, response.status)
+      }
+      const contentLength = Number(response.headers.get('content-length'))
+      const hasLength = Number.isFinite(contentLength) && contentLength > 0
+      const chunks: Buffer[] = []
+      let received = 0
+      if (response.body !== null) {
+        const reader = response.body.getReader()
+        for (;;) {
+          const chunk = await reader.read()
+          if (chunk.done) break
+          const bytes = chunk.value as Uint8Array
+          chunks.push(Buffer.from(bytes))
+          received += bytes.byteLength
+          report(hasLength ? Math.min(0.8, (0.8 * received) / contentLength) : 0.4)
+        }
+      } else {
+        const buffer = Buffer.from(await response.arrayBuffer())
+        chunks.push(buffer)
+      }
+      const archive = Buffer.concat(chunks)
+      report(0.8)
+      verifyTarball(archive, dist, name)
+      rmSync(packageDir, { recursive: true, force: true })
+      extractTarball(archive, packageDir)
+      report(1)
+      return
+    } catch (error) {
+      if (error instanceof Error && 'httpStatus' in error) {
+        throw new Error(`agent update: HTTP ${String((error as HttpStatusError).httpStatus)} downloading ${name}@${version}`)
+      }
+      if (signal?.aborted) throw error
+      lastError = error
+      if (attempt < FETCH_ATTEMPTS - 1) await waitBeforeRetry(attempt, signal)
+    }
+  }
+  throw networkFailure(url, lastError)
 }
 
 /** dsh agent layer update provider (`@deepseek-ai` npm release line). */

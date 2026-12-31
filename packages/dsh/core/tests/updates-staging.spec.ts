@@ -104,6 +104,39 @@ describe('dsh agent update staging', () => {
     }
   })
 
+  it('retries a transient registry connect failure before giving up', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lucky-agent-staging-retry-'))
+    roots.push(root)
+    state.home = root
+    const archive = tarGzFile('package/index.js', 'export const retried = true\n')
+    let failedOnce = false
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.startsWith('https://mock.invalid/')) {
+        if (!failedOnce) {
+          failedOnce = true
+          throw new TypeError('fetch failed')
+        }
+        return new Response(new Uint8Array(archive), {
+          status: 200,
+          headers: { 'content-length': String(archive.length) },
+        })
+      }
+      const name = decodeURIComponent(url.slice('https://registry.npmjs.org/'.length))
+      const manifest = { dist: { tarball: `https://mock.invalid/${name}.tgz` } }
+      return new Response(JSON.stringify({ versions: { '99.0.0': manifest } }), { status: 200 })
+    }
+    try {
+      const provider = createDshUpdateProvider()
+      const prepared = await provider.prepare('99.0.0')
+      expect(prepared).toMatchObject({ id: 'dsh', version: '99.0.0', ready: true })
+      expect(failedOnce).toBe(true)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   it('removes the temporary staging tree when a package download fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'lucky-agent-staging-fail-'))
     roots.push(root)
