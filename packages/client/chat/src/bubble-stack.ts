@@ -146,5 +146,16 @@ export function deriveBubbleStack(
     visible.push(b)
   })
   const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
-  return hiddenTools.size > 0 ? visible.filter((_, i) => !hiddenTools.has(i)) : visible
+  const capped = hiddenTools.size > 0 ? visible.filter((_, i) => !hiddenTools.has(i)) : visible
+  // Display cap: at most CHAT_LIMITS.maxVisible bubbles on the stack. A spoken
+  // prose bubble still sounding keeps its slot — later prose queues behind it — so
+  // the cap evicts the oldest other row instead of the bubble the voice is on.
+  const limit = CHAT_LIMITS.maxVisible
+  if (capped.length <= limit) return capped
+  const start = capped.length - limit
+  const pinned = capped.findIndex((b, i) => i < start && bubbleIsSpeaking(b))
+  if (pinned === -1) return capped.slice(start)
+  const dropAt = capped.findIndex((b, i) => i >= start && !bubbleIsSpeaking(b))
+  if (dropAt === -1) return capped.slice(start)
+  return capped.filter((_, i) => (i >= start || i === pinned) && i !== dropAt)
 }

@@ -401,6 +401,12 @@
   color: transparent;
   animation: 2.6s linear infinite tts-text-sweep;
 }
+/* Inline code inside the sweep keeps its own chip background; the inherited
+   transparent text fill would leave the chip a solid dark block. */
+.ttsLiveText code {
+  -webkit-text-fill-color: var(--lucky-alias-label-primary);
+  color: var(--lucky-alias-label-primary);
+}
 @keyframes tts-text-sweep {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
