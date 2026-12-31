@@ -12,8 +12,9 @@
 
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync, type Stats } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { activeProfileName } from '@lucky/home-paths'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { readProfileManifest } from '@deepseek-ai/dsh-app-boot'
@@ -205,6 +206,35 @@ export function isLuckyPluginManifest(value: unknown): boolean {
 /** Whether a local package directory's manifest declares a lucky plugin face. */
 export function isLuckyPluginDir(dir: string): boolean {
   return isLuckyPluginManifest(readJson(join(dir, 'package.json')))
+}
+
+const DETAIL_MAX_CHARS = 64 * 1024
+const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/u
+
+/** Read a built-in lucky package's README (the active language's file first)
+ *  as a markdown document without BOM or leading YAML front matter; undefined
+ *  when the package or its README cannot be read. */
+export function readBuiltinReadme(id: string, language: string): { path: string; markdown: string } | undefined {
+  let dir: string
+  try {
+    const require = createRequire(import.meta.url)
+    dir = dirname(require.resolve(`${id}/package.json`))
+  } catch {
+    return undefined
+  }
+  const files = language.toLowerCase().startsWith('zh')
+    ? ['README.zh.md', 'README.md']
+    : ['README.md', 'README.zh.md']
+  for (const file of files) {
+    try {
+      const markdown = readFileSync(join(dir, file), 'utf8').replace(/^\uFEFF/u, '').replace(FRONT_MATTER, '')
+      if (markdown.trim() === '') continue
+      return { path: file, markdown: markdown.length > DETAIL_MAX_CHARS ? `${markdown.slice(0, DETAIL_MAX_CHARS)}\n…` : markdown }
+    } catch {
+      /* try the next README file */
+    }
+  }
+  return undefined
 }
 
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org/'

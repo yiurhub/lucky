@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { frontmatterRows, hostOf, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { frontmatterRows, hostOf, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 
 describe('ui-settings/tools/shared', () => {
   it('renders frontmatter values without crashing on undefined', () => {
@@ -17,11 +17,9 @@ describe('ui-settings/tools/shared', () => {
     expect(rows[0][1].endsWith('…')).toBe(true)
   })
 
-  it('extracts hostnames, initial letters and capped row delays', () => {
+  it('extracts hostnames and capped row delays', () => {
     expect(hostOf('https://api.example.com/v1')).toBe('api.example.com')
     expect(hostOf('not a url')).toBe('not a url')
-    expect(tileInitial('  alpha')).toBe('A')
-    expect(tileInitial('')).toBe('?')
     expect(rowDelay(0)).toBe('0ms')
     expect(rowDelay(20)).toBe('400ms')
   })

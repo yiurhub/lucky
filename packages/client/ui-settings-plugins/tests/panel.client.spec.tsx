@@ -63,12 +63,23 @@ void test('lists only lucky plugins and renders dsh native detail for installed 
   expect(await screen.findByText('A lucky demo plugin')).toBeTruthy()
   expect(screen.getByText('版本信息')).toBeTruthy()
 
-  // Built-ins open dsh's native package detail (description + facts + rows), not custom markup.
+  // Built-ins open dsh's native package detail: hero, description, version,
+  // read-only status, component row, and the Overview document.
   fireEvent.click(screen.getByText('@lucky/demo-builtin'))
   expect((await screen.findAllByText('A built-in')).length).toBeGreaterThan(0)
+  expect(screen.getByText('v0.1.0')).toBeTruthy()
+  expect(screen.getByText('只读项，不能停用或卸载')).toBeTruthy()
   expect(screen.getByText('版本信息')).toBeTruthy()
   expect(screen.getByText('包含的组件')).toBeTruthy()
+  expect(screen.getByText('共 1 个')).toBeTruthy()
+  expect(screen.getByText('运行中')).toBeTruthy()
   expect(screen.getByText('代码来源')).toBeTruthy()
+  expect(screen.queryByText('这个插件包不包含任何组件。')).toBeNull()
+  expect(screen.queryByText('无法读取详细介绍')).toBeNull()
+
+  fireEvent.click(screen.getByText('概述'))
+  expect(await screen.findByText('这是随 Lucky 一起发布的内置插件，只读，无需安装或配置。')).toBeTruthy()
+  expect(screen.queryByText('无法读取详细介绍')).toBeNull()
 })
 
 void test('install dialog offers lucky presets only, never dsh official plugin presets', async () => {

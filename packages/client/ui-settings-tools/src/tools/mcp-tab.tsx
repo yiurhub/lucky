@@ -9,7 +9,8 @@ import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { McpAddModal, type McpAddPayload } from './mcp-add'
 import { HubSearch } from './hub-search'
-import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { ListArtwork } from './list-artwork'
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 import {
   addMcpServer,
   authenticateMcpServer,
@@ -579,8 +580,8 @@ function McpCard({
           : t(server.enabled ? 'mcp.ariaDisableEdit' : 'mcp.ariaEnableEdit', { name: server.name })
       }
     >
-      <span className="hit-card-icon" aria-hidden>
-        {tileInitial(server.name)}
+      <span className="hit-card-icon hit-card-icon--artwork" aria-hidden>
+        <ListArtwork kind="mcp" />
       </span>
       <div className="hit-card-info">
         <div className="hit-card-name-line">

@@ -18,13 +18,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, AdaptiveGridSkeleton, Button, Icon, SearchInput } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
+import { ListArtwork } from './list-artwork'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import type { RegistryHit, RegistrySource, McpInstallSpec, SearchSourceError } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { SourcesModal } from './sources-modal'
 import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview'
-import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 import { errorMessage, localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { addMcpServer, searchMcp, mcpSources } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalog, providerSources } from '@lucky/client-runtime/apis/providers.js'
@@ -120,10 +121,6 @@ function specToAdd(
 
 // formatCtx (token-count shorthand) moved to ./hub-preview — the preview
 // modal's model rows reuse it.
-
-// Icon-chip initial lookup (tileInitial) lives in ./shared — the
-// installed lists render the same row anatomy and must color-match the
-// search hits.
 
 // ── Component ───────────────────────────────────────────────────────
 export function HubSearch({
@@ -754,8 +751,8 @@ export function HubSearch({
           </div>
           <div className="hit-list">
             <div className={`hit-card${installing === trimmedQuery ? ' is-connecting' : ''}`}>
-              <span className="hit-card-icon" aria-hidden>
-                {tileInitial(trimmedQuery)}
+              <span className="hit-card-icon hit-card-icon--artwork" aria-hidden>
+                <ListArtwork kind="search" />
               </span>
               <div className="hit-card-info">
                 <div className="hit-card-name-line">
@@ -1198,8 +1195,8 @@ const HubHitCard = memo(function HubHitCard({
       }}
       aria-label={t('hub.previewAria', { name: hit.name })}
     >
-      <span className="hit-card-icon" aria-hidden>
-        {tileInitial(hit.name)}
+      <span className="hit-card-icon hit-card-icon--artwork" aria-hidden>
+        <ListArtwork kind={isSkill(kind) ? 'skill' : 'mcp'} />
       </span>
       <div className="hit-card-info">
         <div className="hit-card-name-line">

@@ -9,7 +9,7 @@
   <body>
     <div id="app">
       <!-- Pre-bundle boot state: a styled loading surface (titlebar + brand +
-           breathing glyph) so the console and installed plugin windows never
+           ring spinner) so the console and installed plugin windows never
            paint raw or bare text while their plugin bundles load.
            anti-fouc-critical.js hides it on the pet and transparent overlays;
            the window plugin frame or main.tsx replaces it on first render. -->
@@ -23,7 +23,7 @@
           <div class="agents-shell-placeholder">
             <img src="/favicon.ico" alt="Lucky" width="48" height="48" style="border-radius:10px;margin-bottom:12px" draggable="false" />
             <h1>Lucky</h1>
-            <p><span class="compaction-progress-glyph" aria-hidden="true">✶</span><span>正在启动…</span></p>
+            <p><span class="lucky-boot-spinner" aria-hidden="true"></span></p>
           </div>
         </div>
       </div>

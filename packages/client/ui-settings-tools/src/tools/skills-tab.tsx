@@ -9,8 +9,9 @@ import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { HubSearch } from './hub-search'
+import { ListArtwork } from './list-artwork'
 import { SkillDetailModal } from './skill-detail-modal'
-import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
 
@@ -499,8 +500,8 @@ function InstalledCard({
             : t('skills.ariaEnable', { name: skill.name })
       }
     >
-      <span className="hit-card-icon" aria-hidden>
-        {tileInitial(skill.name)}
+      <span className="hit-card-icon hit-card-icon--artwork" aria-hidden>
+        <ListArtwork kind="skill" />
       </span>
       <div className="hit-card-info">
         <div className="hit-card-name-line">

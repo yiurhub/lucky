@@ -156,6 +156,8 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       name: 'lucky:knowledge',
       order: 118,
       text: context => blockFor(sidOf(context)),
+      // Facts and curated notes are user data, never prompt templates.
+      interpolate: false,
     })
     return () => {
       disposed = true

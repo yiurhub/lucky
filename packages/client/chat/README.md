@@ -45,6 +45,7 @@ The named surface is deliberately small: `bubble.js`, `input.js`, `sse-client.js
 ### What `@lucky/chat` gives you
 
 - **`bubble.js`** — `Bubble` and the `BubbleMessage` shape: markdown body, thinking row, tool-status chip, file-reference chips, and the height callback the window uses to resize itself.
+- **`bubble-stack.js`** — `deriveBubbleStack`: the pure projection of the chat slice onto the overlay's visible bubble stack — active prose, committed think/tool rows, per-peer streams, the live reasoning row and the TTS reveal clock.
 - **`input.js`** — the composer: text entry, the `/` command and `@` mention triggers, voice-dictation wiring and the send/interrupt control.
 - **`sse-client.js`** — `sendMessage`, `cancelActive` and `wasLastStreamInterrupted`: the turn client over `chat.send` / `chat.cancel` RPC and the `/ws` WebSocket, its frame normalization and the reconnect-on-interrupt bookkeeping.
 - **`generative-ui/`** — the card registry: the info, action and key-value cards, `UnknownCard` as the fallback, and the part-merge helpers beside them. `gu.css`, the stylesheet they are styled by, is the one entry the package exports from here, and the windows import it.
@@ -72,6 +73,7 @@ The split is transport versus presentation. `sse-client.ts` knows the wire — t
 | File | Role |
 |---|---|
 | [`src/bubble.tsx`](src/bubble.tsx) | One message: markdown, thinking rows, tool chips, height reporting |
+| [`src/bubble-stack.ts`](src/bubble-stack.ts) | Projection of chat state onto the visible overlay stack |
 | [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | The composer and its `/` + `@` trigger detection |
 | [`src/menu-view.tsx`](src/menu-view.tsx) | The command and mention menus above the composer |
 | [`src/sse-client.ts`](src/sse-client.ts) | The turn stream: send, cancel, interrupt detection, frame normalization |
