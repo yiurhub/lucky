@@ -12,7 +12,9 @@ Lucky's web surfaces follow dsh's styling approach: semantic design tokens on `b
 
 ## System components first
 
-- Tags, status chips: `Tag` from `@deepseek-ai/dsh-client-ui-primitives/client` with its tones (`outline`, `solid`, `neutral`, `quiet`, `success`, `info`, `warning`, `danger`). Do not hand-roll tag spans or a lucky Badge; `Tag` takes `tone` and `className` only — put tooltips/roles on a wrapper span.
+- Read-only labels (tags, status chips, badges): `Tag` from `@deepseek-ai/dsh-client-ui-primitives/client` with its tones (`outline`, `solid`, `neutral`, `quiet`, `success`, `info`, `warning`, `danger`). `Tag` takes `tone` and `className` only — put tooltips/roles on a wrapper span, and give a Tag that holds an icon or dot a per-site module class with `gap: 4px` (dsh's own `.warningTag` does the same).
+- Selectable capsule buttons (filters, view switchers): dsh `Pill` with `active` and `onClick`. Status dots: dsh `StateDot` (`done` / `warning` / `error` / `idle` / `ongoing`).
+- Never hand-roll tag, badge, chip or pill CSS: a read-only label is a `Tag`, whatever its class is named.
 - Think rows: `DisclosureRow` + icons from dsh primitives (`ThinkRow` in `@lucky/chat/src/bubble.tsx` mirrors dsh's ReasoningRow and must stay in sync with dsh).
 - Icons: `Icon` from `@lucky/ui-primitives` (lucky's sprite) or dsh's published glyph components; no emoji-as-icon, no ad-hoc SVG strings in components.
 - Lucky's kit (`@lucky/ui-primitives`: `Button`, `TextInput`, `TextArea`, `Toggle`, `Slider`, `Dropdown`, `Modal`, `Tabs`, `NavTabs`, `SearchInput`, `Skeleton`, `EmptyState`, `AsyncContent`, `DataRow`, `Card`, `RefreshButton`, `LoadingIndicator`, `ChipInput`) and composed widgets (`@lucky/ui-components`) exist where dsh has no published equivalent or where lucky needs its frame; prefer them over new local controls.
@@ -29,8 +31,8 @@ Lucky's web surfaces follow dsh's styling approach: semantic design tokens on `b
 
 - Window surfaces: pet window is a transparent click-through canvas (html/body pointer-events none; interactive children re-enable); secondary windows opt back in via `html[data-window='<name>']` rules. Shell windows (agents, flyout, ask, approval, bubbles) use the shell frame or `chrome: 'none'`.
 - Console pages use the console panel layout: `.hit-card` grid rows, `.hit-card-tags` tag rows, `.hit-card-actions` right rail, `.hit-card-desc` meta line. Match the spacing/typography scale of neighboring panels instead of introducing a new one.
-- Bubbles (pet overlay): glass material (`--lucky-bubble-fill`, `--lucky-bubble-shadow`), radius 18px, max-width 280px, `max-height: var(--bubble-max-h, 60vh)` with inner `.text` scroll container. Markdown descendants self-adapt: every child `max-width: 100%`, code blocks scroll inside `pre`, tables scroll horizontally, images cap at 100%.
-- Inline code inside the TTS sweep span inherits `-webkit-text-fill-color: transparent` from `.ttsLiveText`; keep its own chip background with a restored fill rule (`.ttsLiveText code { -webkit-text-fill-color: var(--lucky-alias-label-primary); color: var(--lucky-alias-label-primary); }`).
+- Bubbles (pet overlay): glass material (`--lucky-bubble-fill`, `--lucky-bubble-shadow`), radius 18px, max-width 280px, `max-height: var(--bubble-max-h, 60vh)` with inner `.text` scroll container. Markdown renders through dsh `MarkdownText`, which brings its own typography and code blocks; the bubble only caps width and scrolls.
+- The TTS sweep span (`.ttsLiveText`) paints with `background-clip: text` and a transparent text fill, which every descendant inherits; it wraps text nodes only (`wrapSounding`), never an element with its own background.
 
 ## Motion
 

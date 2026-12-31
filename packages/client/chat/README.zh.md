@@ -48,7 +48,7 @@ await sendMessage({ message: 'Hello' });
 ### `@lucky/chat` 提供什么
 
 - **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：正文由 dsh 的 `MarkdownText` 渲染（语义化 React 输出、流式解析、KaTeX 与代码块、内置 `html: false` 与安全链接处理），界面文案标签来自 `@lucky/ui-primitives/markdown-labels.js`；dsh 思考行（`kind: 'thinking'`）；动画工具状态 HTML（`anime`）；带朗读高亮的 TTS 同步逐字显示（`speech`，在已渲染文本节点上包朗读高亮 span）；关闭与退场动画钩子；以及最新气泡的轨迹圆点。`sameBubbleMessage` 与 `areBubblePropsEqual` 实现其 memo 比较器。
-- **`bubble-stack.js`** —— `deriveBubbleStack` 与 `bubbleIsSpeaking`：把聊天切片纯投影为浮层可见气泡栈——最后一个用户消息之后的进行中正文、已落定的思考与工具行、各同伴的并行流、实时推理行、加载占位规则，以及每个已朗读正文气泡各自的 TTS 揭示区间（`BubbleSpeechMeta` 映射）。TTS 尚未读完的正文气泡会留在台上，后续正文气泡排队等它读完再显示；`bubbleIsSpeaking` 是浮层延迟退场共用的判断。工具行上限为 `CHAT_LIMITS.maxToolBubbles` 条。
+- **`bubble-stack.js`** —— `deriveBubbleStack` 与 `bubbleIsSpeaking`：把聊天切片纯投影为浮层可见气泡栈——最后一个用户消息之后的进行中正文、已落定的思考与工具行、各同伴的并行流、实时推理行、加载占位规则，以及每个已朗读正文气泡各自的 TTS 揭示区间（`BubbleSpeechMeta` 映射）。TTS 尚未读完的正文气泡会留在台上，后续正文气泡排队等它读完再显示；`bubbleIsSpeaking` 是浮层延迟退场共用的判断。思考与工具行上限为 `CHAT_LIMITS.maxVisible` / `maxToolBubbles` 条；正文气泡不设数量上限，正在朗读的正文气泡占主（最新）气泡位。
 - **`input.js`** —— `Input()`：输入框，不接收 props，直接读取聊天与 UI store。按 Enter 或语音自动发送会推入用户气泡并发出 `chat:user-sent`；Escape、外部失焦或配置的空闲延迟会关闭它，同时保留草稿；回合进行中的停止按钮调用 `cancelActive`；语音转写结果会替换输入内容。它在 `input-trigger.tsx` 与 `menu-view.tsx` 中接入 `/` 命令及 `@` 文件与会话提及菜单，`Shift+Enter` 插入换行。
 - **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：基于 `chat.send` 与 `chat.cancel` RPC 及 `/ws` 帧通道的回合客户端、其帧规整逻辑，以及宠物窗口审批与提问恢复保护使用的流中断标记。
 - **`tts-sweep.js`** —— `wrapSounding`：在已渲染的 markdown DOM 里找到正在朗读句子的纯文本，把对应的文本节点分段包上高亮 span，让朗读高亮直接作用于 React 渲染的 markdown，而不改 markdown 源码。

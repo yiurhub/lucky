@@ -13,13 +13,13 @@ Covers `apps/web`, `packages/client/*`, and the renderer side of `apps/desktop` 
 
 - Stores are plain external stores (`useSyncExternalStore`-style `dispatch`/subscribe) in `client-runtime/src/stores/`. Actions are explicit reducer cases; never mutate state.
 - **Overlay windows own no chat state.** The pet window owns the chat store, TTS queue, and speech meta; projections (`deriveBubbleStack`) produce a plain stack that is posted over BroadcastChannel. Keep projections pure and unit-tested.
-- Bubble lifecycle rules: a bubble absent from a push is hidden, not destroyed; only an actual `drop` after exit marks an id `dead`; a sounding prose bubble keeps its stage and the display cap must not evict it; later prose queues behind it.
+- Bubble lifecycle rules: a bubble absent from a push is hidden, not destroyed; only an actual `drop` after exit marks an id `dead`; a sounding prose bubble keeps its stage and the primary slot — caps apply to Think/tool rows only; later prose queues behind it.
 - Client preferences (voice input, chat input idle delay, TTS playback knobs) live in the browser's storage (`stores/client-settings.ts`), split from host settings (`ShellSettings`: sessionId, baseUrl?, alwaysOnTop, petHidden?). Do not shadow client prefs in host files.
 - Never introduce a second source for a backend fact; read it through the API client/service that owns it.
 
 ## UI
 
-- Styling follows [web-styling.md](../web-styling.md): `--lucky-*` tokens, CSS Modules, system components first (dsh `Tag`/`DisclosureRow`/icons), motion on transform/opacity with `prefers-reduced-motion` branches.
+- Styling follows [web-styling.md](../web-styling.md): `--lucky-*` tokens, CSS Modules, system components first (dsh `Tag`, `Pill`, `StateDot`, `DisclosureRow`, `MarkdownText`, icons), motion on transform/opacity with `prefers-reduced-motion` branches.
 - All copy is locale-owned (`useT(NS)` / dictionaries with en + zh-CN entries). No hardcoded product strings, no legacy/placeholder labels.
 - Icons: lucky `Icon` names or dsh glyph components; no emoji icons, no inline SVG strings.
 - Every interactive element has hover/active feedback, visible focus, and an accessible name (`aria-label` for icon-only buttons). Icon-only buttons carry a `title`.
