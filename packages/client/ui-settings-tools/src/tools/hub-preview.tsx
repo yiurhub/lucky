@@ -30,8 +30,9 @@ import type {
 import toolsCss from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { CatalogHit } from './hub-search'
-import { frontmatterRows, hostOf, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { frontmatterRows, hostOf } from '@lucky/ui-settings/tools/shared.js'
 import css from './hub-preview.module.css'
+import { ListArtwork } from './list-artwork'
 import { previewMcp } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalogDetail } from '@lucky/client-runtime/apis/providers.js'
 import { previewSkill } from '@lucky/client-runtime/apis/skills.js'
@@ -225,7 +226,7 @@ export function PreviewModal({
       onError={() => { setIconFailed(brandImg) }}
     />
   ) : (
-    tileInitial(titleText)
+    <ListArtwork kind={kind === 'skill' ? 'skill' : 'mcp'} size={40} />
   )
 
   return (

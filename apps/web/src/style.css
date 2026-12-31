@@ -193,35 +193,16 @@ html[data-window='ask'] {
   pointer-events: none;
   background: transparent;
 }
-.stage-placeholder .spinner {
-  /* Legacy fallback — kept for any code that still emits the class
-     name. The renderer itself renders ✶ instead, but a stray third-
-     party consumer (or older code path) would otherwise show a broken
-     spinner. Render nothing when the class survives. */
-  display: none;
-}
-
-
-/* Loader glyph — the one place the breath keyframe is declared. The
-   console sheets only reference the name, and the pet loaders (boot
-   placeholder, model load) render the class from a window that never
-   loads those sheets, so the declaration belongs to the shared file. */
+/* Legacy breath glyph shared by older status markup — the one place the
+   keyframe is declared, since consumers in windows without the console
+   sheets reference it by name. */
 @keyframes compaction-glyph-breath {
   0%, 100% { opacity: 0.45; }
   50%      { opacity: 1; }
 }
-.compaction-progress-glyph {
-  font-size: 13px;
-  color: var(--lucky-alias-state-business-primary);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-  flex-shrink: 0;
-}
 @media (prefers-reduced-motion: reduce) {
-  /* Every consumer of the shared keyframe, guarded at the declaration so
-     a future sheet can't revive it unguarded. Host-prefixed because the
-     console sheets declare the same classes at equal specificity and
-     load AFTER this one — a plain class here would lose the cascade. */
-  html .compaction-progress-glyph,
+  /* Host-prefixed because the console sheets declare the same classes at
+     equal specificity and load AFTER this one. */
   html .ui-loading-glyph,
   html .manifest-status-dots,
   html .manifest-confirm-dots { animation: none; }

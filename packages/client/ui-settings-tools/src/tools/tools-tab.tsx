@@ -1,7 +1,7 @@
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { EmptyState, AdaptiveGridSkeleton, RefreshButton, TextInput } from '@lucky/ui-primitives'
-import { Icon, type IconName } from '@lucky/ui-primitives'
+import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listTools, toggleTool } from '@lucky/client-runtime/apis/tools.js'
@@ -11,6 +11,7 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import { NS } from './locales.js'
+import { ListArtwork, type ListArtworkKind } from './list-artwork'
 
 const m = makeScoped(css)
 
@@ -32,25 +33,6 @@ interface ToolEntry {
   toggleable?: boolean
 }
 
-/** Per-tool SVG glyph — mapped off the shared Icon registry. Fallback
- *  per source keeps unknown MCP/skill tools from rendering bare. */
-function toolIconName(name: string, source: ToolSource): IconName {
-  if (name === 'bash' || name === 'bash_output') return 'command'
-  if (name === 'read') return 'file'
-  if (name === 'write') return 'edit'
-  if (name === 'find') return 'search'
-  if (name === 'ask') return 'message-square'
-  if (name === 'skill') return 'nav-skills'
-  if (name === 'memory' || name.startsWith('memory_')) return 'database'
-  if (name === 'play_motion') return 'play'
-  if (name === 'live2d_expression') return 'sparkles'
-  if (name === 'live2d_expression_stack_control') return 'palette'
-  if (name === 'live2d_set_param') return 'settings'
-  if (source === 'mcp') return 'database'
-  if (source === 'skill') return 'nav-skills'
-  return 'command'
-}
-
 // Render + toggle order. `skill` is included for completeness (the backend
 // could in principle tag a tool skill-sourced). `agent` is the connected
 // engine's native registry — the same read-only rows the skills page lists
@@ -62,6 +44,13 @@ const GROUP_ORDER: readonly { key: ToolSource; labelKey: string; noteKey?: strin
   { key: 'agent', labelKey: 'tools.groupAgent', noteKey: 'tools.groupAgentNote' },
   { key: 'mcp', labelKey: 'tools.groupMcp', noteKey: 'tools.groupMcpNote' },
 ]
+
+function artworkKindForTool(source: string): ListArtworkKind {
+  if (source === 'mcp') return 'server'
+  if (source === 'skill') return 'skill'
+  if (source === 'live2d') return 'tool'
+  return 'search'
+}
 
 export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   const t = useT(NS)
@@ -299,8 +288,8 @@ function ToolCard({
           : t(tool.enabled ? 'tools.ariaDisable' : 'tools.ariaEnable', { name: tool.name })
       }
     >
-      <span className="hit-card-icon" aria-hidden>
-        <Icon name={toolIconName(tool.name, tool.source)} size={20} />
+      <span className="hit-card-icon hit-card-icon--artwork" aria-hidden>
+        <ListArtwork kind={artworkKindForTool(tool.source)} />
       </span>
       <div className="hit-card-info">
         <div className="hit-card-name-line">

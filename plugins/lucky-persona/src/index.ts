@@ -271,6 +271,8 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         const text = renderCard(card)
         return append ? `${text}\n\n${append}` : text
       },
+      // Persona copy is authored text, not a prompt template.
+      interpolate: false,
     })
     return () => {
       disposed = true

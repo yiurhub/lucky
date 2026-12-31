@@ -7,6 +7,7 @@ vi.mock('@lucky/client-runtime/remote/index.js', () => ({ invoke: vi.fn() }))
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import {
   builtinBundle,
+  builtinDetailMarkdown,
   builtinSectionSnapshot,
   createPluginsBridge,
   dshLocaleId,
@@ -62,7 +63,7 @@ void test('built-ins merge server and client rows without duplicates', () => {
   assert.equal(merged[0]?.description, 'server')
 })
 
-void test('built-ins become read-only dsh bundles and a contributed workspace section', () => {
+void test('built-ins become read-only dsh bundles with a component row and a workspace section', () => {
   const row = builtinBundle({ id: '@lucky/cc-switch', version: '1.0.0', description: 'switch' })
   assert.equal(row.name, '@lucky/cc-switch')
   assert.equal(row.official, false)
@@ -70,9 +71,14 @@ void test('built-ins become read-only dsh bundles and a contributed workspace se
   assert.equal(row.installed, true)
   assert.equal(row.enabled, true)
   assert.equal(row.removable, false)
-  assert.equal(row.readOnlyReason, 'management-required')
+  assert.equal(row.readOnlyReason, 'unaddressable')
   assert.deepEqual(row.meta, { description: 'switch' })
-  assert.deepEqual(row.rows, [])
+  assert.deepEqual(row.rows, [{
+    rowId: '@lucky/cc-switch',
+    moduleName: '@lucky/cc-switch',
+    entryId: 'lucky-client:@lucky/cc-switch',
+    meta: { title: '@lucky/cc-switch', description: 'switch' },
+  }])
 
   const section = builtinSectionSnapshot(
     [{ id: '@lucky/cc-switch' }, { id: '@lucky/ui-window-pet' }],
@@ -84,6 +90,19 @@ void test('built-ins become read-only dsh bundles and a contributed workspace se
     { id: '@lucky/ui-window-pet', label: '@lucky/ui-window-pet', packageName: '@lucky/ui-window-pet' },
   ])
   assert.deepEqual(section.ownedPackages, ['@lucky/cc-switch', '@lucky/ui-window-pet'])
+})
+
+void test('built-in detail markdown is localized and never empty', () => {
+  const zh = builtinDetailMarkdown({ id: '@lucky/demo-builtin', version: '0.1.0', description: 'A built-in' }, 'zh-CN')
+  assert.equal(zh.status, 'found')
+  assert.equal(zh.origin, 'readme')
+  assert.ok(zh.markdown.includes('# @lucky/demo-builtin'))
+  assert.ok(zh.markdown.includes('A built-in'))
+  assert.ok(zh.markdown.includes('版本：`0.1.0`'))
+  assert.ok(zh.markdown.includes('lucky 内置插件'))
+  const en = builtinDetailMarkdown({ id: '@lucky/demo-builtin' }, 'en')
+  assert.ok(en.markdown.includes('Version') === false)
+  assert.ok(en.markdown.includes('built-in lucky plugin'))
 })
 
 void test('bridge drives dsh plugin-manager controller through lucky pluginManager RPC', async () => {
@@ -117,7 +136,7 @@ void test('bridge drives dsh plugin-manager controller through lucky pluginManag
     state = bridge.controller.getSnapshot()
     const builtin = state.packages.find(pkg => pkg.name === '@lucky/cc-switch')
     assert.ok(builtin !== undefined, 'built-in bundle appended to the dsh listing')
-    assert.equal(builtin.readOnlyReason, 'management-required')
+    assert.equal(builtin.readOnlyReason, 'unaddressable')
     assert.equal(builtin.official, false)
     assert.equal(builtin.availability, 'installation')
 

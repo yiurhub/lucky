@@ -123,6 +123,44 @@ const EMPTY_LEDGER: ConfigLedger = {
   sections: [],
 }
 
+/** One component row a lucky built-in exposes to dsh's detail view. */
+export interface BuiltinBundleRow {
+  readonly rowId: string
+  readonly moduleName: string
+  readonly entryId: string
+  readonly meta: { readonly title: string; readonly description?: string }
+}
+
+/** dsh `PluginInfo` row for a client-only lucky built-in (the browser module
+ *  is running inside this document, so the row reports active). */
+export function clientBuiltinPluginInfo(row: BuiltinPlugin): Record<string, unknown> {
+  return {
+    entryId: clientBuiltinEntryId(row.id),
+    moduleName: row.id,
+    enabled: true,
+    fiberPhase: 'active',
+    readOnlyReason: 'unaddressable',
+    meta: builtinRowMeta(row),
+  }
+}
+
+function builtinRowMeta(row: BuiltinPlugin): { title: string; description?: string } {
+  return { title: row.id, ...(row.description === undefined || row.description === '' ? {} : { description: row.description }) }
+}
+
+const clientBuiltinEntryId = (id: string): string => `lucky-client:${id}`
+
+/** The single component row a bridge-appended (client-side) built-in shows in
+ *  dsh's component list; its live `PluginInfo` is appended by `listPlugins`. */
+export function builtinBundleRow(row: BuiltinPlugin): BuiltinBundleRow {
+  return {
+    rowId: row.id,
+    moduleName: row.id,
+    entryId: clientBuiltinEntryId(row.id),
+    meta: builtinRowMeta(row),
+  }
+}
+
 /** The bundle-shaped row a lucky built-in takes in dsh's controller state
  *  (display-only: never toggled, updated, or uninstalled). */
 export interface BuiltinBundle {
@@ -135,8 +173,8 @@ export interface BuiltinBundle {
   readonly enabled: true
   readonly installed: true
   readonly removable: false
-  readonly readOnlyReason: 'management-required'
-  readonly rows: readonly never[]
+  readonly readOnlyReason: 'unaddressable'
+  readonly rows: readonly BuiltinBundleRow[]
   readonly overrides: readonly never[]
   readonly optional: false
   readonly listedByDefault: true
@@ -154,12 +192,38 @@ export function builtinBundle(row: BuiltinPlugin): BuiltinBundle {
     enabled: true,
     installed: true,
     removable: false,
-    readOnlyReason: 'management-required',
-    rows: [],
+    readOnlyReason: 'unaddressable',
+    rows: [builtinBundleRow(row)],
     overrides: [],
     optional: false,
     listedByDefault: true,
   }
+}
+
+/** dsh `BundleDetail` answer for a built-in whose README the backend could
+ *  not read (client-only built-ins carry metadata only): a short markdown
+ *  document rendered by dsh's own DetailDocument. */
+export interface BuiltinDetail {
+  readonly status: 'found'
+  readonly origin: 'readme'
+  readonly path: string
+  readonly markdown: string
+}
+
+export function builtinDetailMarkdown(row: BuiltinPlugin, language: string): BuiltinDetail {
+  const zh = language.toLowerCase().startsWith('zh')
+  const lines = [
+    `# ${row.id}`,
+    '',
+    ...(row.description === undefined || row.description === '' ? [] : [row.description, '']),
+    ...(row.version === undefined || row.version === '' ? [] : [zh ? `- 版本：\`${row.version}\`` : `- Version: \`${row.version}\``]),
+    zh ? '- 来源：lucky 内置插件' : '- Source: built-in lucky plugin',
+    '',
+    zh
+      ? '这是随 Lucky 一起发布的内置插件，只读，无需安装或配置。'
+      : 'This built-in plugin ships with Lucky; it is read-only and needs no installation or configuration.',
+  ]
+  return { status: 'found', origin: 'readme', path: 'README.md', markdown: lines.join('\n') }
 }
 
 /** One entry of a contributed Installed workspace section (dsh's shape). */
@@ -268,9 +332,10 @@ const optionsOf = (options: unknown): Record<string, unknown> =>
 
 /** dsh's `ctx.remote` namespaces, answered through lucky's provider RPC. The
  *  positional signatures mirror the generated dsh remote client. `listBundles`
- *  appends lucky's built-ins as read-only bundle rows (the backend lists the
- *  profile's lucky plugins; built-ins come from `plugins.list` and the web
- *  build). */
+ *  / `listPlugins` append lucky's client-side built-ins as read-only bundles
+ *  and active rows (the backend lists profile lucky plugins plus the host
+ *  built-ins); `readBundleDetail` falls back to a built-in's metadata markdown
+ *  when the backend has no README document for it. */
 function createRemote(builtins: () => readonly BuiltinPlugin[]): Record<string, unknown> {
   return {
     pluginManager: {
@@ -285,7 +350,13 @@ function createRemote(builtins: () => readonly BuiltinPlugin[]): Record<string, 
           .map(builtinBundle)
         return { ok: true, value: [...answer.value, ...extra] }
       },
-      listPlugins: () => call('pluginManager.listPlugins'),
+      listPlugins: async () => {
+        const answer = await call<readonly { readonly moduleName: string }[]>('pluginManager.listPlugins')
+        if (!answer.ok) return answer
+        const present = new Set(answer.value.map(plugin => plugin.moduleName))
+        const extra = builtins().filter(row => !present.has(row.id)).map(clientBuiltinPluginInfo)
+        return { ok: true, value: [...answer.value, ...extra] }
+      },
       inspect: (spec: string, options?: unknown) => call('pluginManager.inspect', { spec, ...optionsOf(options) }),
       installBundle: (spec: string, options?: unknown) => call('pluginManager.installBundle', { spec, ...optionsOf(options) }),
       cancelInstall: (requestId: string) => call('pluginManager.cancelInstall', { requestId }),
@@ -296,7 +367,12 @@ function createRemote(builtins: () => readonly BuiltinPlugin[]): Record<string, 
       listVersions: (name: string, options?: unknown) => call('pluginManager.listVersions', { name, ...optionsOf(options) }),
       updateBundle: (name: string, version: string, options?: unknown) => call('pluginManager.updateBundle', { name, version, ...optionsOf(options) }),
       registries: () => call('pluginManager.registries'),
-      readBundleDetail: (name: string, language: string, options?: unknown) => call('pluginManager.readBundleDetail', { name, language, ...optionsOf(options) }),
+      readBundleDetail: async (name: string, language: string, options?: unknown) => {
+        const answer = await call<BuiltinDetail | { readonly status: 'none' }>('pluginManager.readBundleDetail', { name, language, ...optionsOf(options) })
+        if (answer.ok && answer.value.status === 'found') return answer
+        const row = builtins().find(item => item.id === name)
+        return row === undefined ? answer : { ok: true, value: builtinDetailMarkdown(row, language) }
+      },
     },
     pluginInventory: { list: () => call('pluginInventory.list') },
     pluginRegistryProbe: { fastest: () => call('pluginRegistryProbe.fastest') },

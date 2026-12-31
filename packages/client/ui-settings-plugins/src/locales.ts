@@ -29,6 +29,7 @@ const zh = {
   'dsh.installProblemNotBundle': '这个包不能作为 lucky 插件安装：{reason}',
   'dsh.installProblemShipped': '该插件随 Lucky 内置提供，升级 Lucky 即可获得新版本',
   'dsh.reasonManagementRequired': 'lucky 内置或只读插件，不能停用或卸载',
+  'dsh.reasonUnaddressable': '只读项，不能停用或卸载',
 } as const
 
 const en = {
@@ -57,6 +58,7 @@ const en = {
   'dsh.installProblemNotBundle': 'This package cannot be installed as a lucky plugin: {reason}',
   'dsh.installProblemShipped': 'This plugin ships with Lucky; upgrading Lucky updates it',
   'dsh.reasonManagementRequired': 'Built-in or read-only lucky plugin; it cannot be switched off or uninstalled',
+  'dsh.reasonUnaddressable': 'Read-only; it cannot be switched off or uninstalled',
 } as const
 
 export const zhDict: Record<string, string> = zh

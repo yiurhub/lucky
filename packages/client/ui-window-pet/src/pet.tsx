@@ -15,6 +15,7 @@ import { createStreamCoalescer } from '@lucky/client-runtime/events/bubble-api.j
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
 import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js'
 import type { BubbleMessage } from '@lucky/chat/bubble.js'
+import { deriveBubbleStack } from '@lucky/chat/bubble-stack.js'
 import { getSessionId, windowSessionId } from '@lucky/client-runtime/apis/base.js'
 import { bindSessionPersona, getSessionMessages } from '@lucky/client-runtime/apis/sessions.js'
 import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
@@ -185,119 +186,7 @@ function BubbleSync({ speech, speechActive, speechBase }: {
     // Also re-runs on every peerStreaming update (delegate events), so
     // multi-agent parallel streaming lands in the same coalesced push.
     const raf = requestAnimationFrame(() => {
-      // Manual reverse-find of the last user message — Array.findLastIndex
-      // needs ES2023 lib which tsconfig doesn't include.
-      let lastUserIdx = -1
-      for (let i = chatState.messages.length - 1; i >= 0; i--) {
-        if (chatState.messages[i].role === 'user') {
-          lastUserIdx = i
-          break
-        }
-      }
-      const afterLastUser = lastUserIdx >= 0 ? chatState.messages.slice(lastUserIdx + 1) : chatState.messages
-      const activeAI = afterLastUser.filter(m => m.role === 'ai')
-      // The streaming bubble is the last AI message; merge its committed
-      // text (messages[m].text) with the live streaming buffer
-      // (chatState.streaming) so the overlay shows up-to-date content
-      // without forcing the messages array to mutate per token.
-      const streaming = chatState.streaming
-      // After the home AI bubble(s), append per-peer in-flight bubbles
-      // for the active turn. Each peer is a separate live stream the LLM
-      // dispatched to via the delegate tool (CC Task model). The peer's
-      // reply only lives in `peerStreaming` while it's streaming — once
-      // `chat:delegate-bubble-end` fires the buffer is dropped and the
-      // backend's tool_result lands in the panel as a subagent card.
-      // Prepending "@peer —" labels which agent the bubble belongs to
-      // since the overlay is a single linear stack with no card chrome.
-      const peerEntries = Object.entries(chatState.peerStreaming).filter(([, text]) => text.length > 0)
-      const peerBubbles = peerEntries.map(([agent, text]) => ({
-        id: `peer:${agent}`,
-        text: `@${agent} — ${text}`,
-        kind: undefined,
-      }))
-      // Tool rows are their own message (kind:'tool') but render through the
-      // SAME bubble path as prose — same glass, same trail — only the content
-      // differs (status only: a running -> done anime, never the result). The streaming
-      // merge applies only to the live prose bubble: a tool bubble carries its
-      // own committed text and must never absorb the in-flight stream.
-      //
-      // Think rows follow the SAME lifecycle as prose/tool bubbles. While a
-      // reasoning phase streams, it is the live Think row (newest bubble,
-      // running state: sweep + tail-following summary). The moment the
-      // phase retires — first prose token, a tool call, or stream end —
-      // the store COMMITS it as a settled `kind:'thinking'` message
-      // (chat-store commitThinking), so it keeps its chronological slot as
-      // an old bubble while newer bubbles take over the stack bottom,
-      // exactly like a prose bubble that got superseded.
-      //
-      // While the live phase has content, the loading placeholder (empty
-      // prose bubble) is dropped from view — the Think row IS the bubble.
-      const phase = chatState.thinkingPhase
-      // A whitespace-only reasoning delta is not a thought: providers can
-      // emit a trailing blank chunk after the prose, and rendering it as a
-      // live Think bubble leaves an empty row under a finished reply.
-      const hasThinkContent = phase.active && phase.text.trim() !== ''
-      // Before the first token the turn is pending — dsh can spend seconds
-      // loading context or compacting, and the overlay must still show a
-      // loading bubble. Render one synthetic dots bubble off `sending`
-      // instead of trusting the store's empty AI placeholder to have landed:
-      // a late/dropped `ai-start` frame then cannot leave the window silent.
-      const ttsActive = chatState.ttsEnabled && chatState.autoPlayTTS
-      // The stream's own empty AI placeholder IS the loading bubble (created
-      // by ai-start). Leave it in the list; only a live Think row supersedes it.
-      const visibleAI = hasThinkContent
-        ? activeAI.filter(m => m.kind !== undefined || m.text !== '' || !!m.anime)
-        : activeAI
-      // Streaming merges ONLY into the last prose bubble (kind undefined):
-      // tool cards and committed Think rows own their content and must
-      // never absorb the in-flight stream.
-      let lastProseIdx = -1
-      visibleAI.forEach((m, i) => {
-        if (m.kind === undefined) lastProseIdx = i
-      })
-      const allBubbles: BubbleMessage[] = [
-        ...visibleAI.map((m, i) => ({
-          id: m.id,
-          text: i === lastProseIdx ? m.text + streaming : m.text,
-          anime: m.anime,
-          think: m.think,
-          kind: m.kind,
-          // The voice is the clock: the live prose bubble paints only what
-          // has been spoken, never the full streamed reply. An empty speech
-          // state holds the bubble at the loading dots until the first
-          // segment sounds; once the turn's speech is over the field is
-          // dropped so the full reply paints and no empty bubble trails it.
-          speech: i === lastProseIdx && ttsActive && speechActive
-            ? { revealTo: Math.max(0, (speech?.revealTo ?? 0) - speechBase), current: speech?.current ?? null }
-            : undefined,
-        })),
-        ...peerBubbles,
-      ]
-      // The LIVE Think bubble is appended last — it IS the newest activity
-      // while reasoning streams. Its id comes from the phase, so the
-      // commit later reuses the same id and the settled row is the same
-      // React node (no unmount/rebloom, it just stops running).
-      if (hasThinkContent) {
-        allBubbles.push({
-          id: phase.id,
-          text: phase.label,
-          think: phase.text,
-          anime: undefined,
-          kind: 'thinking',
-          running: true,
-        })
-      }
-      // Tool-row cap: at most CHAT_LIMITS.maxToolBubbles tool bubbles stay
-      // visible — a long tool round keeps only its newest rows on the stack.
-      // Prose / thinking / peer bubbles are unaffected, and the store keeps
-      // every row (only the overlay view is capped), so tool-end still finds
-      // its bubble and flips it to done.
-      const toolIdx: number[] = []
-      allBubbles.forEach((b, i) => {
-        if (b.kind === 'tool') toolIdx.push(i)
-      })
-      const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
-      const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles
+      const visibleBubbles = deriveBubbleStack(chatState, speech, speechActive, speechBase)
       if (sameBubbles(latestBubbles, visibleBubbles)) return
       const prevNewestId = latestBubbles.length > 0 ? latestBubbles[latestBubbles.length - 1]?.id : undefined
       const newestId = visibleBubbles.length > 0 ? visibleBubbles[visibleBubbles.length - 1]?.id : undefined

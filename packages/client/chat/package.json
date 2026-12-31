@@ -45,6 +45,10 @@
       "types": "./src/speech-mark.ts",
       "default": "./src/speech-mark.ts"
     },
+    "./bubble-stack.js": {
+      "types": "./src/bubble-stack.ts",
+      "default": "./src/bubble-stack.ts"
+    },
     "./dsh-theme.css": "./src/dsh-theme.css",
     "./package.json": "./package.json",
     "./generative-ui/gu.css": "./src/generative-ui/gu.css",

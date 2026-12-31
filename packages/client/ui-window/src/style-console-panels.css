@@ -965,29 +965,32 @@ body[data-ds-dark-theme] .provider-icon-fallback {
    comes from the name, not a colored tile. */
 .hit-card-icon {
   flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
   margin-right: 12px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--lucky-alias-label-secondary);
-  background: var(--lucky-alias-bg-module-platform);
+  color: var(--lucky-alias-label-primary);
+  background: transparent;
   font: 600 16px/1 var(--lucky-font-family);
   user-select: none;
-  /* The tile is the row's visual anchor — it carries the hover and press
-     feedback so a click reads inside the card, not only at its border. */
   transform: scale(1);
   transition:
     transform var(--lucky-transition-duration) var(--ease-spring),
     background var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.hit-card.is-clickable:hover .hit-card-icon { background: var(--lucky-alias-interactive-bg-hover); }
+/* dsh plugin artwork glyph (PluginArtwork*) — no chip behind it, matching dsh's
+   plugin cards; the row hover nudges the artwork, press dips it. */
+.hit-card-icon--artwork { padding: 0; border-radius: 8px; }
+.hit-card.is-clickable:hover .hit-card-icon--artwork { transform: scale(1.06); }
 .hit-card.is-clickable:active .hit-card-icon { transform: scale(0.94); }
-/* Bare variant — a REAL brand icon carries its own colors; the chip
-   keeps its box so rows stay aligned. */
-.hit-card-icon--bare { color: var(--lucky-alias-label-primary); }
+/* Bare variant — a REAL brand icon carries its own colors. */
+.hit-card-icon--bare {
+  width: 40px;
+  height: 40px;
+  color: var(--lucky-alias-label-primary);
+}
 
 .hit-card-info {
   flex: 1 1 auto;

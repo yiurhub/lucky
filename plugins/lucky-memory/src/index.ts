@@ -489,6 +489,8 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       name: 'lucky:memory',
       order: 119,
       text: context => buildPromptBlock(sidOf(context)) ?? '',
+      // Notes are user data; braces in them are never prompt variables.
+      interpolate: false,
     })
     const definition: ToolDefinition = {
       name: 'memory',

@@ -17,13 +17,6 @@ export const ROW_STAGGER_MS = 50
  *  out a stale queue. */
 export const rowDelay = (i: number): string => `${Math.min(i, 8) * ROW_STAGGER_MS}ms`
 
-// Icon-chip initial shared by every hit-card row (search hits + the
-// installed lists).
-export function tileInitial(name: string): string {
-  const ch = name.trim().charAt(0)
-  return (ch || '?').toUpperCase()
-}
-
 export interface CatalogHit {
   providerId: string
   providerName: string

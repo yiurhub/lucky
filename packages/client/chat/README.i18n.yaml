@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/client/chat/README.md packages/client/chat/README.zh.md
-README.md: c85dfcedf4c6b706a30effee85ad2e70cc30049a
-README.zh.md: e7ccddaf807ddf02b6ec9cae0d0ee02afc1cb51b
+README.md: 054cc39fbd39041a1c0d9e1c8cdc13e7b36f20e7
+README.zh.md: 4afae359729318475a6f6c82d4d5bdb49c56eb7a

@@ -63,10 +63,11 @@
     + '#lucky-boot .agents-shell-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;}'
     + '#lucky-boot .agents-shell-placeholder h1{font-size:18px;font-weight:600;margin:0 0 8px;color:' + fg + ';}'
     + '#lucky-boot .agents-shell-placeholder p{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin:0;color:' + fgSubtle + ';}'
-    + '#lucky-boot .compaction-progress-glyph{display:inline-block;font-family:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;'
-    + 'color:' + accent + ';animation:compaction-glyph-breath 1.6s ease-in-out infinite;}'
-    + '@keyframes compaction-glyph-breath{0%,100%{opacity:0.45}50%{opacity:1}}'
-    + '@media (prefers-reduced-motion:reduce){#lucky-boot .compaction-progress-glyph{animation:none;opacity:1}}');
+    + '#lucky-boot .lucky-boot-spinner{box-sizing:border-box;display:inline-block;width:18px;height:18px;'
+    + 'border:1.8px solid ' + accentRing + ';border-top-color:' + accent + ';border-radius:50%;corner-shape:round;'
+    + 'animation:lucky-boot-spin .8s linear infinite;will-change:transform;}'
+    + '@keyframes lucky-boot-spin{to{transform:rotate(360deg)}}'
+    + '@media (prefers-reduced-motion:reduce){#lucky-boot .lucky-boot-spinner{animation:none;will-change:auto;}}');
   // The shell passes the window's declared title in the URL; stamp it onto the
   // boot screen once the body is parsed (before the module bundle runs).
   function fillBootTitle() {

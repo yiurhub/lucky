@@ -45,6 +45,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 ### What `@lucky/chat` gives you
 
 - **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：markdown 正文、思考行、工具状态 chip、文件引用 chip，以及窗口用来调整自身尺寸的高度回调。
+- **`bubble-stack.js`** —— `deriveBubbleStack`：把聊天状态纯投影成气泡浮层可见栈 —— 进行中的正文、已落定的思考/工具行、并行 peer 流、实时推理行与 TTS 逐字揭示时钟。
 - **`input.js`** —— 输入框：文本输入、`/` 命令与 `@` 提及触发、语音听写接线，以及发送/中断控件。
 - **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：基于 `chat.send` / `chat.cancel` RPC 与 `/ws` WebSocket 的回合客户端、其帧规整与中断重连记账。
 - **`generative-ui/`** —— 卡片注册表：info、action、key-value 三种卡片，兜底的 `UnknownCard`，以及旁边的 part 合并辅助。它们所依赖的样式表 `gu.css` 是本目录对外导出的唯一一项，由各窗口导入。
@@ -72,6 +73,7 @@ import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat
 | File | Role |
 |---|---|
 | [`src/bubble.tsx`](src/bubble.tsx) | 单条消息：markdown、思考行、工具 chip、高度上报 |
+| [`src/bubble-stack.ts`](src/bubble-stack.ts) | 聊天状态到浮层可见栈的投影 |
 | [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | 输入框及其 `/` + `@` 触发检测 |
 | [`src/menu-view.tsx`](src/menu-view.tsx) | 输入框上方的命令与提及菜单 |
 | [`src/sse-client.ts`](src/sse-client.ts) | 回合流：发送、取消、中断检测、帧规整 |

@@ -24,6 +24,7 @@ import {
   isLuckyRegistryPlugin,
   listPlugins,
   pluginRootPath,
+  readBuiltinReadme,
   searchPlugins,
 } from '@lucky/plugin-manager'
 import { builtinLuckyPlugins, invokeTrayItem, listTrayItems } from '@lucky/plugin-host'
@@ -181,11 +182,84 @@ const plugins: Record<string, Handler> = {
   },
 }
 
+type PluginInfoRow = Awaited<ReturnType<PluginManager['listPlugins']>>[number]
+
+const syntheticEntryId = (id: string): string => `lucky-synthetic:${id}`
+
+function rowMeta(row: { id: string; description?: string }): { title: string; description?: string } {
+  return { title: row.id, ...(row.description === undefined ? {} : { description: row.description }) }
+}
+
+/** Whether a Loader entry belongs to a built-in module (`id` or a subpath). */
+function isBuiltinModule(ids: ReadonlySet<string>, moduleName: string): boolean {
+  for (const id of ids) {
+    if (moduleName === id || moduleName.startsWith(`${id}/`)) return true
+  }
+  return false
+}
+
+/** dsh bundle rows for a built-in: the host inventory entries executing its
+ *  module, or one synthetic active row when the inventory has none. */
+function builtinBundleRows(row: { id: string; description?: string }, inventory: readonly PluginInfoRow[]): unknown[] {
+  const live = inventory.filter(plugin => plugin.moduleName === row.id || plugin.moduleName.startsWith(`${row.id}/`))
+  if (live.length === 0) {
+    return [{ rowId: row.id, moduleName: row.id, entryId: syntheticEntryId(row.id), meta: rowMeta(row) }]
+  }
+  return live.map(plugin => ({
+    rowId: 'patchId' in plugin && typeof plugin.patchId === 'string' ? plugin.patchId : plugin.moduleName,
+    moduleName: plugin.moduleName,
+    entryId: plugin.entryId,
+    meta: plugin.meta ?? rowMeta(row),
+  }))
+}
+
+/** The host inventory as dsh's page sees it: lucky built-ins (and their
+ *  rows) are pinned read-only, and a built-in with no Loader entry gets a
+ *  synthetic active entry matching its synthetic component row. */
+function annotatePluginInventory(
+  inventory: readonly PluginInfoRow[],
+  builtins: readonly BuiltinPlugin[],
+  clientOnly: readonly { id: string; description?: string }[],
+): unknown[] {
+  const builtinIds = new Set(builtins.map(row => row.id))
+  const annotated = inventory.map((plugin) => {
+    if (!isBuiltinModule(builtinIds, plugin.moduleName)) return plugin
+    const { patchId: _patchId, ...rest } = plugin
+    return { ...rest, readOnlyReason: 'unaddressable' as const }
+  })
+  const entries: unknown[] = [...annotated]
+  const present = new Set(annotated.map(plugin => plugin.moduleName))
+  const hasEntry = (id: string): boolean => present.has(id) || [...present].some(name => name.startsWith(`${id}/`))
+  for (const row of builtins) {
+    if (hasEntry(row.id)) continue
+    entries.push({
+      entryId: syntheticEntryId(row.id),
+      moduleName: row.id,
+      enabled: true,
+      fiberPhase: 'active',
+      readOnlyReason: 'unaddressable',
+      meta: rowMeta(row),
+    })
+  }
+  for (const row of clientOnly) {
+    if (hasEntry(row.id)) continue
+    entries.push({
+      entryId: syntheticEntryId(row.id),
+      moduleName: row.id,
+      enabled: true,
+      fiberPhase: 'active',
+      readOnlyReason: 'unaddressable',
+      meta: rowMeta(row),
+    })
+  }
+  return entries
+}
+
 /** Provider-layer pass-through to dsh's PluginManager — the same service the
  *  dsh web client's PluginManagerPage drives through its `pluginManager`
- *  Remote. The bundle listing is narrowed to lucky's plugins so the page
- *  shows lucky's plugin list; every other call keeps dsh's exact result
- *  shape (inspect, ChangeResult, versions, update result, ...). */
+ *  Remote. The bundle listing is narrowed to lucky's plugins and built-ins so
+ *  the page shows lucky's plugin list; every other call keeps dsh's exact
+ *  result shape (inspect, ChangeResult, versions, update result, ...). */
 const pluginManager: Record<string, Handler> = {
   async listBundles(input) {
     const pm = await manager()
@@ -193,14 +267,21 @@ const pluginManager: Record<string, Handler> = {
     const requested = Array.isArray(options?.names)
       ? new Set(options.names.filter((name): name is string => typeof name === 'string'))
       : undefined
-    const luckyPlugins = listPlugins().filter(plugin => requested === undefined || requested.has(plugin.id))
+    const include = (name: string): boolean => requested === undefined || requested.has(name)
+    const luckyPlugins = listPlugins().filter(plugin => include(plugin.id))
     const listed = await pm.listBundles(requested === undefined ? undefined : { names: [...requested] })
     const byName = new Map(listed.map(bundle => [bundle.name, bundle]))
-    return luckyPlugins.map((plugin) => {
+    const builtins = builtinPlugins().filter(row => include(row.id))
+    const missingBuiltins = builtins.filter(row => !luckyPlugins.some(plugin => plugin.id === row.id))
+    const needsInventory = missingBuiltins.length > 0
+      || luckyPlugins.some(plugin => plugin.bundlePatches === undefined || plugin.bundlePatches.length === 0)
+    const inventory = needsInventory ? await pm.listPlugins() : []
+    const bundles: unknown[] = luckyPlugins.map((plugin) => {
       const bundle = byName.get(plugin.id)
       if (bundle !== undefined && plugin.bundlePatches !== undefined && plugin.bundlePatches.length > 0) return bundle
       // A browser-only lucky plugin declares no dsh bundle patch, so dsh's
       // bundle listing omits it; list it read-only from lucky's own faces.
+      const subject = { id: plugin.id, ...(plugin.description === undefined ? {} : { description: plugin.description }) }
       return {
         name: plugin.id,
         official: false,
@@ -213,17 +294,40 @@ const pluginManager: Record<string, Handler> = {
         enabled: true,
         installed: true,
         removable: false,
-        readOnlyReason: 'management-required' as const,
-        rows: [],
+        readOnlyReason: 'unaddressable' as const,
+        rows: builtinBundleRows(subject, inventory),
         overrides: [],
         optional: false,
         listedByDefault: true,
         source: plugin.spec,
       }
     })
+    for (const row of missingBuiltins) {
+      bundles.push({
+        name: row.id,
+        official: false,
+        availability: 'installation' as const,
+        ...(row.version === undefined ? {} : { version: row.version }),
+        ...(row.description === undefined ? {} : { description: row.description, meta: { description: row.description } }),
+        enabled: true,
+        installed: true,
+        removable: false,
+        readOnlyReason: 'unaddressable' as const,
+        rows: builtinBundleRows(row, inventory),
+        overrides: [],
+        optional: false,
+        listedByDefault: true,
+      })
+    }
+    return bundles
   },
   async listPlugins() {
-    return (await manager()).listPlugins()
+    const inventory = await (await manager()).listPlugins()
+    const builtins = builtinPlugins()
+    const clientOnly = listPlugins()
+      .filter(plugin => plugin.bundlePatches === undefined || plugin.bundlePatches.length === 0)
+      .map(plugin => ({ id: plugin.id, ...(plugin.description === undefined ? {} : { description: plugin.description }) }))
+    return annotatePluginInventory(inventory, builtins, clientOnly)
   },
   async inspect(input) {
     const spec = required(input.spec, 'spec')
@@ -311,6 +415,12 @@ const pluginManager: Record<string, Handler> = {
   async readBundleDetail(input) {
     const name = required(input.name, 'name')
     const language = str(input.language) || 'en'
+    if (builtinPlugins().some(row => row.id === name)) {
+      const detail = readBuiltinReadme(name, language)
+      return detail === undefined
+        ? { status: 'none' as const }
+        : { status: 'found' as const, origin: 'readme' as const, path: detail.path, markdown: detail.markdown }
+    }
     const options = asRecord(input.options) as Parameters<PluginManager['readBundleDetail']>[2]
     return (await manager()).readBundleDetail(name, language, options)
   },

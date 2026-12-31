@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test, vi } from 'vitest'
-import { isLuckyPluginDir, isLuckyPluginManifest, isLuckyRegistryPlugin } from '@lucky/plugin-manager'
+import { isLuckyPluginDir, isLuckyPluginManifest, isLuckyRegistryPlugin, readBuiltinReadme } from '@lucky/plugin-manager'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -56,4 +56,16 @@ void test('registry recognition reads the version manifest from the answering re
   assert.equal(calls[1], 'https://registry.npmjs.org/not-lucky/1.0.0')
 
   await assert.rejects(() => isLuckyRegistryPlugin('missing', '1.0.0', null), /HTTP 404/u)
+})
+
+void test('built-in README reader returns localized markdown without front matter', () => {
+  const zh = readBuiltinReadme('@lucky/cc-switch', 'zh-CN')
+  assert.ok(zh !== undefined)
+  assert.equal(zh.path, 'README.zh.md')
+  assert.ok(zh.markdown.trim().length > 0)
+  assert.ok(!zh.markdown.startsWith('---'))
+  const en = readBuiltinReadme('@lucky/cc-switch', 'en-US')
+  assert.ok(en !== undefined)
+  assert.equal(en.path, 'README.md')
+  assert.equal(readBuiltinReadme('@lucky/not-a-package', 'en'), undefined)
 })
