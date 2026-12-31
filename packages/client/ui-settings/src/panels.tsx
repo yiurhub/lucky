@@ -3,7 +3,7 @@
 // registers or overrides a page the same way. Panels are lazy so the console's
 // first paint pays only for the page it shows.
 
-import type { ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
 import type { IconName, NavItem } from '@lucky/ui-primitives'
 import { pages } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
@@ -45,4 +45,33 @@ export function useCapsuleItems(): readonly NavItem<Page>[] {
 export function renderPanel(page: Page, navigate: (page: Page) => void): ReactNode {
   activeNavigate = navigate
   return pages.get(page)?.render() ?? null
+}
+
+// Whether the enclosing keep-alive panel is the visible one.
+const PanelActiveContext = createContext(true)
+
+/** Marks a kept-alive panel's active state so hooks inside the page can react
+ *  to it being shown again without remounting. */
+export function PanelActivationProvider({ active, children }: { active: boolean; children: ReactNode }): React.JSX.Element {
+  return <PanelActiveContext.Provider value={active}>{children}</PanelActiveContext.Provider>
+}
+
+/** Whether the enclosing panel is currently the visible one. */
+export function usePanelActive(): boolean {
+  return useContext(PanelActiveContext)
+}
+
+/** Runs `refresh` when the enclosing panel transitions from hidden to visible
+ *  — never on mount. The latest callback rides a ref so callers need not
+ *  memoize it. */
+export function useRefreshOnActivate(refresh: () => void): void {
+  const active = usePanelActive()
+  const refreshRef = useRef(refresh)
+  useEffect(() => { refreshRef.current = refresh })
+  const wasActive = useRef(active)
+  useEffect(() => {
+    const was = wasActive.current
+    wasActive.current = active
+    if (active && !was) refreshRef.current()
+  }, [active])
 }

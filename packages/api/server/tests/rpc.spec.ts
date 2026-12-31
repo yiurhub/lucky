@@ -45,21 +45,21 @@ const web = async (path: string, body: string): Promise<{ status: number; bytes:
 
 void test('success and error envelopes match on both entry paths', async () => {
   const okBody = JSON.stringify({ rpcId: 'rpc-ok', payload: { args: { input: {} } } })
-  const ok = { status: 200, bytes: JSON.stringify({ type: 'server-response', rpcId: 'rpc-ok', result: { ok: true, value: { builds: [] } } }) }
-  assert.deepEqual(await call('/api/plugins/builds', okBody), ok)
-  assert.deepEqual(await web('/api/plugins/builds', okBody), ok)
+  const ok = { status: 200, bytes: JSON.stringify({ type: 'server-response', rpcId: 'rpc-ok', result: { ok: true, value: { items: [] } } }) }
+  assert.deepEqual(await call('/api/tray/menu', okBody), ok)
+  assert.deepEqual(await web('/api/tray/menu', okBody), ok)
 
-  const errBody = JSON.stringify({ rpcId: 'rpc-err', payload: { args: { input: { id: '' } } } })
+  const errBody = JSON.stringify({ rpcId: 'rpc-err', payload: { args: { input: { name: '' } } } })
   const err = {
     status: 200,
     bytes: JSON.stringify({
       type: 'server-response',
       rpcId: 'rpc-err',
-      result: { ok: false, error: { code: 'gateway/internal', message: 'id required', details: {} } },
+      result: { ok: false, error: { code: 'gateway/internal', message: 'name required', details: {} } },
     }),
   }
-  assert.deepEqual(await call('/api/plugins/select', errBody), err)
-  assert.deepEqual(await web('/api/plugins/select', errBody), err)
+  assert.deepEqual(await call('/api/pluginManager/setBundleEnabled', errBody), err)
+  assert.deepEqual(await web('/api/pluginManager/setBundleEnabled', errBody), err)
 
   assert.deepEqual(await call('/api/nope/nope', okBody), { status: 404, bytes: '{"error":"not found"}' })
   assert.deepEqual(await web('/api/nope/nope', okBody), { status: 404, bytes: '{"error":"not found"}' })
@@ -68,13 +68,13 @@ void test('success and error envelopes match on both entry paths', async () => {
 void test('unparseable or shapeless input reads as an empty call', async () => {
   const expected = {
     status: 200,
-    bytes: JSON.stringify({ type: 'server-response', rpcId: '', result: { ok: true, value: { builds: [] } } }),
+    bytes: JSON.stringify({ type: 'server-response', rpcId: '', result: { ok: true, value: { items: [] } } }),
   }
-  assert.deepEqual(await call('/api/plugins/builds', '{not json'), expected)
-  assert.deepEqual(await web('/api/plugins/builds', '{not json'), expected)
+  assert.deepEqual(await call('/api/tray/menu', '{not json'), expected)
+  assert.deepEqual(await web('/api/tray/menu', '{not json'), expected)
   const arrayInput = JSON.stringify({ rpcId: 'rpc-array', payload: { args: { input: [1, 2] } } })
-  assert.deepEqual(await call('/api/plugins/builds', arrayInput), {
+  assert.deepEqual(await call('/api/tray/menu', arrayInput), {
     status: 200,
-    bytes: JSON.stringify({ type: 'server-response', rpcId: 'rpc-array', result: { ok: true, value: { builds: [] } } }),
+    bytes: JSON.stringify({ type: 'server-response', rpcId: 'rpc-array', result: { ok: true, value: { items: [] } } }),
   })
 })

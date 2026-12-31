@@ -3,11 +3,14 @@
  *  One resolver for both hosts: a model is a directory holding a Cubism
  *  manifest, `live2d_model` on the persona names it, and the files are served
  *  over HTTP so the stage loads the same URL wherever it runs. */
+import { mkdirSync, watch, type FSWatcher } from 'node:fs'
 import { readFile, readdir, access, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { MODEL_GLOBS, MODEL_SKIP_DIRS } from '@lucky/contracts/app-config.js'
 import type { Live2DModelResources } from '@lucky/contracts/types.js'
+
+export { personaHasLive2dModel, personaModelId } from './persona-model.js'
 
 const LIVE2D_DIR = join(getLuckyDir(), 'live2d')
 
@@ -91,8 +94,8 @@ export async function listModels(): Promise<Array<{ id: string; name: string }>>
     } catch {
       return
     }
-    // An empty `rel` is the root itself — not a usable binding, since an empty
-    // `live2d_model` is the "default" sentinel.
+    // An empty `rel` is the model root itself — not a binding; a persona with
+    // no `live2d_model` resolves against its own id instead.
     if (rel && entries.some(e => e.isFile() && MODEL3_RE.test(e.name))) out.push({ id: rel, name: rel })
     for (const e of entries) {
       if (!e.isDirectory() || MODEL_SKIP_DIRS.includes(e.name) || e.name.startsWith('.')) continue
@@ -102,6 +105,41 @@ export async function listModels(): Promise<Array<{ id: string; name: string }>>
   await walkDirs(LIVE2D_DIR, '')
   if (key !== null) listCache = { key, value: out }
   return out
+}
+
+/** Drop the cached listing so the next `listModels` walks the tree again — a
+ *  manifest removed inside a nested model directory leaves the root's mtime
+ *  (the cache key) untouched. */
+export function invalidateModelList(): void {
+  listCache = undefined
+}
+
+/** Watch the model tree for installed-model changes and invoke `onChange`
+ *  once a burst of filesystem events settles. The tree is created if absent so
+ *  a model landing later is still observed. Returns the stop function, or null
+ *  when the tree cannot be watched. */
+export function watchModelTree(onChange: () => void): (() => void) | null {
+  let watcher: FSWatcher
+  let timer: NodeJS.Timeout | null = null
+  try {
+    mkdirSync(LIVE2D_DIR, { recursive: true })
+    watcher = watch(LIVE2D_DIR, { recursive: true, persistent: false }, () => {
+      invalidateModelList()
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        onChange()
+      }, 200)
+      timer.unref()
+    })
+  } catch {
+    return null
+  }
+  watcher.on('error', () => { watcher.close() })
+  return () => {
+    if (timer !== null) clearTimeout(timer)
+    watcher.close()
+  }
 }
 
 /** Read one file out of a model directory. `rel` is relative to the model root

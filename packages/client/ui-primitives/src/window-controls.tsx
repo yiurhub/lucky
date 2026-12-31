@@ -5,6 +5,8 @@
 
 import React, { useEffect, useState } from 'react'
 import { shell } from '@lucky/client-runtime/host.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 interface WinControls {
   minimize(): Promise<void>
@@ -51,25 +53,23 @@ const WindowRestoreIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
 )
 
 export const WindowControls: React.FC = () => {
+  const t = useT(NS)
   const controls = getWindowControls()
   const [isMaximized, setIsMaximized] = useState(false)
-  const [available, setAvailable] = useState(Boolean(controls))
 
   useEffect(() => {
     const c = getWindowControls()
-    if (!c) {
-      setAvailable(false)
-      return
-    }
+    if (!c) return
     let mounted = true
+    // A maximized-state probe can fail while the window is still settling;
+    // it must never hide the controls, which are present as soon as the
+    // shell bridge is.
     void c
       .isMaximized()
       .then((state) => {
         if (mounted) setIsMaximized(state)
       })
-      .catch(() => {
-        if (mounted) setAvailable(false)
-      })
+      .catch(() => undefined)
     const off = c.maximizedChanged.on(({ is_maximized }) => {
       if (mounted) setIsMaximized(is_maximized)
     })
@@ -79,7 +79,7 @@ export const WindowControls: React.FC = () => {
     }
   }, [])
 
-  if (!available || !controls) return null
+  if (!controls) return null
 
   return (
     <div className="app-window-controls" data-no-drag>
@@ -87,7 +87,7 @@ export const WindowControls: React.FC = () => {
         type="button"
         className="app-window-controls__button"
         onClick={() => void controls.minimize()}
-        aria-label="最小化"
+        aria-label={t('window.minimize')}
       >
         <WindowMinimizeIcon size={14} />
       </button>
@@ -95,7 +95,7 @@ export const WindowControls: React.FC = () => {
         type="button"
         className="app-window-controls__button"
         onClick={() => void (isMaximized ? controls.unmaximize() : controls.maximize())}
-        aria-label={isMaximized ? '还原' : '最大化'}
+        aria-label={isMaximized ? t('window.restore') : t('window.maximize')}
       >
         {isMaximized ? <WindowRestoreIcon size={14} /> : <WindowMaximizeIcon size={14} />}
       </button>
@@ -103,7 +103,7 @@ export const WindowControls: React.FC = () => {
         type="button"
         className="app-window-controls__button app-window-controls__button--close"
         onClick={() => void controls.close()}
-        aria-label="关闭"
+        aria-label={t('window.close')}
       >
         <WindowCloseIcon size={14} />
       </button>

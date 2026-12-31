@@ -77,8 +77,8 @@ export function electronAppDir(target) {
 export const BACKEND_RUNTIME_FILES = [
   'node_modules/lucky/package.json',
   'node_modules/lucky/lib/bin.js',
-  // The default Live2D model the first boot unpacks into ~/.lucky/live2d.
-  'node_modules/@lucky/live2d/seed/model.zip',
+  // The default persona's seeded pixel avatar, copied on first persona seed.
+  'node_modules/@lucky/persona/assets/default-avatar.png',
   // The web application: the backend serves it as the document, and the shell
   // serves the same tree over `lucky-app://`. One copy, in the backend closure.
   'node_modules/@lucky/web/dist/index.html',

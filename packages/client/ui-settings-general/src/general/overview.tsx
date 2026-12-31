@@ -6,6 +6,8 @@ import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import { Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -36,6 +38,7 @@ export function OverviewHero({
   /** Missing-model warning badge on the name. */
   hasModel: boolean | null
 }): React.JSX.Element {
+  const t = useT(NS)
   const shownTraits = Array.isArray(traits) ? traits.slice(0, 3) : []
   return (
     <section className={m('command-card home-hero')}>
@@ -60,7 +63,7 @@ export function OverviewHero({
         <span className={m('home-hero-name')}>
           {persona}
           {hasModel === false && persona !== '—' ? (
-            <span className={m('home-hero-warn')} title="该角色未找到 Live2D 模型">
+            <span className={m('home-hero-warn')} title={t('overview.missingModel')}>
               !
             </span>
           ) : null}
@@ -71,12 +74,12 @@ export function OverviewHero({
           </span>
         ) : null}
         <span className={m('home-hero-sub')}>
-          会话 {session} · {sessionsTotal} 个会话 · {personasTotal} 个角色
+          {t('overview.sub', { session, sessionsTotal, personasTotal })}
         </span>
         <span className={m('home-hero-foot')}>
           <span className={m(`home-hero-backend${apiLive ? ' is-live' : ''}`)}>
             <Icon name="nav-backend" size={11} />
-            {apiBase || '未配置后端'}
+            {apiBase || t('overview.noBackend')}
           </span>
           {shownTraits.length > 0 ? (
             <span className={m('home-hero-traits')}>

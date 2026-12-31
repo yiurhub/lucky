@@ -11,6 +11,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icon'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 import { Button } from './controls'
 import { useControllableState } from './use-controllable-state'
 
@@ -279,7 +281,7 @@ export interface ModalProps {
   confirmLabel?: ReactNode
   /** Variant of the primary action. */
   confirmVariant?: 'primary' | 'danger'
-  /** Busy state for the primary action: disables it and shows the loading glyph. */
+  /** Busy state for the primary action: disables it and shows the loading indicator. */
   confirmLoading?: boolean
   confirmDisabled?: boolean
   /** Width — defaults to `md` (~420px). Use `lg` for editor modals that
@@ -315,7 +317,7 @@ export function Modal({
   title,
   description,
   children,
-  confirmLabel = '确认',
+  confirmLabel,
   confirmVariant = 'primary',
   confirmLoading = false,
   confirmDisabled = false,
@@ -325,9 +327,10 @@ export function Modal({
   error,
   dataPhase,
   shellClassName,
-  closeLabel = '关闭',
+  closeLabel,
   onConfirm,
 }: ModalProps): React.JSX.Element | null {
+  const t = useT(NS)
   const titleId = useId()
   const [openState, setOpenState] = useControllableState<boolean>({
     value: open,
@@ -358,7 +361,7 @@ export function Modal({
           className="ui-modal-close"
           onClick={() => { setOpenState(false) }}
           disabled={busy}
-          aria-label={closeLabel}
+          aria-label={closeLabel ?? t('modal.close')}
         >
           <Icon name="close" size={14} />
         </button>
@@ -373,7 +376,7 @@ export function Modal({
             disabled={confirmDisabled}
             onClick={() => { onConfirm?.() }}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('modal.confirm')}
           </Button>
         </div>
       )}

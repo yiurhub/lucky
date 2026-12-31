@@ -41,7 +41,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** —— 每个后端资源一个模块（`base`、`chat`、`config`、`dsh`、`events`、`gateway`、`input-trigger`、`live2d`、`local-live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），provider 层方法 RPC 建立在 Remote 客户端（`remote/index.js`）上，`events.ts` 打开 `/ws` WebSocket，`base.ts` 把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
+- **`apis/`** —— 每个后端资源一个模块（`base`、`chat`、`config`、`dsh`、`events`、`gateway`、`input-trigger`、`live2d`、`local-live2d`、`mcp`、`permissions`、`personas`、`providers`、`registries`、`sessions`、`skills`、`tools`、`tts`、`usage`），provider 层方法 RPC 建立在 Remote 客户端（`remote/index.js`）上 —— `skills` 承载已安装目录、hub 搜索/安装、更新检查与更新调用 —— `events.ts` 打开 `/ws` WebSocket，`base.ts` 把 base URL 与会话 id 从 `stores/client-settings.ts` 再导出。
 - **`remote/`** —— 懒挂载的 dsh Client Remote：`setRemoteContext` 交入窗口内核的 cordis Context，`invoke` / `invokeOrNull` / `invokeEnvelope` 经 dsh 的 Typert gateway 客户端寻址 `namespace.method` 端点。
 - **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
 - **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡门面）。
@@ -50,6 +50,7 @@ import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
 - **`voice/`** —— `audio-engine`（AudioWorklet 采集链路与电平表）与 `use-voice-dictation`。
 - **`utils/`** —— `animations`（共用的进出场辅助，感知 reduced-motion）、`tool-anime`、`markdown`、`error-text`、`error-codes`、`error-titles`。
 - **`hooks/`** —— `use-save-action`（模态保存阶段机）。
+- **`i18n.js`** —— 按命名空间注册的扁平词典（`registerMessages(ns, { zh, en })`），通过 `bindMessages(ns)`（非组件）或 `useT(ns)`（React）翻译：支持 `{name}` 插值、英文回退、dsh 通用词典回退、响应式语言切换，以及经 `dsh:locale` storage 事件与 locale-sync 插件的 `locale` RPC 桥接跨窗口同步。
 - **`logging.js`** —— `log(scope)`，窗口唯一使用的日志器。它写的行由 `@lucky/contracts/log.js` 定义，因此同一个 scope 在浏览器控制台与后端 `~/.lucky/logs/process.log` 里读起来一致。
 
 ### Lucky 插件
@@ -114,6 +115,7 @@ factory 的 `require` 只解析 `react`、`react/jsx-runtime`、`react-dom/clien
 | [`src/voice/`](src/voice) | AudioWorklet 采集引擎与听写钩子 |
 | [`src/utils/`](src/utils) | 动画辅助、工具状态动画、markdown、错误文案 |
 | [`src/hooks/`](src/hooks) | 保存阶段机 |
+| [`src/i18n.ts`](src/i18n.ts) | 扁平词典语言运行时（`registerMessages`、`bindMessages`、`useT`、`setLocale`） |
 | [`src/env.d.ts`](src/env.d.ts) | 拉入 `window.lucky` 环境声明，使本包可独立 typecheck |
 
 ### The host bridge

@@ -13,4 +13,4 @@ kind: "package-reference"
 
 ## 实现
 
-已安装列表、profile 根、待批准的构建和搜索弹窗都按 dsh 的 plugin manager 形态。搜索结果（或输入的路径/git/tarball）先走 `plugins.inspect`；确认卡片展示包事实与能力面（`client`/`host`/`bundle`），之后才提供安装。安装携带 `requestId`，把 `plugin-manager.install-log` / `install-state` 通过事件 socket 流式写进弹窗日志。bundle 行有启用/停用开关（`plugins.select`）；所有变更通过 `plugins:changed` 即时生效。
+页面直接渲染 dsh 自己的 `PluginManagerPage`（从 `@deepseek-ai/dsh-client-ui-plugin-manager` 源码导入），配 dsh 的 `PluginManagerController`、导航 store、CSS 与中英文字典——lucky 不维护自己的插件 UI。`bridge.ts` 是 provider 层接缝：用 lucky 的 RPC（`pluginManager.*`）应答 dsh 的 `remote.pluginManager` / `pluginInventory` / `pluginRegistryProbe` 调用，把 lucky 的语言与主题接入 dsh 标准 props，并把 lucky 内置插件（`plugins.list` 的服务端内置行 + web 构建的客户端插件）列进 dsh 的“内置”侧栏分组。lucky 只贡献两个槽位：`plugins.add.actions` 打开 npm `lucky-agent` 搜索（`plugins.search`），选中的条目交给 dsh 的安装弹窗（`installFrom`）；`plugins.item` 渲染内置插件的描述。`dsh/*.js` 是带本地 `.d.ts` 类型的运行时代理，指向 dsh 源码（dsh 客户端源码按 React 19 类型编写，lucky 用 React 18 编译）。事件 socket 的 `plugins.changed` 与安装/更新进度事件驱动 dsh 的 controller（`appendLog` / `installProgress` / `updateProgress`）。

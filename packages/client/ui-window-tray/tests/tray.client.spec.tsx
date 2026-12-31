@@ -178,4 +178,26 @@ describe('TrayMenu', () => {
     expect(root.style.getPropertyValue('--tray-width')).toBe('260px')
     expect(root.style.getPropertyValue('--tray-scale')).toBe('1.1')
   })
+
+  it('passes petAvailable from the shell state so the pet row hides without a model', async () => {
+    disposers.push(trayItems.register('core:pet', {
+      group: 'windows',
+      order: 10,
+      label: '显示角色',
+      visible: (context: TrayMenuContext) =>
+        (context as TrayMenuContext & { readonly petAvailable?: boolean }).petAvailable === true,
+      run: (context: TrayMenuContext) => { void mocks.shell.window.setPetVisible(!context.petVisible) },
+    }))
+    render(<TrayMenu />)
+    await waitFor(() => { expect(mocks.invoke).toHaveBeenCalledWith('tray.menu', {}) })
+    expect(screen.queryByRole('menuitem', { name: '显示角色' })).toBeNull()
+
+    mocks.openListeners.forEach((cb) => { cb({ petVisible: false, visible: {}, petAvailable: false }) })
+    expect(screen.queryByRole('menuitem', { name: '显示角色' })).toBeNull()
+
+    mocks.openListeners.forEach((cb) => { cb({ petVisible: false, visible: {}, petAvailable: true }) })
+    const row = await screen.findByRole('menuitem', { name: '显示角色' })
+    fireEvent.click(row)
+    await waitFor(() => { expect(mocks.shell.window.setPetVisible).toHaveBeenCalledWith(true) })
+  })
 })

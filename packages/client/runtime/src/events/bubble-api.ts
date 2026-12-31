@@ -54,6 +54,82 @@ export interface BubbleOpts {
   speak?: boolean
 }
 
+/** Minimum gap between streamed text commits (~30 Hz at a 60 Hz panel). The
+ *  overlay's markdown render, layout and transparent-window paint all run per
+ *  commit, so deltas inside the window accumulate into one update — dsh's
+ *  conversation stream crosses paint frames for the same reason. */
+export const STREAM_FLUSH_INTERVAL_MS = 32
+
+export interface StreamCoalescerOptions {
+  intervalMs?: number
+  now?: () => number
+  requestFrame?: (cb: (time: number) => void) => number
+  cancelFrame?: (handle: number) => void
+}
+
+export interface StreamCoalescer {
+  /** Buffer a delta; schedules a frame only when none is pending. */
+  push(text: string): void
+  /** Emit whatever is buffered right now (bubble boundary / turn end). */
+  flush(): void
+  /** Drop buffered text and the pending frame without emitting (teardown). */
+  cancel(): void
+}
+
+/** Coalesce streaming deltas into time-paced emits. The first delta of an idle
+ *  stream lands on the next frame; later deltas wait out the interval so a
+ *  token burst collapses into one update while a slow stream stays per-frame. */
+export function createStreamCoalescer(
+  emit: (text: string) => void,
+  opts: StreamCoalescerOptions = {},
+): StreamCoalescer {
+  const intervalMs = opts.intervalMs ?? STREAM_FLUSH_INTERVAL_MS
+  const now = opts.now ?? (() => performance.now())
+  const requestFrame = opts.requestFrame ?? ((cb: (time: number) => void) => requestAnimationFrame(cb))
+  const cancelFrame = opts.cancelFrame ?? ((handle: number) => { cancelAnimationFrame(handle) })
+  let pending = ''
+  let frame = 0
+  let lastEmit = Number.NEGATIVE_INFINITY
+  const run = (time?: number): void => {
+    frame = 0
+    if (pending === '') return
+    const at = time ?? now()
+    if (at - lastEmit < intervalMs) {
+      frame = requestFrame(run)
+      return
+    }
+    const text = pending
+    pending = ''
+    lastEmit = at
+    emit(text)
+  }
+  return {
+    push(text: string): void {
+      if (!text) return
+      pending += text
+      if (frame === 0) frame = requestFrame(run)
+    },
+    flush(): void {
+      if (frame !== 0) {
+        cancelFrame(frame)
+        frame = 0
+      }
+      if (pending === '') return
+      const text = pending
+      pending = ''
+      lastEmit = now()
+      emit(text)
+    },
+    cancel(): void {
+      if (frame !== 0) {
+        cancelFrame(frame)
+        frame = 0
+      }
+      pending = ''
+    },
+  }
+}
+
 function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts = {}): BubbleWriter {
   // Surface gate. The settings / agent-panel turn already patches its own
   // thread via PanelPart parts (see agents-panel.runStream), so the facade
@@ -70,13 +146,12 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
   if (kind === 'delegate') {
     if (!agent) return { kind, push() {}, close() {} }
     bus.emit('chat:delegate-start', { agent })
+    const tokens = createStreamCoalescer((text) => { bus.emit('chat:delegate-token', { agent, text }) })
     return {
       kind,
-      push: (text: string) => {
-        if (!text) return
-        bus.emit('chat:delegate-token', { agent, text })
-      },
+      push: (text: string) => { tokens.push(text) },
       close: () => {
+        tokens.flush()
         bus.emit('chat:delegate-bubble-end', { agent })
       },
     }
@@ -85,29 +160,15 @@ function writer(kind: BubbleKind, agent: string | null = null, opts: BubbleOpts 
     return { kind, push() {}, close() {} }
   }
   bus.emit('chat:ai-start', { speak: opts.speak === true })
-  // Tokens arrive far faster than the display can use them. Coalesce one
-  // animation frame at a time: the markdown renderer and the overlay store
-  // then update at most 60 times a second instead of once per token, which
-  // is what made a long reply feel slow while it streamed.
-  let pending = ''
-  let frame = 0
-  const flush = (): void => {
-    frame = 0
-    if (pending === '') return
-    const text = pending
-    pending = ''
-    bus.emit('chat:ai-token', text)
-  }
+  // Tokens arrive far faster than the display can use them; the coalescer
+  // folds them into one time-paced emit so the store, markdown renderer and
+  // overlay update at most ~30 times a second, with the tail flushed at close.
+  const tokens = createStreamCoalescer((text) => { bus.emit('chat:ai-token', text) })
   return {
     kind,
-    push: (text: string) => {
-      if (!text) return
-      pending += text
-      if (frame === 0) frame = requestAnimationFrame(flush)
-    },
+    push: (text: string) => { tokens.push(text) },
     close: () => {
-      if (frame !== 0) cancelAnimationFrame(frame)
-      flush()
+      tokens.flush()
       bus.emit('chat:ai-bubble-end')
     },
   }

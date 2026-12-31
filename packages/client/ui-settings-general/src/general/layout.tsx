@@ -5,7 +5,7 @@
 // rows stack instead — label on top, control spanning both columns (the
 // 离线模型 download rows). Presentational only — all state lives in the
 // orchestrator (../general-panel.tsx).
-import { Icon } from '@lucky/ui-primitives'
+import { Icon, LoadingIndicator } from '@lucky/ui-primitives'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -56,6 +56,7 @@ export function GroupRow({
   hint,
   status,
   statusTone,
+  statusLoading = false,
   full,
   children,
 }: {
@@ -65,6 +66,8 @@ export function GroupRow({
   hint?: string
   status?: string
   statusTone?: STATUS_DOTS
+  /** Show the ring spinner in place of the status dot while the row loads. */
+  statusLoading?: boolean
   /** Stacked variant — label on top, control spans both columns. */
   full?: boolean
   children: React.ReactNode
@@ -77,8 +80,10 @@ export function GroupRow({
       </div>
       <div className={m('command-row-right')}>
         {status ? (
-          <span className={m(`command-row-pill is-${statusTone ?? 'muted'}`)}>
-            <HeartbeatDot className={m('command-row-pill-dot')} />
+          <span className={m(`command-row-pill is-${statusTone ?? 'muted'}`)} aria-busy={statusLoading || undefined}>
+            {statusLoading
+              ? <LoadingIndicator size={10} />
+              : <HeartbeatDot className={m('command-row-pill-dot')} />}
             {status}
           </span>
         ) : null}

@@ -38,15 +38,24 @@ import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { bindSession, getActiveSessionId, getSession, listSessions, type SessionRecord } from '@lucky/client-runtime/apis/sessions.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { shell } from '@lucky/client-runtime/host.js'
+import {
+  getLocaleSnapshot,
+  LOCALE_IDS,
+  LOCALE_LABELS,
+  setLocale,
+  translate,
+  useT,
+} from '@lucky/client-runtime/i18n.js'
+import { NS } from './general/locales.js'
 
 const m = makeScoped(css)
 
 /** dsh's own appearance cubes — the three persisted preferences, in its order
  *  (light, dark, follow-system). The control is dsh's, not a lucky invention. */
 const THEMES = [
-  { id: 'light' as const, label: '亮色', Icon: IconLightOutlineMedium },
-  { id: 'dark' as const, label: '暗色', Icon: IconDarkOutlineMedium },
-  { id: 'system' as const, label: '跟随系统', Icon: IconFollowsystemOutlineMedium },
+  { id: 'light' as const, labelKey: 'theme.light', Icon: IconLightOutlineMedium },
+  { id: 'dark' as const, labelKey: 'theme.dark', Icon: IconDarkOutlineMedium },
+  { id: 'system' as const, labelKey: 'theme.system', Icon: IconFollowsystemOutlineMedium },
 ] as const
 /** WS bridge reconnect delay (backend down / restarted). */
 const WS_RETRY_MS = 5000
@@ -58,21 +67,25 @@ function cwdRowStatus(
   loaded: boolean,
   error: string | null,
   workspaces: WorkspaceOption[] | null,
-): { text: string; tone: 'live' | 'muted' } {
-  if (!loaded) return { text: '加载中…', tone: 'muted' }
-  if (error) return { text: '读取失败', tone: 'muted' }
-  if (workspaces === null) return { text: 'agent 未就绪', tone: 'muted' }
-  return { text: `${workspaces.length} 个工作区`, tone: workspaces.length > 0 ? 'live' : 'muted' }
+): { text: string; tone: 'live' | 'muted'; loading?: boolean } {
+  if (!loaded) return { text: translate(NS, 'cwd.statusLoading'), tone: 'muted', loading: true }
+  if (error) return { text: translate(NS, 'cwd.statusError'), tone: 'muted' }
+  if (workspaces === null) return { text: translate(NS, 'cwd.statusNotReady'), tone: 'muted' }
+  return {
+    text: translate(NS, 'cwd.statusCount', { count: workspaces.length }),
+    tone: workspaces.length > 0 ? 'live' : 'muted',
+  }
 }
 
 /** The appearance cubes — their own subscriber so a theme switch re-renders
  *  only this control, not the whole panel. */
 function ThemeGroup(): React.JSX.Element {
+  const t = useT(NS)
   const { theme, setTheme } = useOptionalTheme()
   return (
-    <GroupCard icon="palette" title="外观" hint="亮色、暗色或跟随系统；所有窗口与 agents 视图保持同一模式。">
-      <div className={m('theme-group')} role="group" aria-label="主题">
-        {THEMES.map(({ id, label, Icon: ThemeIcon }) => (
+    <GroupCard icon="palette" title={t('appearance.title')} hint={t('appearance.hint')}>
+      <div className={m('theme-group')} role="group" aria-label={t('appearance.groupAria')}>
+        {THEMES.map(({ id, labelKey, Icon: ThemeIcon }) => (
           <button
             key={id}
             type="button"
@@ -81,7 +94,7 @@ function ThemeGroup(): React.JSX.Element {
             onClick={() => { setTheme(id) }}
           >
             <ThemeIcon />
-            <span className={m('theme-cube-label')}>{label}</span>
+            <span className={m('theme-cube-label')}>{t(labelKey)}</span>
           </button>
         ))}
       </div>
@@ -89,7 +102,28 @@ function ThemeGroup(): React.JSX.Element {
   )
 }
 
+/** Language switcher — reads the shared locale snapshot and writes through
+ *  `setLocale`, so every open window re-renders (the storage event mirrors it). */
+function LanguageGroup(): React.JSX.Element {
+  const t = useT(NS)
+  const locale = getLocaleSnapshot().locale
+  return (
+    <GroupCard icon="globe" title={t('language.title')} hint={t('language.hint')}>
+      <GroupRow label={t('language.label')}>
+        <Dropdown
+          block
+          value={locale}
+          onValueChange={(value) => { setLocale(value) }}
+          items={LOCALE_IDS.map(id => ({ value: id, label: LOCALE_LABELS[id] }))}
+        />
+      </GroupRow>
+    </GroupCard>
+  )
+}
+
 export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) => void }): React.JSX.Element {
+  const t = useT(NS)
+  const locale = getLocaleSnapshot().locale
   const [uiState, dispatchUI] = useUI()
   const [personasState] = usePersonas()
   const { navMode, setNavMode } = useAppearance()
@@ -219,15 +253,18 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // `defaultEffort` — the same two conditions dsh's own effort menu applies.
   // Its label is dsh's `effort.providerDefault`; that string lives in dsh's
   // client bundle, so the rule is mirrored rather than imported.
-  const effortStops = useMemo<EffortStop[] | undefined>(() => {
-    if (!reasoning?.efforts.length) return undefined
-    return [
+  const effortStops = reasoning?.efforts.length
+    ? [
       ...(reasoning.defaultEffort
         ? []
-        : [{ value: 'auto', label: 'Default', description: '由模型提供方决定' }]),
+        : [{
+          value: 'auto',
+          label: t('effort.providerDefault'),
+          description: t('effort.providerDefaultDescription'),
+        }]),
       ...reasoning.efforts.map(e => ({ value: e.id, label: e.name, description: e.description ?? '' })),
-    ]
-  }, [reasoning])
+    ] as EffortStop[]
+    : undefined
   const onEffortChange = useCallback(
     (v: string): void => {
       setEffortState(v)
@@ -335,17 +372,21 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           setDefaultCwdValue(saved)
           dispatchUI({
             type: 'toast',
-            text: saved ? `默认工作目录已设为 ${saved}` : '默认工作目录已清空',
+            text: saved ? t('cwd.toastSaved', { path: saved }) : t('cwd.toastCleared'),
             durationMs: 8_000,
           })
         })
         .catch((e: unknown) => {
           // The backend refuses a path that is not an existing directory and
           // says which one — surface that verbatim instead of a generic failure.
-          dispatchUI({ type: 'toast', text: `保存失败：${e instanceof Error ? e.message : String(e)}`, durationMs: 8_000 })
+          dispatchUI({
+            type: 'toast',
+            text: t('cwd.saveFailed', { error: e instanceof Error ? e.message : String(e) }),
+            durationMs: 8_000,
+          })
         })
     },
-    [dispatchUI],
+    [dispatchUI, t],
   )
   // Dropdown option value is the path — that is what `defaults.cwd` stores and
   // what the backend resolves; the label is dsh's own title. No `sub`: the
@@ -353,7 +394,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // sibling dropdowns in the same card column.
   const cwdItems = useMemo(
     () => [
-      { value: '', label: '未设置' },
+      { value: '', label: t('common.unset') },
       ...(workspaces ?? []).map(w => ({
         value: w.path,
         // dsh titles a workspace after its final path segment, so the path
@@ -361,13 +402,13 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         label: w.title || w.path,
       })),
     ],
-    [workspaces],
+    [workspaces, locale, t],
   )
   // Three distinct "no list to offer" answers — still reading, the read
   // failed, and the host that owns the list is not up yet.
   const cwdPill = cwdRowStatus(cwdLoaded, cwdError, workspaces)
   let cwdControl: ReactNode = (
-    <Dropdown block value={defaultCwd} onValueChange={saveDefaultCwd} items={cwdItems} placeholder="未设置" />
+    <Dropdown block value={defaultCwd} onValueChange={saveDefaultCwd} items={cwdItems} placeholder={t('common.unset')} />
   )
   if (!cwdLoaded) {
     cwdControl = <Skeleton height={36} width="100%" />
@@ -375,8 +416,8 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     // Nothing to offer. An empty dropdown here would read as "there are no
     // directories", which is the one thing we do not know.
     cwdControl = (
-      <Button variant="outline" onClick={loadCwd}>
-        重试
+      <Button variant="outline" size="md" onClick={loadCwd}>
+        {t('common.retry')}
       </Button>
     )
   }
@@ -419,20 +460,23 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       <GroupCard
         icon="nav-sessions"
-        title="会话与思考"
-        hint="宠物聊天的当前会话与推理力度。切换后实时生效, 旧会话历史保留。"
+        title={t('sessions.title')}
+        hint={t('sessions.hint')}
       >
         <GroupRow
-          label="选择 session"
-          hint="从后端注册的 session 列表选一个。"
-          status={sessionsLoaded ? (sessionIds.length > 0 ? `${sessionIds.length} 个可用` : '暂无') : '加载中…'}
+          label={t('sessions.selectLabel')}
+          hint={t('sessions.selectHint')}
+          status={sessionsLoaded
+            ? (sessionIds.length > 0 ? t('sessions.countAvailable', { count: sessionIds.length }) : t('sessions.none'))
+            : t('cwd.statusLoading')}
           statusTone={sessionIds.length > 0 ? 'live' : 'muted'}
+          statusLoading={!sessionsLoaded}
         >
           <Dropdown
             block
             value={s?.sessionId ?? ''}
             onValueChange={onSessionChange}
-            placeholder="(后端暂无 session)"
+            placeholder={t('sessions.placeholder')}
             disabled={sessionIds.length === 0}
             items={sessionIds.map(id => ({ value: id, label: id }))}
           />
@@ -445,7 +489,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             defaultId={reasoning?.defaultEffort}
           />
         ) : statsLoaded ? null : (
-          <div className={m('effort-uc-panel')} role="status" aria-label="加载推理力度">
+          <div className={m('effort-uc-panel')} role="status" aria-label={t('sessions.effortAria')}>
             <Skeleton height={44} width="100%" />
           </div>
         )}
@@ -453,13 +497,14 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       <GroupCard
         icon="hard-drive"
-        title="工作目录"
-        hint="宠物聊天与网关对话新建时挂载的工作目录。目录在对话创建时固定，已在进行的对话不受影响。"
+        title={t('cwd.title')}
+        hint={t('cwd.hint')}
       >
         <GroupRow
-          hint="留空则使用后端进程所在目录；列表来自当前 agent 的工作区，后端只接受已存在的目录。"
+          hint={t('cwd.rowHint')}
           status={cwdPill.text}
           statusTone={cwdPill.tone}
+          statusLoading={cwdPill.loading}
         >
           {cwdControl}
         </GroupRow>
@@ -467,11 +512,11 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       {/* Nav layout — kept from the retired appearance page (user directive):
           the switcher lives on the home page now. */}
-      <GroupCard icon="nav-general" title="导航" hint="设置窗口的导航栏布局。">
+      <GroupCard icon="nav-general" title={t('nav.title')} hint={t('nav.hint')}>
         <GroupRow
-          label="导航布局"
-          hint="顶部胶囊或侧边栏，即时生效。"
-          status={navMode === 'side' ? '侧边栏' : '顶部胶囊'}
+          label={t('nav.label')}
+          hint={t('nav.rowHint')}
+          status={navMode === 'side' ? t('nav.side') : t('nav.top')}
           statusTone="live"
         >
           <Dropdown
@@ -479,8 +524,8 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             value={navMode}
             onValueChange={(v) => { setNavMode(v) }}
             items={[
-              { value: 'top', label: '顶部胶囊' },
-              { value: 'side', label: '侧边栏' },
+              { value: 'top', label: t('nav.top') },
+              { value: 'side', label: t('nav.side') },
             ]}
           />
         </GroupRow>
@@ -488,12 +533,14 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       <ThemeGroup />
 
+      <LanguageGroup />
+
       <DesktopUpdateCard />
 
-      <GroupCard icon="nav-backend" title="服务地址" hint="桌面窗口、插件与 API 都来自这个地址。">
+      <GroupCard icon="nav-backend" title={t('backend.title')} hint={t('backend.hint')}>
         <GroupRow
-          label="远程地址"
-          hint="留空使用当前本机服务；填写后桌面重启并从该地址加载，不再启动本机后端。远程 lucky 请粘贴 lucky web 打印的完整地址（含 ?token=），桌面会先用它换取登录 cookie。"
+          label={t('backend.remoteLabel')}
+          hint={t('backend.remoteHint')}
           status="REMOTE"
           statusTone={s?.baseUrl ? 'live' : 'muted'}
         >
@@ -517,12 +564,12 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       <GroupCard
         icon="message-square"
-        title="聊天输入"
-        hint="输入框在配置时间内无按键交互时自动消失；失焦立即消失。气泡出现不会关闭输入框，消失不丢失已输入内容。"
+        title={t('chatInput.title')}
+        hint={t('chatInput.hint')}
       >
         <GroupRow
-          label="闲置超时（秒）"
-          hint={`无按键交互超过此时长自动关闭。默认 ${CHAT_INPUT_DEFAULTS.idleMs / 1000} s。`}
+          label={t('chatInput.idleLabel')}
+          hint={t('chatInput.idleHint', { seconds: CHAT_INPUT_DEFAULTS.idleMs / 1000 })}
           status={`${Math.round((s?.chatInputIdleMs ?? CHAT_INPUT_DEFAULTS.idleMs) / 1000)} s`}
           statusTone="tech"
         >
@@ -541,21 +588,29 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
       <GroupCard
         icon="voice-on"
-        title="语音输入"
-        hint="按热键说话，由语音识别插件把语音转写为文本填入输入框；模型首次使用时自动下载。"
+        title={t('voice.title')}
+        hint={t('voice.hint')}
       >
-        <GroupRow label="启用语音输入" hint="关闭后热键不再触发。">
-          <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
+        <GroupRow label={t('voice.enableLabel')} hint={t('voice.enableHint')}>
+          <Toggle
+            checked={vi.enabled}
+            onCheckedChange={(v) => { patchVoice({ enabled: v }) }}
+            label={t('voice.enableLabel')}
+          />
         </GroupRow>
         <GroupRow
-          label="识别后自动发送"
-          hint="开启则说话结束立即发送；关闭则转写文本留在输入框，可编辑后按 Enter 手动发送。"
+          label={t('voice.autoSendLabel')}
+          hint={t('voice.autoSendHint')}
         >
-          <Toggle checked={vi.autoSend} onCheckedChange={(v) => { patchVoice({ autoSend: v }) }} label="识别后自动发送" />
+          <Toggle
+            checked={vi.autoSend}
+            onCheckedChange={(v) => { patchVoice({ autoSend: v }) }}
+            label={t('voice.autoSendLabel')}
+          />
         </GroupRow>
         <GroupRow
-          label="热键"
-          hint="按下此键开始 / 停止聆听（桌面端全局生效，无需聚焦宠物窗口）。点击右侧按钮后按任意键设置，支持组合键（Ctrl / Shift / Alt / Cmd），按 Esc 取消。"
+          label={t('voice.hotkeyLabel')}
+          hint={t('voice.hotkeyHint')}
         >
           <button
             type="button"
@@ -591,7 +646,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
               e.currentTarget.blur()
             }}
           >
-            {hotkeyListening ? hotkeyPreview || '按任意键…' : formatHotkey(vi.hotkey)}
+            {hotkeyListening ? hotkeyPreview || t('voice.pressAnyKey') : formatHotkey(vi.hotkey)}
           </button>
         </GroupRow>
         {/* Offline model — pre-fetch so the first hotkey press doesn't wait
@@ -609,7 +664,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 /** The two blocks the plugin appends to the persona card unconditionally —
  *  expression names and emotion-vector labels — so the model always knows what
  *  this model can do (click reactions stay out: the renderer fires those). */
-const RUNTIME_BLOCKS = ['表达式清单', '情绪标签']
+const RUNTIME_BLOCKS = ['prompt.runtimeExpressions', 'prompt.runtimeEmotions'] as const
 
 // The system prompt is one entry row that opens a markdown modal (CodeEditor's
 // markdown face + FormModal's save phases) — no inline textarea on the page.
@@ -625,6 +680,7 @@ function SystemPromptCard({
   /** The saved value — the entry row's summary follows it. */
   onSaved: (value: string) => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(persisted)
   const { phase, error, submit, reset } = useSaveAction({
@@ -643,26 +699,26 @@ function SystemPromptCard({
     <>
       <GroupCard
         icon="sparkles"
-        title="系统提示词"
-        hint="当前 agent 的用户级指令文件：每次会话都会持久注入。留空则不注入。"
+        title={t('prompt.title')}
+        hint={t('prompt.hint')}
       >
         <button type="button" className={m('prompt-open')} onClick={openEditor}>
           <span className={m('prompt-open-text')}>
-            {persisted.trim() ? persisted : '未设置 — 点击编写'}
+            {persisted.trim() ? persisted : t('prompt.unset')}
           </span>
           <span className={m('prompt-open-action')}>
             <Icon name="sparkles" size={13} />
-            <span>编辑</span>
+            <span>{t('prompt.edit')}</span>
           </span>
         </button>
         <div className={m('prompt-runtime')}>
           <span className={m('prompt-runtime-label')}>
             <Icon name="sparkles" size={11} />
-            <span>人物卡自动追加</span>
+            <span>{t('prompt.runtimeTitle')}</span>
           </span>
           <div className={m('prompt-runtime-tags')}>
             {RUNTIME_BLOCKS.map(v => (
-              <code key={v} className={m('cfg-template-tag')}>{v}</code>
+              <code key={v} className={m('cfg-template-tag')}>{t(v)}</code>
             ))}
           </div>
         </div>
@@ -674,8 +730,8 @@ function SystemPromptCard({
         phase={phase}
         error={error}
         onConfirm={() => void submit()}
-        hint="保存"
-        title="系统提示词"
+        hint={t('common.save')}
+        title={t('prompt.title')}
         noEnterSubmit
       >
         <CodeEditor
@@ -684,7 +740,7 @@ function SystemPromptCard({
           height="380px"
           value={draft}
           onValueChange={setDraft}
-          placeholder={'写给所有会话的指令（原样注入，不做变量插值）。人物卡由插件单独渲染，表情与情绪标签始终跟在卡后。'}
+          placeholder={t('prompt.placeholder')}
         />
       </FormModal>
     </>

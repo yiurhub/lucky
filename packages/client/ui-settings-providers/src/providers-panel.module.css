@@ -125,9 +125,6 @@
   .provider-models-nav { transition: none; }
 }
 
-/* A provider id the store does not have yet, typed into the engine editor:
-   the fields the create needs to bring that provider into being. */
-
 /* A capability pill: the same shell the chat rows wear, with no dot, no
    pointer and no hover — the only difference the eye needs. */
 .provider-model.is-static {
@@ -339,77 +336,59 @@
   border-color: var(--lucky-alias-state-business-primary);
   box-shadow: 0 0 0 3px var(--lucky-alias-state-business-tertiary);
 }
-.tce-model-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.tce-model-head { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-bottom: 2px; }
 .tce-model-head-spacer { flex: 1; }
 
-/* The preset face of a tts model card: a way back on the left, the model's
-   name beside it, the template filling the card below. */
-.tce-model-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px 3px 7px;
-  border: 1px solid var(--lucky-alias-border-l2);
-  border-radius: 999px;
- corner-shape: round;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
-  font: 500 12px/1.4 var(--lucky-font-family);
-  cursor: pointer;
-  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+/* A field whose value runs long (the generation URL, the preset entry)
+   owns the whole row instead of half a column: the row collapses to one
+   grid track. */
+:global(.tce-model-row).tce-model-row-full { grid-template-columns: 1fr; }
+
+/* Request-body editor — replaces one model's card in the models list (the
+   rest of the form stays visible), with the code editor filling the card. */
+.tce-preset-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: min(56vh, 500px);
+  min-height: 280px;
+  padding: 16px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 14px;
+  background: var(--lucky-alias-bg-layer-1);
 }
-.tce-model-back:hover { color: var(--lucky-alias-label-primary); border-color: var(--lucky-alias-border-l1); }
-.tce-model-back-title {
-  font: 500 12px/1.4 var(--lucky-font-family);
-  color: var(--lucky-alias-label-secondary);
+.tce-preset-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
+}
+.tce-preset-head-text { flex: 1; min-width: 0; }
+.tce-preset-head-text h3 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
-.tce-model-back-status {
-  font: 11px/1.4 var(--lucky-font-family-code);
+.tce-preset-status {
+  flex: none;
+  font: 11px/14px var(--lucky-font-family-code);
+  color: var(--lucky-alias-label-tertiary);
+  white-space: nowrap;
+}
+.tce-preset-status.is-err { color: var(--lucky-alias-state-error-primary); }
+.tce-preset-hint {
+  flex: none;
+  margin: 0;
+  font: 400 11px/16px var(--lucky-font-family);
   color: var(--lucky-alias-label-tertiary);
 }
-.tce-model-back-status.is-err { color: var(--lucky-alias-state-error-primary); }
 
-/* A row that should take the card's height (the template editor). Its own
-   class, never `tce-model-row`: a module rule on a global class name makes the
-   A13 layer claim it, and every plain-string use elsewhere loses the global
-   styles. */
-.tce-preset-fill { flex: 1; min-height: 0; align-items: stretch; }
-
-/* The preset entry owns its row — a document's way in is never half a column. */
-.tce-preset-row { grid-column: 1 / -1; }
-
-/* Two control heights inside a model card: the head's own controls (kind
-   picker, remove / back) stand at 36px, everything the body's field slots
-   carry — text input, dropdown, button — lines up on 32px. Each rule is scoped
-   to its own row, so neither touches the other. Primitive classes are all
-   inside `:global(...)`: unwrapped, the module hashes the selector and it
-   silently stops matching the DOM's plain class. */
-.tce-model-head :global(.ui-dropdown-trigger),
-.tce-model-head > button:not(:global(.ui-btn.icon-only)) {
-  height: 36px;
-  min-height: 36px;
-}
-.tce-model-head :global(.ui-btn.icon-only) {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 6px;
-}
-.tce-model :global(.ui-field-control) input,
-.tce-model :global(.ui-field-control) > button,
-.tce-model :global(.ui-field-control) :global(.ui-dropdown-trigger) {
-  height: 32px;
-  min-height: 32px;
-}
-/* The multi-select is a wrapping tag box, not a fixed control: same 32px
-   floor, and it keeps growing to its content. */
-.tce-model :global(.ui-field-control) :global(.ui-dropdown-trigger.is-multi) {
-  height: auto;
-}
+/* Model card controls keep the primitive scale (docs/guide/styling.md): 32px
+   fields and field-variant dropdowns, 32px in-form buttons, 28px icon buttons. */
 .tce-model-head > :global(.ui-dropdown.is-block) { flex: 0 0 260px; }
 .tce-model-add-group { display: inline-flex; align-items: center; gap: 8px; }
 /* Icon chooser — replaces the left form column when the preview icon is
@@ -480,8 +459,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 100%;
-  padding: 16px 10px;
+  padding: 10px;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--lucky-alias-bg-layer-2) 70%, transparent);
@@ -650,11 +630,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 32px;
   min-width: 0;
   flex: 1;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -678,7 +659,7 @@ span.tce-model-summary:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 13px/1.4 var(--lucky-font-family);
+  font: 500 13px/20px var(--lucky-font-family);
   color: var(--lucky-alias-label-primary);
 }
 .tce-model-summary-id.is-empty {
@@ -688,17 +669,20 @@ span.tce-model-summary:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 12px/1.4 var(--lucky-font-family);
+  font: 400 12px/18px var(--lucky-font-family);
   color: var(--lucky-alias-label-secondary);
 }
 .tce-model-kind-chip {
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  padding: 2px 7px;
+  height: 20px;
+  padding: 0 7px;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: 999px;
  corner-shape: round;
   color: var(--lucky-alias-label-tertiary);
-  font: 500 10px/1.4 var(--lucky-font-family-code);
+  font: 500 10px/1 var(--lucky-font-family-code);
 }
 .tce-model-preset-bar {
   display: flex;
@@ -732,13 +716,13 @@ span.tce-model-summary:hover {
   min-width: 0;
 }
 .tce-reasoning-label {
-  font: 500 12px/1.4 var(--lucky-font-family);
+  font: 500 12px/18px var(--lucky-font-family);
   color: var(--lucky-alias-label-primary);
 }
 .tce-reasoning-hint {
   margin: 0;
-  font: 11px/1.5 var(--lucky-font-family);
-  color: var(--lucky-alias-label-secondary);
+  font: 400 11px/16px var(--lucky-font-family);
+  color: var(--lucky-alias-label-tertiary);
 }
 .tce-reasoning-labels,
 .tce-reasoning-row {
@@ -750,15 +734,9 @@ span.tce-model-summary:hover {
 }
 .tce-reasoning-labels {
   padding: 0 2px;
-  font: 500 9px/1 var(--lucky-font-family-code);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--lucky-alias-label-tertiary);
-}
-.tce-reasoning-row :global(.ui-dropdown-trigger),
-.tce-reasoning-row :global(.dsh-field) {
-  height: 32px;
-  min-height: 32px;
+  font: 500 11px/14px var(--lucky-font-family);
+  letter-spacing: 0.02em;
+  color: var(--lucky-alias-label-secondary);
 }
 .tce-reasoning-row > :global(.ui-btn.icon-only).tce-reasoning-remove {
   border-radius: 6px;

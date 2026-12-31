@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { openShellWindow } from '@lucky/client-runtime/host.js'
 import { Icon } from '@lucky/ui-primitives'
+import { t } from './locales.js'
 
 const Component = lazy(async () => {
   const [mod] = await Promise.all([import('./console.js'), import('@lucky/ui-window/style-console.css'), import('@lucky/ui-window/style-console-panels.css')])
@@ -23,7 +24,7 @@ export async function apply(ctx: Context): Promise<void> {
       group: 'windows',
       order: 20,
       icon: ConsoleIcon,
-      label: '控制台',
+      label: t('tray.console'),
       run: () => { openShellWindow('console') },
     }))
     return

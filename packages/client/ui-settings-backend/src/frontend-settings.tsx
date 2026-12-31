@@ -3,22 +3,25 @@
 // write the General page uses; the raw JSON stays available on the backend
 // source. Values without a control here (hotkey capture, model picker) are
 // shown read-only and point back to 通用.
+import { useT } from '@lucky/client-runtime/i18n.js'
 import { TextInput, Toggle } from '@lucky/ui-primitives'
 import type { Settings } from '@lucky/contracts/types.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { useUIActions } from '@lucky/client-runtime/stores/index.js'
 import css from './frontend-settings.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
 export function FrontendSettings({ settings, onSaved }: { settings: Settings; onSaved: () => void }): React.JSX.Element {
+  const t = useT(NS)
   const { toast } = useUIActions()
   const vi: NonNullable<Settings['voiceInput']> = settings.voiceInput ?? { enabled: false, modelId: '', hotkey: '', autoSend: false }
   const patch = (next: Partial<Settings>): void => {
     void updateSettings(next)
       .then(onSaved)
-      .catch((e: unknown) => { toast(`保存失败：${String(e)}`) })
+      .catch((e: unknown) => { toast(t('toast.saveFailed', { error: String(e) })) })
   }
   const patchVoice = (next: Partial<NonNullable<Settings['voiceInput']>>): void => {
     patch({ voiceInput: { ...vi, ...next } })
@@ -26,20 +29,20 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
 
   return (
     <div className={m('config-form')}>
-      <FormSection title="外观" hint="桌面窗口自身的行为">
-        <FormRow label="窗口置顶" hint="始终显示在其它窗口之上">
-          <Toggle checked={settings.alwaysOnTop} onCheckedChange={(v) => { patch({ alwaysOnTop: v }) }} label="窗口置顶" />
+      <FormSection title={t('frontend.appearanceTitle')} hint={t('frontend.appearanceHint')}>
+        <FormRow label={t('frontend.alwaysOnTop')} hint={t('frontend.alwaysOnTopHint')}>
+          <Toggle checked={settings.alwaysOnTop} onCheckedChange={(v) => { patch({ alwaysOnTop: v }) }} label={t('frontend.alwaysOnTop')} />
         </FormRow>
       </FormSection>
 
-      <FormSection title="语音合成" hint="回复转语音的播放参数">
-        <FormRow label="启用 TTS">
-          <Toggle checked={settings.ttsEnabled} onCheckedChange={(v) => { patch({ ttsEnabled: v }) }} label="启用 TTS" />
+      <FormSection title={t('frontend.ttsTitle')} hint={t('frontend.ttsHint')}>
+        <FormRow label={t('frontend.ttsEnabled')}>
+          <Toggle checked={settings.ttsEnabled} onCheckedChange={(v) => { patch({ ttsEnabled: v }) }} label={t('frontend.ttsEnabled')} />
         </FormRow>
-        <FormRow label="自动播放" hint="回复到达后直接朗读">
-          <Toggle checked={settings.autoPlayTTS} onCheckedChange={(v) => { patch({ autoPlayTTS: v }) }} label="自动播放" />
+        <FormRow label={t('frontend.autoPlay')} hint={t('frontend.autoPlayHint')}>
+          <Toggle checked={settings.autoPlayTTS} onCheckedChange={(v) => { patch({ autoPlayTTS: v }) }} label={t('frontend.autoPlay')} />
         </FormRow>
-        <FormRow label="语速" hint="0.5 – 2">
+        <FormRow label={t('frontend.speed')} hint={t('frontend.speedHint')}>
           <TextInput
             type="number"
             step="0.1"
@@ -52,7 +55,7 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
             }}
           />
         </FormRow>
-        <FormRow label="音量" hint="0 – 1">
+        <FormRow label={t('frontend.volume')} hint={t('frontend.volumeHint')}>
           <TextInput
             type="number"
             step="0.05"
@@ -67,23 +70,23 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
         </FormRow>
       </FormSection>
 
-      <FormSection title="语音输入" hint="离线语音识别">
-        <FormRow label="启用语音输入">
-          <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label="启用语音输入" />
+      <FormSection title={t('frontend.voiceTitle')} hint={t('frontend.voiceHint')}>
+        <FormRow label={t('frontend.voiceEnabled')}>
+          <Toggle checked={vi.enabled} onCheckedChange={(v) => { patchVoice({ enabled: v }) }} label={t('frontend.voiceEnabled')} />
         </FormRow>
-        <FormRow label="识别后自动发送">
-          <Toggle checked={vi.autoSend} onCheckedChange={(v) => { patchVoice({ autoSend: v }) }} label="识别后自动发送" />
+        <FormRow label={t('frontend.voiceAutoSend')}>
+          <Toggle checked={vi.autoSend} onCheckedChange={(v) => { patchVoice({ autoSend: v }) }} label={t('frontend.voiceAutoSend')} />
         </FormRow>
-        <FormRow label="快捷键" hint="在通用 → 语音输入中重新录制">
+        <FormRow label={t('frontend.hotkey')} hint={t('frontend.hotkeyHint')}>
           <code className={m('config-form-code')}>{vi.hotkey}</code>
         </FormRow>
-        <FormRow label="识别模型">
+        <FormRow label={t('frontend.voiceModel')}>
           <code className={m('config-form-code')}>{vi.modelId}</code>
         </FormRow>
       </FormSection>
 
-      <FormSection title="输入" hint="聊天输入框的行为">
-        <FormRow label="空闲延迟 (ms)" hint="输入框收起前的等待">
+      <FormSection title={t('frontend.inputTitle')} hint={t('frontend.inputHint')}>
+        <FormRow label={t('frontend.idleDelay')} hint={t('frontend.idleDelayHint')}>
           <TextInput
             type="number"
             step="1000"
@@ -97,8 +100,8 @@ export function FrontendSettings({ settings, onSaved }: { settings: Settings; on
         </FormRow>
       </FormSection>
 
-      <FormSection title="连接" hint="当前后端地址（只读）">
-        <FormRow label="服务地址">
+      <FormSection title={t('frontend.connectionTitle')} hint={t('frontend.connectionHint')}>
+        <FormRow label={t('frontend.baseUrl')}>
           <code className={m('config-form-code')}>{settings.baseUrl ?? '—'}</code>
         </FormRow>
       </FormSection>

@@ -55,6 +55,7 @@ import {
   pauseVoiceDownload,
 } from './stt.js'
 import { scope } from './log.js'
+import { setDesktopLocale } from './locale.js'
 import { apiFetch, apiRpc } from './api-fetch.js'
 
 /** Every line this module writes carries its own scope, so a desktop
@@ -238,7 +239,7 @@ function surfaceOwnsTopmost(): boolean {
 
 function reassertPet(): void {
   const w = mainWindow
-  if (!w || w.isDestroyed() || isAppQuitting() || petHiddenByUser) return
+  if (!w || w.isDestroyed() || isAppQuitting() || !petShouldShow()) return
   if (!w.isVisible()) {
     presentPet(w, true)
     log.info('pet window was hidden 鈥?re-shown')
@@ -271,6 +272,10 @@ function stopPetWatchdog(): void {
 }
 
 function createWindow(): void {
+  petReady = false
+  petParked = false
+  petBounds = null
+  petModelAvailable = null
   const preloadPath = findPreloadScript()
   log.info(`createWindow: begin, preload=${preloadPath}`)
   const display = screen.getPrimaryDisplay()
@@ -316,33 +321,24 @@ function createWindow(): void {
     log.warn(`render-process-gone: ${details.reason} exitCode=${details.exitCode}`)
   })
   mainWindow.on('ready-to-show', () => {
-    if (petHiddenByUser) {
-      // Persisted hide from the tray row: keep the renderer throttled (no
-      // rAF/GPU work) until the user chooses 显示角色. parkPet shows the
-      // window once off-screen, so the later reveal is an instant move.
-      mainWindow?.webContents.setBackgroundThrottling(true)
-      if (mainWindow) parkPet(mainWindow)
-      log.info('[boot] pet window starts hidden (tray preference)')
-      return
+    petReady = true
+    // Reveal only when the session's persona resolves to a model and the user
+    // has not hidden the window. A hidden start parks off-screen (Windows) or
+    // stays hidden; the later reveal is an instant move, not a show transition.
+    applyPetVisibility()
+    if (petShouldShow()) {
+      // visible=true + sane bounds while the user sees nothing = the window
+      // IS on screen but paints nothing (transparent/empty) — the split
+      // between "never shown" and "shown but physically invisible".
+      log.info(
+        `[boot] pet window shown, visible=${mainWindow?.isVisible()}, bounds=${JSON.stringify(mainWindow?.getBounds())}`,
+      )
+    } else {
+      const reason = petModelAvailable === false
+        ? 'no live2d model for the bound persona'
+        : petHiddenByUser ? 'tray preference' : 'waiting for persona model'
+      log.info(`[boot] pet window starts hidden (${reason})`)
     }
-    log.info('ready-to-show 鈫?show()')
-    if (mainWindow) presentPet(mainWindow)
-    // Only once the first paint exists: the watchdog re-shows a window it
-    // finds hidden, and a slow first load must not reveal a blank one.
-    startPetWatchdog()
-    startCursorTracker()
-    // visible=true + sane bounds while the user sees nothing = the window
-    // IS on screen but paints nothing (transparent/empty) 鈥?the split
-    // between "never shown" and "shown but physically invisible".
-    log.info(
-      `[boot] pet window shown, visible=${mainWindow?.isVisible()}, bounds=${JSON.stringify(mainWindow?.getBounds())}`,
-    )
-    // Pet window keeps the default click semantics so every click within
-    // the pet rect is delivered to the renderer. setIgnoreMouseEvents here
-    // would prevent model-area clicks from reaching PIXI (breaks the
-    // click-reaction feature). The renderer's CSS uses `pointer-events: none`
-    // on `.root` and `pointer-events: auto` on the stage canvas, action panel,
-    // input, and bubbles to route events to the right React handlers.
   })
 
   // Pipe renderer console output into the main process log so we can see
@@ -629,6 +625,12 @@ async function restoreRememberedSession(): Promise<void> {
 /** Set by an explicit hide action so the pet topmost watchdog does not re-show
  *  a window the user chose to hide. */
 let petHiddenByUser = settings.petHidden === true
+/** Whether the followed session's persona binds (or id-matches) an installed
+ *  Live2D model. Reported by the pet document; null until it knows, and the
+ *  window stays hidden until a model is confirmed. */
+let petModelAvailable: boolean | null = null
+/** True once the pet window finished its first paint — reveals wait for it. */
+let petReady = false
 /** Set when the pet loses focus without an immediate topmost restore (another
  *  surface owns the band); the next focus restores it once. */
 let petFocusRestorePending = false
@@ -689,13 +691,33 @@ function presentPet(w: BrowserWindow, inactive = false): void {
   w.webContents.invalidate()
 }
 
-/** Bring the Live2D pet window back to the front. */
-function showPet(): void {
+/** Effective visibility: the followed persona has a model and the user has
+ *  not hidden the window. */
+function petShouldShow(): boolean {
+  return petModelAvailable === true && !petHiddenByUser
+}
+
+/** Apply the effective pet visibility to the OS window — the one place the
+ *  window is parked or revealed, whichever input (user toggle or model
+ *  availability) changed the desired state. A hidden window runs throttled
+ *  (no rAF/GPU work) with cursor/topmost polling stopped; on Windows it parks
+ *  off-screen instead of hide() so revealing never replays the DWM transition. */
+function applyPetVisibility(): void {
   const w = mainWindow
-  if (!w || w.isDestroyed()) return
-  petHiddenByUser = false
+  if (!w || w.isDestroyed() || !petReady) return
+  if (!petShouldShow()) {
+    stopPetWatchdog()
+    stopCursorTracker()
+    w.webContents.setBackgroundThrottling(true)
+    const overlay = bubbleOverlayWin
+    if (overlay && !overlay.isDestroyed()) {
+      overlay.webContents.setBackgroundThrottling(true)
+      if (overlay.isVisible()) overlay.hide()
+    }
+    parkPet(w)
+    return
+  }
   petFocusRestorePending = false
-  persistPetHidden(false)
   // Hidden pet windows run under default background throttling (rAF paused,
   // timers throttled — no CPU/GPU burn while hidden); resume the live pipeline
   // before revealing so the bubble stream stays unthrottled like before.
@@ -708,29 +730,28 @@ function showPet(): void {
   startCursorTracker()
 }
 
-/** Hide the Live2D pet window without quitting (tray show/hide row). The
- *  renderer throttles like the hidden console/agents windows (rAF paused,
- *  timers throttled) and cursor/topmost polling stops until showPet resumes
- *  it; on Windows the window parks off-screen instead of hide(). */
-function hidePet(): void {
-  const w = mainWindow
-  if (!w || w.isDestroyed()) return
-  petHiddenByUser = true
-  persistPetHidden(true)
-  stopPetWatchdog()
-  stopCursorTracker()
-  w.webContents.setBackgroundThrottling(true)
-  const overlay = bubbleOverlayWin
-  if (overlay && !overlay.isDestroyed()) {
-    overlay.webContents.setBackgroundThrottling(true)
-    if (overlay.isVisible()) overlay.hide()
-  }
-  parkPet(w)
+/** The pet document's report: does the followed session's persona bind (or
+ *  id-match) an installed Live2D model? Until it reports true the window stays
+ *  hidden; an explicit user hide still wins once it does. */
+function reportPetModelAvailable(available: boolean): void {
+  if (petModelAvailable === available) return
+  petModelAvailable = available
+  log.info(`pet model available: ${available}`)
+  applyPetVisibility()
 }
 
+/** Bring the Live2D pet window back to the front (user request). */
+function showPet(): void {
+  setPetVisible(true)
+}
+
+/** User visibility toggle (tray show/hide row): remember the explicit choice
+ *  and apply it against the persona's model availability. */
 function setPetVisible(visible: boolean): void {
-  if (visible) showPet()
-  else hidePet()
+  petHiddenByUser = !visible
+  petFocusRestorePending = false
+  persistPetHidden(!visible)
+  applyPetVisibility()
 }
 
 /** Whether the live2d pet window is on screen — the tray's pet row hides
@@ -738,11 +759,12 @@ function setPetVisible(visible: boolean): void {
  *  still reports isVisible(), so the user's hide choice is part of the state. */
 function isPetVisible(): boolean {
   const w = mainWindow
-  return w !== null && !w.isDestroyed() && !petHiddenByUser && w.isVisible() && !w.isMinimized()
+  return w !== null && !w.isDestroyed() && petModelAvailable === true
+    && !petHiddenByUser && w.isVisible() && !w.isMinimized()
 }
 
 function registerIpc(): void {
-  // Wrap every handler with error logging only 鈥?success traffic is too
+  // Wrap every handler with error logging only — success traffic is too
   // noisy on every mouse-move during dragging.
   // The handler's own params are the contract; the channel carries them
   // untyped, so the wrapper takes them erased (`never[]` accepts any
@@ -1161,6 +1183,7 @@ function registerIpc(): void {
   h('tray:ready', () => trayWindowReady())
   h('window:showPet', () => { showPet() })
   h('window:setPetVisible', (visible: boolean) => { setPetVisible(visible) })
+  h('window:setPetModelAvailable', (available: boolean) => { reportPetModelAvailable(available) })
   h('window:isPetVisible', () => isPetVisible())
   h('app:quit', () => { app.quit() })
 }
@@ -1206,6 +1229,7 @@ app
   .whenReady()
   .then(() => {
     log.info('whenReady entered')
+    setDesktopLocale(app.getLocale())
     // Model bytes from this machine, always: the tree is the one the backend
     // reads anyway, so serving it over loopback is strictly faster than
     // streaming it back and is never worse. `startLocalLive2d` answers null on
@@ -1326,7 +1350,7 @@ app
     // console/agents windows hide on close. Right-click opens the popup whose
     // rows window plugins register through the tray document; left-click
     // brings the pet back.
-    setupTray(ICON_PATH, { isPetVisible })
+    setupTray(ICON_PATH, { isPetVisible, isPetAvailable: () => petModelAvailable === true })
     log.info(`lucky-live2d started, sessionId=${settings.sessionId}, baseUrl=${BASE_URL}`)
     // Warm up the heavy settings + agents windows in the background: each is
     // its own renderer process, so a first open would otherwise pay the full

@@ -11,8 +11,9 @@
 // classes and drives them with anime.js, so the producer (here) and the
 // consumer (Bubble) stay in sync without serialising script.
 
-import { animate, stagger } from 'animejs'
+import { animate } from 'animejs'
 import { prefersReducedMotion } from './animations'
+import { t } from '@lucky/client-runtime/locales.js'
 
 /** Escape a tool name for safe interpolation into the anime HTML string. */
 function escapeHtml(s: string): string {
@@ -22,10 +23,10 @@ function escapeHtml(s: string): string {
 }
 
 // 12-tick radial spinner = the iconic macOS wait indicator. Each tick is
-// phased by `--i` (CSS rotates it to its angle); anime.js staggers the
-// opacity pulse so a brightness wave sweeps the ring.
+// phased by `--i` (CSS rotates it to its angle and staggers the pulse via
+// animation-delay), so the running state costs a compositor-only CSS animation
+// instead of a perpetual JS rAF loop.
 const SPIN_TICKS = 12
-const SPIN_DURATION = 960 // == SPIN_TICKS * stagger(80) -> one clean sweep per cycle
 
 /** Build the animated HTML for a tool-status bubble.
  *  `name` is the tool name (escaped); `status` picks the running/done scene. */
@@ -33,11 +34,11 @@ export function toolBubbleAnime(name: string, status: 'running' | 'done'): strin
   const safe = escapeHtml(name)
   const ticks = Array.from({ length: SPIN_TICKS }, (_, i) => `<i style="--i:${i}"></i>`).join('')
   if (status === 'running') {
-    return `<span class="ta-name">${safe}</span>` + `<span class="ta-spin" aria-label="执行中">${ticks}</span>`
+    return `<span class="ta-name">${safe}</span>` + `<span class="ta-spin" aria-label="${escapeHtml(t('tool.running'))}">${ticks}</span>`
   }
   return (
     `<span class="ta-name">${safe}</span>` +
-    '<span class="ta-done" aria-label="完成">' +
+    `<span class="ta-done" aria-label="${escapeHtml(t('tool.done'))}">` +
     '<svg class="ta-done-svg" viewBox="0 0 24 24">' +
     '<circle class="ta-ring" cx="12" cy="12" r="10" pathLength="1"></circle>' +
     '<path class="ta-check" d="M7 12.6l3.1 3.1 6.9-6.9" pathLength="1"></path>' +
@@ -78,15 +79,7 @@ export function playBubbleAnime(root: HTMLElement): () => void {
 
   const ticks = root.querySelectorAll<HTMLElement>('.ta-spin i')
   if (ticks.length) {
-    anims.push(
-      animate(ticks, {
-        opacity: [0.25, 1, 0.25],
-        duration: SPIN_DURATION,
-        delay: stagger(80),
-        loop: true,
-        easing: 'outQuad',
-      }),
-    )
+    for (const tick of ticks) tick.style.animationPlayState = 'running'
   }
 
   const doneSvg = root.querySelector<HTMLElement>('.ta-done-svg')
@@ -117,5 +110,6 @@ export function playBubbleAnime(root: HTMLElement): () => void {
 
   return () => {
     for (const a of anims) a.pause()
+    for (const tick of ticks) tick.style.animationPlayState = 'paused'
   }
 }

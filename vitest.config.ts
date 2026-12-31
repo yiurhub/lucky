@@ -16,6 +16,10 @@ export default defineConfig({
         find: /^@deepseek-ai\/dsh-client-ui-primitives\/client$/u,
         replacement: join(root, 'node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts'),
       },
+      {
+        find: /^@deepseek-ai\/dsh-client-ui-slots\/client$/u,
+        replacement: join(root, 'node_modules/@deepseek-ai/dsh-client-ui-slots/src/client/index.ts'),
+      },
     ],
   },
   test: {

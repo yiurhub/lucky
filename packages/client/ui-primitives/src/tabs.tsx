@@ -5,6 +5,8 @@
 
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useControllableState } from './use-controllable-state'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 export interface TabItem<T extends string> {
   value: T
@@ -51,8 +53,9 @@ export function Tabs<T extends string>({
   value,
   defaultValue,
   onValueChange,
-  label = '标签页',
+  label,
 }: TabsProps<T>): React.JSX.Element {
+  const t = useT(NS)
   const fallback = items[0]?.value ?? ('' as T)
   const [current, setCurrent] = useControllableState<T>({
     value: value === undefined ? undefined : value,
@@ -70,7 +73,7 @@ export function Tabs<T extends string>({
   }
 
   return (
-    <div className="ui-tabs" role="tablist" aria-label={label}>
+    <div className="ui-tabs" role="tablist" aria-label={label ?? t('tabs.label')}>
       {items.map((it, index) => {
         const isActive = it.value === current
         return (

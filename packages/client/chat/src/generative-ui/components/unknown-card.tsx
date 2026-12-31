@@ -3,6 +3,9 @@
 // the payload visible (so the user sees the agent tried to push
 // something) but avoids any rendering path the client hasn't vetted.
 
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from '@lucky/chat/locales.js'
+
 export function UnknownCard({
   name,
   props,
@@ -12,10 +15,11 @@ export function UnknownCard({
   props: Record<string, unknown>
   id?: string
 }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div className="gu-unknown-card" role="alert">
       <div className="gu-unknown-label">
-        未知卡片：{name}
+        {t('unknownCard.label', { name })}
         {id ? ` (#${id})` : ''}
       </div>
       <pre className="gu-unknown-pre">{JSON.stringify(props, null, 2)}</pre>

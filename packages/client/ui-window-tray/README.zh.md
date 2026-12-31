@@ -16,4 +16,7 @@ bundle，并合并宿主插件 `tray.menu` RPC 返回的行。渲染统一走
 `{ icon（组件或节点）, label, group, order, type, checked, enabled, visible,
 danger, panel, run, keepOpen }`；`panel` 是二级面板组件，渲染在一级菜单左侧、
 与一级菜单等高。`ctx.trayMenuConfig` 可设置固定 `width` 或 `scale`（不设即按
-内容自适应）。样式全部读取共享 `--lucky-alias-*` token，跟随全局主题。
+内容自适应）。行上下文携带 `petVisible`、`isVisible(name)` 与 `petAvailable`
+（由桌面壳提供，仅当当前会话绑定的角色能解析到已安装 Live2D 模型时为真），
+因此没有模型可显示时宠物显示/隐藏行会隐藏。样式全部读取共享 `--lucky-alias-*`
+token，跟随全局主题。

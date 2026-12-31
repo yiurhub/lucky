@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/persona` 拥有角色文件：每个角色在 `~/.lucky/characters/<id>/` 下一个 `persona.json`，仅在默认的 `lucky` 文件缺失时由 `DEFAULT_PERSONA` 播种。它解析某个会话渲染哪个人格（经由 `config.json` 的 `personas` 映射 —— 唯一的绑定存储）、列举并缓存磁盘上的集合，并暴露模型用来就地修改当前角色的 `edit_persona` 实现。它不含提示词段落也不含注册 —— 两者都归 dsh 插件 —— 它也不管理 Live2D 资产：`live2d_config` 原封不动地随行，因为渲染器据它驱动模型。
+`@lucky/persona` 拥有角色文件：每个角色在 `~/.lucky/characters/<id>/` 下一个 `persona.json`，仅在默认的 `lucky` 文件缺失时由 `DEFAULT_PERSONA` 播种，并一同写入一枚源自 lucky 图标的像素风默认头像（`avatar.png`）。它解析某个会话渲染哪个人格（经由 `config.json` 的 `personas` 映射 —— 唯一的绑定存储）、列举并缓存磁盘上的集合，并暴露模型用来就地修改当前角色的 `edit_persona` 实现。它不含提示词段落也不含注册 —— 两者都归 dsh 插件 —— 它也不管理 Live2D 模型：默认人格不绑定任何模型，模型由用户安装在 `~/.lucky/live2d/` 下，`live2d_config` 原封不动地随行，因为渲染器据它驱动模型。
 
 ## Table of Contents
 
@@ -45,13 +45,14 @@ dsh 插件行来自 bundle patch：
 ### persona 提供的能力
 
 - **角色存储。** `DEFAULT_PERSONA`、`ensureDefaultPersona()`、`writePersona(persona)`、`listPersonas()`、`getPersona(id)`。
+- **默认人格与头像。** `DEFAULT_PERSONA` 携带 `lucky` 身份、`ttsVoice`、`avatar: 'avatar.png'` 与默认 Live2D 渲染配置——不含模型绑定。播种时把随包携带的 `assets/default-avatar.png`（256×256 像素画）复制到 `~/.lucky/characters/lucky/avatar.png`。
 - **角色用什么声音说话。** 卡上带着两半：`ttsVoice`（朗读它时使用的引擎音色 id）与 `ttsEngine`（它说话所用的引擎，缺省即全局 `config.defaults.tts.primary`）。卡上的 `voice` 字段不属于这一对——它是 `## Voice` 块，描述角色怎么说话，由提示词带给模型阅读。`TtsService.synthesizeVoice`（`tts` Cordis 服务）从卡上读这一对，`tts.synthesize` 为桌面宠物的播放也按同样方式解析引擎——因此这一对随角色走，而不是随某段对话走，lucky 里也没有别处再解析「用什么声音说话」。
 - **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`getSessionPersonaIds(sids, bindings?)`、`listPersonaBindings()`。
 - **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tools` 插件的 `src/persona.ts` 注册到 `ctx.tools`。
 
 ### 可观测的成功与失败
 
-`getPersona('lucky')` 在首次被问到时播种默认文件，因此全新安装总有角色卡；其他 id 一律只读。`writePersona` 原子写入（临时文件改名就位），因此半途失败不会损坏角色。`setSessionPersona` 会拒绝没有对应磁盘人格的 id 并返回 `false`；成功时它重写绑定映射、重新加载配置，并派发重绘会话列表的会话元数据事件。
+`getPersona('lucky')` 在首次被问到时播种默认文件及其像素头像，因此全新安装总有角色卡与头像图；其他 id 一律只读。已有安装上 `ensureDefaultPersona()` 保留用户的角色卡与头像：仅在 `characters/lucky/avatar.png` 缺失时复制随包头像（且只在 `avatar` 字段为空时补上），并仅在角色仍指向旧的内置绑定 `lucky/model` 且该模型并未安装时移除 `live2d_model`。`writePersona` 原子写入（临时文件改名就位），因此半途失败不会损坏角色。`setSessionPersona` 会拒绝没有对应磁盘人格的 id 并返回 `false`；成功时它重写绑定映射、重新加载配置，并派发重绘会话列表的会话元数据事件。
 
 `edit_persona` 编辑的是**当前**角色，从发起调用的会话解析而来 —— 永不新建。会话未挂人格时它返回错误而非去引导创建；人格没有对应文件时它也会说明。`id` 不是可写字段，因此模型无法把角色挪到别的目录，而 `live2d_model` / `live2d_config` 原样带过。
 
@@ -67,7 +68,7 @@ dsh 插件行来自 bundle patch：
 
 ### 设计理念
 
-- **严格的惰性播种。** 默认文件只在它确实不存在时才写入 —— 一个空文件、或一个与将要写入内容相同的文件，都是用户的选择，会被原样保留。要推出改过的默认值，就删掉那个文件。
+- **严格的惰性播种与安全迁移。** 默认文件只在它确实不存在时才写入 —— 一个空文件、或一个与将要写入内容相同的文件，都是用户的选择，会被原样保留。已存在的 `lucky` 角色卡只做两项非破坏性迁移：缺少 `avatar.png` 时补上随包头像，以及移除未安装的旧 `lucky/model` 绑定。要推出改过的默认值，就删掉那个文件。
 - **按文件而非按目录的 mtime。** 人格列表以每个 `persona.json` 自身的 mtime 为缓存键，而不是父目录的：在 Windows 上就地编辑不会改变父目录的 mtime，按目录作键会永远提供陈旧的角色卡。
 - **单一绑定存储。** `config.json` 的 `personas` 映射，通过配置模块写入并重读。dsh 会话日志载不动这个绑定，而它也不需要存在一个孪生副本才能在会话的下一个回合生效。
 - **门面即接缝。** dsh 插件动态加载本模块并投影到角色卡切片上，因此文件布局只在一个地方被知晓。
@@ -76,9 +77,10 @@ dsh 插件行来自 bundle patch：
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 存储：默认播种、原子写入、mtime 缓存、查找、绑定解析 |
+| [`src/index.ts`](src/index.ts) | 存储：默认播种与头像、安全迁移、原子写入、mtime 缓存、查找、绑定解析 |
 | [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | `edit_persona` 工具：会话→人格解析、保留 `id` 的补丁合并、写回 |
 | [`src/watch.ts`](src/watch.ts) | `~/.lucky/characters` 上的 chokidar 监听器——为本进程之外的改动丢弃缓存并派发 `personas:changed` |
+| [`assets/default-avatar.png`](assets/default-avatar.png) | 播种时复制的 256×256 像素风默认头像（由 [`scripts/generate-default-avatar.mjs`](../../../scripts/generate-default-avatar.mjs) 生成） |
 
 ### 解析顺序
 
@@ -86,7 +88,7 @@ dsh 插件行来自 bundle patch：
 
 ### 文件
 
-`DEFAULT_PERSONA` 携带身份（`id: 'lucky'`、名字 `LUCKY`）、模型引用（`live2d_model`），以及一个空的 Live2D 配置，其中带渲染器需要的两个运行时默认值（`idleTriggerMs`、`lipSyncParam`）。表情、待机动作组与点击反应初始为空，因为前端人格配置在运行时拥有它们。
+`DEFAULT_PERSONA` 携带身份（`id: 'lucky'`、名字 `LUCKY`）、`ttsVoice`、`avatar: 'avatar.png'`，以及一个空的 Live2D 配置，其中带渲染器需要的两个运行时默认值（`idleTriggerMs`、`lipSyncParam`）。表情、待机动作组与点击反应初始为空，因为前端人格配置在运行时拥有它们。它不携带 `live2d_model` 绑定：模型由用户安装在 `~/.lucky/live2d/` 下，有可用模型时按角色绑定。头像资源经由 `new URL('../assets/default-avatar.png', import.meta.url)` 解析，从 `src/` 与构建后的 `lib/` 都指向包内的 `assets/`，且包的 `files` 列表发布 `assets/**`，因此部署后的后端也随包携带它。
 
 </details>
 
@@ -154,6 +156,6 @@ dsh 插件行来自 bundle patch：
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>
 
-本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。`@lucky/dsh-persona` 以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它崩溃；`@lucky/dsh-tools` 中注册该工具的模块（`src/persona.ts`）则是静态 import。
+本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。`@lucky/dsh-persona` 以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它崩溃；`@lucky/dsh-tools` 中注册该工具的模块（`src/persona.ts`）则是静态 import。默认头像放在包根目录（`assets/`），使得 `../assets/...` 从 `src/` 与构建后的 `lib/` 都解析到同一个文件；运行时资源请留在包根目录而不是 `src/` 内，因为构建是按源码文件一一对应地输出 `lib/`。
 
 </details>

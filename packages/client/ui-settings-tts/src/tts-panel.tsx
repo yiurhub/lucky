@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import {
   DataRow,
   Button,
+  RefreshButton,
   EmptyState,
   Badge,
   Dropdown,
@@ -15,9 +16,12 @@ import {
   type DropdownItem,
 } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import css from './tts-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './tts/locales.js'
 import {
   addTtsVoice,
   deleteTtsEngine,
@@ -45,19 +49,13 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // real stride can be read off the DOM.
 const TTS_ROW_PX = 61
 
-/** How the two decoders read in the picker. `wasm` is the built-in default;
- *  `ffmpeg` has to be downloaded before the backend will accept it. */
-const DECODER_ITEMS: DropdownItem<'wasm' | 'ffmpeg'>[] = [
-  { value: 'wasm', label: 'JS/WASM（默认）' },
-  { value: 'ffmpeg', label: 'FFmpeg' },
-]
-
 /** How often the console re-reads the decoder while an install runs. */
 const DECODER_POLL_MS = 1500
 
 const m = makeScoped(css)
 
 export function TtsPanel(): React.JSX.Element {
+  const t = useT(NS)
   const [activeEngine, setActiveEngine] = useState<string>('')
   // Engine list doubles as the load flag — null until the first read lands,
   // so the skeleton branch below is reachable (an empty list means "none
@@ -67,8 +65,7 @@ export function TtsPanel(): React.JSX.Element {
   const [voices, setVoices] = useState<TtsVoices>({})
   // Decoder row — null until the first read lands, like the engine list.
   const [decoders, setDecoders] = useState<TtsDecoders | null>(null)
-  // Engine-modal target — null = create, otherwise edit. Engine identity is
-  // (providerId, modelId); the modal pre-fills displayName + url + preset.
+  const [refreshing, setRefreshing] = useState(false)
 
   async function refreshEngines(): Promise<void> {
     const info = await ttsEngines()
@@ -82,17 +79,38 @@ export function TtsPanel(): React.JSX.Element {
   // the read lands and when the backend does not name it. The panel is only as
   // wide as the trigger, so the note is a word — a pill's bulk would eat the
   // room the name needs.
-  const decoderRows = DECODER_ITEMS.map((it) => {
+  /** How the two decoders read in the picker. `wasm` is the built-in default;
+   *  `ffmpeg` has to be downloaded before the backend will accept it. */
+  const decoderItems: DropdownItem<'wasm' | 'ffmpeg'>[] = [
+    { value: 'wasm', label: t('decoder.wasm') },
+    { value: 'ffmpeg', label: t('decoder.ffmpeg') },
+  ]
+  const decoderRows = decoderItems.map((it) => {
     const available = decoders?.decoders.find(d => d.id === it.value)?.available ?? it.value === 'wasm'
     if (available) return { ...it, available }
-    return { ...it, available, sub: decoders?.installing ? '下载中…' : '未安装' }
+    return { ...it, available, sub: decoders?.installing ? t('decoder.downloading') : t('decoder.notInstalled') }
   })
 
+  async function loadAll(): Promise<void> {
+    await Promise.all([refreshEngines(), ttsVoices().then(setVoices), refreshDecoders()])
+  }
+  function refreshNow(): void {
+    setRefreshing(true)
+    void loadAll().catch(() => {
+      /* keep last good */
+    }).finally(() => { setRefreshing(false) })
+  }
+
   useEffect(() => {
-    void Promise.all([refreshEngines(), ttsVoices().then(setVoices), refreshDecoders()]).catch(() => {
+    void loadAll().catch(() => {
       setAllEngines([])
     })
   }, [])
+  useRefreshOnActivate(() => {
+    void loadAll().catch(() => {
+      /* keep last good */
+    })
+  })
 
   // The install runs in the backend, so the read route is the progress bar:
   // poll while it is in flight, and let the unmount (or the flag going false)
@@ -113,7 +131,7 @@ export function TtsPanel(): React.JSX.Element {
   async function pickDecoder(id: 'wasm' | 'ffmpeg'): Promise<void> {
     if (!decoderRows.find(d => d.value === id)?.available) {
       if (decoders?.installing) {
-        bus.emit('ui:toast', { text: 'FFmpeg 正在下载安装…', durationMs: 2500 })
+        bus.emit('ui:toast', { text: t('toast.ffmpegDownloading'), durationMs: 2500 })
       } else {
         await installFFmpeg()
       }
@@ -122,12 +140,12 @@ export function TtsPanel(): React.JSX.Element {
     try {
       const r = await setTtsDecoder(id)
       if (!r.ok) {
-        bus.emit('ui:toast', { text: `切换解码器失败: ${r.error}`, durationMs: 3000 })
+        bus.emit('ui:toast', { text: t('toast.decoderSwitchFailed', { error: r.error }), durationMs: 3000 })
         return
       }
       await refreshDecoders()
     } catch (e) {
-      bus.emit('ui:toast', { text: `切换解码器失败: ${errorMessage(e)}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('toast.decoderSwitchFailed', { error: errorMessage(e) }), durationMs: 4000 })
     }
   }
 
@@ -136,13 +154,13 @@ export function TtsPanel(): React.JSX.Element {
     try {
       const r = await installFfmpeg()
       if (!r.ok) {
-        bus.emit('ui:toast', { text: `安装 FFmpeg 失败: ${r.error}`, durationMs: 4000 })
+        bus.emit('ui:toast', { text: t('toast.ffmpegInstallFailed', { error: r.error }), durationMs: 4000 })
         return
       }
       await refreshDecoders()
-      bus.emit('ui:toast', { text: '正在下载安装 FFmpeg…', durationMs: 3000 })
+      bus.emit('ui:toast', { text: t('toast.ffmpegInstalling'), durationMs: 3000 })
     } catch (e) {
-      bus.emit('ui:toast', { text: `安装 FFmpeg 失败: ${errorMessage(e)}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('toast.ffmpegInstallFailed', { error: errorMessage(e) }), durationMs: 4000 })
     }
   }
 
@@ -150,12 +168,12 @@ export function TtsPanel(): React.JSX.Element {
     try {
       const r = await deleteTtsEngine(providerId, modelId)
       if (!r.ok) {
-        bus.emit('ui:toast', { text: `删除 engine 失败: ${r.error}`, durationMs: 3000 })
+        bus.emit('ui:toast', { text: t('toast.deleteEngineFailed', { error: r.error }), durationMs: 3000 })
         return
       }
       await refreshEngines()
     } catch (e) {
-      bus.emit('ui:toast', { text: `删除 engine 失败: ${errorMessage(e)}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('toast.deleteEngineFailed', { error: errorMessage(e) }), durationMs: 4000 })
     }
   }
 
@@ -171,13 +189,13 @@ export function TtsPanel(): React.JSX.Element {
       if (e.url) body.url = e.url
       const r = await updateTtsEngine(e.providerId, e.modelId, body)
       if (!r.ok) {
-        bus.emit('ui:toast', { text: `切换失败: ${r.error}`, durationMs: 3000 })
+        bus.emit('ui:toast', { text: t('toast.switchFailed', { error: r.error }), durationMs: 3000 })
         return
       }
       await refreshEngines()
-      bus.emit('ui:toast', { text: `已切换到 ${e.displayName}`, durationMs: 2000 })
+      bus.emit('ui:toast', { text: t('toast.switched', { name: e.displayName }), durationMs: 2000 })
     } catch (e) {
-      bus.emit('ui:toast', { text: `切换失败: ${errorMessage(e)}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('toast.switchFailed', { error: errorMessage(e) }), durationMs: 4000 })
     }
   }
 
@@ -192,12 +210,12 @@ export function TtsPanel(): React.JSX.Element {
       if (e.url) body.url = e.url
       const r = await updateTtsEngine(e.providerId, e.modelId, body)
       if (!r.ok) {
-        bus.emit('ui:toast', { text: `切换音色失败: ${r.error}`, durationMs: 3000 })
+        bus.emit('ui:toast', { text: t('toast.voiceSwitchFailed', { error: r.error }), durationMs: 3000 })
         return
       }
       await refreshEngines()
     } catch (err) {
-      bus.emit('ui:toast', { text: `切换音色失败: ${errorMessage(err)}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('toast.voiceSwitchFailed', { error: errorMessage(err) }), durationMs: 4000 })
     }
   }
 
@@ -209,8 +227,8 @@ export function TtsPanel(): React.JSX.Element {
   ): Promise<void> {
     const r = await write().catch((e: unknown) => ({ ok: false as const, error: errorMessage(e) }))
     if (!r.ok) {
-      const message = r.error ?? '未知错误'
-      bus.emit('ui:toast', { text: `音色写入失败: ${message}`, durationMs: 3000 })
+      const message = r.error ?? t('common.unknownError')
+      bus.emit('ui:toast', { text: t('toast.voiceWriteFailed', { error: message }), durationMs: 3000 })
       // Let the add/edit modal see the rejection so it stays open with the
       // inline error instead of closing on a false success.
       throw new Error(message)
@@ -227,14 +245,22 @@ export function TtsPanel(): React.JSX.Element {
       <section className={`panel-page ${m('tts-panel')}`}>
         <header className="panel-page-head">
           <div className="panel-page-title">
-            <h3>语音</h3>
-            <span className="panel-page-sub">解码器 · TTS 引擎 · 音色库</span>
+            <h3>{t('page.title')}</h3>
+            <span className="panel-page-sub">{t('panel.subtitle')}</span>
+          </div>
+          <div className="panel-page-actions">
+            <RefreshButton
+              label={t('actions.refresh')}
+              busyLabel={t('actions.refreshing')}
+              busy={refreshing}
+              onClick={refreshNow}
+            />
           </div>
         </header>
         <div className="skills-zone-head">
-          <span className="skills-zone-eyebrow">解码器</span>
+          <span className="skills-zone-eyebrow">{t('decoder.zone')}</span>
           <span className="skills-zone-meta">
-            流式播放把 provider 的压缩音频解成 PCM 用的解码器 · FFmpeg 未安装时选中它即开始下载
+            {t('decoder.meta')}
           </span>
         </div>
         {decoders === null ? (
@@ -250,7 +276,7 @@ export function TtsPanel(): React.JSX.Element {
         ) : (
           <div className="ui-group">
             <DataRow
-              label={<strong>解码器</strong>}
+              label={<strong>{t('decoder.label')}</strong>}
               value={decoderRows.find(d => d.value === decoders.selected)?.label ?? decoders.selected}
               hint={decoders.decoders.find(d => d.id === decoders.selected)?.detail}
               trailing={
@@ -268,8 +294,7 @@ export function TtsPanel(): React.JSX.Element {
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">TTS ENGINES</span>
           <span className="skills-zone-meta">
-            每个 engine = provider 里一个 input:['tts'] 的 model · 角色的 ttsEngine 未指定时用当前 active
-            · 删除 active engine 时 backend 自动回退 primary
+            {t('engines.meta')}
           </span>
         </div>
         {allEngines === null ? (
@@ -285,8 +310,8 @@ export function TtsPanel(): React.JSX.Element {
         ) : allEngines.length === 0 ? (
           <EmptyState
             variant="empty"
-            title="还没有 engine"
-            hint="engine = provider 里一个 input:['tts'] 的 model — 到 Providers 页把它加到某个 provider 上（预设与流式也在那里）"
+            title={t('engines.emptyTitle')}
+            hint={t('engines.emptyHint')}
           />
         ) : (
           <div className="ui-group">
@@ -302,7 +327,7 @@ export function TtsPanel(): React.JSX.Element {
                   }
                   // The stream a row carries is its own, so the list says which
                   // engines stream (and at what shape) without opening each one.
-                  value={`${e.url ?? '(内置 · 无 URL)'}${e.voice ? ` · voice: ${e.voice}` : ''}${
+                  value={`${e.url ?? t('engines.builtinNoUrl')}${e.voice ? ` · voice: ${e.voice}` : ''}${
                     e.stream ? ` · stream: ${e.stream} ${e.rate ?? 24000}Hz/${e.channels ?? 1}ch` : ''
                   }`}
                   trailing={
@@ -313,8 +338,8 @@ export function TtsPanel(): React.JSX.Element {
                         <Button
                           variant="ghost"
                           iconOnly
-                          aria-label="切换"
-                          title="切换"
+                          aria-label={t('common.switch')}
+                          title={t('common.switch')}
                           onClick={(ev) => {
                             ev.stopPropagation()
                             void promoteEngineToActive(e)
@@ -326,8 +351,8 @@ export function TtsPanel(): React.JSX.Element {
                       <Button
                         variant="ghost"
                         iconOnly
-                        aria-label="删除"
-                        title="删除"
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
                         className="list-del"
                         onClick={(ev) => {
                           ev.stopPropagation()

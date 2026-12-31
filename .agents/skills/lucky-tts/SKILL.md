@@ -104,7 +104,10 @@ not registered is skipped with a warning and synthesis of it reports
         "acme-voice": {
           "provider": "http",
           "url": "https://api.example.com/tts",
-          "options": { "preset": { "input": ":text", "voice": ":voice" }, "audioPath": "data.audio", "audioEncoding": "base64" }
+          "options": {
+            "preset": { "input": "{{text}}", "voice": "{{voice}}", "model": "{{model}}" },
+            "response": { "type": "json", "path": "data.audio", "encoding": "base64" }
+          }
         }
       }
     }
@@ -118,31 +121,58 @@ by another id, pair it with a matching provider row or use a channel plugin that
 supplies its own credentials. `edge` requires no key and accepts any descriptor
 id with `"provider": "edge"`.
 
+### Response decoding
+
+`options.response` declares how the response body becomes audio, for every HTTP
+engine the same way — nothing is sniffed from the content type or JSON shape:
+
+- `{ "type": "audio" }` — the default: the response body is the audio bytes and
+  streams through untouched.
+- `{ "type": "json", "path": "data.audio", "encoding": "base64" }` — parse the
+  response as JSON, take the string at the dot-separated `path` and decode it
+  with `hex` or `base64`. A non-JSON body or a missing/non-string field fails
+  loud with the provider, model and path.
+
+An unknown option (including the removed `audioPath` / `audioEncoding`) or a
+malformed `response` fails engine construction, so the descriptor is skipped
+with a logged error until corrected.
+
 ### The preset
 
-`preset` is the engine's request body template: what it POSTs to its provider.
-Inside it, `:text`, `:voice`, `:speed`, `:volume` and `:pitch` are replaced with
-the resolved values at synthesis time — a placeholder that fills a whole string
-keeps the value's type (a number stays a number), one inside a longer string is
-interpolated, and a name with no value is left as written so a typo surfaces in
-the provider's own error.
+`preset` is the engine's request body template: the JSON tree is rendered with
+`{{name}}` placeholders and that rendered value is POSTed as the request body
+exactly — no flat request fields are merged on top and no `model` field is
+injected. Declare `"model": "{{model}}"` in the preset when the provider needs
+the model id.
+
+Available variables: `text`, `voice`, `model` (the model id), and `speed`,
+`volume` and `pitch` when the synthesis request supplies them. A placeholder
+that is the whole string keeps the variable's JSON type (a number stays a
+number, a boolean stays a boolean, an object/array stays structured); a
+placeholder inside a longer string is stringified. Objects and arrays are
+templated recursively.
+
+Placeholders name: `{{text}}`, `{{voice}}`, `{{speed}}`, `{{volume}}`,
+`{{pitch}}`, `{{model}}`. Spaces inside the braces are allowed (`{{ text }}`).
+Literal delimiters are escaped with a backslash: `\{{` renders a literal `{{`,
+`\}}` a literal `}}`, and `\\` a literal `\` (in JSON strings double the
+backslash, e.g. `"\\{{text}}"`). A missing/unknown variable (including an
+optional input the caller did not send) or a malformed/unclosed placeholder
+fails loud — the placeholder is never left in the body.
 
 ```
 curl -sS -X POST http://127.0.0.1:14521/api/tts/updateEngine \
   -H 'Content-Type: application/json' \
-  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"Acme TTS","preset":{"input":":text","voice":":voice","speed":":speed,"stream":false}}}}}}'
+  -d '{"rpcId":"","payload":{"args":{"input":{"providerId":"<providerId>","modelId":"<modelId>","displayName":"Acme TTS","preset":{"input":"{{text}}","voice":"{{voice}}","model":"{{model}}","speed":"{{speed}}","stream":false}}}}}}'
 ```
 
-Leave it out and the flat `{ text, voice, speed?, volume?, pitch? }` body goes
-instead, which is what every provider that accepts one understands; send `{}`
-to clear a template an engine no longer needs. `model` is injected from the
-model id either way, and with a preset the flat fields still ride at its top
-level, so a template shapes everything *else* — the nesting, the extra fields —
-rather than renaming what the request already carries. Neither an engine's
-`voice` nor its `preset` is a persona's business — a character names its engine
-and its voice, and the engine decides how the request is shaped. The built-in
-`edge` engine is the exception to all of it: it reads `speed` and nothing else —
-no preset, no volume, no pitch.
+Leave the preset out and the flat `{ text, voice, speed?, volume?, pitch? }`
+body goes instead, carrying only the fields the request supplied (no `model`
+field); send `{}` to clear a template an engine no longer needs. Neither an
+engine's `voice` nor its `preset` is a persona's business — a character names
+its engine and its voice, and the engine decides how the request is shaped.
+The built-in `edge` engine is the exception to all of it: it reads `speed` and
+nothing else — no preset, no volume, no pitch.
 
 ### Streaming
 
@@ -269,8 +299,15 @@ fails here fails there too.
 - Synthesis failed past the engine's own checks — `result.ok: false` with
   the provider's refusal (`TTS <providerId> <modelId> <status>: <body>`), a
   missing or placeholder key (`TTS <providerId>: provider apiKey 未配置 …`), an
-  empty answer (`TTS <providerId>: empty response body`), or the built-in
-  engine's own transport failure — that message is the package's.
+  empty answer (`TTS <providerId>: empty response body`), a preset template
+  error (`TTS <providerId> <modelId>: Template variable "<name>" is missing`),
+  a JSON response that did not parse or lacked the configured field
+  (`TTS <providerId> <modelId>: response is not JSON` /
+  `response has no audio at "<path>"`), or the built-in engine's own transport
+  failure — that message is the package's. A malformed HTTP descriptor
+  (`HTTP TTS engine option ...`, e.g. an old `audioPath`/`audioEncoding` or a
+  bad `response`) is logged when engines rebuild and leaves that engine
+  unregistered (`Unknown TTS engine`).
 - **A character says nothing at all** — either nothing is active
   (`defaults.tts.primary` empty and the card names no engine), or nothing names
   a voice: the card's `ttsVoice` and the engine's own are both empty and the

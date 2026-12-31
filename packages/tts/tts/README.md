@@ -37,7 +37,7 @@ The lucky bundle mounts the default-exported `TtsService` as the `lucky-tts` row
 | `~/.lucky/config.json` → `defaults.tts.primary` | active engine id used by a persona that names none |
 | `~/.lucky/config.json` → `defaults.tts.engineVoices` | engine id → voice it speaks with when a persona names none |
 | `~/.lucky/config.json` → `defaults.tts.voices` | provider id → user voices; absent/empty falls back to the plugin-registered built-in table |
-| `~/.lucky/config.json` → `defaults.tts.enginePresets` | engine id → request-body template (default HTTP channel; `:text` / `:voice` / `:speed` / `:volume` / `:pitch` placeholders) |
+| `~/.lucky/config.json` → `defaults.tts.enginePresets` | engine id → request-body template (default HTTP channel; `{{text}}` / `{{voice}}` / `{{speed}}` / `{{volume}}` / `{{pitch}}` / `{{model}}` placeholders) |
 | `~/.lucky/config.json` → `defaults.tts.engineStreams` | engine id → delivery mode (`pcm` or `transcode`) plus `rate` / `channels` |
 | `~/.lucky/characters/<id>/persona.json` → `ttsEngine`, `ttsVoice` | a character's own engine and voice; an unregistered engine falls back to `defaults.tts.primary` |
 | Provider store, TTS model rows (`input` includes `tts` and `url`) | discovered automatically by the default HTTP provider as `"<providerId>/<modelId>"` engines |
@@ -66,7 +66,7 @@ The lucky bundle mounts the default-exported `TtsService` as the `lucky-tts` row
 
 `TtsService extends Service` from `@deepseek-ai/cordis` and registers itself as `tts`; its provider, voice and engine maps are instance state, scoped to the host tree's lifetime. The service declares `Context.tts` (and augments `AgentContext.tts` for the backend routes) through module augmentation. `rebuild()` derives a fresh engine map from the live provider store and `defaults.tts` config and swaps it in whole rather than patching entries.
 
-Provider implementations are deliberately outside the core: `@lucky/tts-default` owns the Edge engine (`node-edge-tts`), the generic HTTP engine (Bearer POST, preset substitution, JSON audio extraction with JSON-configurable `audioPath` / `audioEncoding`), and the built-in `edge` voice table. This package keeps what every provider shares: registry/lifecycle, routing, voice precedence, persona resolution, PCM delivery and decoding.
+Provider implementations are deliberately outside the core: `@lucky/tts-default` owns the Edge engine (`node-edge-tts`), the generic HTTP engine (Bearer POST, `{{name}}` preset templating sent verbatim, declarative `response` decoding), and the built-in `edge` voice table. This package keeps what every provider shares: registry/lifecycle, routing, voice precedence, persona resolution, PCM delivery and decoding.
 
 Streaming is a contract, not a request option: every engine returns a `ReadableStream`. Streaming *to the ear* (PCM/transcode) is a separate operator choice per engine via `defaults.tts.engineStreams`.
 

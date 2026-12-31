@@ -1,0 +1,33 @@
+{
+  "name": "@lucky/locale-sync",
+  "version": "1.0.0",
+  "description": "Locale preference backend sync",
+  "type": "module",
+  "private": true,
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "default": "./src/client.ts"
+    }
+  },
+  "lucky": {
+    "client": {
+      "platform": "web",
+      "windows": [
+        "*"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@lucky/client-runtime": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "MIT"
+}

@@ -81,10 +81,14 @@ export {
   installSkill,
   uninstallSkill,
   toggleSkill,
+  checkSkillUpdates,
+  updateSkill,
   readSkill,
   skillSources,
   previewSkill,
   type Skill,
+  type SkillOrigin,
+  type SkillUpdateStatus,
   type SkillDetail,
 } from './skills'
 export {

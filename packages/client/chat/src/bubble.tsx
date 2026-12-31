@@ -7,6 +7,8 @@ import { playBubbleAnime } from '@lucky/client-runtime/utils/tool-anime.js'
 import thinkCss from './think-row.module.css'
 import bubbleCss from './bubble.module.css'
 import { markSounding, SPEECH_CLOSE, SPEECH_OPEN } from './speech-mark.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 /** Pet-bubble markdown instance. The shared `md` from
  *  `renderer/ui/markdown.ts` sets `linkify:true`, which auto-wraps URLs
@@ -162,7 +164,7 @@ export interface BubbleMessage {
   speech?: { revealTo: number; current: string | null }
 }
 
-interface Props {
+export interface BubbleProps {
   msg: BubbleMessage
   indexFromNewest: number
   /** Called when the user clicks the X on a non-thinking bubble. The parent
@@ -198,7 +200,8 @@ const DOTS_FADE_GRACE_MS = 240
 //   - Trail is rendered only when the bubble has text (no trail on the
 //     empty "thinking" placeholder — a tail there would just look like
 //     a stub).
-function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trailSide }: Props): React.JSX.Element {
+function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trailSide }: BubbleProps): React.JSX.Element {
+  const t = useT(NS)
   const opacity = indexFromNewest === 0 ? 1 : indexFromNewest === 1 ? 0.55 : indexFromNewest === 2 ? 0.3 : 0.15
   const hasAnime = !!msg.anime
   // Thinking-phase bubble renders the dsh Think row from the very first
@@ -262,12 +265,14 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   const html = useMemo(() => {
     if (!hasText) return ''
     const rendered = renderPetMarkdown(renderSource)
-    return markedText.includes(SPEECH_OPEN)
+    // Check the same source that was rendered: while the deferred stream lags,
+    // a fresh `markedText` must not invalidate this memo and parse twice.
+    return renderSource.includes(SPEECH_OPEN)
       ? rendered
         .split(SPEECH_OPEN).join(`<span class="${bubbleCss.ttsLiveText}">`)
         .split(SPEECH_CLOSE).join('</span>')
       : rendered
-  }, [hasText, renderSource, markedText])
+  }, [hasText, renderSource])
 
   // Bottom-anchored scroll. The bubble-text is a scroll container (CSS
   // overflow-y: auto + hidden scrollbar); on mount and on every html
@@ -284,9 +289,9 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
     const el = textRef.current
     if (!el || !autoStick) return
     el.scrollTop = el.scrollHeight
-    // The TTS prefix and its sounding segment grow without changing `html`'s
-    // identity per segment; both must re-anchor the view to the newest text.
-  }, [html, markedText, autoStick])
+    // `html` already moves with both the deferred stream and the TTS prefix,
+    // so a lagging deferred value never triggers a pointless layout read.
+  }, [html, autoStick])
 
   // Animated-HTML content (tool status): inject the trusted anime markup and
   // bind anime.js to its `.ta-*` classes. The cleanup pauses inner loops so a
@@ -341,7 +346,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
     >
       <div className={bubbleCss.body}>
         {dotsVisible && !isThinking ? (
-          <span className={bubbleCss.dots} aria-label="正在思考">
+          <span className={bubbleCss.dots} aria-label={t('bubble.thinking')}>
             <i />
             <i />
             <i />
@@ -406,11 +411,36 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
   )
 }
 
-// React.memo: during streaming the bubble-overlay pushes a fresh
-// bubbles array every rAF, but only the streaming bubble's msg.text
-// changes — indexFromNewest / fading / onDismiss are stable for the
-// older bubbles. Memo skips their re-render so we don't pay React
-// work + dangerouslySetInnerHTML assignment for bubbles that didn't
-// change. The default shallow compare covers msg (text change →
-// re-render, same id → skip), indexFromNewest, fading.
-export const Bubble = React.memo(BubbleImpl)
+// The overlay receives the bubble list over BroadcastChannel, whose structured
+// clone mints fresh object identities every push. Identity comparison would
+// re-render every settled bubble on every streamed frame; compare the fields
+// the bubble actually paints instead, so only the changed bubble re-renders.
+export function sameBubbleMessage(a: BubbleMessage, b: BubbleMessage): boolean {
+  if (a === b) return true
+  return a.id === b.id
+    && a.text === b.text
+    && a.anime === b.anime
+    && a.kind === b.kind
+    && a.think === b.think
+    && a.running === b.running
+    && (a.speech === undefined
+      ? b.speech === undefined
+      : b.speech !== undefined
+        && a.speech.revealTo === b.speech.revealTo
+        && a.speech.current === b.speech.current)
+}
+
+export function areBubblePropsEqual(prev: BubbleProps, next: BubbleProps): boolean {
+  return prev.indexFromNewest === next.indexFromNewest
+    && prev.fading === next.fading
+    && prev.trailSide === next.trailSide
+    && prev.onDismiss === next.onDismiss
+    && prev.onFadeDone === next.onFadeDone
+    && sameBubbleMessage(prev.msg, next.msg)
+}
+
+// React.memo: during streaming the bubble-overlay pushes a fresh bubbles array
+// every frame, but only the streaming bubble's content changes — the value
+// comparator skips settled bubbles so we don't pay React work +
+// dangerouslySetInnerHTML assignment for bubbles that didn't change.
+export const Bubble = React.memo(BubbleImpl, areBubblePropsEqual)

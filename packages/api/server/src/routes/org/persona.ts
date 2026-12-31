@@ -17,7 +17,12 @@ async function serveAvatar(ctx: HttpContext): Promise<void> {
   }
   try {
     const buf = await readFile(join(PERSONAS_DIR, id, 'avatar.png'))
-    sendBytes(ctx.res, 200, new Uint8Array(buf), { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
+    // The client stamps the avatar URL with the file's mtime (?v=...), so a
+    // versioned URL is immutable and cached forever; a bare URL revalidates.
+    const cache = ctx.url.searchParams.has('v')
+      ? 'private, max-age=31536000, immutable'
+      : 'no-cache'
+    sendBytes(ctx.res, 200, new Uint8Array(buf), { 'Content-Type': 'image/png', 'Cache-Control': cache })
   } catch {
     sendEmpty(ctx.res, 404)
   }

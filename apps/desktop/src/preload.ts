@@ -118,6 +118,9 @@ const api = {
     showPet: (): Promise<void> => invoke<void>('window:showPet'),
     /** Show or hide the Live2D pet window (tray show/hide row). */
     setPetVisible: (visible: boolean): Promise<void> => invoke<void>('window:setPetVisible', visible),
+    /** Report whether the followed session's persona resolves to an installed
+     *  Live2D model (the shell owns the resulting window visibility). */
+    setPetModelAvailable: (available: boolean): Promise<void> => invoke<void>('window:setPetModelAvailable', available),
     /** Whether the Live2D pet window is on screen (a parked pet reads false). */
     isPetVisible: (): Promise<boolean> => invoke<boolean>('window:isPetVisible'),
     // Frameless-window controls for the upstream-clone console titlebar

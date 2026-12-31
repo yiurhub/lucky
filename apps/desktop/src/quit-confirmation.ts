@@ -3,6 +3,7 @@
  *  silently. A force path (installer/OS shutdown) bypasses the ask. */
 
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
+import { t, type DesktopMessageKey } from './locale.js'
 
 /** One Host answer; unknown means the inspection failed and is treated as active. */
 export interface QuitInspection {
@@ -25,10 +26,10 @@ export function resolveQuitPrompt(inspection: QuitInspection | 'unknown'): QuitP
   return undefined
 }
 
-const COPY: Record<Exclude<QuitPrompt, undefined>, string> = {
-  active: '正在运行的任务会被中断。',
-  scheduled: '应用关闭期间，定时任务不会运行。',
-  both: '正在运行的任务会被中断，定时任务也不会在应用关闭期间运行。',
+const COPY: Record<Exclude<QuitPrompt, undefined>, DesktopMessageKey> = {
+  active: 'quit.detail.active',
+  scheduled: 'quit.detail.scheduled',
+  both: 'quit.detail.both',
 }
 
 interface Options {
@@ -76,10 +77,10 @@ export class DesktopQuitConfirmation {
     if (prompt === undefined) return true
     const result = await this.options.show({
       type: 'warning',
-      title: 'Lucky',
-      message: '退出 Lucky？',
-      detail: COPY[prompt],
-      buttons: ['退出', '取消'],
+      title: t('quit.title'),
+      message: t('quit.message'),
+      detail: t(COPY[prompt]),
+      buttons: [t('quit.exit'), t('quit.cancel')],
       defaultId: 0,
       cancelId: 1,
       noLink: true,

@@ -63,7 +63,11 @@
       "default": "./src/toast.tsx"
     },
     "./dsh-theme.css": "./src/dsh-theme.css",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locales.js": {
+      "types": "./src/locales.ts",
+      "default": "./src/locales.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

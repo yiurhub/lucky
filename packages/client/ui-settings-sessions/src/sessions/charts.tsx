@@ -3,8 +3,10 @@
 // card and the timeline can reference the same visualisations.
 
 import type { SessionStats, TrajectoryKind } from '@lucky/contracts/types.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import { Skeleton } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-sessions/sessions-panel.module.css'
+import { NS, t } from '@lucky/ui-settings-sessions/locales.js'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { ContextOccupancy } from './context-occupancy'
 
@@ -20,13 +22,13 @@ const KINDS: TrajectoryKind[] = ['system', 'user', 'context', 'compacted', 'mess
 /** dsh's kind labels — the `kind.*` strings of the trajectory dictionary, the
  *  same text its record tags carry. */
 const KIND_LABEL: Record<TrajectoryKind, string> = {
-  system: '系统',
-  user: '用户',
-  context: '上下文',
-  compacted: '已压缩',
-  message: '助手',
-  tool: '工具',
-  subtool: '子工具',
+  get system() { return t('kind.system') },
+  get user() { return t('kind.user') },
+  get context() { return t('kind.context') },
+  get compacted() { return t('kind.compacted') },
+  get message() { return t('kind.message') },
+  get tool() { return t('kind.tool') },
+  get subtool() { return t('kind.subtool') },
 }
 
 /** dsh's trajectory-kind distribution — one proportional segment per kind over
@@ -34,9 +36,10 @@ const KIND_LABEL: Record<TrajectoryKind, string> = {
  *  token pairs of dsh's trajectory table, so light/dark follow the theme.
  *  An empty session keeps the track and the legend, with zero counts. */
 export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null }): React.JSX.Element {
+  const t = useT(NS)
   if (stats === null) {
     return (
-      <div className={m('kind-bars')} role="img" aria-label="轨迹记录加载中" aria-busy="true">
+      <div className={m('kind-bars')} role="img" aria-label={t('chart.loading')} aria-busy="true">
         <div className={m('kind-bar')}>
           <Skeleton height={8} width="100%" radius={4} />
         </div>
@@ -52,7 +55,9 @@ export function KindBars({ stats }: { stats: Pick<SessionStats, 'byKind'> | null
   const count = (kind: TrajectoryKind): number => byKind[kind]
   const total = KINDS.reduce((sum, kind) => sum + count(kind), 0)
   const aria =
-    total === 0 ? '无消息' : `轨迹记录分布：${KINDS.map(kind => `${KIND_LABEL[kind]} ${count(kind)}`).join(' / ')}`
+    total === 0
+      ? t('chart.noMessages')
+      : t('chart.distribution', { parts: KINDS.map(kind => `${KIND_LABEL[kind]} ${count(kind)}`).join(' / ') })
   return (
     <div className={m('kind-bars')} role="img" aria-label={aria}>
       <div className={m('kind-bar')}>
@@ -94,9 +99,10 @@ export function UsageRing({ occupancy, loading = false }: {
   occupancy: ContextOccupancy | null
   loading?: boolean
 }): React.JSX.Element | null {
+  const tc = useT(NS)
   if (loading) {
     return (
-      <div className={m('usage-ring')} role="img" aria-label="上下文用量加载中" aria-busy="true">
+      <div className={m('usage-ring')} role="img" aria-label={tc('chart.contextLoading')} aria-busy="true">
         <Skeleton variant="circle" height="var(--lucky-chart-ring-size, 56px)" delay={80} />
       </div>
     )
@@ -104,7 +110,7 @@ export function UsageRing({ occupancy, loading = false }: {
   if (occupancy === null) return null
   const percent = occupancy.percent
   // dsh's `context.aria` string, the meter's tooltip + accessible name.
-  const label = `上下文已用 ${percent}%`
+  const label = tc('chart.contextUsed', { percent })
   return (
     <div className={m('usage-ring')} title={label} role="img" aria-label={label}>
       <svg viewBox="0 0 14 14" width={14} height={14} aria-hidden>

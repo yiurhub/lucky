@@ -26,9 +26,11 @@ import { ToastItem } from '@lucky/ui-components/toast.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { pages } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
-import { HOME_PAGE, prefetchPanel, renderPanel, type Page } from '@lucky/ui-settings/panels.js'
+import { HOME_PAGE, PanelActivationProvider, prefetchPanel, renderPanel, type Page } from '@lucky/ui-settings/panels.js'
 import { prefetchConsoleVendors } from '@lucky/ui-settings/prefetch-vendors.js'
 import { useAppearance } from '@lucky/ui-settings/appearance.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS, t as translate } from './locales.js'
 
 /** dsh's connection pill: a retry attempt stays visible for a beat, and a
  *  recovery confirms for two seconds before the pill fades out. */
@@ -44,14 +46,15 @@ const RECOVERY_CONFIRMATION_MS = 2000
  *  would otherwise paint an empty panel area. The nav registry already knows
  *  the page's label, so the frame shows the title it is about to fill. */
 function PanelChunkFallback({ label }: { label: string }): React.JSX.Element {
+  const t = useT(NS)
   return (
-    <section className="panel-page" role="status" aria-label={`加载${label}面板`}>
+    <section className="panel-page" role="status" aria-label={t('fallback.aria', { label })}>
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>{label}</h3>
         </div>
       </header>
-      <EmptyState variant="loading" title="加载中…" />
+      <EmptyState variant="loading" title={t('loading')} />
     </section>
   )
 }
@@ -65,9 +68,9 @@ class PanelBoundary extends Component<{ children: ReactNode; label: string }, { 
     if (this.state.failed) {
       return (
         <div className="settings-panel-error">
-          <span>面板「{this.props.label}」加载失败</span>
+          <span>{translate('panel.error', { label: this.props.label })}</span>
           <button type="button" onClick={() => { this.setState({ failed: false }) }}>
-            重试
+            {translate('panel.retry')}
           </button>
         </div>
       )
@@ -77,6 +80,7 @@ class PanelBoundary extends Component<{ children: ReactNode; label: string }, { 
 }
 
 export function Settings(): React.JSX.Element {
+  const t = useT(NS)
   useInit()
   useHealthProbe()
   const [personasState] = usePersonas()
@@ -224,7 +228,7 @@ export function Settings(): React.JSX.Element {
   const sessionId = uiState.settings?.sessionId ?? '—'
   const hasModel = personasState.hasModel
   const isLive = personaName !== '—' && sessionId !== '—'
-  const homeTitle = `通用 · 角色: ${personaName} · 会话: ${sessionId}`
+  const homeTitle = t('home.title', { persona: personaName, session: sessionId })
   const navItems = rows.filter(r => r.id !== HOME_PAGE && r.value.placement !== 'bottom')
   const bottomItems = rows.filter(r => r.value.placement === 'bottom')
   const sideNavItem = (p: (typeof rows)[number]): React.JSX.Element => {
@@ -304,8 +308,8 @@ export function Settings(): React.JSX.Element {
                 setPage(HOME_PAGE)
               }}
               onMouseEnter={() => { prefetchPanel(HOME_PAGE) }}
-              aria-label={collapsed ? (expandHint ? '展开侧边栏' : '通用') : '通用'}
-              title={collapsed ? (expandHint ? '展开侧边栏' : homeTitle) : homeTitle}
+              aria-label={collapsed ? (expandHint ? t('home.expandSidebar') : t('home.general')) : t('home.general')}
+              title={collapsed ? (expandHint ? t('home.expandSidebar') : homeTitle) : homeTitle}
               aria-pressed={active === HOME_PAGE}
             >
               <span className="settings-id-avatar" aria-hidden>
@@ -331,12 +335,12 @@ export function Settings(): React.JSX.Element {
                 <span className="settings-id-name">
                   {personaName}
                   {personasState.current !== null && hasModel === false && isLive ? (
-                    <span className="settings-id-warn" title="该角色未找到 Live2D 模型">
+                    <span className="settings-id-warn" title={t('live2d.missingModel')}>
                       !
                     </span>
                   ) : null}
                 </span>
-                <span className="settings-id-sub">会话 {sessionId}</span>
+                <span className="settings-id-sub">{t('home.session', { session: sessionId })}</span>
               </span>
             </button>
 
@@ -345,8 +349,8 @@ export function Settings(): React.JSX.Element {
                 type="button"
                 className="settings-side-toggle"
                 onClick={() => { setCollapsed(!collapsed) }}
-                title="收起侧边栏"
-                aria-label="收起侧边栏"
+                title={t('sidebar.collapse')}
+                aria-label={t('sidebar.collapse')}
                 aria-pressed={false}
               >
                 <IconPanelLeftOutlineRegular size={16} />
@@ -355,11 +359,11 @@ export function Settings(): React.JSX.Element {
           </div>
 
           {/* Page list — plain icon + label, aceternity-style. */}
-          <nav className="settings-menu" role="tablist" aria-label="设置">
+          <nav className="settings-menu" role="tablist" aria-label={t('nav.settings')}>
             {navItems.map(sideNavItem)}
           </nav>
           {bottomItems.length === 0 ? null : (
-            <div className="settings-menu-foot" role="tablist" aria-label="插件">
+            <div className="settings-menu-foot" role="tablist" aria-label={t('nav.plugins')}>
               {bottomItems.map(sideNavItem)}
             </div>
           )}
@@ -367,11 +371,11 @@ export function Settings(): React.JSX.Element {
             <div className="settings-side-health">
               <ConnectionIndicator
                 state={connectionIndicator}
-                disconnectedLabel="连接异常，刷新重试"
-                connectingLabel="重新连接中"
-                recoveredLabel="连接成功"
-                reconnectActionLabel="连接异常，点击立即重连"
-                restartActionLabel="连接中断，正在重试，点击立即重连"
+                disconnectedLabel={t('connection.disconnected')}
+                connectingLabel={t('connection.connecting')}
+                recoveredLabel={t('connection.recovered')}
+                reconnectActionLabel={t('connection.reconnectAction')}
+                restartActionLabel={t('connection.restartAction')}
                 onReconnect={() => { location.reload() }}
               />
             </div>
@@ -385,7 +389,7 @@ export function Settings(): React.JSX.Element {
             className={`settings-id settings-id--chip${active === HOME_PAGE ? ' is-active' : ''}`}
             onClick={() => { setPage(HOME_PAGE) }}
             onMouseEnter={() => { prefetchPanel(HOME_PAGE) }}
-            aria-label="通用"
+            aria-label={t('home.general')}
             title={homeTitle}
             aria-pressed={active === HOME_PAGE}
           >
@@ -402,7 +406,7 @@ export function Settings(): React.JSX.Element {
 
           {/* Top capsule — row of icon tabs, with the bottom-placement page
               pinned at the end of the capsule. */}
-          <nav className="settings-tabs" role="tablist" aria-label="设置">
+          <nav className="settings-tabs" role="tablist" aria-label={t('nav.settings')}>
             {navItems.map(topNavItem)}
             {bottomItems.length === 0 ? null : <span className="settings-tab-sep" aria-hidden />}
             {bottomItems.map(topNavItem)}
@@ -424,7 +428,9 @@ export function Settings(): React.JSX.Element {
               style={isActive ? undefined : { display: 'none' }}
             >
               <PanelBoundary label={p.value.label}>
-                <Suspense fallback={<PanelChunkFallback label={p.value.label} />}>{renderPanel(p.id, navigate)}</Suspense>
+                <PanelActivationProvider active={isActive}>
+                  <Suspense fallback={<PanelChunkFallback label={p.value.label} />}>{renderPanel(p.id, navigate)}</Suspense>
+                </PanelActivationProvider>
               </PanelBoundary>
             </div>
           )

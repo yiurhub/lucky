@@ -1,5 +1,5 @@
 // Numbered field row: rail/index + label + status pill + control.
-// layout; both the TTS modal and provider modal share it.
+// The provider add/edit modal composes its form from these strips.
 
 interface ChannelStripProps {
   index: string

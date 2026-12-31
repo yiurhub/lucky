@@ -5,6 +5,7 @@ import { nativeImage, nativeTheme, type BrowserWindowConstructorOptions } from '
 import { WINDOW_DEFAULTS as W } from '@lucky/contracts/app-config.js'
 import { ASK_DEFAULTS } from '@lucky/contracts/ask-config.js'
 import { APPROVAL_DEFAULTS } from '@lucky/contracts/approval-config.js'
+import { t } from './locale.js'
 
 /** Window icon path. A real .ico (not .png) so Windows renders crisp taskbar
  *  + Alt+Tab thumbnails at every size. The shared assets package owns the
@@ -241,7 +242,7 @@ export const WINDOW_PRESETS: Record<string, WindowPreset> = {
     maxWidth: 1280,
     maxHeight: 840,
     workAreaFraction: 0.8,
-    title: '控制台',
+    get title() { return t('window.console') },
     chrome: 'frameless',
     overrides: {
       resizable: true,

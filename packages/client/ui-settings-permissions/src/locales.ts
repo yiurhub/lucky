@@ -1,0 +1,71 @@
+import { bindMessages, registerMessages } from '@lucky/client-runtime/i18n.js'
+
+export const NS = 'permissions'
+
+const zh = {
+  'nav.title': '权限',
+  'panel.title': '权限规则',
+  'panel.subtitle': '匹配工具调用并自动放行（Allow）或拦截（Deny）· Deny 全局优先 · 语法：bash（整工具）· bash:git diff（命令前缀）· write:/tmp/*（路径前缀）',
+  'panel.loadingRules': '加载权限规则',
+  'filter.placeholder': '筛选规则…',
+  'filter.aria': '筛选权限规则',
+  'actions.refresh': '刷新',
+  'actions.refreshing': '刷新中',
+  'preset.label': '审批 preset',
+  'preset.bypass': '⚠ 全部审批已跳过',
+  'preset.hint': 'dsh 原生 preset（沙箱 × 审批）· 跟着 Live2D 会话 {session} 走，dsh 里改了这里也变',
+  'preset.customHint': '当前沙箱 × 审批组合（非表内 preset）',
+  'add.placeholder': 'bash  或  bash:git diff  或  write:/tmp/*',
+  'add.aria': '规则 toolName[:ruleContent]',
+  'add.submit': '添加',
+  'toast.addFailed': '添加规则失败：{error}',
+  'toast.removeFailed': '删除规则失败：{error}',
+  'toast.presetFailed': '切换 preset 失败：{error}',
+  'error.loadFailed': '加载失败',
+  'error.retry': '重试',
+  'empty.title': '还没有权限规则',
+  'empty.hint': '添加一条 Allow 规则让命令免审批，或一条 Deny 规则永久拦截危险命令（如 bash:rm -rf）',
+  'rule.deleteAria': '删除规则 {label}',
+  'rule.delete': '删除',
+  'layer.localHint': '工作区默认（允许始终）',
+  'layer.sessionHint': '本次会话（结束清除）',
+  'layer.projectHint': '持久到 permissions.json',
+  'layer.userHint': '跨设备同步',
+  'layer.policyHint': '策略层',
+} as const
+
+const en = {
+  'nav.title': 'Permissions',
+  'panel.title': 'Permission rules',
+  'panel.subtitle': 'Match tool calls to auto-allow or block them · Deny wins globally · Syntax: bash (whole tool) · bash:git diff (command prefix) · write:/tmp/* (path prefix)',
+  'panel.loadingRules': 'Loading permission rules',
+  'filter.placeholder': 'Filter rules…',
+  'filter.aria': 'Filter permission rules',
+  'actions.refresh': 'Refresh',
+  'actions.refreshing': 'Refreshing',
+  'preset.label': 'Approval preset',
+  'preset.bypass': '⚠ All approvals skipped',
+  'preset.hint': 'Native dsh preset (sandbox × approval) · follows the Live2D session {session}; changes in dsh show up here too',
+  'preset.customHint': 'Current sandbox × approval combination (not a preset in the table)',
+  'add.placeholder': 'bash  or  bash:git diff  or  write:/tmp/*',
+  'add.aria': 'Rule toolName[:ruleContent]',
+  'add.submit': 'Add',
+  'toast.addFailed': 'Failed to add rule: {error}',
+  'toast.removeFailed': 'Failed to delete rule: {error}',
+  'toast.presetFailed': 'Failed to switch preset: {error}',
+  'error.loadFailed': 'Failed to load',
+  'error.retry': 'Retry',
+  'empty.title': 'No permission rules yet',
+  'empty.hint': 'Add an Allow rule to skip approval for a command, or a Deny rule to permanently block dangerous ones (e.g. bash:rm -rf)',
+  'rule.deleteAria': 'Delete rule {label}',
+  'rule.delete': 'Delete',
+  'layer.localHint': 'Workspace default (always allow)',
+  'layer.sessionHint': 'This session (cleared on end)',
+  'layer.projectHint': 'Persisted to permissions.json',
+  'layer.userHint': 'Synced across devices',
+  'layer.policyHint': 'Policy layer',
+} satisfies Record<keyof typeof zh, string>
+
+registerMessages(NS, { zh, en })
+
+export const t = bindMessages(NS)

@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { openShellWindow } from '@lucky/client-runtime/host.js'
 import { Icon } from '@lucky/ui-primitives'
+import { t } from './locales.js'
 
 const Component = lazy(async () => {
   const [mod] = await Promise.all([import('./agents.js'), import('@lucky/ui-window/style-console.css')])
@@ -23,7 +24,7 @@ export async function apply(ctx: Context): Promise<void> {
       group: 'windows',
       order: 30,
       icon: AgentsIcon,
-      label: '智能体',
+      label: t('tray.agents'),
       run: () => { openShellWindow('agents') },
     }))
     // Left-clicking the tray icon opens the agents window (the menu itself

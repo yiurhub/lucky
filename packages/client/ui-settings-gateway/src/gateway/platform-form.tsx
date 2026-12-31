@@ -12,6 +12,7 @@
 // persistence (single PUT). Reconnect / session binding / session reset persist
 // on their own and refresh the panel's queries instead.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import {
   IconCheckOutlineRegular,
   IconNewChatOutlineRegular,
@@ -32,6 +33,7 @@ import {
 } from '@lucky/client-runtime/apis/gateway.js'
 import type { SessionListItem } from '@lucky/client-runtime/apis/sessions.js'
 import css from '@lucky/ui-settings-gateway/gateway-panel.module.css'
+import { NS, t } from '@lucky/ui-settings-gateway/locales.js'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { defaultPlatformConfig, gatewaySecretRef } from './defaults'
 import { platformMeta } from './platform'
@@ -94,7 +96,7 @@ const PLATFORM_SPECS: Record<string, { fields: FieldSpec[]; caps?: PlatformCaps 
   weixin: {
     fields: [
       { key: 'token', label: 'Token', credential: true },
-      { key: 'base_url', label: 'API Base URL（可选）' },
+      { key: 'base_url', get label() { return t('field.apiBaseUrl') } },
     ],
     caps: { voice: true },
   },
@@ -105,20 +107,20 @@ const PLATFORM_SPECS: Record<string, { fields: FieldSpec[]; caps?: PlatformCaps 
     ],
     caps: { typing: true, voice: true },
   },
-  webhook: { fields: [{ key: 'routes', label: 'Routes（JSON：[{path, secret, prompt}]）', json: true }] },
+  webhook: { fields: [{ key: 'routes', get label() { return t('field.routes') }, json: true }] },
 }
 
 const REPLY_TO_ITEMS = [
-  { value: 'off', label: '关闭' },
-  { value: 'first', label: '仅首条' },
-  { value: 'all', label: '全部' },
+  { value: 'off', get label() { return t('reply.off') } },
+  { value: 'first', get label() { return t('reply.first') } },
+  { value: 'all', get label() { return t('reply.all') } },
 ]
 
 const RESET_MODE_ITEMS = [
-  { value: 'none', label: '不重置' },
-  { value: 'daily', label: '每日定时' },
-  { value: 'idle', label: '空闲超时' },
-  { value: 'both', label: '定时 + 空闲' },
+  { value: 'none', get label() { return t('reset.modeNone') } },
+  { value: 'daily', get label() { return t('reset.modeDaily') } },
+  { value: 'idle', get label() { return t('reset.modeIdle') } },
+  { value: 'both', get label() { return t('reset.modeBoth') } },
 ]
 
 /** Id grammar of an instance key — the plugin derives credential references
@@ -144,9 +146,10 @@ async function readSecrets(instanceId: string, slots: string[]): Promise<Record<
 }
 
 const StateBadge = ({ state }: { state?: string }): React.JSX.Element | null => {
-  if (state === 'connected') return <Badge variant="success">已连接</Badge>
-  if (state === 'error') return <Badge variant="error">出错</Badge>
-  if (state === 'disabled') return <Badge variant="neutral">已停用</Badge>
+  const t = useT(NS)
+  if (state === 'connected') return <Badge variant="success">{t('status.connected')}</Badge>
+  if (state === 'error') return <Badge variant="error">{t('status.error')}</Badge>
+  if (state === 'disabled') return <Badge variant="neutral">{t('status.disabled')}</Badge>
   return null
 }
 
@@ -161,6 +164,7 @@ function JsonField({
   onChange: (v: unknown) => void
   label: string
 }): React.JSX.Element {
+  const t = useT(NS)
   const [text, setText] = useState<string | null>(null)
   const external = JSON.stringify(value ?? [], null, 2)
   const current = text ?? external
@@ -169,7 +173,7 @@ function JsonField({
     <label className={m('gw-field')}>
       <span className={m('gw-field-label')}>
         {label}
-        {invalid && ' （JSON 无效，未应用）'}
+        {invalid && t('json.invalid')}
       </span>
       <TextArea
         value={current}
@@ -222,6 +226,8 @@ export function PlatformForm({
   sessions,
   onRefresh,
 }: Props): React.JSX.Element {
+  const t = useT(NS)
+  const locale = getLocaleSnapshot().locale
   const names = Object.keys(draft.platforms)
   const [selected, setSelected] = useState<string>(names[0] ?? '')
   const current = selected ? draft.platforms[selected] : undefined
@@ -251,6 +257,8 @@ export function PlatformForm({
     credentialRead &&
     (spec?.fields ?? []).some(f => f.credential && !credentialSet(f.key))
   const [busy, setBusy] = useState<{ id: string; action: ActionKind } | null>(null)
+  const reconnecting = busy?.id === selected && busy.action === 'reconnect'
+  const savingSecret = busy?.id === selected && busy.action === 'secret'
   const [error, setError] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   /** The instance the remove dialog is open for — held by id, not read off
@@ -383,7 +391,7 @@ export function PlatformForm({
       error: e instanceof Error ? e.message : String(e),
     }))
     if (result.ok) onRefresh()
-    else setError(result.error ?? '操作失败')
+    else setError(result.error ?? t('error.actionFailed'))
     setBusy(null)
   }
 
@@ -410,16 +418,16 @@ export function PlatformForm({
    *  the placeholder. */
   const sessionItems = useMemo(
     () => [
-      { value: '', label: '未指定', sub: '下次对话时新建' },
+      { value: '', label: t('session.unboundLabel'), sub: t('session.unboundHint') },
       ...sessions.map(s => ({ value: s.id, label: s.id, sub: s.title })),
     ],
-    [sessions],
+    [sessions, locale],
   )
 
   return (
     <div className={m('gw-config')}>
       <div className={m('gw-config-side')}>
-        <div className={m('gw-config-list')} role="tablist" aria-label="网关实例">
+        <div className={m('gw-config-list')} role="tablist" aria-label={t('instances.listAria')}>
           {names.map((name) => {
             const cfg = draft.platforms[name]
             const s = statusById.get(name)
@@ -444,7 +452,7 @@ export function PlatformForm({
               </button>
             )
           })}
-          {names.length === 0 && <p className={m('gw-config-none')}>尚未配置实例</p>}
+          {names.length === 0 && <p className={m('gw-config-none')}>{t('instances.none')}</p>}
         </div>
         <div className={m('gw-config-add')}>
           <Dropdown
@@ -452,22 +460,22 @@ export function PlatformForm({
             size="sm"
             items={Object.keys(PLATFORM_SPECS).map(p => ({ value: p, label: platformMeta(p).label }))}
             onValueChange={addPlatform}
-            placeholder="＋ 添加平台"
+            placeholder={t('instances.addPlaceholder')}
           />
         </div>
         <div className={m('gw-session-reset')}>
-          <span className={m('gw-card-title')}>会话重置</span>
+          <span className={m('gw-card-title')}>{t('reset.title')}</span>
           <Dropdown
             value={draft.sessionReset.mode}
             items={RESET_MODE_ITEMS}
             onValueChange={(v) => { patchReset({ mode: v as GatewayConfig['sessionReset']['mode'] }) }}
-            size="sm"
+            variant="field"
           />
           {draft.sessionReset.mode !== 'none' && (
             <>
               {(draft.sessionReset.mode === 'daily' || draft.sessionReset.mode === 'both') && (
                 <label className={m('gw-field')}>
-                  <span className={m('gw-field-label')}>重置时刻（时）</span>
+                  <span className={m('gw-field-label')}>{t('reset.atHour')}</span>
                   <TextInput
                     type="number"
                     min={0}
@@ -479,7 +487,7 @@ export function PlatformForm({
               )}
               {(draft.sessionReset.mode === 'idle' || draft.sessionReset.mode === 'both') && (
                 <label className={m('gw-field')}>
-                  <span className={m('gw-field-label')}>空闲阈值（分钟）</span>
+                  <span className={m('gw-field-label')}>{t('reset.idleMinutes')}</span>
                   <TextInput
                     type="number"
                     min={1}
@@ -491,7 +499,7 @@ export function PlatformForm({
               <Toggle
                 checked={draft.sessionReset.notify}
                 onCheckedChange={(v) => { patchReset({ notify: v }) }}
-                label="重置后通知"
+                label={t('reset.notify')}
               />
             </>
           )}
@@ -506,32 +514,33 @@ export function PlatformForm({
               {platformMeta(current.platform).label}
             </span>
             <StateBadge state={st?.state} />
-            {missingCredential && <Badge variant="warn">凭据未设置</Badge>}
+            {missingCredential && <Badge variant="warn">{t('credentials.missing')}</Badge>}
             <div className={m('gw-editor-actions')}>
-              <Toggle checked={current.enabled} onCheckedChange={(v) => { patchCurrent({ enabled: v }) }} label="启用实例" />
+              <Toggle checked={current.enabled} onCheckedChange={(v) => { patchCurrent({ enabled: v }) }} label={t('instance.enabled')} />
               <Button
                 variant="outline"
                 disabled={busy !== null}
+                loading={reconnecting}
                 onClick={() => void run(selected, 'reconnect', () => reconnectGatewayInstance(selected))}
               >
-                <IconRefreshOutlineRegular size={14} />{' '}
-                {busy?.id === selected && busy.action === 'reconnect' ? '重连中…' : '重连'}
+                {reconnecting ? null : <IconRefreshOutlineRegular size={14} />}
+                {reconnecting ? t('instance.reconnecting') : t('instance.reconnect')}
               </Button>
               <Button variant="outline" disabled={busy !== null} onClick={() => { setConfirmReset(true) }}>
-                <IconNewChatOutlineRegular size={14} /> 重置会话
+                <IconNewChatOutlineRegular size={14} /> {t('instance.reset')}
               </Button>
               <Button variant="danger" disabled={busy !== null} onClick={() => { setConfirmRemove(selected) }}>
-                <IconTrashOutlineRegular size={14} /> 移除
+                <IconTrashOutlineRegular size={14} /> {t('instance.remove')}
               </Button>
             </div>
           </div>
           {(error ?? st?.error) && <p className={m('gw-editor-error')}>{error ?? st?.error}</p>}
 
           <label className={m('gw-field')}>
-            <span className={m('gw-field-label')}>实例 ID</span>
+            <span className={m('gw-field-label')}>{t('instance.idLabel')}</span>
             <TextInput
               value={idText ?? selected}
-              placeholder="实例标识"
+              placeholder={t('instance.idPlaceholder')}
               onValueChange={(raw) => {
                 const next = raw.replace(ID_PATTERN, '-')
                 // An empty or taken id stays in the buffer until it types out
@@ -547,7 +556,7 @@ export function PlatformForm({
           </label>
 
           <label className={m('gw-field')}>
-            <span className={m('gw-field-label')}>会话</span>
+            <span className={m('gw-field-label')}>{t('instance.sessionLabel')}</span>
             {sessionsLoaded ? (
               <Dropdown
                 value={current.sessionId ?? ''}
@@ -559,16 +568,16 @@ export function PlatformForm({
                     return result
                   })
                 }
-                size="sm"
+                variant="field"
                 searchable
-                searchPlaceholder="按会话 ID 搜索"
+                searchPlaceholder={t('instance.sessionSearch')}
                 disabled={busy !== null}
               />
             ) : (
-              <Skeleton height={28} radius={14} />
+              <Skeleton height={32} radius={8} />
             )}
             <span className={m('gw-field-hint')}>
-              留空 = 下一条消息会新建一个会话并绑定到这里；选定一个会话则所有聊天都进它。
+              {t('instance.sessionHint')}
             </span>
           </label>
 
@@ -584,10 +593,9 @@ export function PlatformForm({
               <Fragment key={f.key}>
                 {f.credential ? (
                   <div className={m('gw-field')}>
-                    <span className={m('gw-field-label')}>{f.label}（凭据引用）</span>
+                    <span className={m('gw-field-label')}>{t('credentials.refLabel', { label: f.label })}</span>
                     <span className={m('gw-field-hint')}>
-                      {refOfSlot(selected, f.key)}（引用名由实例 ID 生成，密钥值写入 dsh 凭据存储）
-                      {credentialRead && (credentialSet(f.key) ? ' · 已设置' : ' · 未设置')}
+                      {refOfSlot(selected, f.key)}{t('credentials.refHint')}{credentialRead && (credentialSet(f.key) ? t('credentials.set') : t('credentials.unset'))}
                     </span>
                   </div>
                 ) : (
@@ -607,18 +615,20 @@ export function PlatformForm({
                       type="password"
                       autoComplete="off"
                       className="is-mono"
-                      aria-label={`${f.label} 密钥值`}
+                      aria-label={t('credentials.valueAria', { label: f.label })}
                       value={secrets[secretKey(selected, f.key)] ?? ''}
-                      placeholder="密钥值"
+                      placeholder={t('credentials.valuePlaceholder')}
                       onValueChange={(v) => { setSecrets(prev => ({ ...prev, [secretKey(selected, f.key)]: v })) }}
                     />
                     <Button
                       variant="outline"
+                      size="field"
                       disabled={busy !== null || !secrets[secretKey(selected, f.key)]}
+                      loading={savingSecret}
                       onClick={() => void run(selected, 'secret', () => saveSecret(selected, f.key))}
                     >
-                      <IconCheckOutlineRegular size={14} />{' '}
-                      {busy?.id === selected && busy.action === 'secret' ? '保存中…' : '保存密钥'}
+                      {savingSecret ? null : <IconCheckOutlineRegular size={14} />}
+                      {savingSecret ? t('credentials.saving') : t('credentials.save')}
                     </Button>
                   </div>
                 )}
@@ -629,26 +639,26 @@ export function PlatformForm({
           {current.platform !== 'webhook' && (
             <div className={m('gw-field')}>
               <TextInput
-                aria-label="允许的用户 ID"
+                aria-label={t('allowlist.aria')}
                 autoComplete="off"
                 value={allowFrom}
-                placeholder="用户 ID，多个用逗号分隔"
+                placeholder={t('allowlist.placeholder')}
                 onValueChange={(v) => { patchExtra('allow_from', v || undefined) }}
               />
               <span className={m('gw-field-hint')}>
-                留空 = 不限制，谁能给它发消息谁就能驱动它；填上用户 ID 则只回这些人。
+                {t('allowlist.hint')}
               </span>
             </div>
           )}
 
           {spec?.caps?.reply && (
             <label className={m('gw-field')}>
-              <span className={m('gw-field-label')}>回复范围（replyTo）</span>
+              <span className={m('gw-field-label')}>{t('reply.label')}</span>
               <Dropdown
                 value={current.replyToMode}
                 items={REPLY_TO_ITEMS}
                 onValueChange={(v) => { patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] }) }}
-                size="sm"
+                variant="field"
               />
             </label>
           )}
@@ -656,14 +666,14 @@ export function PlatformForm({
           {current.platform !== 'webhook' && (
             <div className={m('gw-field-row')}>
               <label className={m('gw-field')}>
-                <span className={m('gw-field-label')}>主频道 chatId（可选）</span>
+                <span className={m('gw-field-label')}>{t('home.chatId')}</span>
                 <TextInput
                   value={current.homeChannel?.chatId ?? ''}
                   onValueChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } }) }}
                 />
               </label>
               <label className={m('gw-field')}>
-                <span className={m('gw-field-label')}>主频道名称（可选）</span>
+                <span className={m('gw-field-label')}>{t('home.name')}</span>
                 <TextInput
                   value={current.homeChannel?.name ?? ''}
                   onValueChange={(v) => { patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } }) }}
@@ -680,13 +690,13 @@ export function PlatformForm({
             {spec?.caps?.typing && (
               <div className={m('gw-switch')}>
                 <span className={m('gw-switch-text')}>
-                  <span className={m('gw-switch-label')}>输入中指示器</span>
-                  <span className={m('gw-switch-hint')}>回复前先在聊天里亮起正在输入。</span>
+                  <span className={m('gw-switch-label')}>{t('switch.typing')}</span>
+                  <span className={m('gw-switch-hint')}>{t('switch.typingHint')}</span>
                 </span>
                 <Toggle
                   checked={current.typingIndicator}
                   onCheckedChange={(v) => { patchCurrent({ typingIndicator: v }) }}
-                  label="输入中指示器"
+                  label={t('switch.typing')}
                 />
               </div>
             )}
@@ -694,39 +704,39 @@ export function PlatformForm({
               <>
                 <div className={m('gw-switch')}>
                   <span className={m('gw-switch-text')}>
-                    <span className={m('gw-switch-label')}>语音回复语音</span>
+                    <span className={m('gw-switch-label')}>{t('switch.autoTts')}</span>
                     <span className={m('gw-switch-hint')}>
-                      收到语音消息时用语音作答。没设过 /voice 的聊天按这个默认走；设过的以 /voice 为准。
+                      {t('switch.autoTtsHint')}
                     </span>
                   </span>
                   <Toggle
                     checked={current.autoTts}
                     onCheckedChange={(v) => { patchCurrent({ autoTts: v }) }}
-                    label="语音回复语音"
+                    label={t('switch.autoTts')}
                   />
                 </div>
                 <div className={m('gw-switch')}>
                   <span className={m('gw-switch-text')}>
-                    <span className={m('gw-switch-label')}>转写语音消息</span>
-                    <span className={m('gw-switch-hint')}>让 agent 读到内容，而不是收到一个占位。</span>
+                    <span className={m('gw-switch-label')}>{t('switch.stt')}</span>
+                    <span className={m('gw-switch-hint')}>{t('switch.sttHint')}</span>
                   </span>
                   <Toggle
                     checked={current.sttEnabled}
                     onCheckedChange={(v) => { patchCurrent({ sttEnabled: v }) }}
-                    label="转写语音消息"
+                    label={t('switch.stt')}
                   />
                 </div>
                 {current.sttEnabled && (
                   <div className={m('gw-reveal')}>
                     <div className={m('gw-switch')}>
                       <span className={m('gw-switch-text')}>
-                        <span className={m('gw-switch-label')}>把转写结果回显到聊天里</span>
-                        <span className={m('gw-switch-hint')}>你能看到听成了什么，便于核对识别质量。</span>
+                        <span className={m('gw-switch-label')}>{t('switch.sttEcho')}</span>
+                        <span className={m('gw-switch-hint')}>{t('switch.sttEchoHint')}</span>
                       </span>
                       <Toggle
                         checked={current.sttEchoTranscripts}
                         onCheckedChange={(v) => { patchCurrent({ sttEchoTranscripts: v }) }}
-                        label="把转写结果回显到聊天里"
+                        label={t('switch.sttEcho')}
                       />
                     </div>
                   </div>
@@ -736,22 +746,22 @@ export function PlatformForm({
             {current.platform !== 'webhook' && (
               <div className={m('gw-switch')}>
                 <span className={m('gw-switch-text')}>
-                  <span className={m('gw-switch-label')}>网关重启通知</span>
+                  <span className={m('gw-switch-label')}>{t('switch.restartNotify')}</span>
                   <span className={m('gw-switch-hint')}>
-                    网关启动或手动重连成功时往该实例的聊天发一条通知；掉线后的自动恢复不通知。
+                    {t('switch.restartNotifyHint')}
                   </span>
                 </span>
                 <Toggle
                   checked={current.gatewayRestartNotification}
                   onCheckedChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
-                  label="网关重启通知"
+                  label={t('switch.restartNotify')}
                 />
               </div>
             )}
           </div>
 
           <div className={m('gw-field')}>
-            <span className={m('gw-field-label')}>审批超时（分钟，可选）</span>
+            <span className={m('gw-field-label')}>{t('timeout.label')}</span>
             <TextInput
               type="number"
               min={1}
@@ -763,7 +773,7 @@ export function PlatformForm({
               }}
             />
             <span className={m('gw-field-hint')}>
-              审批或提问发出后等这么久没人回复，就按「拒绝」处理并让模型继续，避免人睡着了任务一直卡在等待上。留空用默认 10 分钟。
+              {t('timeout.hint')}
             </span>
           </div>
           <Modal
@@ -771,10 +781,11 @@ export function PlatformForm({
             title={
               <span className="shell-header">
                 <span className="shell-header-eyebrow">RESET</span>
-                <span className="shell-header-id">重置「{selected}」的会话？</span>
+                <span className="shell-header-id">{t('resetModal.title', { id: selected })}</span>
               </span>
             }
-            confirmLabel={busy?.action === 'reset' ? '重置中…' : '确认重置'}
+            confirmLabel={busy?.action === 'reset' ? t('resetModal.confirming') : t('resetModal.confirm')}
+            confirmLoading={busy?.action === 'reset'}
             confirmVariant="danger"
             onConfirm={() => {
               setConfirmReset(false)
@@ -782,7 +793,7 @@ export function PlatformForm({
             }}
             onOpenChange={() => { setConfirmReset(false) }}
           >
-            <p className={m('gw-field-hint')}>会话绑定会清空，下一条消息起用新会话；当前会话不会被删除。</p>
+            <p className={m('gw-field-hint')}>{t('resetModal.body')}</p>
           </Modal>
 
           <Modal
@@ -790,10 +801,10 @@ export function PlatformForm({
             title={
               <span className="shell-header">
                 <span className="shell-header-eyebrow">REMOVE</span>
-                <span className="shell-header-id">移除「{confirmRemove}」？</span>
+                <span className="shell-header-id">{t('removeModal.title', { id: confirmRemove ?? '' })}</span>
               </span>
             }
-            confirmLabel="确认移除"
+            confirmLabel={t('removeModal.confirm')}
             confirmVariant="danger"
             onConfirm={() => {
               const id = confirmRemove
@@ -803,14 +814,14 @@ export function PlatformForm({
             onOpenChange={() => { setConfirmRemove(null) }}
           >
             <p className={m('gw-field-hint')}>
-              该实例会从配置里移除并断开，保存后生效；已写入的密钥仍留在 dsh 凭据存储里。
+              {t('removeModal.body')}
             </p>
           </Modal>
         </div>
       ) : (
         <div className={m('gw-config-editor is-empty')}>
           <IconPlusOutlineRegular size={16} />
-          <p>从左侧添加或选择一个平台开始配置。</p>
+          <p>{t('editor.empty')}</p>
         </div>
       )}
     </div>

@@ -1,17 +1,21 @@
 // 角色 tab — current character card + persona grid.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { animate } from 'animejs'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
+import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton, RefreshButton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { Persona } from '@lucky/contracts/types.js'
 import { PersonaCreateModal } from './persona-create-modal'
 import css from './personas-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -20,8 +24,9 @@ const m = makeScoped(css)
 const PERSONA_ROW_PX = 190
 
 export function PersonasPanel(): React.JSX.Element {
+  const t = useT(NS)
   const { personas, ui } = useStores()
-  const [state] = personas
+  const [state, dispatchPersonas] = personas
   const [uiState] = ui
   const list = Array.isArray(state.list) ? state.list : []
   const loading = state.loading
@@ -35,12 +40,34 @@ export function PersonasPanel(): React.JSX.Element {
   const [editing, setEditing] = useState<Persona | null>(null)
   // Optimistic overrides keyed by id — a saved record paints on top of the
   // store's copy until the next list refresh lands, so create/update shows
-  // up without waiting for the `personas.changed` round-trip.
+  // up without waiting for the `personas.changed` round-trip. An override
+  // survives a store refresh that still carries the previous avatar URL.
   const [optimistic, setOptimistic] = useState<Persona[]>([])
+  const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
-    setOptimistic([])
+    setOptimistic(prev => prev.filter((override) => {
+      const stored = state.list.find(p => p.id === override.id)
+      return stored === undefined || stored.avatar !== override.avatar
+    }))
   }, [state.list])
+
+  const reload = useCallback(async (): Promise<void> => {
+    const nextList = await listPersonas()
+    dispatchPersonas({ type: 'set-list', list: nextList })
+    const currentNext = await currentPersona(nextList)
+    if (currentNext) {
+      dispatchPersonas({ type: 'set-current', persona: currentNext, hasModel: state.hasModel })
+    }
+  }, [dispatchPersonas, state.hasModel])
+
+  useRefreshOnActivate(() => { void reload() })
+
+  const refresh = (): void => {
+    if (refreshing) return
+    setRefreshing(true)
+    void reload().finally(() => { setRefreshing(false) })
+  }
 
   const overrides = useMemo(() => new Map(optimistic.map(p => [p.id, p])), [optimistic])
   // Merge by id: an override wins over the store's copy, and an id the store
@@ -82,13 +109,13 @@ export function PersonasPanel(): React.JSX.Element {
         <div className={m('personas-current-meta')}>
           <span className={m('personas-current-eyebrow')}>
             <span className={m('personas-current-eyebrow-dot')} />
-            NOW PLAYING
+            {t('current.nowPlaying')}
           </span>
           {currentView ? (
             <PersonaHero persona={currentView} active />
           ) : (
             <div className={m('personas-current-empty')}>
-              <EmptyState variant="empty" title="还没有选角色" hint="从下方角色库挑一个,或新建一个。" />
+              <EmptyState variant="empty" title={t('current.emptyTitle')} hint={t('current.emptyHint')} />
             </div>
           )}
         </div>
@@ -97,8 +124,15 @@ export function PersonasPanel(): React.JSX.Element {
       <section className={m('personas-library')}>
         <header className={m('personas-library-head')}>
           <span className={m('personas-library-marker')}>02</span>
-          <h2 className={m('personas-library-title')}>角色库</h2>
-          <span className={m('personas-library-count')}>{sorted.length} 个</span>
+          <h2 className={m('personas-library-title')}>{t('library.title')}</h2>
+          <span className={m('personas-library-count')}>{t('library.count', { count: sorted.length })}</span>
+          <RefreshButton
+            className={m('personas-library-refresh')}
+            label={t('actions.refresh')}
+            busyLabel={t('actions.refreshing')}
+            busy={refreshing}
+            onClick={refresh}
+          />
         </header>
 
         {loading ? (
@@ -112,9 +146,9 @@ export function PersonasPanel(): React.JSX.Element {
           <div className={m('personas-empty-wrap')}>
             <EmptyState
               variant="empty"
-              title="角色库为空"
-              hint="把 persona 目录放到 ~/.lucky/characters/,或新建一个。"
-              action={{ label: '+ 新增角色', onClick: () => { setCreateOpen(true) } }}
+              title={t('library.emptyTitle')}
+              hint={t('library.emptyHint')}
+              action={{ label: t('library.newAction'), onClick: () => { setCreateOpen(true) } }}
             />
           </div>
         ) : (
@@ -134,7 +168,7 @@ export function PersonasPanel(): React.JSX.Element {
                       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
                     })
                     .catch((e: unknown) => {
-                      bus.emit('ui:toast', { text: `切换角色失败：${errorMessage(e)}`, durationMs: 5000 })
+                      bus.emit('ui:toast', { text: t('panel.switchFailed', { error: errorMessage(e) }), durationMs: 5000 })
                     })
                 }}
               />
@@ -147,6 +181,7 @@ export function PersonasPanel(): React.JSX.Element {
 }
 
 function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }): React.JSX.Element {
+  const t = useT(NS)
   const initial = persona.name.charAt(0).toUpperCase()
   const traits = Array.isArray(persona.traits) ? persona.traits : []
   const heroRef = useRef<HTMLDivElement | null>(null)
@@ -167,7 +202,7 @@ function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }
     <div ref={heroRef} className={m(`persona-hero${active ? ' active' : ''}`)}>
       {/* Round, colorless avatar — mirrors the library cards. */}
       <div className={m('persona-hero-avatar')} aria-hidden="true" data-hero-avatar>
-        {persona.avatar ? <img className="persona-avatar-img" src={persona.avatar} alt="" /> : <span>{initial}</span>}
+        {persona.avatar ? <img className="persona-avatar-img" src={persona.avatar} alt="" decoding="async" draggable={false} /> : <span>{initial}</span>}
       </div>
       <div className={m('persona-hero-body')} data-hero-body>
         <div className={m('persona-hero-head')}>
@@ -176,7 +211,7 @@ function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }
           {active ? (
             <span className={m('persona-hero-active')}>
               <span className={m('persona-hero-active-dot')} />
-              ACTIVE
+              {t('persona.active')}
             </span>
           ) : null}
         </div>
@@ -216,6 +251,7 @@ function PersonaCard({
   onEdit: () => void
   onActivate: () => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const initial = persona.name.charAt(0).toUpperCase()
   const traits = Array.isArray(persona.traits) ? persona.traits : []
   return (
@@ -224,7 +260,6 @@ function PersonaCard({
       tabIndex={0}
       className={m(`persona-card${active ? ' active' : ''}`)}
       style={{ '--i': index } as React.CSSProperties}
-      data-stagger
       onClick={onEdit}
       onKeyDown={(e) => {
         // Enter / Space → edit only when the card itself owns focus; the
@@ -235,13 +270,13 @@ function PersonaCard({
           onEdit()
         }
       }}
-      aria-label={`编辑 ${persona.name}`}
+      aria-label={t('persona.editAria', { name: persona.name })}
     >
       <div className={m('persona-card-top')}>
         {/* Round, colorless avatar — the persona's Live2D head shot when
             saved, otherwise a neutral initial. No swatch block. */}
         <div className={m('persona-card-avatar')} aria-hidden="true">
-          {persona.avatar ? <img className="persona-avatar-img" src={persona.avatar} alt="" /> : <span>{initial}</span>}
+          {persona.avatar ? <img className="persona-avatar-img" src={persona.avatar} alt="" loading="lazy" decoding="async" draggable={false} /> : <span>{initial}</span>}
         </div>
         <div className={m('persona-card-main')}>
           <h4 className={m('persona-card-name')}>{persona.name}</h4>
@@ -250,7 +285,7 @@ function PersonaCard({
         {active ? (
           <span className={m('persona-card-active-pill')}>
             <span className={m('persona-card-active-dot')} />
-            ACTIVE
+            {t('persona.active')}
           </span>
         ) : (
           // Activate is its own button — stop-bubbles so the card
@@ -262,19 +297,19 @@ function PersonaCard({
               e.stopPropagation()
               onActivate()
             }}
-            title={`把 ${persona.name} 切换为当前角色`}
-            aria-label={`切换到 ${persona.name}`}
+            title={t('persona.activateTitle', { name: persona.name })}
+            aria-label={t('persona.activateAria', { name: persona.name })}
           >
             <Icon name="arrow-up-right" size={12} />
-            <span>切换</span>
+            <span>{t('persona.activate')}</span>
           </button>
         )}
       </div>
       {traits.length > 0 ? (
         <div className={m('persona-card-traits')}>
-          {traits.slice(0, 2).map(t => (
-            <span key={t} className={m('persona-card-trait')}>
-              {t}
+          {traits.slice(0, 2).map(trait => (
+            <span key={trait} className={m('persona-card-trait')}>
+              {trait}
             </span>
           ))}
           {traits.length > 2 ? <span className={m('persona-card-trait more')}>+{traits.length - 2}</span> : null}
@@ -285,14 +320,15 @@ function PersonaCard({
 }
 
 function NewPersonaTile({ onClick }: { onClick: () => void }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <button type="button" className={m('persona-card new')} onClick={onClick}>
       <div className={m('persona-card-rail')} aria-hidden="true" />
       <div className={m('persona-card-new-glyph')} aria-hidden="true">
         <Icon name="plus" size={26} />
       </div>
-      <h4 className={m('persona-card-name')}>新增角色</h4>
-      <span className={m('persona-card-id')}>起一个新名字</span>
+      <h4 className={m('persona-card-name')}>{t('tile.title')}</h4>
+      <span className={m('persona-card-id')}>{t('tile.hint')}</span>
     </button>
   )
 }

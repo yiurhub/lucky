@@ -3,6 +3,12 @@
 import type { BackendEnvelope, RegistryHit, RegistrySource, SearchSourceError, SkillPreview } from '@lucky/contracts/types.js'
 import { invokeEnvelope, invokeOrNull } from '@lucky/client-runtime/remote/index.js'
 
+/** Where a managed skill was fetched from — the update check re-fetches it. */
+export interface SkillOrigin {
+  id: string
+  registryId?: string
+}
+
 /** One installed skill row. `enabled` is absent on a dsh-native row — the panel
  *  reads absent as enabled. */
 export interface Skill {
@@ -12,6 +18,16 @@ export interface Skill {
   installedAt: number
   enabled?: boolean
   invocation?: { modelInvocable: boolean; userInvocable: boolean }
+  managed?: boolean
+  provider?: string
+  upstream?: SkillOrigin
+}
+
+/** One skill's update-check result. */
+export interface SkillUpdateStatus {
+  name: string
+  updateAvailable: boolean
+  error?: string
 }
 
 /** One skill's full record — the detail modal's payload. */
@@ -41,6 +57,23 @@ export function installSkill(body: { source: string; registryId?: string }) {
 
 export function uninstallSkill(name: string) {
   return invokeEnvelope<{ ok: boolean }>('skillStore.uninstallSkill', { name })
+}
+
+/** Compare installed skills against their recorded upstream. `force` bypasses
+ *  the backend's short-lived cache. */
+export async function checkSkillUpdates(names: string[], force = false): Promise<Partial<Record<string, SkillUpdateStatus>>> {
+  const r = await invokeOrNull<{ updates: SkillUpdateStatus[] }>('skillStore.checkUpdates', {
+    names,
+    ...(force ? { force: true } : {}),
+  })
+  const out: Record<string, SkillUpdateStatus> = {}
+  for (const update of r?.updates ?? []) out[update.name] = update
+  return out
+}
+
+/** Replace an installed skill's files from its recorded upstream source. */
+export function updateSkill(name: string) {
+  return invokeEnvelope<{ ok: boolean }>('skillStore.updateSkill', { name })
 }
 
 /** Toggle a skill's enabled state. Persisted in the skill's own SKILL.md

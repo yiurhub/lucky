@@ -24,11 +24,8 @@ lucky bundle 把 `@lucky/tts` 挂载为 `lucky-tts` 服务行（`ctx.tts`），�
 
 | 选项 | 含义 |
 |---|---|
-| `preset` | 请求体模板对象；覆盖 `defaults.tts.enginePresets[id]`。`:text` / `:voice` / `:speed` / `:volume` / `:pitch` 占位符会被替换（整串占位符保留类型；串内占位符字符串化；未知名字原样保留）。扁平请求字段与 `model` 会合并覆盖其上 |
-| `audioPath` | JSON 响应中音频载荷的点路径（如 `"data.audio"`）。设置后，缺失或非字符串值会明确报错，而非退回原始字节 |
-| `audioEncoding` | `audioPath` 载荷的编码：`"hex"`（默认）或 `"base64"` |
-
-未设置 `audioPath` 时，HTTP 通道保留内置自动行为：`audio/*` 内容类型直接透传；否则把 JSON 响应的已知信封字段（`data.data.audio`、`data.audio`、`audio`）按十六进制解码，其他响应体作为原始字节重新发出。没有显式描述符选项时，`defaults.tts.enginePresets[id]` 继续塑造请求体。
+| `preset` | 请求体模板（JSON 对象或数组）；覆盖 `defaults.tts.enginePresets[id]`。渲染结果就是精确的 JSON 请求体——不合并扁平字段，也不强制写入 `model`。占位符使用 `{{name}}`：`text`、`voice`、`model`，请求提供时还有 `speed` / `volume` / `pitch`。整串占位符保留 JSON 类型；串内占位符字符串化；`\{{`、`\}}` 与 `\\` 转义字面量；变量缺失或占位符非法会明确报错。 |
+| `response` | HTTP 响应的读取方式（默认 `{ "type": "audio" }`）：响应体字节原样透传。`{ "type": "json", "path": "data.audio", "encoding": "base64" \| "hex" }` 先缓冲 JSON，读取点路径处的字符串并解码。不再猜测 content-type 或信封结构。 |
 
 ### 音色表
 
@@ -38,6 +35,6 @@ lucky bundle 把 `@lucky/tts` 挂载为 `lucky-tts` 服务行（`ctx.tts`），�
 
 - `src/index.ts` —— 插件入口（`apply`、`name`、`inject`）与导出
 - `src/edge.ts` —— Edge 引擎与提供通道
-- `src/http.ts` —— 通用 HTTP 引擎、模板替换、JSON 响应提取（测试在 `tests/tts-default.spec.ts`）
+- `src/http.ts` —— 通用 HTTP 引擎、预设模板渲染、声明式响应解码（测试在 `tests/tts-default.spec.ts`）
 - `src/voices.ts` —— 内置音色表
 - `@lucky/tts` —— `tts` Cordis 服务、提供方/音色注册 API、音色解析、PCM 投递与解码器

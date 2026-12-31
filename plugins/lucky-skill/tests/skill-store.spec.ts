@@ -32,6 +32,7 @@ interface Row {
   enabled: boolean
   managed: boolean
   installedAt: number
+  upstream?: { id: string; registryId?: string }
   body: string
 }
 
@@ -81,7 +82,18 @@ ctx.on('fs/observed', (...args: unknown[]) => { events.push({ event: 'fs/observe
 await plugin.apply(ctx as never, {})
 const store = ctx.get('skillStore') as {
   list(): Promise<Row[]>
-  install(name: string, files: Array<{ path: string; contents: string }>, source?: string): Promise<void>
+  install(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: { id: string; registryId?: string },
+  ): Promise<void>
+  update(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: { id: string; registryId?: string },
+  ): Promise<void>
   remove(name: string): Promise<void>
   setEnabled(name: string, enabled: boolean): Promise<void>
 }
@@ -148,4 +160,50 @@ void test('install, toggle and remove keep the catalog metadata in sync', async 
   summaries.splice(summaries.findIndex(s => s.name === 'installed-skill'), 1)
   const afterRemove = await store.list()
   assert.equal(afterRemove.some(r => r.name === 'installed-skill'), false)
+})
+
+void test('update swaps files and keeps enabled state, install time and origin', async () => {
+  const origin = { id: 'anthropics/skills/pdf', registryId: 'skills.sh' }
+  await store.install('pdf', [
+    { path: 'SKILL.md', contents: '---\nname: pdf\ndescription: old\n---\nold body\n' },
+    { path: 'references/old.md', contents: 'old' },
+  ], 'anthropics/skills', origin)
+  const dir = dirFor('pdf')
+  summaries.push({
+    name: 'pdf',
+    description: 'old',
+    source: 'lucky',
+    provider: 'lucky',
+    path: join(dir, 'SKILL.md'),
+    resourceBase: { kind: 'directory', path: dir },
+    invocation: { modelInvocable: true, userInvocable: true },
+  })
+  const installed = (await store.list()).find(r => r.name === 'pdf')
+  assert.ok(installed)
+  assert.deepEqual(installed.upstream, origin)
+  const installedAt = installed.installedAt
+
+  await store.setEnabled('pdf', false)
+  events.length = 0
+  await store.update('pdf', [
+    { path: 'SKILL.md', contents: '---\nname: pdf\ndescription: new\n---\nnew body\n' },
+    { path: 'references/new.md', contents: 'new' },
+  ], 'anthropics/skills', origin)
+
+  const skillMd = readFileSync(join(dir, 'SKILL.md'), 'utf-8')
+  assert.match(skillMd, /new body/)
+  assert.match(skillMd, /disable-model-invocation: true/)
+  assert.equal(existsSync(join(dir, 'references/old.md')), false)
+  assert.equal(readFileSync(join(dir, 'references/new.md'), 'utf-8'), 'new')
+  const meta = JSON.parse(readFileSync(join(dir, '.skill-source.json'), 'utf-8')) as Record<string, unknown>
+  assert.equal(meta.id, origin.id)
+  assert.equal(meta.registryId, origin.registryId)
+  assert.equal(meta.installedAt, installedAt)
+  assert.equal(typeof meta.updatedAt, 'number')
+  assert.ok(events.some(e => e.event === 'fs/observed'))
+
+  const after = (await store.list()).find(r => r.name === 'pdf')
+  assert.ok(after)
+  assert.equal(after.installedAt, installedAt)
+  assert.deepEqual(after.upstream, origin)
 })

@@ -1,12 +1,22 @@
-import { mkdir, readFile, readdir, stat, access } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, stat, access } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Persona } from '@lucky/settings'
 import { getLuckyDir } from '@lucky/home-paths'
+import { listModels, personaHasLive2dModel } from '@lucky/live2d/models.js'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import { atomicWriteJson } from '@lucky/settings/engine.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import { getAgentContext } from '@lucky/agent-runtime'
 import { startPersonaWatch } from './watch.js'
+
+const CHARS_DIR = join(getLuckyDir(), 'characters')
+const DEFAULT_AVATAR_FILE = 'avatar.png'
+/** Resolves from both `src/index.ts` and the built `lib/index.js`. */
+const DEFAULT_AVATAR_ASSET = fileURLToPath(new URL('../assets/default-avatar.png', import.meta.url))
+/** Model id the old bundled seed bound the default persona to; existing
+ *  installs drop it only when no such model is installed. */
+const LEGACY_DEFAULT_MODEL_ID = 'lucky/model'
 
 export const DEFAULT_PERSONA: Persona = {
   id: 'lucky',
@@ -16,7 +26,7 @@ export const DEFAULT_PERSONA: Persona = {
   // one would have the character describe itself as a speech-synthesis model).
   // A card with no `ttsVoice` is spoken in its engine's own default.
   ttsVoice: 'zh-CN-XiaoxiaoNeural',
-  live2d_model: 'lucky/model',
+  avatar: DEFAULT_AVATAR_FILE,
   live2d_config: {
     // expressions / emotionVector / clickActions belong to the frontend
     // persona config — the renderer owns them at runtime and the
@@ -28,7 +38,6 @@ export const DEFAULT_PERSONA: Persona = {
     lipSyncParam: 'ParamMouthOpenY',
   },
 }
-const CHARS_DIR = join(getLuckyDir(), 'characters')
 
 /** The persona field of one session record, through the engine's console
  *  seam. Undefined while the engine is down — the disk default answers then. */
@@ -41,13 +50,19 @@ async function sessionPersonaId(sid: string): Promise<string | undefined> {
   }
 }
 
-/** Ensure the built-in `lucky` persona exists on disk. Lazy: only runs
- *  when something actually asks for it (the first chat turn, or a
- *  persona-switch from a live2d user). The file is written from
- *  `DEFAULT_PERSONA` only when it doesn't already exist; any user-edited
- *  persona survives subsequent restarts. To roll a default change out,
- *  delete `~/.lucky/characters/lucky/persona.json` and let the next
- *  lookup recreate it. Other persona ids are untouched here;
+/** Copy the bundled pixel avatar into a character directory. */
+async function seedDefaultAvatar(dir: string): Promise<void> {
+  await copyFile(DEFAULT_AVATAR_ASSET, join(dir, DEFAULT_AVATAR_FILE))
+}
+
+/** Ensure the built-in `lucky` persona exists on disk with its seeded pixel
+ *  avatar. Lazy: only runs when something actually asks for it (the first chat
+ *  turn, or the persona panel). The file is written from `DEFAULT_PERSONA`
+ *  only when it doesn't already exist; an existing persona keeps user edits,
+ *  gains the default avatar only when it has none, and drops only a stale
+ *  `live2d_model` pointing at the removed bundled model. To roll a default
+ *  change out, delete `~/.lucky/characters/lucky/persona.json` and let the
+ *  next lookup recreate it. Other persona ids are untouched here;
  *  `writePersona` owns their lifecycle. */
 let defaultPersonaInFlight: Promise<void> | null = null
 
@@ -56,15 +71,46 @@ export async function ensureDefaultPersona(): Promise<void> {
   const work = (async () => {
     const dir = join(CHARS_DIR, 'lucky')
     await mkdir(dir, { recursive: true })
-    const p = join(dir, 'persona.json')
+    const file = join(dir, 'persona.json')
+    const avatarPath = join(dir, DEFAULT_AVATAR_FILE)
     // Strict lazy: only seed when the file genuinely does not exist. Any
     // user-edited persona on disk — even if it's empty, even if it's the
     // same JSON we would write — is left alone. The `id` is the identity
     // ("lucky"); if the file is there it represents the user's choice and
     // we never overwrite it.
-    if (await pathExists(p)) return
-    atomicWriteJson(p, DEFAULT_PERSONA)
-    invalidatePersonaCache()
+    if (!(await pathExists(file))) {
+      atomicWriteJson(file, DEFAULT_PERSONA)
+      await seedDefaultAvatar(dir)
+      invalidatePersonaCache()
+      return
+    }
+    let existing: Persona
+    try {
+      const parsed = JSON.parse(await readFile(file, 'utf-8')) as unknown
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return
+      existing = parsed as Persona
+    } catch {
+      return
+    }
+    let changed = false
+    if (!(await pathExists(avatarPath))) {
+      await seedDefaultAvatar(dir)
+      if (!existing.avatar) {
+        existing.avatar = DEFAULT_AVATAR_FILE
+        changed = true
+      }
+    }
+    if (existing.live2d_model === LEGACY_DEFAULT_MODEL_ID) {
+      const models = await listModels()
+      if (!personaHasLive2dModel({ id: existing.id || 'lucky', live2d_model: existing.live2d_model }, models)) {
+        delete existing.live2d_model
+        changed = true
+      }
+    }
+    if (changed) {
+      atomicWriteJson(file, existing)
+      invalidatePersonaCache()
+    }
   })()
   defaultPersonaInFlight = work
   try {

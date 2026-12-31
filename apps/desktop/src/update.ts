@@ -6,10 +6,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, powerMonitor } from 'electron'
-import type {
-  DesktopAgentUpdateState,
-  DesktopUpdateChannel,
-  DesktopUpdateState,
+import {
+  AGENT_UPDATE_PROGRESS_EVENT,
+  type DesktopUpdateChannel,
+  type DesktopUpdateState,
 } from '@lucky/contracts/update.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import { apiRpc } from './api-fetch.js'
@@ -19,36 +19,22 @@ import { DesktopUpdateCoordinator } from './update-coordinator.js'
 import { DesktopUpdatePreparationError } from './update-error.js'
 import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.js'
 import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update-settings.js'
+import {
+  AgentUpdateController,
+  mergeDesktopUpdateState,
+  type AgentUpdateApplyReply,
+  type AgentUpdateCheckReply,
+  type AgentUpdatePrepareReply,
+  type AgentUpdateTransport,
+} from './updates/agent-update.js'
 import { setInstallerOwnsQuit } from './quit-state.js'
+import { t } from './locale.js'
 import { scope } from './log.js'
 
 const log = scope('update')
 
 /** Channel main pushes update state on; the preload exposes it as an event. */
 export const UPDATE_STATE_CHANNEL = 'update:state'
-
-interface AgentCheckReply {
-  readonly id: string
-  readonly currentVersion: string
-  readonly availableVersion?: string
-  readonly updatable?: boolean
-  readonly message?: string
-}
-
-interface AgentPrepareReply {
-  readonly id: string
-  readonly version: string
-  readonly ready: boolean
-  readonly message?: string
-}
-
-interface AgentApplyReply {
-  readonly id: string
-  readonly version: string
-  readonly applied: boolean
-  readonly restartRequired?: boolean
-  readonly message?: string
-}
 
 interface StartOptions {
   /** The local backend origin the agent update routes live on. */
@@ -59,11 +45,11 @@ interface StartOptions {
 
 let coordinator: DesktopUpdateCoordinator | undefined
 let schedule: DesktopUpdateSchedule | undefined
+let agentUpdates: AgentUpdateController | undefined
 let settings: DesktopUpdateSettings | undefined
 let channel: DesktopUpdateChannel = 'nightly'
 let configVersion: DesktopUpdateConfigVersion = '0'
 let unlocked = false
-let agent: DesktopAgentUpdateState = { phase: 'idle' }
 let agentBaseUrl: string | undefined
 let agentLocal = false
 
@@ -79,34 +65,18 @@ function bundledLuckyVersion(): string {
   return app.getVersion()
 }
 
-function decorate(state: DesktopUpdateState): DesktopUpdateState {
-  return { ...state, channel, available: autoUpdateAvailable(), agent }
-}
-
 /** Combine the desktop release state with the agent layer's state: when lucky
  *  itself is idle, an agent-only update drives the visible phase and version. */
 function snapshot(): DesktopUpdateState {
   const lucky = coordinator?.state ?? { phase: 'idle' as const }
-  const state = decorate(lucky)
-  if (['checking', 'downloading', 'verifying', 'installing'].includes(lucky.phase) || lucky.phase === 'error') return state
-  if (agent.phase === 'installing') {
-    return { ...state, phase: 'installing', version: state.version ?? agent.availableVersion }
-  }
-  if (agent.phase === 'available' && lucky.phase === 'idle') {
-    return { ...state, phase: 'available', version: agent.availableVersion }
-  }
-  if (agent.phase === 'downloading') {
-    return { ...state, phase: 'downloading', version: state.version ?? agent.availableVersion }
-  }
-  if (agent.phase === 'ready' && lucky.phase === 'idle') {
-    return { ...state, phase: 'ready', version: agent.availableVersion ?? state.version }
-  }
-  return state
+  const agent = agentUpdates?.state ?? { phase: 'idle' as const }
+  return mergeDesktopUpdateState(lucky, agent, { channel, available: autoUpdateAvailable() })
 }
 
 function broadcast(): void {
   const state = snapshot()
-  log.info(`${state.phase}${state.version === undefined ? '' : ` ${state.version}`}${state.percent === undefined ? '' : ` ${Math.round(state.percent)}%`}${agent.phase === 'idle' ? '' : ` · agent ${agent.phase}`}`)
+  const agentPhase = state.agent?.phase
+  log.info(`${state.phase}${state.version === undefined ? '' : ` ${state.version}`}${state.percent === undefined ? '' : ` ${Math.round(state.percent)}%`}${agentPhase === undefined || agentPhase === 'idle' ? '' : ` · agent ${agentPhase}`}`)
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send(UPDATE_STATE_CHANNEL, state)
   }
@@ -125,42 +95,55 @@ async function agentRequest<T>(method: string, input: Record<string, unknown>, t
   return apiRpc<T>(base, `agentUpdate.${method}`, input, AbortSignal.timeout(timeoutMs))
 }
 
-async function checkAgent(manual: boolean): Promise<void> {
-  if (!agentLocal || agentBaseUrl === undefined) return
-  if (!manual && backendHost() === undefined) return
-  agent = { ...agent, phase: 'checking' }
-  broadcast()
+/** Subscribe to the backend's prepare-progress bus event over its existing
+ *  `/ws` push channel (the same frame the renderer's event socket reads). */
+function watchAgentProgress(version: string, onPercent: (percent: number) => void): () => void {
+  const base = agentBaseUrl
+  if (base === undefined || typeof WebSocket !== 'function') return () => undefined
+  let socket: WebSocket
   try {
-    const result = await agentRequest<AgentCheckReply>('check', { channel }, 40_000)
-    agent = {
-      id: result.id,
-      version: result.currentVersion,
-      ...(result.availableVersion === undefined ? {} : { availableVersion: result.availableVersion }),
-      ...(result.updatable === undefined ? {} : { updatable: result.updatable }),
-      phase: result.availableVersion === undefined ? 'idle' : 'available',
-      ...(result.message === undefined ? {} : { message: result.message }),
-    }
-  } catch (error) {
-    agent = { ...agent, phase: manual ? 'error' : 'idle', message: errorMessage(error) }
+    socket = new WebSocket(`${base.replace(/^http/u, 'ws')}/ws`)
+  } catch {
+    return () => undefined
   }
-  broadcast()
+  let closed = false
+  const wireType = AGENT_UPDATE_PROGRESS_EVENT.replace(':', '.')
+  socket.onmessage = (event: MessageEvent): void => {
+    if (closed) return
+    try {
+      const frame = JSON.parse(String(event.data)) as {
+        method?: unknown
+        payload?: { type?: unknown; version?: unknown; percent?: unknown }
+      }
+      if (frame.method !== 'event' || frame.payload?.type !== wireType) return
+      if (frame.payload.version !== version || typeof frame.payload.percent !== 'number') return
+      onPercent(frame.payload.percent)
+    } catch {
+      /* malformed frame — ignore */
+    }
+  }
+  socket.onerror = (): void => undefined
+  return () => {
+    closed = true
+    try {
+      socket.close()
+    } catch {
+      /* already closed */
+    }
+  }
 }
 
-async function prepareAgent(version: string): Promise<void> {
-  agent = { ...agent, phase: 'downloading', availableVersion: version, message: undefined }
-  broadcast()
-  try {
-    const result = await agentRequest<AgentPrepareReply>('prepare', { version }, 600_000)
-    agent = {
-      ...agent,
-      id: result.id,
-      phase: result.ready ? 'ready' : 'error',
-      ...(result.message === undefined ? {} : { message: result.message }),
-    }
-  } catch (error) {
-    agent = { ...agent, phase: 'error', message: errorMessage(error) }
-  }
-  broadcast()
+const transport: AgentUpdateTransport = {
+  check: channelName => agentRequest<AgentUpdateCheckReply>('check', { channel: channelName }, 40_000),
+  prepare: version => agentRequest<AgentUpdatePrepareReply>('prepare', { version }, 600_000),
+  apply: version => agentRequest<AgentUpdateApplyReply>('apply', { version }, 60_000),
+  watchProgress: watchAgentProgress,
+}
+
+async function checkAgent(manual: boolean): Promise<void> {
+  if (!agentLocal || agentBaseUrl === undefined || agentUpdates === undefined) return
+  if (!manual && backendHost() === undefined) return
+  await agentUpdates.check(manual, channel)
 }
 
 /** Re-run the agent layer check once the local backend is reachable. */
@@ -177,17 +160,17 @@ async function beforeUpdateRestart(): Promise<boolean> {
   try {
     const inspection = await host.inspectQuit()
     if (inspection.activeTasks) {
-      throw new DesktopUpdatePreparationError('tasks-unavailable', '还有任务在运行，完成后再安装更新')
+      throw new DesktopUpdatePreparationError('tasks-unavailable', t('update.tasksUnavailable'))
     }
     await host.updateTasks('lock')
   } catch (e) {
     if (e instanceof DesktopUpdatePreparationError) throw e
-    throw new DesktopUpdatePreparationError('tasks-unavailable', '更新前无法锁定后端请求', errorMessage(e))
+    throw new DesktopUpdatePreparationError('tasks-unavailable', t('update.tasksLockFailed'), errorMessage(e))
   }
   try {
     await stopBundledBackend(true)
   } catch (e) {
-    throw new DesktopUpdatePreparationError('stop-failed', '后端未能优雅退出，本次不安装更新', errorMessage(e))
+    throw new DesktopUpdatePreparationError('stop-failed', t('update.stopFailed'), errorMessage(e))
   }
   // QuitAndInstall owns the quit from here; the shell must not re-run its
   // Host-task confirmation or teardown (dsh's shellInstallerOwnsQuit).
@@ -197,13 +180,13 @@ async function beforeUpdateRestart(): Promise<boolean> {
 
 /**
  * Arm the packaged app's update loop. Automatic checks discover versions but
- * never download; a check runs at launch, on focus and on resume.
+ * never download; both layers share dsh's completion-based schedule, so a
+ * check runs at launch, on focus/resume once due, and on a backoff timer.
  * @returns A disposer that detaches every listener and timer.
  */
 export function startAutoUpdate(options: StartOptions): Promise<() => void> {
   agentBaseUrl = options.baseUrl
   agentLocal = options.localBackend
-  agent = { phase: 'idle' }
   const packagedChannel = packagedUpdateChannel()
   const packagedSource = packagedUpdateSource()
   settings = new DesktopUpdateSettings(app.getPath('userData'), packagedChannel)
@@ -220,6 +203,7 @@ export function startAutoUpdate(options: StartOptions): Promise<() => void> {
   const hasFeed = autoUpdateAvailable()
   let updates: DesktopUpdateCoordinator | undefined
   let polling: DesktopUpdateSchedule | undefined
+  let agentPolling: DesktopUpdateSchedule | undefined
   if (hasFeed) {
     updates = new DesktopUpdateCoordinator(
       publish,
@@ -241,14 +225,31 @@ export function startAutoUpdate(options: StartOptions): Promise<() => void> {
     coordinator = undefined
     schedule = undefined
   }
-
+  const controller = new AgentUpdateController(transport, () => { broadcast() })
+  agentUpdates = controller
+  if (agentLocal) {
+    agentPolling = new DesktopUpdateSchedule(
+      {
+        get state() { return snapshot() },
+        check: async (manual?: boolean) => {
+          await checkAgent(manual === true)
+          return snapshot()
+        },
+      },
+      resolveDesktopUpdateScheduleConfig(process.env),
+    )
+  }
   const check = (): void => {
     if (polling !== undefined) {
       void polling.check(false).catch((error: unknown) => {
         log.warn(`automatic update check failed: ${error instanceof Error ? error.message : String(error)}`)
       })
     }
-    void checkAgent(false)
+    if (agentPolling !== undefined) {
+      void agentPolling.check(false).catch((error: unknown) => {
+        log.warn(`automatic agent update check failed: ${error instanceof Error ? error.message : String(error)}`)
+      })
+    }
   }
   const onResume = (): void => { check() }
   app.on('browser-window-focus', onResume)
@@ -259,11 +260,13 @@ export function startAutoUpdate(options: StartOptions): Promise<() => void> {
     app.off('browser-window-focus', onResume)
     powerMonitor.off('resume', onResume)
     polling?.dispose()
+    agentPolling?.dispose()
     updates?.dispose()
     coordinator = undefined
     schedule = undefined
     settings = undefined
-    agent = { phase: 'idle' }
+    agentUpdates?.reset()
+    agentUpdates = undefined
     agentBaseUrl = undefined
     agentLocal = false
   })
@@ -281,24 +284,43 @@ export function getUpdateState(): DesktopUpdateState {
 
 /** Run an explicit check, bypassing the automatic deadline. */
 export async function checkForUpdates(): Promise<DesktopUpdateState> {
-  if (schedule === undefined) {
-    await checkAgent(true)
-    return snapshot()
-  }
-  const [luckyResult] = await Promise.allSettled([schedule.check(true), checkAgent(true)])
+  const lucky = schedule === undefined ? Promise.resolve() : schedule.check(true)
+  const [luckyResult] = await Promise.allSettled([lucky, checkAgent(true)])
   if (luckyResult.status === 'rejected') throw luckyResult.reason
   return snapshot()
 }
 
+function luckyDownloadTarget(state: DesktopUpdateState, version: string): boolean {
+  if (state.version !== version) return false
+  return state.phase === 'available' || (state.phase === 'error' && state.failedOperation === 'download')
+}
+
+function luckyInstallTarget(state: DesktopUpdateState, version: string): boolean {
+  if (state.version !== version) return false
+  return state.phase === 'ready' || (state.phase === 'error' && state.failedOperation === 'install')
+}
+
 /** Download the checked desktop release and, when offered, stage the agent layer. */
 export async function downloadUpdate(version: string): Promise<DesktopUpdateState> {
-  const luckyTarget = coordinator !== undefined
-    && coordinator.state.phase === 'available' && coordinator.state.version === version
-  const agentTarget = agent.phase === 'available' && agent.availableVersion !== undefined
-  if (!luckyTarget && !agentTarget) return snapshot()
+  const controller = agentUpdates
+  const luck = coordinator
+  const luckyTarget = luck !== undefined && luckyDownloadTarget(luck.state, version)
+  const agentState = controller?.state
+  const agentVersion = agentState?.availableVersion
+  const agentOffered = controller !== undefined && agentVersion !== undefined && agentState !== undefined && (
+    agentState.phase === 'available'
+    || (agentState.phase === 'error' && agentState.failedOperation === 'download')
+  )
+  const agentTarget = agentOffered && (luckyTarget || agentVersion === version)
+  if (!luckyTarget && !agentTarget) {
+    const running = agentState?.phase === 'downloading' || agentState?.phase === 'ready'
+      || (luck !== undefined && (luck.state.phase === 'downloading' || luck.state.phase === 'verifying' || luck.state.phase === 'ready'))
+    if (running) return snapshot()
+    throw new Error('desktop update: download confirmation is stale')
+  }
   const runs: Promise<unknown>[] = []
-  if (luckyTarget && coordinator !== undefined) runs.push(coordinator.download(version))
-  if (agentTarget && agent.availableVersion !== undefined) runs.push(prepareAgent(agent.availableVersion))
+  if (luckyTarget) runs.push(luck.download(version))
+  if (agentTarget) runs.push(controller.prepare(agentVersion))
   const results = await Promise.allSettled(runs)
   const rejected = results.find(result => result.status === 'rejected')
   if (rejected?.status === 'rejected') throw rejected.reason
@@ -317,37 +339,40 @@ async function restartForAgentUpdate(): Promise<void> {
 
 /** Apply the staged agent layer, install the prepared desktop release, and relaunch. */
 export async function installUpdate(version: string): Promise<DesktopUpdateState> {
-  const luckyReady = coordinator !== undefined
-    && coordinator.state.phase === 'ready' && coordinator.state.version === version
-  const agentReady = agent.phase === 'ready' && agent.availableVersion !== undefined
-  if (agentReady && agent.availableVersion !== undefined) {
-    agent = { ...agent, phase: 'installing' }
-    broadcast()
-    try {
-      const result = await agentRequest<AgentApplyReply>('apply', { version: agent.availableVersion }, 60_000)
-      if (!result.applied) {
-        agent = { ...agent, phase: 'error', message: result.message ?? 'agent update could not be applied' }
-        broadcast()
-        if (!luckyReady) return snapshot()
-        throw new Error(result.message ?? 'agent update could not be applied')
-      }
-    } catch (error) {
-      agent = { ...agent, phase: 'error', message: errorMessage(error) }
-      broadcast()
-      throw error
+  const controller = agentUpdates
+  const luck = coordinator
+  const luckyReady = luck !== undefined && luckyInstallTarget(luck.state, version)
+  const agentState = controller?.state
+  const agentVersion = agentState?.availableVersion
+  const agentInstallable = controller !== undefined && agentState !== undefined && agentVersion !== undefined && (
+    agentState.phase === 'ready' || (agentState.phase === 'error' && agentState.failedOperation === 'install')
+  )
+  const agentTarget = agentInstallable && (luckyReady || agentVersion === version)
+  if (!luckyReady && !agentTarget) throw new Error('desktop update: confirmed target is not ready')
+  let agentApplied = false
+  if (agentTarget) {
+    const outcome = await controller.apply(agentVersion)
+    if (!outcome.applied) {
+      if (!luckyReady) return snapshot()
+      throw new Error(outcome.message ?? 'agent update could not be applied')
     }
+    agentApplied = true
   }
-  if (luckyReady && coordinator !== undefined) {
+  if (luckyReady) {
     try {
-      const state = await coordinator.install(version)
-      if (state.phase !== 'installing') setInstallerOwnsQuit(false)
+      const state = await luck.install(version)
+      if (state.phase !== 'installing') {
+        setInstallerOwnsQuit(false)
+        if (agentApplied) controller?.restoreReady()
+      }
       return snapshot()
     } catch (error) {
       setInstallerOwnsQuit(false)
+      if (agentApplied) controller?.restoreReady()
       throw error
     }
   }
-  if (agentReady) {
+  if (agentApplied) {
     await restartForAgentUpdate()
     return snapshot()
   }
@@ -367,12 +392,15 @@ export function getUpdateChannel(): DesktopUpdateChannel {
 export async function setUpdateChannel(next: DesktopUpdateChannel): Promise<DesktopUpdateState> {
   const requested: string = next
   if (requested !== 'nightly' && requested !== 'stable') throw new Error('desktop update: invalid channel')
+  if (agentUpdates?.transferActive === true) throw new Error('desktop update: an update is in progress')
   if (coordinator === undefined || settings === undefined) {
     if (settings !== undefined) settings.save(next)
     channel = next
     configVersion = '1'
     unlocked = true
+    agentUpdates?.reset()
     await checkAgent(true)
+    broadcast()
     return snapshot()
   }
   const store = settings
@@ -384,6 +412,7 @@ export async function setUpdateChannel(next: DesktopUpdateChannel): Promise<Desk
     return Promise.resolve()
   })
   if (outcome === 'applied') log.info(`channel switched to ${next}`)
+  agentUpdates?.reset()
   await checkAgent(true)
   return snapshot()
 }

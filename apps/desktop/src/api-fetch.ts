@@ -1,4 +1,5 @@
 import { session } from 'electron'
+import { t } from './locale.js'
 
 /** Main-process API fetch over Chromium's session stack: the browser-auth
  *  cookie minted when a remote address was signed in rides every request the
@@ -31,6 +32,6 @@ export async function apiRpc<T>(
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   const reply = (await response.json().catch(() => null)) as RpcReply<T> | null
-  if (reply?.result?.ok !== true) throw new Error(reply?.result?.error?.message ?? 'RPC 调用失败')
+  if (reply?.result?.ok !== true) throw new Error(reply?.result?.error?.message ?? t('rpc.failed'))
   return reply.result.value as T
 }

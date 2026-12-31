@@ -304,9 +304,8 @@ export const PersonaSchema = z.object({
    */
   emotionVector: z.array(z.string()).optional(),
   /**
-   * Path to the Live2D model, relative to ~/.lucky/live2d/.
-   * Example: 'lucky/model' → the .model3.json lives under
-   *          ~/.lucky/live2d/lucky/model/
+   * Path to an installed Live2D model, relative to ~/.lucky/live2d/.
+   * Example: 'mioi' → the .model3.json lives under ~/.lucky/live2d/mioi/
    * Consumed by the lucky-live2d desktop pet.
    */
   live2d_model: z.string().optional(),

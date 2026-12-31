@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import { EmptyState } from './empty-state'
+import { NS } from './locales.js'
 
 export interface AsyncContentProps<T> {
   data: T | null
@@ -23,23 +25,24 @@ export function AsyncContent<T>({
   emptyTitle,
   emptyHint,
   emptyAction,
-  errorTitle = '加载失败',
+  errorTitle,
   loading,
   onRetry,
   children,
 }: AsyncContentProps<T>): React.JSX.Element {
+  const t = useT(NS)
   if (error) {
     return (
       <EmptyState
         variant="error"
-        title={errorTitle}
+        title={errorTitle ?? t('async.errorTitle')}
         hint={error}
-        action={onRetry ? { label: '重试', onClick: onRetry } : undefined}
+        action={onRetry ? { label: t('async.retry'), onClick: onRetry } : undefined}
       />
     )
   }
   if (data === null) {
-    return <>{loading ?? <EmptyState variant="loading" title="加载中…" />}</>
+    return <>{loading ?? <EmptyState variant="loading" title={t('async.loading')} />}</>
   }
   if (isEmpty?.(data)) {
     return <EmptyState variant="empty" title={emptyTitle} hint={emptyHint} action={emptyAction} />

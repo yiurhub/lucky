@@ -13,7 +13,8 @@ export const name = '@lucky/tts-default'
 export const inject = ['tts'] as const
 
 export { edgeTtsProvider } from './edge.js'
-export { httpTtsProvider, hexToBytes, pickAudio, substituteTemplate, type HttpTTSEngineOptions } from './http.js'
+export { httpTtsProvider, hexToBytes, type HttpTTSEngineOptions, type HttpTtsResponse } from './http.js'
+export { substituteTemplate, type TemplateVars } from '@lucky/tts/template.js'
 export { TTS_DEFAULT_VOICES } from './voices.js'
 
 export function apply(ctx: Context): void {

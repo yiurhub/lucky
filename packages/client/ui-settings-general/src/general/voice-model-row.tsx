@@ -14,6 +14,8 @@ import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -53,10 +55,11 @@ export function VoiceModelRow({
   onResume,
   onDownload,
 }: VoiceModelRowProps): React.JSX.Element {
+  const t = useT(NS)
   const isPaused = !isDownloading && progress !== null && progress < 1
   const sizeMb = Math.round(model.sizeBytes / 1_000_000)
   const pct = Math.round((progress ?? 0) * 100)
-  const phaseText = phase === 'loading' ? '加载中' : '下载中'
+  const phaseText = phase === 'loading' ? t('voiceModels.phaseLoading') : t('voiceModels.phaseDownloading')
 
   // Trailing icon-only buttons — same pattern as TTS panel rows.
   const trailing = (
@@ -65,8 +68,8 @@ export function VoiceModelRow({
         <Button
           variant="ghost"
           iconOnly
-          aria-label="设为默认"
-          title={`设为 ${model.label} 默认`}
+          aria-label={t('voiceModels.setDefault')}
+          title={t('voiceModels.setDefaultTitle', { label: model.label })}
           onClick={(ev) => {
             ev.stopPropagation()
             void onSwitch()
@@ -79,8 +82,8 @@ export function VoiceModelRow({
         <Button
           variant="ghost"
           iconOnly
-          aria-label="下载"
-          title="下载模型"
+          aria-label={t('voiceModels.download')}
+          title={t('voiceModels.downloadTitle')}
           onClick={(ev) => {
             ev.stopPropagation()
             void onDownload()
@@ -94,8 +97,8 @@ export function VoiceModelRow({
           <Button
             variant="ghost"
             iconOnly
-            aria-label="暂停"
-            title="暂停"
+            aria-label={t('voiceModels.pause')}
+            title={t('voiceModels.pause')}
             onClick={(ev) => {
               ev.stopPropagation()
               onPause()
@@ -106,8 +109,8 @@ export function VoiceModelRow({
           <Button
             variant="ghost"
             iconOnly
-            aria-label="取消"
-            title="取消"
+            aria-label={t('voiceModels.cancel')}
+            title={t('voiceModels.cancel')}
             onClick={(ev) => {
               ev.stopPropagation()
               void onCancel()
@@ -122,8 +125,8 @@ export function VoiceModelRow({
           <Button
             variant="ghost"
             iconOnly
-            aria-label="继续"
-            title="继续下载"
+            aria-label={t('voiceModels.resume')}
+            title={t('voiceModels.resumeTitle')}
             onClick={(ev) => {
               ev.stopPropagation()
               void onResume()
@@ -134,8 +137,8 @@ export function VoiceModelRow({
           <Button
             variant="ghost"
             iconOnly
-            aria-label="取消"
-            title="取消"
+            aria-label={t('voiceModels.cancel')}
+            title={t('voiceModels.cancel')}
             onClick={(ev) => {
               ev.stopPropagation()
               void onCancel()
@@ -150,8 +153,8 @@ export function VoiceModelRow({
           variant="ghost"
           iconOnly
           className="list-del"
-          aria-label="删除"
-          title="删除"
+          aria-label={t('voiceModels.delete')}
+          title={t('voiceModels.delete')}
           onClick={(ev) => {
             ev.stopPropagation()
             void onRemove()
@@ -163,7 +166,11 @@ export function VoiceModelRow({
     </>
   )
 
-  const statusText = isDownloading ? `${phaseText} · ${pct}%` : isPaused ? `已暂停 · ${pct}%` : `${sizeMb} MB`
+  const statusText = isDownloading
+    ? t('voiceModels.statusProgress', { phase: phaseText, pct })
+    : isPaused
+      ? t('voiceModels.statusPaused', { pct })
+      : `${sizeMb} MB`
 
   return (
     <DataRow
@@ -176,7 +183,7 @@ export function VoiceModelRow({
       }
       trailing={
         <>
-          {isActive ? <Badge variant="success">默认</Badge> : null}
+          {isActive ? <Badge variant="success">{t('voiceModels.defaultBadge')}</Badge> : null}
           {trailing}
         </>
       }
@@ -211,6 +218,7 @@ export function VoiceModelList({
   onActivate: (id: string) => void
   onToast: (msg: string) => void
 }): React.JSX.Element {
+  const t = useT(NS)
   // null = the model catalog hasn't been read yet; the list below renders
   // shaped placeholders until it lands.
   const [models, setModels] = useState<VoiceModel[] | null>(null)
@@ -350,9 +358,9 @@ export function VoiceModelList({
   return (
     <div className={sc('voice-models')}>
       <div className={sc('voice-models-head')}>
-        <span className={sc('voice-models-title')}>离线模型</span>
+        <span className={sc('voice-models-title')}>{t('voiceModels.title')}</span>
         <span className={sc('voice-models-hint')}>
-          离线模型由语音识别插件提供；点已下载的模型设为默认。
+          {t('voiceModels.hint')}
         </span>
       </div>
       {/* Same component as the TTS panel lists: plain ui-group with DataRow
@@ -360,7 +368,7 @@ export function VoiceModelList({
       <div
         className="ui-group"
         role={loadingModels ? 'status' : undefined}
-        aria-label={loadingModels ? '加载离线模型' : undefined}
+        aria-label={loadingModels ? t('voiceModels.loadingAria') : undefined}
       >
         {loadingModels
           ? [0, 1].map(i => (

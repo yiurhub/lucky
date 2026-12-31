@@ -20,6 +20,8 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { TooltipContentProps } from 'recharts'
 import { fmtTokens, hexToRgba, type UsageFetchHandle } from './shared'
 import { useChartTheme } from './chart-theme'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -54,6 +56,7 @@ function AxisLineCursor({ x, y, width, height, points, color }: AxisCursorProps)
 }
 
 export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.Element {
+  const t = useT(NS)
   const { block, loadError } = handle
   const theme = useChartTheme()
 
@@ -114,7 +117,7 @@ export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.El
         })}
         {row != null && (
           <div className={sc('usage-trend-tip-row')} style={{ opacity: 0.7 }}>
-            <span>合计:</span>
+            <span>{t('bar.total')}</span>
             <b>{fmtTokens(row.tokens)}</b>
           </div>
         )}
@@ -125,17 +128,17 @@ export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.El
   return (
     <div className={sc('usage-chart-card')}>
       <div className={sc('usage-chart-card-head')}>
-        <span className={sc('usage-chart-card-title')}>Token 构成</span>
-        <span className={sc('usage-chart-card-subtitle')}>按天聚合</span>
+        <span className={sc('usage-chart-card-title')}>{t('bar.title')}</span>
+        <span className={sc('usage-chart-card-subtitle')}>{t('bar.subtitle')}</span>
       </div>
       {loadError ? (
-        <EmptyState variant="error" title="加载失败" hint={loadError} />
+        <EmptyState variant="error" title={t('common.loadFailed')} hint={loadError} />
       ) : !block ? (
         <div className={sc('usage-chart-plot')}>
           <Skeleton style={{ width: '100%', height: '100%' }} />
         </div>
       ) : data.length === 0 ? (
-        <div className={sc('usage-empty')}>无数据</div>
+        <div className={sc('usage-empty')}>{t('common.noDataShort')}</div>
       ) : (
         <div className={sc('usage-chart-plot')}>
           <ResponsiveContainer width="100%" height="100%">
@@ -155,10 +158,10 @@ export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.El
               <YAxis axisLine={false} tickLine={false} tick={AXIS_TICK} tickFormatter={(v: number) => fmtTokens(v)} />
               <Tooltip cursor={cursor} content={<CustomTooltip />} />
               <Legend wrapperStyle={{ fontSize: 12, color: theme.textDim }} />
-              <Bar dataKey="out" name="输出" stackId="t" fill={shades.out} />
-              <Bar dataKey="miss" name="输入·未命中" stackId="t" fill={shades.miss} />
-              <Bar dataKey="hit" name="输入·命中" stackId="t" fill={shades.hit} />
-              <Bar dataKey="write" name="缓存写入" stackId="t" fill={shades.write} />
+              <Bar dataKey="out" name={t('data.output')} stackId="t" fill={shades.out} />
+              <Bar dataKey="miss" name={t('stat.inputMiss')} stackId="t" fill={shades.miss} />
+              <Bar dataKey="hit" name={t('stat.inputHit')} stackId="t" fill={shades.hit} />
+              <Bar dataKey="write" name={t('stat.cacheWrite')} stackId="t" fill={shades.write} />
             </ReBarChart>
           </ResponsiveContainer>
         </div>

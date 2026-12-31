@@ -1,13 +1,16 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { EmptyState, AdaptiveGridSkeleton, TextInput } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listTools, toggleTool } from '@lucky/client-runtime/apis/tools.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from '@lucky/ui-settings/tools/shared.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -52,15 +55,16 @@ function toolIconName(name: string, source: ToolSource): IconName {
 // could in principle tag a tool skill-sourced). `agent` is the connected
 // engine's native registry — the same read-only rows the skills page lists
 // beside lucky's own store.
-const GROUP_ORDER: readonly { key: ToolSource; label: string; note?: string }[] = [
+const GROUP_ORDER: readonly { key: ToolSource; label: string; noteKey?: string }[] = [
   { key: 'builtin', label: 'BUILTIN' },
   { key: 'skill', label: 'SKILL' },
   { key: 'live2d', label: 'LIVE2D' },
-  { key: 'agent', label: 'AGENT', note: '接入 agent 的原生工具 · 只读' },
-  { key: 'mcp', label: 'MCP', note: 'MCP 工具随 server 生灭 · 在「MCP Servers」tab 管理' },
+  { key: 'agent', label: 'AGENT', noteKey: 'tools.groupAgentNote' },
+  { key: 'mcp', label: 'MCP', noteKey: 'tools.groupMcpNote' },
 ]
 
 export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
+  const t = useT(NS)
   const [data, setData] = useState<{ tools: ToolEntry[]; enabled: Record<string, boolean> } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   // Tools currently flipping ON/OFF — drives the 220 ms animation.
@@ -68,6 +72,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   // unique twist that the entire card is the toggle target, so
   // there's no separate pill to coordinate with.
   const [toggling, setToggling] = useState<Set<string>>(new Set())
+  const [refreshing, setRefreshing] = useState(false)
   const [filter, setFilter] = useState('')
   const deferredFilter = useDeferredValue(filter)
 
@@ -116,6 +121,11 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
     }
   }
+  function refreshNow(): void {
+    setRefreshing(true)
+    void reload().finally(() => { setRefreshing(false) })
+  }
+  useRefreshOnActivate(() => { void reload() })
   async function toggle(name: string, enabled: boolean): Promise<void> {
     setToggling(prev => new Set(prev).add(name))
     // Optimistic — flip the enabled map immediately so the card
@@ -142,7 +152,7 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           }
           : prev,
       )
-      toastError(`切换失败：${e instanceof Error ? errorMessage(e) : String(e)}`)
+      toastError(t('common.toggleFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }))
     } finally {
       window.setTimeout(() => {
         setToggling((prev) => {
@@ -162,9 +172,11 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     return q === '' ? merged : merged.filter(t => `${t.name} ${t.description} ${t.source}`.toLowerCase().includes(q))
   }, [merged, deferredFilter])
 
-  const groups = GROUP_ORDER.map(g => ({ ...g, items: filteredTools.filter(t => t.source === g.key) })).filter(
-    g => g.items.length > 0,
-  )
+  const groups = GROUP_ORDER.map(g => ({
+    ...g,
+    note: g.noteKey ? t(g.noteKey) : undefined,
+    items: filteredTools.filter(tool => tool.source === g.key),
+  })).filter(g => g.items.length > 0)
 
   return (
     // No wrapping Card — grouped flat page: one zone-head + hit-list per source.
@@ -174,15 +186,22 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Tools</h3>
-          <span className="panel-page-sub">LLM function-calling · 按来源分组 · 有注册桥接的工具可开关</span>
+          <span className="panel-page-sub">{t('tools.subtitle')}</span>
         </div>
         <div className="panel-page-actions">
           <TextInput
             className={m('skills-filter')}
+            size="sm"
             clearable
             value={filter}
             onValueChange={setFilter}
-            placeholder="筛选 tool…"
+            placeholder={t('tools.filterPlaceholder')}
+          />
+          <RefreshButton
+            label={t('common.refresh')}
+            busyLabel={t('common.refreshing')}
+            busy={refreshing}
+            onClick={refreshNow}
           />
         </div>
       </header>
@@ -191,9 +210,9 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         {loadError ? (
           <EmptyState
             variant="error"
-            title="加载失败"
+            title={t('common.loadFailed')}
             hint={loadError}
-            action={{ label: '重试', onClick: () => void reload() }}
+            action={{ label: t('common.retry'), onClick: () => void reload() }}
           />
         ) : data === null ? (
           <AdaptiveGridSkeleton
@@ -202,18 +221,18 @@ export function ToolsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             staggerMs={ROW_STAGGER_MS}
             min={3}
             onSkip={() => { setData({ tools: [], enabled: {} }) }}
-            skipHint="点击跳过加载"
+            skipHint={t('common.skipLoading')}
           />
         ) : merged.length === 0 ? (
-          <EmptyState variant="empty" title="没有任何 tool" />
+          <EmptyState variant="empty" title={t('tools.emptyTitle')} />
         ) : groups.length === 0 ? (
-          <EmptyState variant="empty" title="没有匹配的 tool" hint="清空筛选或换一个关键词" />
+          <EmptyState variant="empty" title={t('tools.noMatchTitle')} hint={t('common.clearFilterHint')} />
         ) : (
           groups.map(g => (
             <div className={m('skills-group')} key={g.key}>
               <div className="skills-zone-head">
                 <span className="skills-zone-eyebrow">{g.label}</span>
-                <span className="skills-zone-meta">{g.items.length} 个</span>
+                <span className="skills-zone-meta">{t('tools.count', { count: g.items.length })}</span>
               </div>
               <div className="hit-list">
                 {g.items.map((t, i) => (
@@ -251,6 +270,7 @@ function ToolCard({
   toggling: boolean
   delay: number
 }): React.JSX.Element {
+  const t = useT(NS)
   // Same plugin-market row as the other lists: glyph tile | name +
   // provenance byline / clamped description | source + status on the
   // right rail. The whole card stays the toggle target for non-MCP
@@ -272,7 +292,11 @@ function ToolCard({
             }
           }
       }
-      aria-label={readonly ? tool.name : `${tool.enabled ? '关闭' : '开启'} ${tool.name}`}
+      aria-label={
+        readonly
+          ? tool.name
+          : t(tool.enabled ? 'tools.ariaDisable' : 'tools.ariaEnable', { name: tool.name })
+      }
     >
       <span className="hit-card-icon" aria-hidden>
         <Icon name={toolIconName(tool.name, tool.source)} size={20} />
@@ -285,16 +309,16 @@ function ToolCard({
             {tool.source === 'mcp' && tool.mcpServer ? `↳ ${tool.mcpServer}` : tool.source}
           </span>
         </div>
-        <div className="hit-card-desc">{tool.description || '（无描述）'}</div>
+        <div className="hit-card-desc">{tool.description || t('common.noDescription')}</div>
       </div>
       <div className="hit-card-actions">
         <span className="hit-card-source">{tool.source}</span>
         {tool.enabled ? (
           <span className="hit-card-installed hit-card-status">
-            <Icon name="check" size={13} /> 启用
+            <Icon name="check" size={13} /> {t('common.enabled')}
           </span>
         ) : (
-          <span className="hit-card-source hit-card-status">已关闭</span>
+          <span className="hit-card-source hit-card-status">{t('common.disabled')}</span>
         )}
       </div>
     </div>

@@ -13,6 +13,8 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useUsageTrends } from './query'
 import { fmtCost, fmtInt, type TrendRange } from './shared'
 import { useChartTheme } from './chart-theme'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -28,6 +30,7 @@ interface TrendTooltipProps {
 }
 
 export function TrendChart({ range, session }: { range: TrendRange; session?: string }): React.JSX.Element {
+  const t = useT(NS)
   const theme = useChartTheme()
   const { data, error } = useUsageTrends(range, session)
   const loadError = error instanceof Error ? error.message : null
@@ -60,17 +63,17 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
   return (
     <div className={sc('usage-chart-card')}>
       <div className={sc('usage-chart-card-head')}>
-        <span className={sc('usage-chart-card-title')}>Tokens 趋势</span>
-        <span className={sc('usage-chart-card-subtitle')}>按天聚合</span>
+        <span className={sc('usage-chart-card-title')}>{t('trend.title')}</span>
+        <span className={sc('usage-chart-card-subtitle')}>{t('trend.subtitle')}</span>
       </div>
       {loadError ? (
-        <EmptyState variant="error" title="加载失败" hint={loadError} />
+        <EmptyState variant="error" title={t('common.loadFailed')} hint={loadError} />
       ) : !data ? (
         <div className={sc('usage-chart-plot')}>
           <Skeleton style={{ width: '100%', height: '100%' }} />
         </div>
       ) : points.length === 0 ? (
-        <div className={sc('usage-empty')}>无数据</div>
+        <div className={sc('usage-empty')}>{t('common.noDataShort')}</div>
       ) : (
         <div className={sc('usage-chart-plot')}>
           <ResponsiveContainer width="100%" height="100%">
@@ -116,7 +119,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
                 yAxisId="tokens"
                 type="monotone"
                 dataKey="input"
-                name="输入"
+                name={t('trend.input')}
                 stroke={colors.input}
                 fill="url(#tg-input)"
                 strokeWidth={2}
@@ -125,7 +128,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
                 yAxisId="tokens"
                 type="monotone"
                 dataKey="output"
-                name="输出"
+                name={t('data.output')}
                 stroke={colors.output}
                 fill="url(#tg-output)"
                 strokeWidth={2}
@@ -134,7 +137,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
                 yAxisId="tokens"
                 type="monotone"
                 dataKey="cacheWrite"
-                name="缓存写入"
+                name={t('stat.cacheWrite')}
                 stroke={colors.cacheWrite}
                 fill="url(#tg-cacheWrite)"
                 strokeWidth={2}
@@ -143,7 +146,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
                 yAxisId="tokens"
                 type="monotone"
                 dataKey="cacheRead"
-                name="缓存命中"
+                name={t('trend.cacheRead')}
                 stroke={colors.cacheRead}
                 fill="url(#tg-cacheRead)"
                 strokeWidth={2}
@@ -152,7 +155,7 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
                 yAxisId="cost"
                 type="monotone"
                 dataKey="cost"
-                name="成本"
+                name={t('data.cost')}
                 stroke={colors.cost}
                 fill="none"
                 strokeWidth={2}

@@ -37,7 +37,7 @@ lucky bundle 把默认导出的 `TtsService` 挂载为 `lucky-tts` 行，在 Cor
 | `~/.lucky/config.json` → `defaults.tts.primary` | 角色未指定引擎时使用的当前引擎 id |
 | `~/.lucky/config.json` → `defaults.tts.engineVoices` | 引擎 id → 角色未指定音色时该引擎使用的音色 |
 | `~/.lucky/config.json` → `defaults.tts.voices` | provider id → 用户音色；缺失或为空时回退到插件注册的内置表 |
-| `~/.lucky/config.json` → `defaults.tts.enginePresets` | 引擎 id → 请求体模板（默认 HTTP 通道；支持 `:text` / `:voice` / `:speed` / `:volume` / `:pitch` 占位符） |
+| `~/.lucky/config.json` → `defaults.tts.enginePresets` | 引擎 id → 请求体模板（默认 HTTP 通道；支持 `{{text}}` / `{{voice}}` / `{{speed}}` / `{{volume}}` / `{{pitch}}` / `{{model}}` 占位符） |
 | `~/.lucky/config.json` → `defaults.tts.engineStreams` | 引擎 id → 投递模式（`pcm` 或 `transcode`）及 `rate` / `channels` |
 | `~/.lucky/characters/<id>/persona.json` → `ttsEngine`、`ttsVoice` | 角色自己的引擎与音色；未注册的引擎回退到 `defaults.tts.primary` |
 | Provider 存储中 `input` 含 `tts` 且带 `url` 的模型行 | 由默认 HTTP 提供方自动发现为 `"<providerId>/<modelId>"` 引擎 |
@@ -66,7 +66,7 @@ lucky bundle 把默认导出的 `TtsService` 挂载为 `lucky-tts` 行，在 Cor
 
 `TtsService extends Service`（来自 `@deepseek-ai/cordis`），以 `tts` 注册自身；其提供方、音色与引擎表都是实例状态，随宿主树生命周期存在。服务通过模块增强声明 `Context.tts`（并为后端路由增强 `AgentContext.tts`）。`rebuild()` 从实时 provider 存储与 `defaults.tts` 配置派生全新引擎映射并整体替换，而非逐条修补。
 
-提供方实现刻意留在核心之外：`@lucky/tts-default` 拥有 Edge 引擎（`node-edge-tts`）、通用 HTTP 引擎（Bearer POST、preset 替换、可用 JSON `audioPath` / `audioEncoding` 配置的音频提取）以及 `edge` 内置音色表。本包保留所有提供方共享的部分：注册表与生命周期、路由、音色优先级、人设解析、PCM 投递与解码。
+提供方实现刻意留在核心之外：`@lucky/tts-default` 拥有 Edge 引擎（`node-edge-tts`）、通用 HTTP 引擎（Bearer POST、`{{name}}` 预设模板原样发送、声明式 `response` 解码）以及 `edge` 内置音色表。本包保留所有提供方共享的部分：注册表与生命周期、路由、音色优先级、人设解析、PCM 投递与解码。
 
 流式是契约而非请求选项：每个引擎都返回 `ReadableStream`。投递到"耳朵"（PCM/transcode）则是通过 `defaults.tts.engineStreams` 按引擎配置的独立运维选择。
 

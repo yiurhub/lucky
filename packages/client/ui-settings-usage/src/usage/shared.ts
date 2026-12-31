@@ -72,14 +72,10 @@ export function parseFiniteNumber(v: unknown): number | null {
 }
 
 export type TrendRange = '7' | '30'
-export const TREND_TABS: { value: TrendRange; label: string }[] = [
-  { value: '7', label: '近 7 天' },
-  { value: '30', label: '近 30 天' },
+export const TREND_TABS: { value: TrendRange; labelKey: string }[] = [
+  { value: '7', labelKey: 'range.7d' },
+  { value: '30', labelKey: 'range.30d' },
 ]
-export const TREND_RANGE_LABEL: Record<TrendRange, string> = {
-  '7': '近 7 天',
-  '30': '近 30 天',
-}
 
 /** 预设 → startDate/endDate（unix ms），喂趋势/请求日志/统计端点。 */
 export function resolveTrendRange(range: TrendRange, nowMs = Date.now()): { startDate: number; endDate: number } {

@@ -579,6 +579,7 @@ export function Icon({
       strokeLinejoin="round"
       className={className}
       style={style}
+      data-icon={name}
       aria-hidden={ariaHidden}
     >
       {paths[name]}

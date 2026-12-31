@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from './icon'
 import { useDragWindow } from './use-drag-window'
 import { WindowControls } from './window-controls'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 /** The titlebar's own height, on the document root, while one is mounted.
  *  It is padding-driven (a font or zoom change moves it), so it is measured
@@ -48,8 +50,9 @@ export function Titlebar({
   icon,
   aside,
   onClose,
-  closeLabel = '关闭',
+  closeLabel,
 }: Props): React.JSX.Element {
+  const t = useT(NS)
   const isDialog = variant === 'dialog'
   const dragRef = useDragWindow<HTMLDivElement>(isDialog)
   const chromeRef = useRef<HTMLDivElement | null>(null)
@@ -99,8 +102,8 @@ export function Titlebar({
           <button
             type="button"
             className="ui-titlebar-close"
-            aria-label={closeLabel}
-            title={closeLabel}
+            aria-label={closeLabel ?? t('titlebar.close')}
+            title={closeLabel ?? t('titlebar.close')}
             onClick={onClose}
             data-no-drag
           >

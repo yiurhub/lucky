@@ -86,4 +86,40 @@ describe('DesktopUpdateSchedule', () => {
     expect(check).toHaveBeenCalledTimes(2)
     await expect(schedule.check(true)).rejects.toThrow('disposed')
   })
+
+  it('joins an in-flight automatic check and lets an explicit check bypass the deadline', async () => {
+    let clock = 0
+    let resolveCheck: (state: DesktopUpdateState) => void = () => {}
+    const check = vi.fn((_manual?: boolean) => new Promise<DesktopUpdateState>((resolve) => { resolveCheck = resolve }))
+    const updates = {
+      get state(): DesktopUpdateState { return { phase: 'idle' } },
+      check,
+    }
+    const schedule = new DesktopUpdateSchedule(
+      updates,
+      { intervalMs: 10_000, maxBackoffMs: 40_000, jitter: 0 },
+      () => 0.5,
+      () => clock,
+    )
+
+    const first = schedule.check(false)
+    const joined = schedule.check(false)
+    await Promise.resolve()
+    expect(check).toHaveBeenCalledTimes(1)
+    resolveCheck({ phase: 'idle' })
+    await Promise.all([first, joined])
+    expect(check).toHaveBeenCalledTimes(1)
+
+    clock = 5_000
+    expect(await schedule.check(false)).toEqual({ phase: 'idle' })
+    expect(check).toHaveBeenCalledTimes(1)
+
+    const explicit = schedule.check(true)
+    await Promise.resolve()
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(check).toHaveBeenLastCalledWith(true)
+    resolveCheck({ phase: 'idle' })
+    await explicit
+    schedule.dispose()
+  })
 })

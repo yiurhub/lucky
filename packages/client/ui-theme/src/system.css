@@ -69,3 +69,32 @@ body {
     0 6px 20px color-mix(in srgb, var(--lucky-static-neutral-1000) 22%, transparent),
     0 1px 0 color-mix(in srgb, var(--lucky-static-neutral-00) 70%, transparent) inset;
 }
+
+/* ── Icon click feedback ──────────────────────────────────────────────
+   Icons inside interactive controls shrink slightly on press and spring
+   back with one pop (icon-feedback.ts adds the pop class on pointerdown).
+   Transform-only so it never shifts layout; reduced motion keeps static. */
+:where(button, [role='button'], a[href], summary, label[for], [data-clickable]) svg {
+  transform-origin: center;
+  transition: transform 180ms var(--ease-out);
+}
+:where(button, [role='button'], a[href], summary, label[for], [data-clickable]):active svg {
+  transform: scale(0.86);
+}
+svg.icon-click-pop {
+  animation: lucky-icon-click 280ms var(--ease-spring);
+}
+@keyframes lucky-icon-click {
+  0%   { transform: scale(1); }
+  32%  { transform: scale(0.8); }
+  68%  { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(button, [role='button'], a[href], summary, label[for], [data-clickable]) svg,
+  :where(button, [role='button'], a[href], summary, label[for], [data-clickable]):active svg {
+    transition: none;
+    transform: none;
+  }
+  svg.icon-click-pop { animation: none; }
+}

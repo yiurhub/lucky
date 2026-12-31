@@ -180,6 +180,8 @@ export default defineConfig(({ mode }) => ({
       { find: /^highlight\.js$/u, replacement: 'highlight.js/lib/common' },
       { find: '@web', replacement: resolve(import.meta.dirname, 'src') },
       { find: '@deepseek-ai/dsh-client-ui-primitives/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts') },
+      // dsh's plugin-manager page source imports the pure slot core's resolveSlotLabel.
+      { find: '@deepseek-ai/dsh-client-ui-slots/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-ui-slots/src/client/index.ts') },
       { find: '@deepseek-ai/dsh-client-connection/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-client-connection/src/client/index.ts') },
       { find: '@deepseek-ai/dsh-typert-registry/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-typert-registry/src/client/index.ts') },
       { find: '@deepseek-ai/dsh-api-gateway/client', replacement: join(import.meta.dirname, '../../node_modules/@deepseek-ai/dsh-api-gateway/src/client/index.ts') },

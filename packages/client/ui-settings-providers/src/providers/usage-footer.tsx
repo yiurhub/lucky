@@ -9,6 +9,8 @@ import type { UsageData } from '@lucky/api-types'
 import { Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 import { fillTemplate, useProviderUsage, useUsageConfig } from './usage-query'
 
 const sc = makeScoped(css)
@@ -179,7 +181,8 @@ function UsageFooterBody({
   enabled: boolean
 }): React.JSX.Element | null {
   const config = useUsageConfig()
-  const t = (key: string): string => config?.strings[key] ?? key
+  const t = useT(NS)
+  const s = (key: string): string => config?.strings[key] ?? key
   const { usage, loading, isError, lastQueriedAt, refetch } = useProviderUsage(providerId, {
     enabled: enabled && config !== undefined,
     // The polling repeat belongs to the default provider alone.
@@ -198,7 +201,7 @@ function UsageFooterBody({
     return (
       <div className={sc('cp-usage')}>
         <span className={sc('cp-usage-state is-failed')}>
-          <Icon name="alert-triangle" size={11} /> 未读取到 cc-switch 用量配置
+          <Icon name="alert-triangle" size={11} /> {t('usage.configMissing')}
         </span>
       </div>
     )
@@ -214,15 +217,15 @@ function UsageFooterBody({
         refetch()
       }}
       disabled={loading}
-      title={t('usage.refreshUsage')}
-      aria-label={`${providerId} · ${t('usage.refreshUsage')}`}
+      title={s('usage.refreshUsage')}
+      aria-label={`${providerId} · ${s('usage.refreshUsage')}`}
     >
       <Icon name="refresh" size={12} />
     </button>
   )
 
   if (!usage || !usage.success) {
-    const message = usage?.error ?? t('usage.queryFailed')
+    const message = usage?.error ?? s('usage.queryFailed')
     return (
       <div className={sc('cp-usage')}>
         <span className={sc('cp-usage-tail')}>
@@ -237,7 +240,7 @@ function UsageFooterBody({
 
   const rows = usage.data ?? []
   if (rows.length === 0) return null
-  const ago = timeAgo(lastQueriedAt, now, t)
+  const ago = timeAgo(lastQueriedAt, now, s)
 
   if (
     config.codingPlanTemplate !== undefined
@@ -255,7 +258,7 @@ function UsageFooterBody({
               key={`${tier.name}-${i}`}
               tier={tier}
               label={config.tierLabels[tier.name] ?? tier.name}
-              t={t}
+              t={s}
             />
           ))}
         </div>
@@ -270,7 +273,7 @@ function UsageFooterBody({
   return (
     <div className={sc('cp-usage')}>
       {rows.map((row, i) => {
-        const text = genericRowText(row, t)
+        const text = genericRowText(row, s)
         const invalid = row.isValid === false
         return (
           <span key={`${row.planName ?? ''}-${i}`} className={sc('cp-usage-tier')} title={text}>

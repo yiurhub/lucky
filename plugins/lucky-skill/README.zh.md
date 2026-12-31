@@ -48,9 +48,10 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 
 | 方法 | 行为 |
 |---|---|
-| `list(options?)` | 直接来自 dsh 注册表（默认预设常驻作用域下的 `ctx.skills`）的行。目录位于 `~/.lucky/skills` 之下的行是 `managed: true`（source/installedAt 来自 `.skill-source.json` sidecar）；其余行是 `managed: false`。引擎的 invocation 策略就是启用标志。 |
+| `list(options?)` | 直接来自 dsh 注册表（默认预设常驻作用域下的 `ctx.skills`）的行。目录位于 `~/.lucky/skills` 之下的行是 `managed: true`（source/installedAt 以及 `.skill-source.json` sidecar 记录的上游 id/registry 合成的 `upstream`）；其余行是 `managed: false`。引擎的 invocation 策略就是启用标志。 |
 | `get(name, options?)` | 一行加 `content` —— dsh 加载出的技能正文。占位符展开属于模型加载路径，不属于这次读取。 |
-| `install(name, files, source?)` | 写入已隔离的包 —— `@lucky/skill` 的 `fetchSkillBundle` 在任何适配器的 `install` 被调用之前就跑完权威的路径穿越/提示词注入检查。写入会防御性地复核路径包含关系并写 `.skill-source.json` sidecar。 |
+| `install(name, files, source?, origin?)` | 写入已隔离的包 —— `@lucky/skill` 的 `fetchSkillBundle` 在任何适配器的 `install` 被调用之前就跑完权威的路径穿越/提示词注入检查。写入会防御性地复核路径包含关系并写 `.skill-source.json` sidecar（带 origin 时连同上游 id/registry 一起记录）。 |
+| `update(name, files, source?, origin?)` | 用已隔离的包替换已安装技能：先暂存文件、再交换目录、保留记录的安装时间、来源与启停状态，最后触发目录刷新。 |
 | `remove(name)` | 删除技能目录。 |
 | `setEnabled(name, enabled)` | 重写技能自身的 `disable-model-invocation` frontmatter，保留其余所有键。 |
 | `watch(listener)` | 订阅注册表的 `skills/change` 并返回 disposer。 |
@@ -68,7 +69,7 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 
 ### 可观测的成功与失败
 
-两个根下的任一 skill 都会出现在 `ctx.skills` 合并出的目录里，带 `lucky` provider 标记，并可按名加载。编辑技能正文无需失效 —— 每次加载都重读文件 —— 而新增、改名或删除 skill、以及编辑其 frontmatter，会为下一回合触发刷新。frontmatter 非法的文件由 dsh 记警告后跳过，因此模型目录里没有任何逐 skill 的诊断。经由 `ctx.skillStore` 的程序化写入改的是磁盘上的文件，靠监听器把它带进目录；本包不写任何引擎原生技能，对它的删除或启停会被路由以只读提示拒绝。
+两个根下的任一 skill 都会出现在 `ctx.skills` 合并出的目录里，带 `lucky` provider 标记，并可按名加载。编辑技能正文无需失效 —— 每次加载都重读文件 —— 而新增、改名或删除 skill、以及编辑其 frontmatter，会为下一回合触发刷新。frontmatter 非法的文件由 dsh 记警告后跳过，因此模型目录里没有任何逐 skill 的诊断。经由 `ctx.skillStore` 的程序化写入改的是磁盘上的文件，靠监听器把它带进目录；更新还会发出 provider 的 `fs/observed` 信号，让下一次列表立即看到新文件。本包不写任何引擎原生技能，对它的删除、启停或更新会被路由以只读提示拒绝。
 
 -----
 
@@ -83,7 +84,7 @@ bundle patch 以指向 `@lucky/dsh-skill` 的 `lucky-skill` 行挂载它，该�
 ### 设计理念
 
 - **给根，不给注册表。** 模型读到的关于一个 skill 的一切 —— frontmatter、调用策略、何时失效 —— 都属于 dsh 的 provider。在这里复制其中任何一件，都会让 lucky 多出一份需要与模型实际读的那份保持同步的目录。仓库服务只是把那份目录投影出来，自己不做扫描。
-- **只有一侧可写。** `install`、`remove` 与 `setEnabled` 直接写 `~/.lucky/skills`（包写入器是本包的 `writeSkillBundle`），因此每次写入都靠 provider 的监听器抵达模型。引擎原生行只读 —— 服务永不写其他 provider 的技能。
+- **只有一侧可写。** `install`、`update`、`remove` 与 `setEnabled` 直接写 `~/.lucky/skills`（包写入器是本包的 `writeSkillBundle`），因此每次写入都靠 provider 的监听器抵达模型。引擎原生行只读 —— 服务永不写其他 provider 的技能。
 - **两个根，一个 provider。** 两个目录挂在同一个 provider 实例上，因此共享它的监听与身份；需要区分二者的消费方区分不了。
 - **在 TypeScript 里解析，而不是在 patch 里。** 组合 patch 中的 `!!js` 表达式看到的是加载器上下文与 Node 全局，而不是 lucky 自己的家目录辅助函数 —— 在 YAML 里把 `~/.lucky` 再推导一遍，正是本插件要避免的重复。
 - **对全局层做加法。** 该行位于全局层，注册表在这里把它合并到预设自己的 provider 之下；`includeDefaultRoots: false` 让它不去重复注册预设已覆盖的那些根。
@@ -136,7 +137,7 @@ dsh 把它的 project-agents 根解析到会话的工作区上 —— 而对 luc
 - **provider 名是一份契约** —— 消费方靠 `lucky` 这个名字把 lucky 拥有的技能与其他 provider 的区分开，改名会悄悄把它服务的每个技能重新归类。
 - **从 patch 改不了任何东西** —— 根与监听设置都是代码，该行的 `Config` 为空；换一个根意味着改这个插件。
 - **两个根在下游不可区分** —— 它们是同一个 provider 的两个 custom 根，因此目录条目不会说明自己来自哪一个。
-- **只有用户根可写** —— `install`、`remove` 与 `setEnabled` 只触及 `~/.lucky/skills`；本树携带的技能归部署管理，不归面板。
+- **只有用户根可写** —— `install`、`update`、`remove` 与 `setEnabled` 只触及 `~/.lucky/skills`；本树携带的技能归部署管理，不归面板。
 - **原生快照可能滞后于注册表变更** —— `skills/change` 事件会丢弃它，但没有控制台打开时没人订阅该事件，因此一份行集可能等满五分钟 TTL 才在下次读取时重建。
 - **第二个根只属于部署** —— 它由 app 包向上查找得到，因此不是部署的脚本或测试根本没有树根。
 - **监听只靠原生事件** —— 轮询是关的，因此不投递变更事件的文件系统会让目录陈旧到下次重启。

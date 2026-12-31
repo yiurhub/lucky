@@ -41,7 +41,7 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 
 ### What `@lucky/client-runtime` gives you
 
-- **`apis/`** — one module per backend resource (`base`, `chat`, `config`, `dsh`, `events`, `gateway`, `input-trigger`, `live2d`, `local-live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over the Remote client (`remote/index.js`) for the provider-layer method RPC, with `events.ts` opening the `/ws` WebSocket and `base.ts` re-exporting the base URL and the session id from `stores/client-settings.ts`.
+- **`apis/`** — one module per backend resource (`base`, `chat`, `config`, `dsh`, `events`, `gateway`, `input-trigger`, `live2d`, `local-live2d`, `mcp`, `permissions`, `personas`, `providers`, `registries`, `sessions`, `skills`, `tools`, `tts`, `usage`) over the Remote client (`remote/index.js`) for the provider-layer method RPC — `skills` carries the installed catalog, hub search/install, update check and update calls — with `events.ts` opening the `/ws` WebSocket and `base.ts` re-exporting the base URL and the session id from `stores/client-settings.ts`.
 - **`remote/`** — the lazy dsh Client Remote mount: `setRemoteContext` hands the window kernel's cordis Context over, and `invoke` / `invokeOrNull` / `invokeEnvelope` address `namespace.method` endpoints through dsh's Typert gateway client.
 - **`stores/`** — the React context (`StoresProvider`, `useStores`) plus the chat, personas, UI and health stores, their reducers and action hooks, and `init.ts` for the boot fetch.
 - **`events/`** — `bus` (the in-process pub/sub), `dispatchServerEvent` (the backend frame → store/router fan-out) and `bubble-api` (the bubble facade the stream feeds).
@@ -50,6 +50,7 @@ Reach for it whenever a window needs to talk to the backend, read shared state o
 - **`voice/`** — `audio-engine` (the AudioWorklet capture path and level meter) and `use-voice-dictation`.
 - **`utils/`** — `animations` (the shared enter/exit helpers, reduced-motion aware), `tool-anime`, `markdown`, `error-text`, `error-codes`, `error-titles`.
 - **`hooks/`** — `use-save-action` (the modal save-phase machine).
+- **`i18n.js`** — flat per-namespace message dictionaries registered with `registerMessages(ns, { zh, en })` and translated through `bindMessages(ns)` (non-React) or `useT(ns)` (React): `{name}` interpolation, English fallback, dsh common dictionary fallback, reactive locale switching, and cross-window sync through the `dsh:locale` storage event and the locale-sync plugin's `locale` RPC bridge.
 - **`logging.js`** — `log(scope)`, the one logger a window uses. It writes the line `@lucky/contracts/log.js` defines, so a scope reads the same in the browser console as in the backend's `~/.lucky/logs/process.log`.
 
 ### Lucky plugins
@@ -116,6 +117,7 @@ The layer is split by *lifetime*, not by feature. The API modules are stateless 
 | [`src/voice/`](src/voice) | The AudioWorklet capture engine and the dictation hook |
 | [`src/utils/`](src/utils) | Animation helpers, tool-status animation, markdown, error copy |
 | [`src/hooks/`](src/hooks) | The save-phase machine |
+| [`src/i18n.ts`](src/i18n.ts) | Flat-dictionary locale runtime (`registerMessages`, `bindMessages`, `useT`, `setLocale`) |
 | [`src/env.d.ts`](src/env.d.ts) | Pulls the `window.lucky` ambient declaration in, so the package typechecks standalone |
 
 ### The host bridge

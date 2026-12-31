@@ -56,6 +56,15 @@ git fetch origin --prune
 7. **审查差异**：提交前检查 `git diff`，确认没有无关改动、调试残留、过期注释或文档；涉及桌面/浏览器渲染的改动只在用户允许时启动 GUI 目检。
 8. **提交与合并**：按提交规范提交，rebase 到最新 `master`，在 `master` 上合并并推送；合并后删除工作分支。
 
+## 国际化（i18n）
+
+界面文案统一走 `@lucky/client-runtime/i18n.js`（沿用 dsh client-locale 的形态：按命名空间注册的扁平 `key → 模板` 词典、`{name}` 插值、英文回退、响应式切换）。和主题一样，i18n 控制是 lucky 的通用提供层，dsh 是默认实现层：语言偏好镜像到 dsh 的 `locale` 设置（`preference` 字段），其它引擎可通过实现 `AgentLocaleService`（`ctx.localeSync`）接入；dsh 自身设置页切换语言也会同步到 lucky 的所有窗口：
+
+- 每个包/面板在自己的 `locales.ts` 里导出 `zh` 与 `en`（键集一致，`en` 以 `zh` 的键类型约束），模块加载时调用 `registerMessages('<namespace>', { zh, en })`；非组件代码用 `bindMessages('<namespace>')` 的稳定 `t`，React 组件内用 `useT('<namespace>')` 以订阅语言切换。查找顺序为：功能词典当前语言 → 功能词典 `en` → dsh 公共词典（`@deepseek-ai/dsh-client-locale` 的 `zh`/`en`）当前语言 → dsh 公共词典 `en`；已注册的额外语言包 id（如 `ja`）也同样可用。
+- 键用语义化的扁平命名（`panel.title`、`form.saveFailed` 等），带变量用 `{name}` 占位，不要拼接字符串；可复用的公共词优先复用 dsh 公共词典里的键（`cancel`、`close`、`copy`、`retry` 等）；英文给出自然、简洁的译文。
+- 不翻译数据标识、模型名、日志与协议字段；技术缩写（LLM、TTS、API Key、JSON）保持原样；禁止以 emoji 充当图标或文案装饰。
+- 客户端 `@lucky/locale-sync` 插件在启动时读取 `locale.get` 并监听 `locale.changed`，`setLocale` 通过 `locale.set` 写入 dsh 设置；没有后端时会话仍用同源 `dsh:locale` 与 `storage` 事件同步。语言切换入口在设置 → 通用。
+
 ## 版本管理
 
 - Lucky 只有一个版本基线：根 `package.json`、`packages/**/package.json`、`apps/*/package.json`、`plugins/*/package.json` 共享同一版本，`pnpm check:versions` 与 `pnpm release:verify` 检查漂移。

@@ -8,7 +8,10 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 export interface SearchableSelectOption {
   id: string
@@ -59,11 +62,11 @@ export function SearchableSelect({
   defaultValue = null,
   onValueChange,
   selectedIds,
-  emptyText = '没有可用项',
-  searchPlaceholder = '搜索…',
+  emptyText,
+  searchPlaceholder,
   disabled = false,
   loading = false,
-  loadingText = '加载中…',
+  loadingText,
   size = 'md',
   open: openProp,
   defaultOpen = false,
@@ -72,6 +75,7 @@ export function SearchableSelect({
   invalid = false,
   'aria-describedby': ariaDescribedBy,
 }: SearchableSelectProps): React.JSX.Element {
+  const t = useT(NS)
   const [selected, setSelected] = useControllableState<string | null>({
     value,
     defaultValue,
@@ -217,7 +221,7 @@ export function SearchableSelect({
               ref={searchRef}
               type="text"
               role="combobox"
-              aria-label={searchPlaceholder}
+              aria-label={searchPlaceholder ?? t('searchableSelect.searchPlaceholder')}
               aria-expanded={open}
               aria-controls={listId}
               aria-activedescendant={filtered.at(highlight) ? optionId(highlight) : undefined}
@@ -226,7 +230,7 @@ export function SearchableSelect({
                 setFilter(e.currentTarget.value)
                 setHighlight(0)
               }}
-              placeholder={searchPlaceholder}
+              placeholder={searchPlaceholder ?? t('searchableSelect.searchPlaceholder')}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
                 if (e.key === 'ArrowDown') {
@@ -254,11 +258,18 @@ export function SearchableSelect({
           </div>
 
           {loading ? (
-            <div className="ss-empty" role="status">{loadingText}</div>
+            <div className="ss-empty" role="status">
+              <span className="ui-loading-inline">
+                <LoadingIndicator size={12} />
+                {loadingText ?? t('searchableSelect.loading')}
+              </span>
+            </div>
           ) : options.length === 0 ? (
-            <div className="ss-empty">{emptyText}</div>
+            <div className="ss-empty">{emptyText ?? t('searchableSelect.empty')}</div>
           ) : filtered.length === 0 ? (
-            <div className="ss-empty">{filter ? `没有匹配「${filter}」` : '没有可用项'}</div>
+            <div className="ss-empty">
+              {filter ? t('searchableSelect.noMatch', { filter }) : t('searchableSelect.empty')}
+            </div>
           ) : (
             <div className="ss-list" id={listId} role="listbox" aria-labelledby={triggerId}>
               {filtered.map((o, i) => (

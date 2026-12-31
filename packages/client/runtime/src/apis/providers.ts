@@ -1,6 +1,7 @@
 // Providers API — the effective provider list, catalog browse, and CRUD
 // straight over dsh's Remote gateway (the providers service on the host tree).
 import type { ProviderMeta, UsageScript } from '@lucky/settings'
+import { t } from '@lucky/client-runtime/locales.js'
 import type { UsageResult } from '@lucky/api-types'
 import type {
   BackendEnvelope,
@@ -283,7 +284,7 @@ export function setDefaultProvider(name: string, modelId: string) {
  *  even when `success` is false; only transport failures land in `{ error }`. */
 export async function queryProviderUsage(name: string): Promise<{ result: UsageResult } | { error: string }> {
   const env = await invokeEnvelope<UsageResult>('providers.providerUsage', { name })
-  return env.ok ? { result: env.data } : { error: env.error ?? '远程调用失败' }
+  return env.ok ? { result: env.data } : { error: env.error ?? t('error.remoteCall') }
 }
 
 export function saveProviderUsage(name: string, body: UsageScript) {

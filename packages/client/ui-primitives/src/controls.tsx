@@ -26,9 +26,10 @@ import type {
   TextareaHTMLAttributes,
 } from 'react'
 import { Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
-
-const LOADING_GLYPH = '✶'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 export interface TextInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -63,6 +64,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
   },
   ref,
 ) {
+  const t = useT(NS)
   const [current, setValue] = useControllableState<string>({
     value: value === undefined ? undefined : String(value),
     defaultValue: defaultValue === undefined ? '' : String(defaultValue),
@@ -102,8 +104,8 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
         <button
           type="button"
           className="dsh-field-eye"
-          aria-label="清空"
-          title="清空"
+          aria-label={t('input.clear')}
+          title={t('input.clear')}
           onMouseDown={(e) => { e.preventDefault() }}
           onClick={() => { setValue('') }}
         >
@@ -114,7 +116,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
         <button
           type="button"
           className="dsh-field-eye"
-          aria-label={revealed ? '隐藏密码' : '显示密码'}
+          aria-label={revealed ? t('input.hidePassword') : t('input.showPassword')}
           aria-pressed={revealed}
           onMouseDown={(e) => { e.preventDefault() }}
           onClick={() => { setRevealed(v => !v) }}
@@ -285,16 +287,32 @@ export const Slider = forwardRef<HTMLInputElement, SliderProps>(function Slider(
 
 export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'danger'
 
+/** Button heights, matched to the form-control scale: `sm` 28px (row/toolbar
+ *  action), `field` 32px (in-form action beside a dsh field), `md` 36px (modal
+ *  footer / strong CTA). */
+export type ButtonSize = 'sm' | 'md' | 'field'
+
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   variant?: ButtonVariant
-  /** Capsule height — `sm` 28px (settings default) / `md` 36px (strong-CTA surfaces). */
-  size?: 'sm' | 'md'
+  /** Control height — `sm` 28px (settings default), `field` 32px (in-form),
+   *  `md` 36px (strong-CTA surfaces). */
+  size?: ButtonSize
   /** Square icon-only button — pads evenly so the icon reads centered
    *  and the hit area is big enough for a row-trailing button. */
   iconOnly?: boolean
-  /** Busy state: disables the button, sets aria-busy and shows the shared loading glyph. */
+  /** Busy state: disables the button, sets aria-busy and shows the shared loading indicator. */
   loading?: boolean
   children: ReactNode
+}
+
+function buttonClassName(
+  variant: ButtonVariant,
+  size: ButtonSize,
+  iconOnly: boolean | undefined,
+  className: string | undefined,
+): string {
+  const sizeClass = size === 'md' ? ' lg' : size === 'field' ? ' is-field' : ''
+  return `ui-btn ${variant}${sizeClass}${iconOnly ? ' icon-only' : ''}${className ? ` ${className}` : ''}`
 }
 
 /** The delegated dsh Button, loaded on demand. Lives in its own module
@@ -306,16 +324,15 @@ type FallbackButtonProps = Omit<ButtonProps, 'variant'> & {
 }
 
 const DshButtonFallback = forwardRef<HTMLButtonElement, FallbackButtonProps>(function DshButtonFallback(
-  { variant, size, iconOnly, className, children, ...rest },
+  { variant, size = 'sm', iconOnly, className, children, ...rest },
   ref,
 ) {
-  const sm = (size ?? 'sm') === 'sm'
   return (
     <button
       ref={ref}
       type="button"
       {...rest}
-      className={`ui-btn ${variant}${sm ? '' : ' lg'}${iconOnly ? ' icon-only' : ''}${className ? ` ${className}` : ''}`}
+      className={buttonClassName(variant, size, iconOnly, className)}
     >
       {children}
     </button>
@@ -332,14 +349,15 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const isDisabled = disabled === true || loading
-  const content = (
+  const content = loading ? (
     <>
-      {loading ? <span className="ui-loading-glyph" aria-hidden="true">{LOADING_GLYPH}</span> : null}
-      {children}
+      <LoadingIndicator size={size === 'md' ? 14 : 12} />
+      {iconOnly ? null : children}
     </>
+  ) : (
+    children
   )
   if (variant === 'danger') {
-    const sm = size === 'sm'
     return (
       <button
         ref={ref}
@@ -347,7 +365,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         {...rest}
         disabled={isDisabled}
         aria-busy={loading || undefined}
-        className={`ui-btn danger${sm ? '' : ' lg'}${iconOnly ? ' icon-only' : ''}${className ? ` ${className}` : ''}`}
+        className={buttonClassName('danger', size, iconOnly, className)}
       >
         {content}
       </button>
@@ -388,7 +406,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 interface LazyDshButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'variant'> {
   variant: 'primary' | 'ghost' | 'outline'
-  size?: 'md' | 'sm'
+  size?: ButtonSize
   iconOnly?: boolean
   className?: string
   children?: ReactNode
@@ -396,7 +414,7 @@ interface LazyDshButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
 
 /** Second layer so the lazy boundary never remounts when the caller re-renders. */
 const LazyDshButton = forwardRef<HTMLButtonElement, LazyDshButtonProps>(function LazyDshButton(
-  { variant, size, iconOnly, className, children, ...rest },
+  { variant, size = 'sm', iconOnly, className, children, ...rest },
   ref,
 ) {
   return (
@@ -404,8 +422,8 @@ const LazyDshButton = forwardRef<HTMLButtonElement, LazyDshButtonProps>(function
       ref={ref}
       {...rest}
       variant={variant}
-      size={size}
-      className={`ui-btn ${variant}${iconOnly ? ' icon-only' : ''}${className ? ` ${className}` : ''}`}
+      size={size === 'md' ? 'md' : 'sm'}
+      className={buttonClassName(variant, size, iconOnly, className)}
     >
       {children}
     </DshButtonLazy>

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import { useStores, useChatActions } from '@lucky/client-runtime/stores/index.js'
+import { useChatActions, useChatSelector, useUI } from '@lucky/client-runtime/stores/index.js'
 import { Icon } from '@lucky/ui-primitives'
 import { CHAT_INPUT_DEFAULTS } from '@lucky/contracts/app-config.js'
 import type { CommandDescriptor } from '@lucky/client-runtime/core/api-client.js'
@@ -11,6 +11,8 @@ import { useInputTrigger, TriggerMenu } from './input-trigger'
 import type { PickAction } from './menu-view'
 import inputCss from './input.module.css'
 import { onShellEvent } from '@lucky/client-runtime/host.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const CLOSE_DELAY_MS = 180
 
@@ -54,9 +56,13 @@ function claimOf(
  *     picks, Tab drills, Esc dismisses; focus never leaves the textarea.
  */
 export function Input(): React.JSX.Element {
-  const { chat, ui } = useStores()
-  const [chatState] = chat
-  const [uiState] = ui
+  const t = useT(NS)
+  // Only the composer's own flags subscribe; the chat slice's streaming text
+  // updates every frame during a turn and must not re-render the input form.
+  const [uiState] = useUI()
+  const inputOpen = useChatSelector(s => s.inputOpen)
+  const askPending = useChatSelector(s => s.askPending)
+  const sending = useChatSelector(s => s.sending)
   const actions = useChatActions()
   const [value, setValue] = useState('')
   // True while the offline Vosk recognizer is capturing — drives the
@@ -89,7 +95,7 @@ export function Input(): React.JSX.Element {
   // accent is a band layer over the glyphs, and the whole seat hides while an
   // IME composition owns the caret — dsh hides its ghost then too.
   const [composing, setComposing] = useState(false)
-  const claim = chatState.inputOpen && !chatState.askPending && !listening
+  const claim = inputOpen && !askPending && !listening
     ? claimOf(value, trigger.catalog.current)
     : null
   const claimed = claim !== null
@@ -114,7 +120,7 @@ export function Input(): React.JSX.Element {
     measure()
     el.addEventListener('scroll', measure, { passive: true })
     return () => { el.removeEventListener('scroll', measure) }
-  }, [claimed, value, chatState.inputOpen, listening])
+  }, [claimed, value, inputOpen, listening])
 
   const applyPick = useCallback(
     (source: string, index: number, action?: PickAction): void => {
@@ -143,9 +149,9 @@ export function Input(): React.JSX.Element {
   // is active the textarea must NOT take focus — it's readOnly (the streamed
   // transcript owns the field) and a focused caret would read as "typeable".
   useEffect(() => {
-    if (chatState.inputOpen && !listening) inputRef.current?.focus()
+    if (inputOpen && !listening) inputRef.current?.focus()
     else inputRef.current?.blur()
-  }, [chatState.inputOpen, listening])
+  }, [inputOpen, listening])
 
   // Idle close — restarts on every keystroke (`value` change) so a stale
   // timer never fires while the user is active. Bubble appearance does
@@ -153,10 +159,10 @@ export function Input(): React.JSX.Element {
   // own path and clear the timer via the inputOpen-toggle effect below.
   const idleMs = uiState.settings?.chatInputIdleMs ?? CHAT_INPUT_DEFAULTS.idleMs
   useEffect(() => {
-    if (!chatState.inputOpen) return
+    if (!inputOpen) return
     const id = setTimeout(() => { closeInput() }, idleMs)
     return () => { clearTimeout(id) }
-  }, [chatState.inputOpen, value, idleMs, closeInput])
+  }, [inputOpen, value, idleMs, closeInput])
 
   // Auto-close when the user clicks anywhere outside the input wrap.
   // By the time the user clicks anywhere not the input, the pet window's
@@ -166,19 +172,19 @@ export function Input(): React.JSX.Element {
     (e: React.FocusEvent<HTMLFormElement>) => {
       // Keep the box open while dictating — focus is intentionally off the
       // textarea during listening, and a stray blur must not close the popup.
-      if (!chatState.inputOpen || listening) return
+      if (!inputOpen || listening) return
       const next = e.relatedTarget as Node | null
       if (next && wrapRef.current?.contains(next)) return
       closeInput()
     },
-    [chatState.inputOpen, listening, closeInput],
+    [inputOpen, listening, closeInput],
   )
 
   // Live mirror of the parked-turn flag. `sendNow` is memoised on
   // `actions` alone, so it reads the current value from a ref rather than
   // the closure captured when the callback was created.
   const parkedRef = useRef(false)
-  parkedRef.current = chatState.askPending
+  parkedRef.current = askPending
 
   // Shared send path for Enter and voice auto-send: clears the field, pushes
   // the user bubble, fires the chat send, and closes the input. Refuses while
@@ -272,7 +278,7 @@ export function Input(): React.JSX.Element {
   }, [])
   useEffect(() => {
     autosize()
-  }, [value, chatState.inputOpen, autosize])
+  }, [value, inputOpen, autosize])
 
   // Voice dictation — main streams partial + final transcripts. Partials
   // (isFinal:false) replace the field with the full accumulated text
@@ -335,18 +341,18 @@ export function Input(): React.JSX.Element {
       // dsh's menu resolves the composer by this attribute when deciding
       // whether an outside pointerdown dismisses it.
       data-composer-card=""
-      className={`${inputCss.wrap}${chatState.inputOpen ? '' : ` ${inputCss.closed}`}${chatState.askPending ? ' blocked' : ''}${listening ? ` ${inputCss.isListening}` : ''}`}
+      className={`${inputCss.wrap}${inputOpen ? '' : ` ${inputCss.closed}`}${askPending ? ' blocked' : ''}${listening ? ` ${inputCss.isListening}` : ''}`}
       onSubmit={(e) => {
         e.preventDefault()
         handleSubmit()
       }}
       onClick={(e) => {
         e.stopPropagation()
-        if (chatState.askPending) return
+        if (askPending) return
       }}
       onFocus={cancelClose}
       onBlur={handleBlur}
-      aria-hidden={!chatState.inputOpen || chatState.askPending}
+      aria-hidden={!inputOpen || askPending}
     >
       {/* Mic level bars — mounted only while listening (see the rAF driver
           effect above); CSS keeps the resting silhouette. */}
@@ -378,12 +384,12 @@ export function Input(): React.JSX.Element {
         onCompositionEnd={() => { setComposing(false) }}
         placeholder={
           listening
-            ? '正在聆听…'
-            : chatState.askPending
-              ? '请先回答提问…'
-              : chatState.sending
-                ? '继续输入…'
-                : '输入消息…'
+            ? t('input.placeholderListening')
+            : askPending
+              ? t('input.placeholderAskPending')
+              : sending
+                ? t('input.placeholderSending')
+                : t('input.placeholder')
         }
         // A parked turn disables the field outright. The answer surface is
         // the dedicated ask/approval window, and the pill is aria-hidden
@@ -391,8 +397,8 @@ export function Input(): React.JSX.Element {
         // readOnly alone would still allow. Entry is impossible rather than
         // rejected, so Enter is never a silent no-op; the sendNow guard
         // stays as the backstop for the voice path.
-        disabled={!chatState.inputOpen || chatState.askPending}
-        tabIndex={chatState.inputOpen ? 0 : -1}
+        disabled={!inputOpen || askPending}
+        tabIndex={inputOpen ? 0 : -1}
         autoComplete="off"
         spellCheck={false}
       />
@@ -427,7 +433,7 @@ export function Input(): React.JSX.Element {
       {/* Stop the in-flight reply. Only rendered while a turn is running
           (sending flips true at send, false on ai-end / abort); aborting is
           the backend's only interrupt — the partial text stays committed. */}
-      {chatState.sending ? (
+      {sending ? (
         <button
           type="button"
           className={inputCss.stop}
@@ -435,8 +441,8 @@ export function Input(): React.JSX.Element {
             e.stopPropagation()
             cancelActive()
           }}
-          aria-label="停止生成"
-          tabIndex={chatState.inputOpen && !chatState.askPending ? 0 : -1}
+          aria-label={t('input.stopGenerating')}
+          tabIndex={inputOpen && !askPending ? 0 : -1}
         >
           <Icon name="stop" size={12} />
         </button>

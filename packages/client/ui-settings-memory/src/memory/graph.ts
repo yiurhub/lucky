@@ -11,6 +11,7 @@
 // express real membership or a shared-token relation — no decorative links.
 
 import type { MemoryGraphBody } from '@lucky/api-server/rpc/org.js'
+import { t } from '@lucky/ui-settings-memory/locales.js'
 
 export type MemoryGraphPayload = MemoryGraphBody
 
@@ -79,20 +80,20 @@ export interface MemoryGraph {
 }
 
 export const KIND_LABEL: Record<NodeKind, string> = {
-  profile: '用户画像',
-  persona: '角色',
-  scene: '场景',
-  memory: '会话原子',
-  user: '画像原子',
-  fact: '知识原子',
-  doc: '知识文档',
-  more: '更多原子',
+  get profile() { return t('kind.profile') },
+  get persona() { return t('kind.persona') },
+  get scene() { return t('kind.scene') },
+  get memory() { return t('kind.memory') },
+  get user() { return t('kind.user') },
+  get fact() { return t('kind.fact') },
+  get doc() { return t('kind.doc') },
+  get more() { return t('kind.more') },
 }
 
 export const LAYER_META: Record<MemoryLayer, { label: string; note: string }> = {
-  3: { label: 'L3 画像', note: '跨会话沉淀的稳定特征' },
-  2: { label: 'L2 场景', note: '按来源聚合的上下文块' },
-  1: { label: 'L1 原子', note: '可追溯的单条事实' },
+  get 3() { return { label: t('layer.3.label'), note: t('layer.3.note') } },
+  get 2() { return { label: t('layer.2.label'), note: t('layer.2.note') } },
+  get 1() { return { label: t('layer.1.label'), note: t('layer.1.note') } },
 }
 
 const GRAPH_W = 1000
@@ -162,7 +163,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
     l3.push('l3:profile')
     nodes.push({
       id: 'l3:profile',
-      name: '用户画像',
+      name: t('kind.profile'),
       kind: 'profile',
       layer: 3,
       x: hasCharacter ? 380 : 500,
@@ -171,9 +172,9 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
       detail: {
         kind: 'profile',
         layer: 3,
-        title: '用户画像',
+        title: t('kind.profile'),
         text: profile.join('\n'),
-        meta: `L3 · USER.md + distilled.json · ${profile.length} 条原子`,
+        meta: t('graph.profileMeta', { count: profile.length }),
         charCount: payload.user.charCount,
         charLimit: payload.user.charLimit,
       },
@@ -194,7 +195,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
         layer: 3,
         title: persona.name,
         text: [persona.character, persona.backstory].filter(Boolean).join('\n\n'),
-        meta: `L3 · 角色 ${persona.id}`,
+        meta: t('graph.personaMeta', { id: persona.id }),
         traits: persona.traits,
       },
     })
@@ -217,21 +218,21 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
   if (payload.user.entries.length) {
     scenes.push({
       id: 'l2:user',
-      name: '用户记忆',
+      name: t('graph.scene.user'),
       text: payload.user.entries.join('\n'),
       kind: 'scene',
       owner: 'l3:profile',
-      meta: `${payload.user.entries.length} 条 · USER.md`,
+      meta: t('graph.userMeta', { count: payload.user.entries.length }),
     })
   }
   if (payload.memory.entries.length) {
     scenes.push({
       id: 'l2:session',
-      name: '会话记忆',
+      name: t('graph.scene.session'),
       text: payload.memory.entries.join('\n'),
       kind: 'scene',
       owner: primaryPersona,
-      meta: `${payload.memory.entries.length} 条 · ${payload.sessionId}/MEMORY.md`,
+      meta: t('graph.sessionMeta', { count: payload.memory.entries.length, session: payload.sessionId }),
     })
   }
   for (const doc of payload.knowledge.docs) {
@@ -251,7 +252,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
       text: scene.summary,
       kind: 'scene',
       owner: primaryPersona,
-      meta: 'LLM 摘要 · distilled.json',
+      meta: t('graph.distilledMeta'),
     })
   })
   const factRows: Array<{ text: string; kind: 'fact'; title: string; meta: string }> = []
@@ -267,7 +268,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
         text: typeof v === 'string' ? v : JSON.stringify(v),
         kind: 'fact',
         title: k,
-        meta: `L1 · 角色事实 · ${fact.key}`,
+        meta: t('graph.factMeta', { key: fact.key }),
       })
     }
   }
@@ -275,11 +276,11 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
     const text = factRows.map(row => `${row.title}: ${row.text}`).join('\n')
     scenes.push({
       id: 'l2:facts',
-      name: '角色事实',
+      name: t('graph.scene.facts'),
       text,
       kind: 'scene',
       owner: primaryPersona,
-      meta: `${payload.knowledge.facts.length} 组 · facts.json`,
+      meta: t('graph.factsMeta', { groups: payload.knowledge.facts.length }),
     })
   }
 
@@ -363,7 +364,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
         detail: {
           kind: 'more',
           layer: 1,
-          title: `还有 ${hidden.length} 条 · ${scene.name}`,
+          title: t('graph.moreTitle', { count: hidden.length, name: scene.name }),
           text: hidden.map(a => `- ${a.text}`).join('\n'),
           meta: `L1 · ${scene.name}`,
         },

@@ -36,6 +36,7 @@ import {
   type CommandDescriptor,
 } from '@lucky/client-runtime/core/api-client.js'
 import { listSkills } from '@lucky/client-runtime/apis/skills.js'
+import { t } from './locales.js'
 import {
   MenuView,
   tMenu,
@@ -357,8 +358,8 @@ const tCommand = ((key: string) => (commandZh as Record<string, string>)[key] ??
 /** Lucky-owned commands' menu faces. dsh's Host `CommandDescriptor` carries no
  *  label or icon, and `builtinRowFace` covers only dsh's own built-ins; the
  *  same face rides `plugins/lucky-commands/client.js` for dsh's web client. */
-const LUCKY_FACES: Readonly<Partial<Record<string, { label: string; icon: ComponentType<IconProps> }>>> = {
-  voice: { label: '语音', icon: IconMicrophoneOutlineRegular },
+const LUCKY_FACES: Readonly<Partial<Record<string, { labelKey: string; icon: ComponentType<IconProps> }>>> = {
+  voice: { labelKey: 'trigger.voice', icon: IconMicrophoneOutlineRegular },
 }
 
 /** The localized menu face of a catalog row: dsh's `builtinRowFace` for dsh's
@@ -367,7 +368,7 @@ function rowFace(c: CommandDescriptor): Pick<InputTriggerCandidate, 'label' | 'd
   const builtin = builtinRowFace(c as Parameters<typeof builtinRowFace>[0], tCommand)
   if (builtin !== undefined) return builtin
   const lucky = LUCKY_FACES[c.name]
-  return lucky === undefined ? undefined : { label: lucky.label, icon: lucky.icon }
+  return lucky === undefined ? undefined : { label: t(lucky.labelKey), icon: lucky.icon }
 }
 
 /** Boundary weight of one name character: the start and a `-`/`_` seam. */

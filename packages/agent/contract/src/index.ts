@@ -69,6 +69,18 @@ export interface AgentUpdateCheckOptions {
   readonly signal?: AbortSignal
 }
 
+/** Staging progress of one exact agent-layer version (0-100). */
+export interface AgentUpdateProgress {
+  readonly percent: number
+  /** Completed units (packages) so far, once the provider knows the total. */
+  readonly done?: number
+  readonly total?: number
+}
+
+export interface AgentUpdatePrepareOptions extends AgentUpdateCheckOptions {
+  readonly onProgress?: (progress: AgentUpdateProgress) => void
+}
+
 /** Outcome of staging one exact agent-layer version. */
 export interface AgentUpdatePreparation {
   readonly id: string
@@ -96,7 +108,7 @@ export interface AgentUpdateProvider {
   /** Ask the implementation's release source whether a newer layer exists. */
   check(options?: AgentUpdateCheckOptions): Promise<AgentUpdateCheck>
   /** Stage the exact newer version; resolves ready when it can be applied. */
-  prepare(version: string, options?: AgentUpdateCheckOptions): Promise<AgentUpdatePreparation>
+  prepare(version: string, options?: AgentUpdatePrepareOptions): Promise<AgentUpdatePreparation>
   /** Activate a staged newer layer; the agent restart applies it. */
   apply(version: string): Promise<AgentUpdateApplication>
 }
@@ -506,6 +518,15 @@ export interface AgentMcpService {
   watch?(listener: (servers: AgentMcpServer[]) => void): () => void
 }
 
+/** Where an installed skill was fetched from — the fetch id and the registry
+ *  source it resolves through, so an update can re-fetch the same upstream. */
+export interface AgentSkillOrigin {
+  /** Upstream install id (hub id, direct URL). */
+  id: string
+  /** Registry source id that resolves {@link id}. */
+  registryId?: string
+}
+
 /** One skill row as the engine integration reports it to lucky's console.
  *  `managed` marks a skill written through this seam (installed by lucky);
  *  engine-native rows are read-only. */
@@ -520,6 +541,9 @@ export interface AgentSkillRow {
   managed: boolean
   installedAt?: number
   invocation?: { modelInvocable: boolean; userInvocable: boolean }
+  /** Upstream provenance of a managed install; absent for hand-written or
+   *  engine-native skills, which cannot be checked for updates. */
+  upstream?: AgentSkillOrigin
   /** List-time body for managed rows (the console renders it); native rows
    *  leave it empty and load through {@link AgentSkillStoreService.get}. */
   body?: string
@@ -538,7 +562,20 @@ export interface AgentSkillStoreService {
   list(options?: { cwd?: string }): Promise<AgentSkillRow[]>
   get(name: string, options?: { cwd?: string }): Promise<AgentSkillDefinition | undefined>
   /** Write one already-downloaded bundle into the store. */
-  install(name: string, files: Array<{ path: string; contents: string }>, source?: string): Promise<void>
+  install(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: AgentSkillOrigin,
+  ): Promise<void>
+  /** Replace an installed skill's files with a new upstream bundle, keeping
+   *  the recorded install time and enabled state. */
+  update?(
+    name: string,
+    files: Array<{ path: string; contents: string }>,
+    source?: string,
+    origin?: AgentSkillOrigin,
+  ): Promise<void>
   remove(name: string): Promise<void>
   setEnabled(name: string, enabled: boolean): Promise<void>
   /** Catalog changes as the engine reports them. Returns the disposer. */
@@ -702,6 +739,18 @@ export interface AgentThemeService {
   write(mode: AgentThemeMode): Promise<boolean>
   /** Observe engine-side changes; returns the disposer. */
   watch?(listener: (mode: AgentThemeMode) => void): () => void
+}
+
+/** The engine's UI locale mirror. Lucky owns the window locale and its
+ *  dictionaries; an engine with a locale setting of its own mirrors that
+ *  preference through this seam. Engines without one omit the service. */
+export interface AgentLocaleService {
+  /** The engine's stored locale tag, or null when it has none. */
+  read(): Promise<string | null>
+  /** Mirror the preference into the engine; false when it did not persist. */
+  write(locale: string): Promise<boolean>
+  /** Observe engine-side changes; returns the disposer. */
+  watch?(listener: (locale: string) => void): () => void
 }
 
 /** HTTP request facts for the engine's browser-session auth (index exchange
@@ -901,6 +950,8 @@ export interface AgentContext {
   readonly permissions?: AgentPermissionsService
   /** The engine's UI theme mirror; absent engines have no theme setting. */
   readonly themeSync?: AgentThemeService
+  /** The engine's UI locale mirror; absent engines have no locale setting. */
+  readonly localeSync?: AgentLocaleService
   /** The engine's tokened remote entry URL; absent engines expose none. */
   readonly remoteUrl?: AgentRemoteUrlService
   /** The engine's agent-instructions document, when it has one. */

@@ -52,6 +52,7 @@
     "@lucky/dsh-commands": "workspace:*",
     "@lucky/dsh-gateway": "workspace:*",
     "@lucky/dsh-knowledge": "workspace:*",
+    "@lucky/dsh-locale": "workspace:*",
     "@lucky/dsh-mcp": "workspace:*",
     "@lucky/dsh-memory": "workspace:*",
     "@lucky/dsh-permissions": "workspace:*",

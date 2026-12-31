@@ -13,6 +13,7 @@ import {
   usageTrends,
 } from '@lucky/client-runtime/apis/usage.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
+import { t } from './locales.js'
 
 export const usageKeys = {
   all: ['usage'] as const,
@@ -36,7 +37,7 @@ export function useUsageAggregate(range: TrendRange, scope: string) {
       })
       // The IPC read path resolves null on any backend failure; without this
       // the charts sit on their skeleton forever instead of erroring.
-      if (!r) throw new Error('后端不可达')
+      if (!r) throw new Error(t('error.backendUnreachable'))
       return r
     },
   })
@@ -51,7 +52,7 @@ export function useUsageTrends(range: TrendRange, session?: string) {
       const rows = await usageTrends({ startDate, endDate, session: session || undefined })
       // Null is the IPC's backend-failure signal, not an empty series —
       // folding it into [] made a dead backend read as 无数据.
-      if (!rows) throw new Error('后端不可达')
+      if (!rows) throw new Error(t('error.backendUnreachable'))
       return rows
     },
   })
@@ -73,7 +74,7 @@ export function useRequestLogs(range: TrendRange, page: number, pageSize = 20, s
       })
       // Null is the IPC's backend-failure signal — a dead backend must read as
       // an error, not as "暂无数据".
-      if (!body) throw new Error('后端不可达')
+      if (!body) throw new Error(t('error.backendUnreachable'))
       return body
     },
   })
@@ -86,7 +87,7 @@ export function useProviderStats(range: TrendRange, session?: string) {
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
       const rows = await usageProviderStats({ startDate, endDate, session: session || undefined })
-      if (!rows) throw new Error('后端不可达')
+      if (!rows) throw new Error(t('error.backendUnreachable'))
       return rows
     },
   })
@@ -99,7 +100,7 @@ export function useModelStats(range: TrendRange, session?: string) {
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
       const rows = await usageModelStats({ startDate, endDate, session: session || undefined })
-      if (!rows) throw new Error('后端不可达')
+      if (!rows) throw new Error(t('error.backendUnreachable'))
       return rows
     },
   })

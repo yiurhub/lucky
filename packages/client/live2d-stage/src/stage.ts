@@ -113,7 +113,7 @@ export function setActiveStage(s: StageController | null): void {
 
 export async function createStage(
   container: HTMLElement,
-  opts?: { preserveDrawingBuffer?: boolean },
+  opts?: { preserveDrawingBuffer?: boolean; maxFps?: number },
 ): Promise<StageController> {
   await ensureCubismCore()
   // Installs a `new Function`-free shader path on pixi's ShaderSystem prototype;
@@ -149,7 +149,7 @@ export async function createStage(
   // refresh isn't an integer multiple of 60 (144/165Hz), pick a clean divisor
   // (165÷3=55) instead or frames pace unevenly.
   const MAX_FPS = 60
-  app.ticker.maxFPS = MAX_FPS
+  app.ticker.maxFPS = opts?.maxFps ?? MAX_FPS
   // `app.view` is typed as PIXI.ICanvas (the runtime's environment-agnostic
   // canvas interface) but in the browser — and we only ever run inside the
   // Electron renderer — the runtime instantiates it as a real
@@ -743,9 +743,20 @@ export async function createStage(
       return stackHistory.length
     },
     playMotion(group: string, index?: number): boolean {
-      if (!currentModel) return false
+      const model = currentModel
+      if (!model) return false
       try {
-        void currentModel.motion(group, index)
+        // Loose motion files carry an empty group in the resources list;
+        // resolve them against the model's first registered motion group.
+        let resolved = group
+        if (!resolved) {
+          const manager = model.internalModel.motionManager as unknown as {
+            definitions?: { motions?: Record<string, unknown> }
+          }
+          const groups = Object.keys(manager.definitions?.motions ?? {})
+          resolved = groups.includes('') ? '' : (groups.at(0) ?? '')
+        }
+        void model.motion(resolved, index)
         return true
       } catch {
         return false

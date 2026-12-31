@@ -28,6 +28,8 @@ import {
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { askReply, onAskRequest } from '@lucky/client-runtime/events/ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const log = createLog('ask')
 
@@ -63,6 +65,7 @@ function MultiQuestionView({
   onSubmit: (answers: AskUserQuestionAnswerItem[]) => void
   disabled: boolean
 }): React.JSX.Element {
+  const t = useT(NS)
   // Single, non-multi-select question: hide Submit tab and auto-submit
   // on pick — the UX never makes the user click a redundant button when
   // there's only one choice to make.
@@ -147,7 +150,7 @@ function MultiQuestionView({
     label: q.header || `Q${i + 1}`,
   }))
   if (!isSingleNonMulti) {
-    tabItems.push({ value: 'submit', label: '递交' })
+    tabItems.push({ value: 'submit', label: t('tab.submit') })
   }
 
   const allAnswered = questions.every(q => answered(draftOf(q)))
@@ -195,7 +198,7 @@ function MultiQuestionView({
                     <span className="ask-option-text">
                       <span className="ask-option-line">
                         <span className="ask-option-label">{display.label}</span>
-                        {display.recommended && <span className="ask-option-badge">推荐</span>}
+                        {display.recommended && <span className="ask-option-badge">{t('recommended')}</span>}
                         {opt.description && <span className="ask-option-desc">{opt.description}</span>}
                         {checked && currentQuestion.multiSelect && (
                           <span className="ask-option-check" aria-hidden>
@@ -223,7 +226,7 @@ function MultiQuestionView({
                   type="text"
                   className={`ask-other-field${currentDraft.custom.trim() ? ' is-checked' : ''}`}
                   placeholder={currentQuestion.multiSelect ? 'Type something' : 'Type something.'}
-                  aria-label={currentQuestion.multiSelect ? '自定义回答（可多选）' : '自定义回答'}
+                  aria-label={currentQuestion.multiSelect ? t('customAnswerMulti') : t('customAnswer')}
                   disabled={disabled}
                   value={currentDraft.custom}
                   onChange={(e) => {
@@ -243,12 +246,12 @@ function MultiQuestionView({
               </div>
             </li>
           </ul>
-          {currentQuestion.multiSelect && <div className="ask-mq-multi-hint">可多选 · Enter 切换</div>}
+          {currentQuestion.multiSelect && <div className="ask-mq-multi-hint">{t('multiHint')}</div>}
         </div>
       ) : (
         <div className="ask-mq-submit">
           <div className="ask-letter">
-            <p className="ask-msg">回顾您的答复</p>
+            <p className="ask-msg">{t('review.title')}</p>
           </div>
           <ul className="ask-options">
             {questions.map((q) => {
@@ -261,7 +264,7 @@ function MultiQuestionView({
                   </span>
                   <span className="ask-option-text">
                     <span>
-                      <strong>{q.header || q.question}：</strong>
+                      <strong>{q.header || q.question}{t('summary.separator')}</strong>
                       {parts.join(' · ') || <em>—</em>}
                     </span>
                   </span>
@@ -296,7 +299,9 @@ function MultiQuestionView({
               <Icon name="send" size={11} />
             </span>
             <span className="ask-mq-submit-label">
-              {!isSubmitTab ? (allAnswered ? '递交全部' : '下一题') : allAnswered ? '递交' : '尚有未答'}
+              {!isSubmitTab
+                ? (allAnswered ? t('footer.submitAll') : t('footer.next'))
+                : allAnswered ? t('footer.submit') : t('footer.unanswered')}
             </span>
           </button>
         </div>

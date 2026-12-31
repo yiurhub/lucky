@@ -60,6 +60,8 @@ describe('FormModal', () => {
     expect(onOpenChange).not.toHaveBeenCalled()
     const close = screen.getByRole('button', { name: '关闭' }) as HTMLButtonElement
     expect(close.disabled).toBe(true)
+    expect(screen.getAllByText('保存中')).toHaveLength(2)
+    expect(dialog.querySelectorAll('[data-loading-indicator]').length).toBeGreaterThanOrEqual(2)
   })
 
   it('supports uncontrolled defaultOpen and advancing step flows with Enter', async () => {

@@ -6,6 +6,8 @@
 // skeleton never bleeds into a second partial row.
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 interface Options {
   /** Pixel height of one real row (card height + grid gap) — the pitch used
@@ -188,9 +190,10 @@ export function AdaptiveGridSkeleton({
   share,
   onSkip,
   skipHint,
-  label = '加载中',
+  label,
   renderItem,
 }: Props): React.JSX.Element {
+  const t = useT(NS)
   const row = variant === 'row'
   // This skeleton renders the cells itself, so their stride is the honest
   // pitch — a caller's `rowHeight` is only the seed for the first pass.
@@ -207,7 +210,7 @@ export function AdaptiveGridSkeleton({
       ref={containerRef}
       className={className ?? (row ? 'hit-list' : 'skills-grid')}
       role="status"
-      aria-label={label}
+      aria-label={label ?? t('adaptive.loading')}
       aria-busy="true"
     >
       {Array.from({ length: n }, (_, i) => (

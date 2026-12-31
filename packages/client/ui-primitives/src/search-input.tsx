@@ -1,11 +1,14 @@
 // Shared search field: leading magnifier, controlled/uncontrolled value,
-// optional loading glyph, optional trailing actions slot and a clear button.
+// optional loading indicator, optional trailing actions slot and a clear button.
 // Token-styled from the same vocabulary as every other control so search boxes
 // across panels share one height, radius, padding and focus treatment.
 
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 import css from './search-input.module.css'
 
 export interface SearchInputProps extends Omit<
@@ -18,7 +21,7 @@ export interface SearchInputProps extends Omit<
   placeholder?: string
   /** Density: `md` (32px, default) or `sm` (28px). */
   size?: 'sm' | 'md'
-  /** Shows the shared loading glyph and marks the field busy. */
+  /** Shows the shared loading indicator and marks the field busy. */
   loading?: boolean
   /** Accessible label of the clear button. */
   clearLabel?: string
@@ -37,7 +40,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     placeholder,
     size = 'md',
     loading = false,
-    clearLabel = '清空搜索',
+    clearLabel,
     invalid = false,
     onClear,
     actions,
@@ -49,6 +52,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
   },
   ref,
 ) {
+  const t = useT(NS)
   const [current, setValue] = useControllableState<string>({
     value,
     defaultValue: defaultValue ?? '',
@@ -93,7 +97,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
       <span className={css.actions}>
         {loading ? (
           <span className={css.loading} aria-hidden="true">
-            <span className="ui-loading-glyph">✶</span>
+            <LoadingIndicator size={13} />
           </span>
         ) : null}
         {actions}
@@ -101,8 +105,8 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
           <button
             type="button"
             className={css.clear}
-            aria-label={clearLabel}
-            title={clearLabel}
+            aria-label={clearLabel ?? t('search.clear')}
+            title={clearLabel ?? t('search.clear')}
             disabled={disabled}
             onMouseDown={(e) => { e.preventDefault() }}
             onClick={() => {

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/persona` owns the character files: one `persona.json` per character under `~/.lucky/characters/<id>/`, seeded from `DEFAULT_PERSONA` only when the default `lucky` file is missing. It resolves which persona a session renders (through `config.json`'s `personas` map, the only binding store), lists and caches the on-disk set, and exposes the `edit_persona` implementation the model calls to change the current character in place. It includes no prompt section and no registration — the dsh plugins own both — and it does not manage Live2D assets: `live2d_config` rides along untouched, because the renderer drives the model from it.
+`@lucky/persona` owns the character files: one `persona.json` per character under `~/.lucky/characters/<id>/`, seeded from `DEFAULT_PERSONA` only when the default `lucky` file is missing, together with a bundled pixel-art default avatar (`avatar.png`) derived from the lucky icon. It resolves which persona a session renders (through `config.json`'s `personas` map, the only binding store), lists and caches the on-disk set, and exposes the `edit_persona` implementation the model calls to change the current character in place. It includes no prompt section and no registration — the dsh plugins own both — and it does not manage Live2D models: the default persona binds none, models are user-installed under `~/.lucky/live2d/`, and `live2d_config` rides along untouched because the renderer drives the model from it.
 
 ## Table of Contents
 
@@ -45,13 +45,14 @@ There is no persona-adjacent settings namespace: the operator's own instructions
 ### What persona gives you
 
 - **The character store.** `DEFAULT_PERSONA`, `ensureDefaultPersona()`, `writePersona(persona)`, `listPersonas()`, `getPersona(id)`.
+- **The default persona and avatar.** `DEFAULT_PERSONA` carries the `lucky` identity, `ttsVoice`, `avatar: 'avatar.png'` and the default Live2D renderer config — no model binding. Seeding copies the bundled `assets/default-avatar.png` (256×256 pixel art) to `~/.lucky/characters/lucky/avatar.png`.
 - **How a character sounds.** The card carries both halves: `ttsVoice` (the engine voice id it is spoken with) and `ttsEngine` (the engine it speaks through, absent meaning the global `config.defaults.tts.primary`). The card's `voice` field is not part of this — it is the `## Voice` block, prose about how the character talks that the prompt carries for the model to read. `TtsService.synthesizeVoice` (the `tts` Cordis service) reads the pair off the card, and `tts.synthesize` resolves the engine the same way for the pet's playback — so the pair travels with the character rather than with a conversation, and nothing else in lucky resolves a speaking voice.
 - **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `getSessionPersonaIds(sids, bindings?)`, `listPersonaBindings()`.
 - **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by the `@lucky/dsh-tools` plugin's `src/persona.ts`.
 
 ### Observable success and failures
 
-`getPersona('lucky')` seeds the default file on first ask, so a fresh install always has a card; every other id is only ever read. `writePersona` writes atomically (a temp file renamed into place), so a partial write cannot corrupt a character. `setSessionPersona` refuses an id that has no on-disk persona and returns `false`; on success it rewrites the binding map, reloads config and dispatches the session-metadata event that redraws the session list.
+`getPersona('lucky')` seeds the default file and its pixel avatar on first ask, so a fresh install always has a card and an avatar image; every other id is only ever read. On an existing install `ensureDefaultPersona()` keeps the user's card and avatar: it copies the bundled avatar only when `characters/lucky/avatar.png` is missing (filling `avatar` only when the field is empty) and removes a `live2d_model` still pointing at the former bundled `lucky/model` binding only when no such model is installed. `writePersona` writes atomically (a temp file renamed into place), so a partial write cannot corrupt a character. `setSessionPersona` refuses an id that has no on-disk persona and returns `false`; on success it rewrites the binding map, reloads config and dispatches the session-metadata event that redraws the session list.
 
 `edit_persona` edits the *current* persona, resolved from the invoking session — never a new one. With no persona attached to the session it returns an error rather than bootstrapping; with a persona that has no file it says so. The `id` is not a writable field, so the model cannot move a character to a different directory, and `live2d_model` / `live2d_config` are carried through unchanged.
 
@@ -67,7 +68,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 
 ### Design concept
 
-- **Strict lazy seeding.** The default file is written only when it genuinely does not exist — an empty file, or one identical to what would be written, is the user's choice and is left alone. Rolling out a changed default means deleting the file.
+- **Strict lazy seeding with safe migrations.** The default file is written only when it genuinely does not exist — an empty file, or one identical to what would be written, is the user's choice and is left alone. An existing `lucky` card gets only two non-destructive migrations: the bundled avatar when no `avatar.png` exists, and removal of an uninstalled legacy `lucky/model` binding. Rolling out a changed default means deleting the file.
 - **mtime-keyed, per file.** The persona list caches on each `persona.json`'s own mtime, not the directory's: on Windows an in-place edit does not touch the parent directory's mtime, so a directory key would serve a stale card forever.
 - **One binding store.** `config.json`'s `personas` map, written and re-read through the config module. The dsh session log cannot carry the binding, and no twin needs to exist for it to apply on the session's next turn.
 - **The facade is the seam.** The dsh plugin loads this module dynamically and projects it onto a card slice, so the file layout is known in exactly one place.
@@ -76,9 +77,10 @@ This section explains the cache, the binding resolution order and the lazy seed;
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The store: default seed, atomic write, mtime cache, lookup, binding resolution |
+| [`src/index.ts`](src/index.ts) | The store: default seed and avatar, safe migrations, atomic write, mtime cache, lookup, binding resolution |
 | [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | The `edit_persona` tool: session→persona resolution, patch merge with `id` preserved, write-back |
 | [`src/watch.ts`](src/watch.ts) | The chokidar watcher on `~/.lucky/characters` — drops the cache and dispatches `personas:changed` for edits this process did not make |
+| [`assets/default-avatar.png`](assets/default-avatar.png) | The 256×256 pixel-art default avatar copied on seed (rendered by [`scripts/generate-default-avatar.mjs`](../../../scripts/generate-default-avatar.mjs)) |
 
 ### Resolution order
 
@@ -86,7 +88,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 
 ### The file
 
-`DEFAULT_PERSONA` carries the identity (`id: 'lucky'`, name `LUCKY`), the model reference (`live2d_model`) and an empty Live2D config with the two runtime defaults the renderer needs (`idleTriggerMs`, `lipSyncParam`). Expressions, idle motion groups and click actions start empty because the frontend persona config owns them at runtime.
+`DEFAULT_PERSONA` carries the identity (`id: 'lucky'`, name `LUCKY`), `ttsVoice`, `avatar: 'avatar.png'` and an empty Live2D config with the two runtime defaults the renderer needs (`idleTriggerMs`, `lipSyncParam`). Expressions, idle motion groups and click actions start empty because the frontend persona config owns them at runtime. It carries no `live2d_model` binding: models are user-installed under `~/.lucky/live2d/` and bound per character when one is available. The avatar asset resolves through `new URL('../assets/default-avatar.png', import.meta.url)`, which points at the package's `assets/` from both `src/` and the built `lib/`, and the package's `files` list publishes `assets/**` so deployed backends carry it.
 
 </details>
 
@@ -154,6 +156,6 @@ These limits describe what this package cannot do today and when it needs operat
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. `@lucky/dsh-persona` loads the persona facade by dynamic import, so a change to the module's export shape breaks it at runtime, not at typecheck; the `@lucky/dsh-tools` module that registers the tool (`src/persona.ts`) imports it statically.
+This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. `@lucky/dsh-persona` loads the persona facade by dynamic import, so a change to the module's export shape breaks it at runtime, not at typecheck; the `@lucky/dsh-tools` module that registers the tool (`src/persona.ts`) imports it statically. The default avatar lives at the package root (`assets/`) so `../assets/...` resolves the same file from `src/` and the built `lib/`; keep runtime assets at the package root rather than inside `src/`, since the build emits `lib/` one-to-one from source files.
 
 </details>

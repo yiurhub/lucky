@@ -12,6 +12,14 @@
     "./client": {
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
+    },
+    "./bridge.js": {
+      "types": "./src/bridge.ts",
+      "default": "./src/bridge.ts"
+    },
+    "./plugins-panel.js": {
+      "types": "./src/plugins-panel.tsx",
+      "default": "./src/plugins-panel.tsx"
     }
   },
   "lucky": {
@@ -24,14 +32,14 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/dsh-util-crypto": "catalog:",
-    "@lucky/client-runtime": "workspace:*",
-    "@lucky/ui-primitives": "workspace:*",
-    "@lucky/ui-settings": "workspace:*",
-    "animejs": "^4.5.0",
-    "react": "^18.3.1",
+    "@deepseek-ai/dsh-client-store": "catalog:",
     "@deepseek-ai/dsh-client-ui-plugin-manager": "catalog:",
-    "@deepseek-ai/dsh-client-ui-primitives": "catalog:"
+    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
+    "@deepseek-ai/dsh-plugin-manager": "catalog:",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/ui-settings": "workspace:*",
+    "@lucky/ui-theme": "workspace:*",
+    "react": "^18.3.1"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

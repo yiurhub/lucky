@@ -10,19 +10,22 @@
 // seed values and later re-pushes ride the same-origin `lucky:flyout` channel.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Persona } from '@lucky/contracts/types.js'
+import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
+import type { ModelInfo, Persona } from '@lucky/contracts/types.js'
 import { Icon, Skeleton, Slider, Toggle } from '@lucky/ui-primitives'
 import { MenuItem, MenuPanel, MenuSeparator } from '@lucky/ui-primitives/menu.js'
 import { TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { getSessionId } from '@lucky/client-runtime/apis/base.js'
-import { dispatchLive2D, live2dModel } from '@lucky/client-runtime/apis/live2d.js'
+import { dispatchLive2D, listLive2dModels, live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
+import { personaHasLive2dModel } from '@lucky/live2d/persona-model.js'
 import { getSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { onFlyoutState } from '@lucky/client-runtime/events/flyout-channel.js'
 import { requestPersonaBind } from '@lucky/client-runtime/events/persona-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
+import { NS } from './locales.js'
 import css from './flyout.module.css'
 
 const log = createLog('flyout')
@@ -116,11 +119,12 @@ function FlyoutControlRow({
 }
 
 function UnknownFlyout(): React.JSX.Element {
+  const t = useT(NS)
   const rootRef = useFitWindow()
   useFlyoutKeyboard(rootRef)
   return (
-    <FlyoutShell rootRef={rootRef} label="面板">
-      <FlyoutEmpty>未知面板</FlyoutEmpty>
+    <FlyoutShell rootRef={rootRef} label={t('unknown.label')}>
+      <FlyoutEmpty>{t('unknown.empty')}</FlyoutEmpty>
     </FlyoutShell>
   )
 }
@@ -184,8 +188,10 @@ function useFlyoutKeyboard(rootRef: DivRef): void {
 }
 
 function PersonaFlyout(): React.JSX.Element {
+  const t = useT(NS)
   const rootRef = useFitWindow()
   const [list, setList] = useState<Persona[]>([])
+  const [models, setModels] = useState<ModelInfo[]>([])
   const [currentId, setCurrentId] = useState<string>('')
   const [sessionId, setSessionId] = useState<string>('')
   const [loaded, setLoaded] = useState(false)
@@ -197,11 +203,12 @@ function PersonaFlyout(): React.JSX.Element {
     const isCancelled = (): boolean => cancelled
     void (async () => {
       try {
-        const [l, sid] = await Promise.all([listPersonas(), getSessionId()])
+        const [l, m, sid] = await Promise.all([listPersonas(), listLive2dModels(), getSessionId()])
         if (isCancelled()) return
         const c = await currentPersona(l)
         if (isCancelled()) return
         setList(l)
+        setModels(m)
         setCurrentId(c?.id ?? '')
         setSessionId(sid)
       } catch (e) {
@@ -212,17 +219,24 @@ function PersonaFlyout(): React.JSX.Element {
     })()
 
     // Live refresh — the flyout window has no StoresProvider, so it runs its
-    // own server-event socket. A persona saved in settings or edited on disk
-    // announces itself there; without this the panel stays stale until reopen.
+    // own server-event socket. A persona saved in settings, a binding change,
+    // or a model added/removed on disk announces itself there; without this
+    // the panel stays stale until reopen.
     const offEvents = connectEvents(
       (event) => {
-        if (event !== 'personas.changed' && event !== 'config.changed') return
-        void listPersonas().then((l) => {
-          if (!cancelled) setList(Array.isArray(l) ? l : [])
-        })
-        void currentPersona().then((c) => {
-          if (!isCancelled()) setCurrentId(c?.id ?? '')
-        })
+        if (event !== 'personas.changed' && event !== 'config.changed' && event !== 'live2d.changed') return
+        void Promise.all([listPersonas(), listLive2dModels()])
+          .then(([l, m]) => {
+            if (cancelled) return
+            setList(Array.isArray(l) ? l : [])
+            setModels(Array.isArray(m) ? m : [])
+          })
+          .catch(() => undefined)
+        void currentPersona()
+          .then((c) => {
+            if (!isCancelled()) setCurrentId(c?.id ?? '')
+          })
+          .catch(() => undefined)
       },
       () => undefined,
     )
@@ -233,14 +247,18 @@ function PersonaFlyout(): React.JSX.Element {
     }
   }, [])
 
+  // Only personas whose bound (or id-matched) model is installed can drive
+  // the Live2D window; the rest are omitted from the picker.
+  const available = list.filter(p => personaHasLive2dModel(p, models))
+
   return (
-    <FlyoutShell rootRef={rootRef} label="角色" busy={!loaded}>
+    <FlyoutShell rootRef={rootRef} label={t('persona.label')} busy={!loaded}>
       {!loaded ? (
         <FlyoutSkeletonRows count={3} />
-      ) : list.length === 0 ? (
-        <FlyoutEmpty>暂无角色</FlyoutEmpty>
+      ) : available.length === 0 ? (
+        <FlyoutEmpty>{t('persona.empty')}</FlyoutEmpty>
       ) : (
-        list.map(p => (
+        available.map(p => (
           <MenuItem
             key={p.id}
             checked={p.id === currentId}
@@ -270,6 +288,7 @@ interface TtsInit {
 }
 
 function TtsFlyout(): React.JSX.Element {
+  const t = useT(NS)
   const rootRef = useFitWindow()
   useFlyoutKeyboard(rootRef)
 
@@ -319,32 +338,32 @@ function TtsFlyout(): React.JSX.Element {
   }, [])
 
   return (
-    <FlyoutShell rootRef={rootRef} label="语音" role="dialog" busy={!loaded}>
+    <FlyoutShell rootRef={rootRef} label={t('tts.label')} role="dialog" busy={!loaded}>
       {!loaded ? (
-        <TtsFlyoutSkeleton />
+        <TtsFlyoutSkeleton t={t} />
       ) : (
         <>
-          <FlyoutControlRow label="启用语音">
+          <FlyoutControlRow label={t('tts.enabled')}>
             <Toggle
               checked={ttsEnabled}
               onCheckedChange={(v) => {
                 setTtsEnabled(v)
                 void updateSettings({ ttsEnabled: v })
               }}
-              aria-label="启用语音"
+              aria-label={t('tts.enabled')}
             />
           </FlyoutControlRow>
-          <FlyoutControlRow label="自动播放">
+          <FlyoutControlRow label={t('tts.autoPlay')}>
             <Toggle
               checked={autoPlay}
               onCheckedChange={(v) => {
                 setAutoPlay(v)
                 void updateSettings({ autoPlayTTS: v })
               }}
-              aria-label="自动播放"
+              aria-label={t('tts.autoPlay')}
             />
           </FlyoutControlRow>
-          <FlyoutControlRow label="音量" value={`${Math.round(volume * 100)}%`}>
+          <FlyoutControlRow label={t('tts.volume')} value={`${Math.round(volume * 100)}%`}>
             <Slider
               value={volume}
               min={0}
@@ -354,10 +373,10 @@ function TtsFlyout(): React.JSX.Element {
                 setVolume(v)
                 void updateSettings({ ttsVolume: v })
               }}
-              aria-label="音量"
+              aria-label={t('tts.volume')}
             />
           </FlyoutControlRow>
-          <FlyoutControlRow label="语速" value={`${speed.toFixed(1)}×`}>
+          <FlyoutControlRow label={t('tts.speed')} value={`${speed.toFixed(1)}×`}>
             <Slider
               value={speed}
               min={0.5}
@@ -367,7 +386,7 @@ function TtsFlyout(): React.JSX.Element {
                 setSpeed(v)
                 void updateSettings({ ttsSpeed: v })
               }}
-              aria-label="语速"
+              aria-label={t('tts.speed')}
             />
           </FlyoutControlRow>
         </>
@@ -378,19 +397,19 @@ function TtsFlyout(): React.JSX.Element {
 
 /** Loading placeholder matching the four control rows' geometry so the measured
  *  window keeps the size it will hold once the values land. */
-function TtsFlyoutSkeleton(): React.JSX.Element {
+function TtsFlyoutSkeleton({ t }: { t: Translate }): React.JSX.Element {
   return (
     <>
-      <FlyoutControlRow label="启用语音">
+      <FlyoutControlRow label={t('tts.enabled')}>
         <Skeleton width={34} height={20} radius={10} />
       </FlyoutControlRow>
-      <FlyoutControlRow label="自动播放">
+      <FlyoutControlRow label={t('tts.autoPlay')}>
         <Skeleton width={34} height={20} radius={10} delay={50} />
       </FlyoutControlRow>
-      <FlyoutControlRow label="音量" value={<Skeleton width={32} height={12} delay={100} />}>
+      <FlyoutControlRow label={t('tts.volume')} value={<Skeleton width={32} height={12} delay={100} />}>
         <Skeleton width="100%" height={4} radius={2} delay={100} />
       </FlyoutControlRow>
-      <FlyoutControlRow label="语速" value={<Skeleton width={32} height={12} delay={150} />}>
+      <FlyoutControlRow label={t('tts.speed')} value={<Skeleton width={32} height={12} delay={150} />}>
         <Skeleton width="100%" height={4} radius={2} delay={150} />
       </FlyoutControlRow>
     </>
@@ -403,6 +422,7 @@ interface ModelsInit {
 
 /** Motion + expression picker loaded from the bound model descriptor. */
 function ModelsFlyout(): React.JSX.Element {
+  const t = useT(NS)
   const rootRef = useFitWindow()
   const [motions, setMotions] = useState<Array<{ group: string; index: number; label: string }>>([])
   const [expressions, setExpressions] = useState<Array<{ name: string; file: string }>>([])
@@ -461,15 +481,15 @@ function ModelsFlyout(): React.JSX.Element {
 
   const total = motions.length + expressions.length
   return (
-    <FlyoutShell rootRef={rootRef} label="动作与表情" busy={!loaded}>
+    <FlyoutShell rootRef={rootRef} label={t('models.label')} busy={!loaded}>
       {!loaded ? (
         <FlyoutSkeletonRows count={4} />
       ) : total === 0 ? (
-        <FlyoutEmpty>模型没有动作或表情资源</FlyoutEmpty>
+        <FlyoutEmpty>{t('models.empty')}</FlyoutEmpty>
       ) : (
         <>
           {motions.length > 0 ? (
-            <FlyoutSection title="动作" count={motions.length}>
+            <FlyoutSection title={t('models.motions')} count={motions.length}>
               {motions.map(motion => (
                 <MenuItem
                   key={`${motion.group}:${motion.index}`}
@@ -482,7 +502,7 @@ function ModelsFlyout(): React.JSX.Element {
           ) : null}
           {motions.length > 0 && expressions.length > 0 ? <MenuSeparator /> : null}
           {expressions.length > 0 ? (
-            <FlyoutSection title="表情" count={expressions.length}>
+            <FlyoutSection title={t('models.expressions')} count={expressions.length}>
               {expressions.map(expression => (
                 <div key={expression.name} className={css.splitRow}>
                   <MenuItem onSelect={() => { fireExpression(expression, 'replace') }}>
@@ -492,8 +512,8 @@ function ModelsFlyout(): React.JSX.Element {
                     type="button"
                     className={css.trailingAction}
                     onClick={() => { fireExpression(expression, 'stack') }}
-                    title={`叠加表情：${expression.name}`}
-                    aria-label={`叠加 ${expression.name}`}
+                    title={t('models.stackTitle', { name: expression.name })}
+                    aria-label={t('models.stackAria', { name: expression.name })}
                   >
                     <Icon name="plus" size={14} />
                   </button>

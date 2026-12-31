@@ -5,6 +5,8 @@
 import { DiffCard } from '@lucky/ui-settings-sessions/sessions/diff-viewer.js'
 import { parseDiff } from '@lucky/ui-components/diff.js'
 import { Icon } from '@lucky/ui-primitives'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 /** Split a path into basename + directory for the diff head's file row. */
 function fileBase(p: string): string {
@@ -16,6 +18,7 @@ function fileDir(p: string): string {
 }
 
 export default function ApprovalDiff({ raw, onReady }: { raw: string; onReady?: () => void }): React.JSX.Element {
+  const t = useT(NS)
   const diff = parseDiff(raw)
   // The diff body renders deferred (DiffCard defer mode) so the window's
   // chrome paints first; DiffCard fires onReady once the body has painted
@@ -23,7 +26,7 @@ export default function ApprovalDiff({ raw, onReady }: { raw: string; onReady?: 
   return (
     <div className="approval-diff">
       <div className="approval-diff-head">
-        <span className="approval-diff-label">变更预览</span>
+        <span className="approval-diff-label">{t('diff.preview')}</span>
         <span className="approval-diff-file" title={diff.fullPath}>
           <Icon name="hard-drive" size={11} />
           <span className="approval-diff-file-name">{fileBase(diff.fullPath)}</span>

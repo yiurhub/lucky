@@ -16,7 +16,7 @@
 // via stopPropagation.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, AdaptiveGridSkeleton, Icon } from '@lucky/ui-primitives'
+import { EmptyState, AdaptiveGridSkeleton, Icon, LoadingIndicator } from '@lucky/ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import type { RegistryHit, RegistrySource, McpInstallSpec, SearchSourceError } from '@lucky/contracts/types.js'
@@ -28,21 +28,35 @@ import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-se
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { addMcpServer, searchMcp, mcpSources } from '@lucky/client-runtime/apis/mcp.js'
 import { providerCatalog, providerSources } from '@lucky/client-runtime/apis/providers.js'
-import { installSkill, searchSkills, skillSources } from '@lucky/client-runtime/apis/skills.js'
+import { installSkill, searchSkills, skillSources, checkSkillUpdates, updateSkill } from '@lucky/client-runtime/apis/skills.js'
 import type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 export type { CatalogHit } from '@lucky/ui-settings/tools/shared.js'
 
 const m = makeScoped(css)
 
 // ── Props ───────────────────────────────────────────────────────────
+/** One installed skill row the search surface matches hits against. */
+export interface InstalledSkillRef {
+  name: string
+  source: string
+  upstream?: { id: string }
+}
+
 interface HubSearchProps {
   kind: 'skill' | 'mcp' | 'provider'
   placeholder: string
   /** skill/mcp: installed identifiers for INSTALLED badge. Not used in provider mode. */
   installedKeys?: Set<string>
+  /** skill: installed rows with provenance — lets a hit match its exact
+   *  upstream id and check for updates. */
+  installedSkills?: readonly InstalledSkillRef[]
   /** skill/mcp: called after a successful install. Receives the installed
    *  item's name so the caller can poll the list until the entry lands. */
   onInstalled?: (installedKey?: string) => void
+  /** skill: called after a successful upstream update. */
+  onUpdated?: (name: string) => void
   /** skill: prompt suggestion chips. */
   prompts?: readonly string[]
   /** provider: called when a catalog hit is picked. */
@@ -106,11 +120,14 @@ export function HubSearch({
   kind,
   placeholder,
   installedKeys,
+  installedSkills,
   onInstalled,
+  onUpdated,
   prompts,
   onPick,
   onActiveChange,
 }: HubSearchProps): React.JSX.Element {
+  const t = useT(NS)
   const provider = isProvider(kind)
   const { toast } = useUIActions()
 
@@ -144,6 +161,10 @@ export function HubSearch({
   const [installError, setInstallError] = useState<{ id: string; msg: string } | null>(null)
   const [installedLocal, setInstalledLocal] = useState<Set<string>>(new Set())
   const [justInstalled, setJustInstalled] = useState<string | null>(null)
+  // Skill-only: update state for installed hits, filled asynchronously once
+  // results land so the list never waits on upstream fetches.
+  const [skillUpdates, setSkillUpdates] = useState<Record<string, boolean | undefined>>({})
+  const [updating, setUpdating] = useState<string | null>(null)
 
   // Row-click preview — one full-detail modal for whichever hit row was
   // opened. Provider rows flip from pick-on-click to preview-then-pick:
@@ -212,7 +233,7 @@ export function HubSearch({
           hitsLengthRef.current = 0
           setTotal(null)
         }
-        setProviderError('后端无响应 — 检查 lucky 是否在运行')
+        setProviderError(t('hub.backendNoResponse'))
         return
       }
       const page = Array.isArray(r.results) ? r.results : []
@@ -254,7 +275,7 @@ export function HubSearch({
         loadingMoreRef.current = false
       }
     }
-  }, [])
+  }, [t])
 
   // ── Debounced search ──────────────────────────────────────────────
   const directInstall = !provider && isSkill(kind) && /\//.test(trimmedQuery) && trimmedQuery.length > MIN_QUERY_LEN
@@ -308,8 +329,8 @@ export function HubSearch({
             hitsLengthRef.current = 0
             setSourceErrors([{
               registryId: 'backend',
-              source: '后端',
-              message: '搜索失败：后端无响应 — 检查 lucky 是否在运行',
+              source: t('hub.backendSource'),
+              message: t('hub.searchFailedNoResponse'),
             }])
             setSearching(false)
             return
@@ -326,8 +347,8 @@ export function HubSearch({
           hitsLengthRef.current = 0
           setSourceErrors([{
             registryId: 'backend',
-            source: '后端',
-            message: `搜索失败：${e instanceof Error ? errorMessage(e) : String(e)}`,
+            source: t('hub.backendSource'),
+            message: t('hub.searchFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }),
           }])
           setSearching(false)
         }
@@ -337,7 +358,7 @@ export function HubSearch({
       window.clearTimeout(timer)
       if (epochRef.current === epoch) epochRef.current++
     }
-  }, [query, kind, provider, sourceId, retryTick, fetchPage])
+  }, [query, kind, provider, sourceId, retryTick, fetchPage, t])
 
   // ── Progressive reveal ─────────────────────────────────────────────
   // While a new query debounces, previous results stay mounted (rendered
@@ -410,6 +431,38 @@ export function HubSearch({
   }, [provider, hasMore, hits, searching, loadingMore, trimmedQuery, sourceId, fetchPage, providerError])
 
   // ── Skill/MCP: install ────────────────────────────────────────────
+  const installedSkillOf = useCallback(
+    (hit: RegistryHit): InstalledSkillRef | undefined =>
+      installedSkills?.find(s =>
+        (s.upstream?.id !== undefined && s.upstream.id === hit.id) || `${s.source}/${s.name}` === hit.id),
+    [installedSkills],
+  )
+
+  // Check matched installed hits for upstream changes once the results are
+  // showing; the rows stay interactive while the check is in flight. The
+  // primitive key keeps the effect from rerunning when the host re-renders.
+  const matchedSkillNames = useMemo(() => {
+    if (!isSkill(kind) || installedSkills === undefined || hits === null) return ''
+    const names = new Set<string>()
+    for (const h of hits as RegistryHit[]) {
+      const s = installedSkillOf(h)
+      if (s?.upstream?.id) names.add(s.name)
+    }
+    return [...names].sort().join('\n')
+  }, [kind, hits, installedSkills, installedSkillOf])
+
+  useEffect(() => {
+    if (matchedSkillNames === '') return
+    let cancelled = false
+    void checkSkillUpdates(matchedSkillNames.split('\n')).then((statuses) => {
+      if (cancelled) return
+      const next: Record<string, boolean> = {}
+      for (const [name, status] of Object.entries(statuses)) next[name] = Boolean(status?.updateAvailable)
+      setSkillUpdates(next)
+    })
+    return () => { cancelled = true }
+  }, [matchedSkillNames])
+
   // Stable identity (useCallback) so memoized cards skip re-renders on
   // keystrokes — the callback is the only per-card prop that changes.
   const installHit = useCallback(
@@ -434,13 +487,13 @@ export function HubSearch({
           }
           if (r.data.status === 'error') {
             connected = false
-            setInstallError({ id: hit.id, msg: r.data.error ?? '已保存，但连接失败' })
+            setInstallError({ id: hit.id, msg: r.data.error ?? t('hub.savedConnectFailed') })
           }
         } else return
         setInstalledLocal(prev => new Set(prev).add(hit.id))
         setJustInstalled(hit.id)
         window.setTimeout(() => { setJustInstalled(cur => (cur === hit.id ? null : cur)) }, 1300)
-        if (connected) toast(`「${hit.name}」安装成功`, 2600, undefined, 'success')
+        if (connected) toast(t('hub.installedToast', { name: hit.name }), 2600, undefined, 'success')
         // The backend writes the installed entry asynchronously (clone /
         // connect), so a single refetch can race and miss it - the "list
         // didn't refresh" bug. Pass the hit name; the caller polls with
@@ -452,8 +505,28 @@ export function HubSearch({
         setInstalling(null)
       }
     },
-    [kind, installing, onInstalled, toast],
+    [kind, installing, onInstalled, toast, t],
   )
+
+  const updateHit = useCallback(async (hit: RegistryHit): Promise<void> => {
+    const skill = installedSkillOf(hit)
+    if (!skill || updating) return
+    setUpdating(hit.id)
+    setInstallError(null)
+    try {
+      const r = await updateSkill(skill.name)
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+      setSkillUpdates(prev => ({ ...prev, [skill.name]: false }))
+      setJustInstalled(hit.id)
+      window.setTimeout(() => { setJustInstalled(cur => (cur === hit.id ? null : cur)) }, 1300)
+      toast(t('hub.updatedToast', { name: hit.name }), 2600, undefined, 'success')
+      onUpdated?.(skill.name)
+    } catch (e) {
+      setInstallError({ id: hit.id, msg: e instanceof Error ? errorMessage(e) : String(e) })
+    } finally {
+      setUpdating(null)
+    }
+  }, [installedSkillOf, updating, onUpdated, toast, t])
 
   const clearSearch = useCallback(() => {
     epochRef.current++
@@ -479,10 +552,10 @@ export function HubSearch({
       // Only reset if the user is still looking at the same direct-install
       // query; a newer search typed meanwhile must not be wiped.
       if (queryRef.current.trim() === source) clearSearch()
-      toast(`「${source}」安装成功`, 2600, undefined, 'success')
+      toast(t('hub.installedToast', { name: source }), 2600, undefined, 'success')
       onInstalled()
     } catch (e) {
-      toast(`安装失败：${e instanceof Error ? errorMessage(e) : String(e)}`, 4000)
+      toast(t('hub.installFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }), 4000)
     } finally {
       setInstalling(null)
     }
@@ -514,26 +587,32 @@ export function HubSearch({
     sourceErrors.length > 0
     && resultsCount === 0
     && (fatalError || !sourcesLoaded || sources.length === 0 || sources.every(s => failedIds.has(s.id)))
-  const sourceErrorText = sourceErrors.map(e => e.message).join('；')
+  const sourceErrorText = sourceErrors.map(e => e.message).join(t('hub.errorSeparator'))
 
   const providerCount =
     hits && total !== null
       ? hits.length < total
-        ? `${hits.length} / ${total} 个`
-        : `${total} 个`
+        ? t('hub.countOfTotal', { shown: hits.length, total })
+        : t('hub.countTotal', { total })
       : hits
-        ? `${hits.length} 个`
+        ? t('hub.count', { n: hits.length })
         : ''
 
   // Preview install state mirrors the hit card's computation, so the
   // modal's button flips to 已安装 in step with the card behind it.
   const openKey = previewHit ? hitKey(previewHit) : null
   const previewReg = previewHit && 'registryId' in previewHit ? previewHit : null
+  const skillUpdateAvailable = (hit: RegistryHit): boolean => {
+    if (!isSkill(kind)) return false
+    const s = installedSkillOf(hit)
+    return s !== undefined && Boolean(skillUpdates[s.name])
+  }
   const previewInstalled = previewReg
     ? (isSkill(kind)
-      ? (installedKeys?.has(previewReg.id) ?? false)
+      ? installedSkillOf(previewReg) !== undefined || (installedKeys?.has(previewReg.id) ?? false)
       : mcpInstalled(previewReg, installedKeys ?? new Set())) || installedLocal.has(previewReg.id)
     : false
+  const previewUpdateAvailable = previewReg !== null && skillUpdateAvailable(previewReg)
 
   // Report section ownership — hosts hide their installed list while the
   // search view (hit rows or the direct-install card) is showing.
@@ -544,28 +623,30 @@ export function HubSearch({
   const liveMessage = !hasQuery
     ? ''
     : tooShort
-      ? '输入至少 2 个字符'
+      ? t('hub.minChars')
       : loading
-        ? '搜索中…'
+        ? t('hub.searching')
         : provider
           ? providerError
-            ? `搜索失败：${providerError}`
+            ? t('hub.searchFailed', { message: providerError })
             : resultsCount > 0
-              ? `找到 ${resultsCount} 个结果`
+              ? t('hub.foundResults', { count: resultsCount })
               : !sourcesLoaded
-                ? '正在加载来源'
+                ? t('hub.loadingSources')
                 : sources.length === 0
-                  ? '无可用来源'
-                  : '没有匹配结果'
+                  ? t('hub.noSources')
+                  : t('hub.noMatch')
           : allSourcesFailed
-            ? `搜索失败：${sourceErrorText}`
+            ? t('hub.searchFailed', { message: sourceErrorText })
             : resultsCount > 0
-              ? `找到 ${resultsCount} 个结果${sourceErrors.length > 0 ? `，${sourceErrors.length} 个来源失败` : ''}`
-              : '没有匹配结果'
+              ? sourceErrors.length > 0
+                ? t('hub.foundResultsWithFailed', { count: resultsCount, failed: sourceErrors.length })
+                : t('hub.foundResults', { count: resultsCount })
+              : t('hub.noMatch')
 
   const retryButton = (
     <button type="button" className={m('skills-search-retry')} onClick={retry}>
-      重试
+      {t('hub.retry')}
     </button>
   )
 
@@ -619,8 +700,8 @@ export function HubSearch({
               type="button"
               className={m('skills-search-clear')}
               onClick={clearSearch}
-              aria-label="清空搜索"
-              title="清空"
+              aria-label={t('hub.clearSearch')}
+              title={t('hub.clear')}
             >
               <Icon name="close" size={14} />
             </button>
@@ -629,8 +710,8 @@ export function HubSearch({
             type="button"
             className={m('skills-search-gear')}
             onClick={() => { setManageOpen(true) }}
-            title="来源管理"
-            aria-label="管理安装来源"
+            title={t('hub.sourcesManage')}
+            aria-label={t('hub.sourcesManageAria')}
           >
             <Icon name="settings" size={14} />
           </button>
@@ -652,8 +733,8 @@ export function HubSearch({
       {hasQuery && directInstall ? (
         <div className={m('skills-hub')}>
           <div className="skills-zone-head">
-            <span className="skills-zone-eyebrow">DIRECT INSTALL</span>
-            <span className="skills-zone-meta">检测到 hub id 格式 — 直接安装</span>
+            <span className="skills-zone-eyebrow">{t('hub.directInstallEyebrow')}</span>
+            <span className="skills-zone-meta">{t('hub.directInstallMeta')}</span>
           </div>
           <div className="hit-list">
             <div className={`hit-card${installing === trimmedQuery ? ' is-connecting' : ''}`}>
@@ -663,10 +744,10 @@ export function HubSearch({
               <div className="hit-card-info">
                 <div className="hit-card-name-line">
                   <span className="hit-card-name">{trimmedQuery}</span>
-                  <span className="hit-card-byline">hub id · direct</span>
+                  <span className="hit-card-byline">{t('hub.directInstallByline')}</span>
                 </div>
                 <div className="hit-card-desc hit-card-desc--id" title={trimmedQuery}>
-                  按 Enter 或点右侧按钮直接安装
+                  {t('hub.directInstallHint')}
                 </div>
               </div>
               <div className="hit-card-actions">
@@ -676,8 +757,14 @@ export function HubSearch({
                   className={m('hit-card-install-btn')}
                   onClick={() => void installDirect()}
                   disabled={installing !== null}
+                  aria-busy={installing === trimmedQuery || undefined}
                 >
-                  {installing === trimmedQuery ? '…' : '+ 安装'}
+                  {installing === trimmedQuery ? (
+                    <span className="ui-loading-inline">
+                      <LoadingIndicator size={12} />
+                      {t('preview.installing')}
+                    </span>
+                  ) : t('hub.installPlus')}
                 </button>
               </div>
             </div>
@@ -693,38 +780,51 @@ export function HubSearch({
             <span className="skills-zone-eyebrow">
               {provider
                 ? sourceName
-                  ? `CATALOG · ${sourceName.toUpperCase()}`
-                  : 'CATALOG'
+                  ? t('hub.catalogWithSource', { source: sourceName.toUpperCase() })
+                  : t('hub.catalog')
                 : isSkill(kind)
-                  ? 'HUB RESULTS'
-                  : 'REGISTRY RESULTS'}
+                  ? t('hub.hubResults')
+                  : t('hub.registryResults')}
             </span>
             {/* Slot: meta */}
             <span className="skills-zone-meta">
               {tooShort ? null : loading ? (
-                resultsCount > 0 ? `${resultsCount} 个匹配 · 更新中…` : '搜索中…'
+                <span className="ui-loading-inline">
+                  <LoadingIndicator size={11} />
+                  {resultsCount > 0 ? t('hub.matchingUpdating', { count: resultsCount }) : t('hub.searching')}
+                </span>
               ) : provider ? (
                 providerError ? (
-                  <span className={m('is-error')}>× 来源不可达</span>
+                  <span className={m('is-error')}>{t('hub.sourceUnreachable')}</span>
                 ) : !sourcesLoaded ? (
-                  '加载中…'
+                  <span className="ui-loading-inline">
+                    <LoadingIndicator size={11} />
+                    {t('common.loading')}
+                  </span>
                 ) : sources.length === 0 ? (
-                  <span className={m('is-error')}>{sourcesError ? '来源加载失败' : '无可用来源 · 点齿轮开启'}</span>
+                  <span className={m('is-error')}>
+                    {sourcesError ? t('hub.sourcesLoadFailed') : t('hub.noSourcesGear')}
+                  </span>
                 ) : (
                   providerCount
                 )
               ) : sourceErrors.length > 0 ? (
                 resultsCount > 0 ? (
-                  `${resultsCount} 个匹配 · ${sourceErrors.length} 个来源失败`
+                  t('hub.matchingWithFailed', { count: resultsCount, failed: sourceErrors.length })
                 ) : (
-                  <span className={m('is-error')}>× 来源不可达</span>
+                  <span className={m('is-error')}>{t('hub.sourceUnreachable')}</span>
                 )
               ) : !sourcesLoaded ? (
-                '加载中…'
+                <span className="ui-loading-inline">
+                  <LoadingIndicator size={11} />
+                  {t('common.loading')}
+                </span>
               ) : sources.length === 0 ? (
-                <span className={m('is-error')}>{sourcesError ? '来源加载失败' : '无可用来源 · 点齿轮开启'}</span>
+                <span className={m('is-error')}>
+                  {sourcesError ? t('hub.sourcesLoadFailed') : t('hub.noSourcesGear')}
+                </span>
               ) : visibleHits ? (
-                `${resultsCount} 个匹配 · 来源 ${sources.length}`
+                t('hub.matchingWithSources', { count: resultsCount, sources: sources.length })
               ) : null}
             </span>
           </div>
@@ -747,7 +847,7 @@ export function HubSearch({
 
           {/* Prompt: below the 2-char search minimum */}
           {tooShort ? (
-            <EmptyState variant="empty" title="输入至少 2 个字符" hint="继续输入关键词以搜索来源" />
+            <EmptyState variant="empty" title={t('hub.minChars')} hint={t('hub.continueTypingHint')} />
           ) : /* Skeleton: debouncing/searching with no results to keep */
             loading && resultsCount === 0 ? (
               <AdaptiveGridSkeleton
@@ -759,33 +859,35 @@ export function HubSearch({
             ) : allSourcesFailed ? (
               <EmptyState
                 variant="error"
-                title={fatalError ? '搜索失败' : '来源不可达'}
+                title={fatalError ? t('hub.searchFailedTitle') : t('hub.sourcesUnreachable')}
                 hint={sourceErrorText}
-                action={{ label: '重试', onClick: retry }}
+                action={{ label: t('hub.retry'), onClick: retry }}
               />
             ) : provider && providerError && resultsCount === 0 ? (
               <EmptyState
                 variant="error"
-                title="来源不可达"
+                title={t('hub.sourcesUnreachable')}
                 hint={providerError}
-                action={{ label: '重试', onClick: retry }}
+                action={{ label: t('hub.retry'), onClick: retry }}
               />
             ) : resultsCount === 0 && !sourcesLoaded ? (
-              <EmptyState variant="empty" title="正在加载来源…" hint="稍候片刻" />
+              <EmptyState variant="loading" title={t('hub.loadingSources')} hint={t('hub.pleaseWait')} />
             ) : resultsCount === 0 && sources.length === 0 ? (
               <EmptyState
                 variant="empty"
-                title={sourcesError ? '来源加载失败' : '无可用来源'}
-                hint={sourcesError ?? '点右上角齿轮开启或添加来源'}
+                title={sourcesError ? t('hub.sourcesLoadFailed') : t('hub.noSources')}
+                hint={sourcesError ?? t('hub.noSourcesHint')}
                 {...(sourcesError
-                  ? { action: { label: '重试', onClick: () => { setSourcesLoaded(false); void loadSources() } } }
+                  ? { action: { label: t('hub.retry'), onClick: () => { setSourcesLoaded(false); void loadSources() } } }
                   : {})}
               />
             ) : resultsCount === 0 ? (
               <EmptyState
                 variant="empty"
-                title="没有匹配结果"
-                hint={`没有匹配的 ${provider ? 'model' : isSkill(kind) ? 'skill' : 'server'}，换个关键词或检查来源设置`}
+                title={t('hub.noMatch')}
+                hint={t('hub.noMatchKindHint', {
+                  kind: provider ? t('hub.kindModel') : isSkill(kind) ? t('hub.kindSkill') : t('hub.kindServer'),
+                })}
               />
             ) : shownHits && shownHits.length > 0 ? (
               <div
@@ -815,14 +917,19 @@ export function HubSearch({
                       kind={kind as 'skill' | 'mcp'}
                       registryName={registryName(h.registryId)}
                       installed={
-                        (isSkill(kind) ? installedKeys?.has(h.id) : mcpInstalled(h, installedKeys ?? new Set())) ||
+                        (isSkill(kind)
+                          ? installedSkillOf(h) !== undefined || (installedKeys?.has(h.id) ?? false)
+                          : mcpInstalled(h, installedKeys ?? new Set())) ||
                         installedLocal.has(h.id)
                       }
+                      updateAvailable={skillUpdateAvailable(h)}
+                      updating={updating === h.id}
                       installing={installing === h.id}
                       justInstalled={justInstalled === h.id}
                       active={openKey === hitKey(h)}
                       error={installError?.id === h.id ? installError.msg : undefined}
                       onInstall={installHit}
+                      onUpdate={updateHit}
                       onOpen={openPreview}
                       delay={i % REVEAL_CHUNK}
                     />
@@ -833,11 +940,16 @@ export function HubSearch({
                   (i.e. exceeded one chunk). */}
                 <div ref={sentinelRef} className={m('skills-search-sentinel')} aria-hidden>
                   {loadingMore ? (
-                    <span className={m('skills-search-more')} role="status">加载更多…</span>
+                    <span className={m('skills-search-more')} role="status">
+                      <span className="ui-loading-inline">
+                        <LoadingIndicator size={11} />
+                        {t('hub.loadingMore')}
+                      </span>
+                    </span>
                   ) : moreLocal ? (
-                    <span className={m('skills-search-more')}>滚动加载更多…</span>
+                    <span className={m('skills-search-more')}>{t('hub.scrollMore')}</span>
                   ) : provider && hasMore ? null : !loading && (hits?.length ?? 0) > REVEAL_CHUNK ? (
-                    <span className={m('skills-search-more')}>已到底</span>
+                    <span className={m('skills-search-more')}>{t('hub.endOfList')}</span>
                   ) : null}
                 </div>
               </div>
@@ -864,8 +976,11 @@ export function HubSearch({
           hit={previewHit}
           sourceId={provider ? sourceId : undefined}
           installed={previewInstalled}
+          updateAvailable={previewUpdateAvailable}
           installing={previewReg !== null && installing === previewReg.id}
+          updating={previewReg !== null && updating === previewReg.id}
           onInstall={provider ? undefined : installHit}
+          onUpdate={provider ? undefined : updateHit}
           onPick={onPick}
           onClose={() => { setPreviewHit(null) }}
         />
@@ -894,6 +1009,7 @@ const ProviderHitCard = memo(function ProviderHitCard({
   onPick?: (hit: CatalogHit) => void
   delay: number
 }): React.JSX.Element {
+  const t = useT(NS)
   const pills: React.JSX.Element[] = []
   if (hit.model.contextWindow) {
     pills.push(
@@ -955,7 +1071,7 @@ const ProviderHitCard = memo(function ProviderHitCard({
           onOpen(hit)
         }
       }}
-      aria-label={`预览 ${hit.providerId}/${hit.model.id}`}
+      aria-label={t('hub.previewAria', { name: `${hit.providerId}/${hit.model.id}` })}
     >
       {/* Brand icon rides bare (no chip); the generic fallback glyph keeps
           the neutral chip behind it so it stays visible on the row. */}
@@ -991,7 +1107,7 @@ const ProviderHitCard = memo(function ProviderHitCard({
             onPick?.(hit)
           }}
         >
-          添加
+          {t('hub.add')}
         </button>
       </div>
     </div>
@@ -1010,11 +1126,14 @@ const HubHitCard = memo(function HubHitCard({
   kind,
   registryName,
   installed,
+  updateAvailable,
+  updating,
   installing,
   justInstalled,
   active,
   error,
   onInstall,
+  onUpdate,
   onOpen,
   delay,
 }: {
@@ -1022,14 +1141,18 @@ const HubHitCard = memo(function HubHitCard({
   kind: 'skill' | 'mcp'
   registryName: string
   installed: boolean
+  updateAvailable: boolean
+  updating: boolean
   installing: boolean
   justInstalled: boolean
   active: boolean
   error?: string
   onInstall: (hit: RegistryHit) => Promise<void>
+  onUpdate: (hit: RegistryHit) => Promise<void>
   onOpen: (hit: RegistryHit) => void
   delay: number
 }): React.JSX.Element {
+  const t = useT(NS)
   const skill = isSkill(kind)
   const installable = skill || !!hit.spec
   // Skill hub ids are owner/repo/slug — the leading segment reads as the
@@ -1050,7 +1173,7 @@ const HubHitCard = memo(function HubHitCard({
           onOpen(hit)
         }
       }}
-      aria-label={`预览 ${hit.name}`}
+      aria-label={t('hub.previewAria', { name: hit.name })}
     >
       <span className="hit-card-icon" aria-hidden>
         {tileInitial(hit.name)}
@@ -1091,9 +1214,30 @@ const HubHitCard = memo(function HubHitCard({
           {registryName}
         </span>
         {installed ? (
-          <span className="hit-card-installed">
-            <Icon name="check" size={13} /> Installed
-          </span>
+          updateAvailable ? (
+            <button
+              type="button"
+              className={m('hit-card-install-btn')}
+              onClick={(e) => {
+                e.stopPropagation()
+                void onUpdate(hit)
+              }}
+              disabled={updating}
+              aria-busy={updating || undefined}
+              aria-label={t('skills.updateNamed', { name: hit.name })}
+            >
+              {updating ? (
+                <span className="ui-loading-inline">
+                  <LoadingIndicator size={12} />
+                  {t('common.updating')}
+                </span>
+              ) : t('common.update')}
+            </button>
+          ) : (
+            <span className="hit-card-installed">
+              <Icon name="check" size={13} /> Installed
+            </span>
+          )
         ) : installable ? (
           <button
             type="button"
@@ -1103,12 +1247,18 @@ const HubHitCard = memo(function HubHitCard({
               void onInstall(hit)
             }}
             disabled={installing}
+            aria-busy={installing || undefined}
           >
-            {installing ? '…' : '安装'}
+            {installing ? (
+              <span className="ui-loading-inline">
+                <LoadingIndicator size={12} />
+                {t('preview.installing')}
+              </span>
+            ) : t('hub.install')}
           </button>
         ) : (
-          <span className={m('hit-card-unresolvable')} title="此 server 的 manifest 无法自动解析，请改用手动添加">
-            需手动配置
+          <span className={m('hit-card-unresolvable')} title={t('hub.manualConfigHint')}>
+            {t('hub.manualConfig')}
           </span>
         )}
       </div>

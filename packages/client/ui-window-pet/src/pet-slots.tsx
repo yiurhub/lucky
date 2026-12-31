@@ -6,12 +6,16 @@ import { Stage } from '@lucky/live2d-stage/stage-component.js'
 import { Input } from '@lucky/chat/input.js'
 import { ActionPanel } from '@lucky/ui-components/action-panel.js'
 import { ToastItem } from '@lucky/ui-components/toast.js'
+import { LoadingIndicator } from '@lucky/ui-primitives'
 import { petSurfaces } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 import { shell } from '@lucky/client-runtime/host.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './menu/locales.js'
 import { usePetView } from './pet-view.js'
 
 export function StageSlot(): React.JSX.Element {
+  const t = useT(NS)
   const view = usePetView()
   if (view.persona !== null) {
     return (
@@ -27,16 +31,16 @@ export function StageSlot(): React.JSX.Element {
     <div className="stage-placeholder">
       {view.initError !== null ? (
         <>
-          <div style={{ fontWeight: 500 }}>初始化失败</div>
+          <div style={{ fontWeight: 500 }}>{t('stage.initFailed')}</div>
           <div style={{ maxWidth: 260, whiteSpace: 'pre-wrap' }}>{view.initError}</div>
           <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
-            Check ~/.lucky/characters/ and the session store in $DSH_HOME
+            {t('stage.initFailedHint')}
           </div>
         </>
       ) : (
         <>
-          <div className="compaction-progress-glyph">✶</div>
-          <div>Loading persona…</div>
+          <LoadingIndicator size={28} />
+          <div>{t('stage.loadingPersona')}</div>
           <div style={{ fontSize: 10, opacity: 0.55, marginTop: 4 }}>
             lucky={shell === null ? 'none' : 'shell'} · list={view.personaCount}
           </div>

@@ -13,6 +13,8 @@ import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { providerPresets } from '@lucky/client-runtime/apis/providers.js'
+import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -24,18 +26,18 @@ type SortMode = 'original' | 'name'
 /** Per-category hint line — cc-switch's getCategoryHint vocabulary, with the
  *  official hint adapted to lucky (no browser-login flow). */
 export const CATEGORY_HINTS: Record<string, string> = {
-  official: '💡 官方服务商 · 直连官方 API',
-  cn_official: '💡 国内官方 · 只需填写 API Key，请求地址已预设',
-  cloud_provider: '💡 云服务商 · 托管账号认证（如 AWS Bedrock），无需 API Key',
-  aggregator: '💡 聚合服务 · 只需填写 API Key 即可使用',
-  third_party: '💡 第三方 · 需要填写 API Key 和请求地址',
-  custom: '💡 自定义配置需手动填写所有必要字段',
-  omo: '💡 OMO 配置管理 Agent 模型分配（oh-my-opencode 兼容）',
-  'omo-slim': '💡 OMO Slim · Oh My OpenCode 精简配置',
+  official: 'categoryHint.official',
+  cn_official: 'categoryHint.cn_official',
+  cloud_provider: 'categoryHint.cloud_provider',
+  aggregator: 'categoryHint.aggregator',
+  third_party: 'categoryHint.third_party',
+  custom: 'categoryHint.custom',
+  omo: 'categoryHint.omo',
+  'omo-slim': 'categoryHint.omo-slim',
 }
 
-function categoryHint(category?: string): string {
-  return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '💡 选择预设后可继续调整下方字段'
+export function categoryHint(category: string | undefined, fallbackKey: string, t: Translate): string {
+  return t((category && CATEGORY_HINTS[category]) || fallbackKey)
 }
 
 /** One real preset row: 26px glyph + 6px padding + 1px border each side, plus
@@ -58,6 +60,7 @@ export function ProviderPresetSelector({
   category,
   onPresetChange,
 }: ProviderPresetSelectorProps): React.JSX.Element {
+  const t = useT(NS)
   const [presets, setPresets] = useState<ProviderPreset[] | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -119,13 +122,13 @@ export function ProviderPresetSelector({
   return (
     <div ref={containerRef} className={sc('provider-preset')}>
       <div className={sc('provider-preset-head')}>
-        <span className={sc('provider-preset-label')}>预设供应商</span>
+        <span className={sc('provider-preset-label')}>{t('presetSelector.label')}</span>
         {searchOpen ? (
           <SearchInput
             className={sc('provider-preset-search-input')}
             size="sm"
-            placeholder="搜索服务商…"
-            aria-label="搜索服务商"
+            placeholder={t('presetSelector.searchPlaceholder')}
+            aria-label={t('presetSelector.searchAria')}
             value={searchQuery}
             onValueChange={setSearchQuery}
             onKeyDown={(e) => {
@@ -146,8 +149,8 @@ export function ProviderPresetSelector({
             setSearchOpen(v => !v)
             if (searchOpen) setSearchQuery('')
           }}
-          title="搜索服务商 (Ctrl+F)"
-          aria-label="搜索服务商"
+          title={t('presetSelector.searchTitle')}
+          aria-label={t('presetSelector.searchAria')}
         >
           <Icon name="search" size={15} />
         </button>
@@ -155,8 +158,8 @@ export function ProviderPresetSelector({
           type="button"
           className={sc(`provider-preset-tool${sortMode === 'name' ? ' is-on' : ''}`)}
           onClick={() => { setSortMode(m => (m === 'original' ? 'name' : 'original')) }}
-          title={sortMode === 'name' ? '恢复原始顺序' : '按名称排序'}
-          aria-label="排序"
+          title={sortMode === 'name' ? t('presetSelector.sortOriginal') : t('presetSelector.sortName')}
+          aria-label={t('presetSelector.sortAria')}
         >
           <Icon name="arrow-up" size={13} />
         </button>
@@ -169,7 +172,7 @@ export function ProviderPresetSelector({
           rowHeight={PRESET_ROW_PX}
           min={6}
           staggerMs={40}
-          label="加载预设供应商"
+          label={t('presetSelector.loading')}
           renderItem={i => (
             <>
               <Skeleton variant="circle" height={26} delay={i * 40} />
@@ -185,12 +188,12 @@ export function ProviderPresetSelector({
             onClick={() => { onPresetChange('custom') }}
           >
             <span className={sc('provider-preset-btn-glyph')} aria-hidden />
-            <span className={sc('provider-preset-btn-name')}>自定义</span>
+            <span className={sc('provider-preset-btn-name')}>{t('presetSelector.custom')}</span>
           </button>
           {presets.length === 0 ? (
-            <span className={sc('provider-preset-empty')} role="status">未检测到本机 cc-switch · 手动填写</span>
+            <span className={sc('provider-preset-empty')} role="status">{t('presetSelector.empty')}</span>
           ) : visible && visible.length === 0 ? (
-            <span className={sc('provider-preset-empty')} role="status">没有匹配的服务商</span>
+            <span className={sc('provider-preset-empty')} role="status">{t('presetSelector.noMatch')}</span>
           ) : null}
           {visible
             ? visible.map(p => (
@@ -199,7 +202,7 @@ export function ProviderPresetSelector({
                 type="button"
                 className={sc(`provider-preset-btn${selectedPresetId === p.id ? ' is-selected' : ''}`)}
                 onClick={() => { onPresetChange(p.id, p) }}
-                title={categoryHint(p.category)}
+                title={categoryHint(p.category, 'categoryHint.presetFallback', t)}
               >
                 <span className={sc('provider-preset-btn-glyph')} aria-hidden>
                   <ProviderIcon icon={p.icon} iconUrl={p.iconUrl} name={p.name} color={p.iconColor} size={24} />
@@ -211,7 +214,7 @@ export function ProviderPresetSelector({
         </div>
       )}
 
-      <p className={sc('provider-preset-hint')}>{categoryHint(category)}</p>
+      <p className={sc('provider-preset-hint')}>{categoryHint(category, 'categoryHint.presetFallback', t)}</p>
     </div>
   )
 }

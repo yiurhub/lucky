@@ -13,14 +13,17 @@
 //     decide whether to keep showing the waiting state.
 
 import React, { useEffect, useRef, useState } from 'react'
-import { Titlebar } from '@lucky/ui-primitives'
+import { LoadingIndicator, Titlebar } from '@lucky/ui-primitives'
 import appIcon from '@lucky/assets/favicon.ico'
 import { DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 /** Agents shell — titlebar + waiting state, with the app view placed under it
  *  by the main process once the host reports ready. */
 export function AgentsShell(): React.JSX.Element {
+  const t = useT(NS)
   const [host, setHost] = useState<DshHostState | null>(null)
   const chromeRef = useRef<HTMLDivElement | null>(null)
 
@@ -74,7 +77,10 @@ export function AgentsShell(): React.JSX.Element {
               draggable={false}
             />
             <h1>Lucky Agents</h1>
-            <p>正在启动 Lucky Agents（deepseek-harness）…</p>
+            <p>
+              <LoadingIndicator size={14} />
+              {t('starting')}
+            </p>
           </div>
         )}
       </div>

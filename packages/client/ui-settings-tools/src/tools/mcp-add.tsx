@@ -16,11 +16,13 @@
 // dialog vignette + inline banner, never a viewport wash.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Button, ChipInput, Icon, Modal, Tabs, TextInput } from '@lucky/ui-primitives'
+import { Button, ChipInput, Icon, LoadingIndicator, Modal, Tabs, TextInput } from '@lucky/ui-primitives'
 import { useSaveAction, phaseToSealState } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { InspectorSeal } from '@lucky/ui-components/inspector-seal.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS, t } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -133,18 +135,18 @@ function validationMessage(state: FormState, v: Validation): string {
   const problems: string[] = []
   const name = state.name.trim()
   if (!v.nameValid) {
-    problems.push(name ? '名称仅支持 1–32 位字母、数字、_ 或 -' : '请填写名称')
+    problems.push(name ? t('mcpAdd.nameInvalid') : t('mcpAdd.nameRequired'))
   } else if (!v.nameAvailable) {
-    problems.push(`名称「${name}」已存在`)
+    problems.push(t('mcpAdd.nameExists', { name }))
   }
   if (state.transport === 'url') {
-    if (!v.urlValid) problems.push('URL 需为有效的 http(s) 地址')
-    if (!v.headersValid) problems.push('Header 需同时填写名称和值，名称仅支持 token 字符且不可重复')
+    if (!v.urlValid) problems.push(t('mcpAdd.urlInvalid'))
+    if (!v.headersValid) problems.push(t('mcpAdd.headerInvalid'))
   } else {
-    if (!v.commandValid) problems.push('请填写启动命令')
-    if (!v.envValid) problems.push('环境变量需为 KEY=VALUE（KEY 仅支持大写字母、数字、_，且不能以数字开头）')
+    if (!v.commandValid) problems.push(t('mcpAdd.commandRequired'))
+    if (!v.envValid) problems.push(t('mcpAdd.envInvalid'))
   }
-  return problems.join('；')
+  return problems.join(t('mcpAdd.problemSeparator'))
 }
 
 interface Props {
@@ -194,6 +196,7 @@ function HeaderRows({
   onChange: (next: HeaderRow[]) => void
   disabled?: boolean
 }): React.JSX.Element {
+  const t = useT(NS)
   function patchAt(i: number, patch: Partial<HeaderRow>): void {
     onChange(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)))
   }
@@ -204,14 +207,14 @@ function HeaderRows({
           <TextInput
             value={row.key}
             placeholder="Authorization"
-            aria-label={`Header ${i + 1} 名称`}
+            aria-label={t('mcpAdd.headerNameAria', { index: i + 1 })}
             disabled={disabled}
             onValueChange={(v) => { patchAt(i, { key: v }) }}
           />
           <TextInput
             value={row.value}
             placeholder="Bearer <api_key>"
-            aria-label={`Header ${i + 1} 值`}
+            aria-label={t('mcpAdd.headerValueAria', { index: i + 1 })}
             disabled={disabled}
             onValueChange={(v) => { patchAt(i, { value: v }) }}
           />
@@ -220,8 +223,8 @@ function HeaderRows({
               variant="ghost"
               iconOnly
               className="list-del"
-              aria-label="移除 header"
-              title="移除 header"
+              aria-label={t('mcpAdd.removeHeader')}
+              title={t('mcpAdd.removeHeader')}
               onClick={() => { onChange(rows.filter((_, idx) => idx !== i)) }}
             >
               <Icon name="close" size={14} />
@@ -235,7 +238,7 @@ function HeaderRows({
           className={sc('header-rows-add')}
           onClick={() => { onChange([...rows, { key: '', value: '' }]) }}
         >
-          <Icon name="plus" size={12} /> 添加 header
+          <Icon name="plus" size={12} /> {t('mcpAdd.addHeader')}
         </Button>
       ) : null}
     </div>
@@ -250,6 +253,7 @@ export function McpAddModal({
   editing,
   readOnly = false,
 }: Props): React.JSX.Element {
+  const t = useT(NS)
   const [state, setState] = useState<FormState>(EMPTY)
   const [manifestNo] = useState(randomManifestNo)
   const [stampDate] = useState(todayStamp)
@@ -260,7 +264,7 @@ export function McpAddModal({
     minSavingMs: 1500,
     minSuccessMs: 1500,
     action: async () => {
-      if (!validation.ok) throw new Error(validationMessage(state, validation) || '表单校验未通过')
+      if (!validation.ok) throw new Error(validationMessage(state, validation) || t('mcpAdd.validationFailed'))
       const headerRecord = state.transport === 'url' ? headersToRecord(state.headers).record : undefined
       const payload: McpAddPayload =
         state.transport === 'url'
@@ -282,7 +286,7 @@ export function McpAddModal({
       // landed on disk; a stdio entry saves either way ("saved only").
       const result = await onSubmit(payload)
       if (!result.ok) {
-        throw new Error(result.error ?? (state.transport === 'url' ? '连接失败' : 'manifest 已保存，但连接失败'))
+        throw new Error(result.error ?? (state.transport === 'url' ? t('mcpAdd.connectFailed') : t('mcpAdd.savedConnectFailed')))
       }
       return result
     },
@@ -345,7 +349,7 @@ export function McpAddModal({
   const remote = state.transport === 'url'
 
   const idleLabel = mode === 'amend' ? 'AMEND MANIFEST' : remote ? 'CONNECT REMOTE' : 'DISPATCH DAEMON'
-  const savingLabel = mode === 'amend' ? 'AMENDING…' : remote ? 'HANDSHAKING…' : 'DISPATCHING…'
+  const savingLabel = mode === 'amend' ? 'AMENDING' : remote ? 'HANDSHAKING' : 'DISPATCHING'
 
   return (
     <Modal
@@ -398,18 +402,20 @@ export function McpAddModal({
             role={phase === 'error' ? 'alert' : undefined}
           >
             {readOnly ? (
-              <span className="manifest-status-hint">由已安装插件注册 · 只读查看 · 配置由其插件管理</span>
+              <span className="manifest-status-hint">{t('mcpAdd.readOnlyHint')}</span>
             ) : (
               <>
                 {phase === 'saving' && (
                   <>
-                    {mode === 'amend' ? 'AMEND' : 'DISPATCH'}中
-                    <span className="manifest-status-dots" aria-hidden />
+                    {mode === 'amend' ? t('mcpAdd.statusAmending') : t('mcpAdd.statusDispatching')}
+                    <LoadingIndicator size={12} />
                   </>
                 )}
-                {phase === 'success' && (mode === 'amend' ? '已归档至 manifest 库' : '已归档')}
-                {phase === 'error' && (error ? `未成：${error}` : '未成，请检查表单')}
-                {phase === 'idle' && <span className="manifest-status-hint">点击右下「{idleLabel}」以提交</span>}
+                {phase === 'success' && (mode === 'amend' ? t('mcpAdd.archivedAmend') : t('mcpAdd.archived'))}
+                {phase === 'error' && (error ? t('mcpAdd.failedWithError', { error }) : t('mcpAdd.failedHint'))}
+                {phase === 'idle' && (
+                  <span className="manifest-status-hint">{t('mcpAdd.submitHint', { idle: idleLabel })}</span>
+                )}
               </>
             )}
           </span>
@@ -440,8 +446,8 @@ export function McpAddModal({
             <div className={sc('manifest-transport')}>
               <Tabs
                 items={[
-                  { value: 'stdio', label: '本地进程 (stdio)' },
-                  { value: 'url', label: '远程服务 (HTTP)' },
+                  { value: 'stdio', label: t('mcpAdd.transportStdio') },
+                  { value: 'url', label: t('mcpAdd.transportUrl') },
                 ]}
                 value={state.transport}
                 onValueChange={(transport) => { patch({ transport }) }}
@@ -450,8 +456,8 @@ export function McpAddModal({
           )}
           <Row
             index={1}
-            label="Name"
-            hint="unique slug · 1-32 chars · letters / digits / _ - only"
+            label={t('mcpAdd.fieldName')}
+            hint={t('mcpAdd.hintName')}
             complete={!!state.name.trim() && validation.nameAvailable}
             invalid={!!state.name.trim() && !validation.nameAvailable}
           >
@@ -467,8 +473,8 @@ export function McpAddModal({
             <>
               <Row
                 index={2}
-                label="URL"
-                hint="Streamable HTTP 端点（如 https://mcp.linear.app/mcp）"
+                label={t('mcpAdd.fieldUrl')}
+                hint={t('mcpAdd.hintUrl')}
                 complete={validation.urlValid}
                 invalid={!!state.url.trim() && !validation.urlValid}
               >
@@ -482,8 +488,8 @@ export function McpAddModal({
               </Row>
               <Row
                 index={3}
-                label="Headers"
-                hint="静态请求头 · OAuth 授权条目留空，凭据由授权流程写入"
+                label={t('mcpAdd.fieldHeaders')}
+                hint={t('mcpAdd.hintHeaders')}
                 complete={state.headers.length > 0 && validation.headersValid}
                 invalid={state.headers.length > 0 && !validation.headersValid}
               >
@@ -491,19 +497,19 @@ export function McpAddModal({
               </Row>
               <Row
                 index={4}
-                label="Auth"
+                label={t('mcpAdd.fieldAuth')}
                 hint={
                   state.oauth
-                    ? '浏览器 OAuth 2.1 授权 · 保存后在本面板点「授权」完成流程'
-                    : '静态 header 认证 · 需要 OAuth 的 server 切到「OAuth 授权」'
+                    ? t('mcpAdd.hintAuthOauth')
+                    : t('mcpAdd.hintAuthHeader')
                 }
                 complete={state.oauth}
               >
                 {readOnly ? null : (
                   <Tabs
                     items={[
-                      { value: 'header', label: '静态 Header' },
-                      { value: 'oauth', label: 'OAuth 授权' },
+                      { value: 'header', label: t('mcpAdd.authHeader') },
+                      { value: 'oauth', label: t('mcpAdd.authOauth') },
                     ]}
                     value={state.oauth ? 'oauth' : 'header'}
                     onValueChange={(v) => { patch({ oauth: v === 'oauth' }) }}
@@ -515,8 +521,8 @@ export function McpAddModal({
             <>
               <Row
                 index={2}
-                label="Command"
-                hint="absolute path or resolvable on $PATH"
+                label={t('mcpAdd.fieldCommand')}
+                hint={t('mcpAdd.hintCommand')}
                 complete={!!state.command.trim() && validation.commandValid}
                 invalid={!!state.command.trim() && !validation.commandValid}
               >
@@ -530,8 +536,8 @@ export function McpAddModal({
               </Row>
               <Row
                 index={3}
-                label="Arguments"
-                hint="one per line · enter / comma / space"
+                label={t('mcpAdd.fieldArguments')}
+                hint={t('mcpAdd.hintArguments')}
                 complete={state.args.length > 0}
               >
                 <ChipInput
@@ -539,13 +545,13 @@ export function McpAddModal({
                   values={state.args}
                   onValueChange={(v) => { patch({ args: v }) }}
                   placeholder="-y @modelcontextprotocol/server-github"
-                  hint="add another"
+                  hint={t('mcpAdd.chipHint')}
                 />
               </Row>
               <Row
                 index={4}
-                label="Environment"
-                hint="KEY=VALUE · KEY must be UPPERCASE_SNAKE"
+                label={t('mcpAdd.fieldEnvironment')}
+                hint={t('mcpAdd.hintEnvironment')}
                 complete={state.env.length > 0 && validation.envValid}
                 invalid={state.env.length > 0 && !validation.envValid}
               >
@@ -554,7 +560,7 @@ export function McpAddModal({
                   values={state.env}
                   onValueChange={(v) => { patch({ env: v }) }}
                   placeholder="GITHUB_TOKEN=ghp_xxx"
-                  hint="add another"
+                  hint={t('mcpAdd.chipHint')}
                 />
               </Row>
             </>
@@ -695,6 +701,7 @@ function TelemetryPane({
   envValid: boolean
   headersValid: boolean
 }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div className={sc('telemetry')}>
       <div className={sc('telemetry-head')}>
@@ -720,7 +727,7 @@ function TelemetryPane({
                 ))}
             </>
           ) : (
-            <div className={sc('telemetry-empty')}>awaiting endpoint…</div>
+            <div className={sc('telemetry-empty')}>awaiting endpoint</div>
           )
         ) : buildSpawnLine(state) ? (
           <>
@@ -731,18 +738,18 @@ function TelemetryPane({
             </div>
           </>
         ) : (
-          <div className={sc('telemetry-empty')}>awaiting telemetry stream…</div>
+          <div className={sc('telemetry-empty')}>awaiting telemetry stream</div>
         )}
         {!remote && state.env.length > 0 ? (
           <div className={sc('telemetry-env')}>
             env: <strong>{state.env.length}</strong> var{state.env.length === 1 ? '' : 's'}
-            {envValid ? '' : ' · KEY 格式错误'}
+            {envValid ? '' : t('mcpAdd.envKeyInvalid')}
           </div>
         ) : null}
         {remote && state.headers.length > 0 ? (
           <div className={sc('telemetry-env')}>
             headers: <strong>{state.headers.filter(h => h.key.trim()).length}</strong>
-            {headersValid ? '' : ' · 格式错误'}
+            {headersValid ? '' : t('mcpAdd.headersInvalid')}
           </div>
         ) : null}
       </div>
@@ -759,6 +766,7 @@ function ScoreLine({
   validation: Validation
   remote: boolean
 }): React.JSX.Element {
+  const t = useT(NS)
   const nameState =
     state.name.trim() === '' ? 'pending' : validation.nameValid && validation.nameAvailable ? 'ok' : 'fail'
   const cmdState = remote
@@ -774,7 +782,7 @@ function ScoreLine({
         : 'fail'
 
   return (
-    <div className={sc('score-line')} aria-label="校验结果">
+    <div className={sc('score-line')} aria-label={t('mcpAdd.scoreAria')}>
       <ScoreItem label="name" state={nameState} />
       <ScoreItem
         label="unique"

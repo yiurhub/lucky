@@ -6,6 +6,7 @@ import { approvalRequest } from './approval-channel.js'
 import { askRequest } from './ask-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
 import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
+import { t } from '@lucky/client-runtime/locales.js'
 
 const log = createLog('events')
 
@@ -70,17 +71,21 @@ function defaultHandler(event: string, payload: unknown): void {
     const after = p.after
     const summary = typeof p.summary === 'string' ? p.summary.trim() : ''
     const head =
-      typeof before === 'number' && typeof after === 'number' ? `上下文已压缩 ${before}→${after} 条` : '上下文已压缩'
+      typeof before === 'number' && typeof after === 'number'
+        ? t('compaction.withCount', { before, after })
+        : t('compaction.done')
     // Phase 1: animated progress toast
     bus.emit('ui:toast', {
-      text: `${head} — 正在压缩…`,
+      text: t('compaction.progress', { head }),
       durationMs: 0, // 0 = persistent until replaced
       id: 'compaction-progress',
       kind: 'compaction-progress',
     })
     // Phase 2: after 1.2s, replace with full summary
     window.setTimeout(() => {
-      const detail = summary ? `${head}：${summary.length > 200 ? summary.slice(0, 200) + '…' : summary}` : head
+      const detail = summary
+        ? t('compaction.summary', { head, summary: summary.length > 200 ? summary.slice(0, 200) + '…' : summary })
+        : head
       bus.emit('ui:toast', {
         text: detail,
         durationMs: 8000,

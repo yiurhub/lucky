@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概要
 
-使用本包可启动 lucky 后端进程，并获得其他后端包共同依赖的进程级启动状态：启动状态机、健康事实与持久化的 agent 定义表。`initCoreServices()` 是 `apps/cli/src/bin.ts` 与 HTTP 服务共用的唯一入口——它安装进程日志 sink 并 await `setup()`；`setup()` 执行一次性初始化（dotenv、配置、权限存储、默认 agent 注册、持久化 agent 重挂载），注册热加载阶段（`live2d`、`knowledge`、`agent`）并立即触发，使 HTTP 监听可以在任何阶段结束之前先绑定端口。`agent` 阶段是承重的一环——它带上 lucky 的启动钩子启动所配置的 agent 运行时，失败即进程退出。本包不含 agent 循环、不含 RPC 处理器、不发模型调用：那些都在它所驱动的能力包中。
+使用本包可启动 lucky 后端进程，并获得其他后端包共同依赖的进程级启动状态：启动状态机、健康事实与持久化的 agent 定义表。`initCoreServices()` 是 `apps/cli/src/bin.ts` 与 HTTP 服务共用的唯一入口——它安装进程日志 sink 并 await `setup()`；`setup()` 执行一次性初始化（dotenv、配置、权限存储、默认 agent 注册、持久化 agent 重挂载），注册热加载阶段（`knowledge`、`agent`）并立即触发，使 HTTP 监听可以在任何阶段结束之前先绑定端口。`agent` 阶段是承重的一环——它带上 lucky 的启动钩子启动所配置的 agent 运行时，失败即进程退出。本包不含 agent 循环、不含 RPC 处理器、不发模型调用：那些都在它所驱动的能力包中。
 
 ## 目录
 
@@ -41,7 +41,7 @@ kind: "package-reference"
 
 ### 可观察的成功与失败
 
-HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当最后一个阶段离开 `pending`，启动状态翻为 `ready`。`agent` 阶段是所有“软失败”规则的例外：启动失败会标记启动失败、记录日志，并在 100 ms 后退出进程（没有降级模式——没有 host 就没有工具、没有 provider、没有回合）。`live2d` 或 `knowledge` 失败只记一条警告并把该阶段标记为失败，进程继续服务。
+HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当最后一个阶段离开 `pending`，启动状态翻为 `ready`。`agent` 阶段是所有“软失败”规则的例外：启动失败会标记启动失败、记录日志，并在 100 ms 后退出进程（没有降级模式——没有 host 就没有工具、没有 provider、没有回合）。`knowledge` 失败只记一条警告并把该阶段标记为失败，进程继续服务。
 
 `initOnce()` 是幂等的：第一个调用方胜出，后续调用方得到 `false`。`initAndWait()` 在启动状态为 `failed` 时返回 `1`，否则返回 `0`。
 

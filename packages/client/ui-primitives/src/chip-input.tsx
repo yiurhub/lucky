@@ -4,8 +4,10 @@
 // Values support controlled (`values`) / uncontrolled (`defaultValues`) usage.
 
 import { forwardRef, useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import { Icon } from './icon'
 import { useControllableState } from './use-controllable-state'
+import { NS } from './locales.js'
 
 export interface ChipInputProps {
   /** Controlled values. Omit for uncontrolled usage with `defaultValues`. */
@@ -45,6 +47,7 @@ export const ChipInput = forwardRef<HTMLInputElement, ChipInputProps>(function C
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
 }, ref) {
+  const t = useT(NS)
   const [values, setValues] = useControllableState<string[]>({
     value: valuesProp === undefined ? undefined : [...valuesProp],
     defaultValue: [...(defaultValues ?? [])],
@@ -146,7 +149,7 @@ export const ChipInput = forwardRef<HTMLInputElement, ChipInputProps>(function C
             type="button"
             className="ui-chip-x"
             disabled={disabled}
-            aria-label={`移除 ${v}`}
+            aria-label={t('chip.remove', { value: v })}
             onClick={(e) => {
               e.stopPropagation()
               removeAt(i)

@@ -7,10 +7,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { animate } from 'animejs'
 import { useQuery } from '@tanstack/react-query'
+import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import { Button, EmptyState, Icon, NavTabs, Skeleton, type NavItem } from '@lucky/ui-primitives'
+import { Button, EmptyState, Icon, NavTabs, RefreshButton, Skeleton, type NavItem } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   buildGraph,
   KIND_LABEL,
@@ -24,6 +26,7 @@ import {
 import { BrainGraph } from './memory/brain-graph'
 import css from './memory-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -75,11 +78,12 @@ function MemorySummary({
   focus: 'all' | MemoryLayer
   onFocus: (next: 'all' | MemoryLayer) => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const items: Array<NavItem<'all' | `${MemoryLayer}`>> = [
-    { value: 'all', label: '全部', trailing: <Count value={graph.layers.atoms + graph.layers.scenes + graph.layers.personas} /> },
-    { value: '3', label: 'L3 画像', trailing: <Count value={graph.layers.personas} /> },
-    { value: '2', label: 'L2 场景', trailing: <Count value={graph.layers.scenes} /> },
-    { value: '1', label: 'L1 原子', trailing: <Count value={graph.layers.atoms} /> },
+    { value: 'all', label: t('summary.all'), trailing: <Count value={graph.layers.atoms + graph.layers.scenes + graph.layers.personas} /> },
+    { value: '3', label: LAYER_META[3].label, trailing: <Count value={graph.layers.personas} /> },
+    { value: '2', label: LAYER_META[2].label, trailing: <Count value={graph.layers.scenes} /> },
+    { value: '1', label: LAYER_META[1].label, trailing: <Count value={graph.layers.atoms} /> },
   ]
   return (
     <div className={m('memory-summary')}>
@@ -92,7 +96,7 @@ function MemorySummary({
       <div className={m('memory-budget')}>
         <Budget label="MEMORY" target={payload.memory} />
         <Budget label="USER" target={payload.user} />
-        <span className={m('memory-budget-session')}>会话 {payload.sessionId}</span>
+        <span className={m('memory-budget-session')}>{t('summary.session', { id: payload.sessionId })}</span>
       </div>
     </div>
   )
@@ -112,6 +116,7 @@ function Budget({ label, target }: { label: string; target: MemoryGraphPayload['
 }
 
 function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: () => void }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <aside className={m('memory-side')}>
       <div className={m('memory-side-head')}>
@@ -120,7 +125,7 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
           <Icon name={KIND_ICON[detail.kind] ?? 'info'} size={11} />
           {LAYER_META[detail.layer].label} · {KIND_LABEL[detail.kind]}
         </span>
-        <button type="button" className="ui-modal-close" onClick={onClose} aria-label="关闭详情">
+        <button type="button" className="ui-modal-close" onClick={onClose} aria-label={t('detail.close')}>
           <Icon name="close" size={14} />
         </button>
       </div>
@@ -139,14 +144,16 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
               style={{ width: `${Math.min(100, Math.round((detail.charCount / (detail.charLimit || 1)) * 100))}%` }}
             />
           </div>
-          <span className={m('memory-bar-label')}>{detail.charCount}/{detail.charLimit} 字符</span>
+          <span className={m('memory-bar-label')}>
+            {t('detail.chars', { count: detail.charCount, limit: detail.charLimit })}
+          </span>
         </div>
       )}
       <div className={m('memory-side-divider')} aria-hidden />
       {detail.text ? (
         <div className={m('memory-side-text')}>{detail.text}</div>
       ) : (
-        <div className={m('memory-side-text is-empty')}>（无正文 — 关系锚点节点）</div>
+        <div className={m('memory-side-text is-empty')}>{t('detail.empty')}</div>
       )}
     </aside>
   )
@@ -156,6 +163,7 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
  *  L2 scenes in the middle, L1 atoms below. It makes the hierarchy usable
  *  without hunting small canvas nodes. */
 function SceneRail({ graph, onSelect }: { graph: MemoryGraph; onSelect: (id: string) => void }): React.JSX.Element {
+  const t = useT(NS)
   const layer = (n: 1 | 2 | 3): GraphNode[] => graph.nodes.filter(node => node.layer === n)
   const scenes = graph.sceneIds
     .map(id => graph.nodes.find(n => n.id === id))
@@ -177,28 +185,28 @@ function SceneRail({ graph, onSelect }: { graph: MemoryGraph; onSelect: (id: str
   return (
     <aside className={m('memory-side is-rail')}>
       <div className={m('memory-rail-head')}>
-        <span className={m('memory-rail-kicker')}>记忆索引</span>
+        <span className={m('memory-rail-kicker')}>{t('rail.title')}</span>
         <span className={m('memory-rail-count')}>{graph.nodes.length}</span>
       </div>
-      <p className={m('memory-rail-note')}>从 L3 画像向下展开场景，再落到可追溯的 L1 原子。</p>
+      <p className={m('memory-rail-note')}>{t('rail.note')}</p>
 
       <div className={m('memory-rail-section')}>
         <div className={m('memory-rail-section-head')}>
-          <span>L3 画像</span><span>{graph.layers.personas}</span>
+          <span>{LAYER_META[3].label}</span><span>{graph.layers.personas}</span>
         </div>
-        {layer(3).map(n => railButton(n, n.kind === 'persona' ? '角色' : '用户画像'))}
+        {layer(3).map(n => railButton(n, KIND_LABEL[n.kind]))}
       </div>
 
       <div className={m('memory-rail-section')}>
         <div className={m('memory-rail-section-head')}>
-          <span>L2 场景</span><span>{graph.layers.scenes}</span>
+          <span>{LAYER_META[2].label}</span><span>{graph.layers.scenes}</span>
         </div>
         {scenes.map(n => railButton(n, n.detail.meta ?? '', n.atomTotal ?? children(n.id)))}
       </div>
 
       <div className={m('memory-rail-section')}>
         <div className={m('memory-rail-section-head')}>
-          <span>L1 原子</span><span>{graph.layers.atoms}</span>
+          <span>{LAYER_META[1].label}</span><span>{graph.layers.atoms}</span>
         </div>
         {layer(1).map(n => railButton(n, KIND_LABEL[n.kind]))}
       </div>
@@ -207,9 +215,11 @@ function SceneRail({ graph, onSelect }: { graph: MemoryGraph; onSelect: (id: str
 }
 
 export function MemoryPanel(): React.JSX.Element {
+  const t = useT(NS)
   const [selected, setSelected] = useState<string | null>(null)
   const [focus, setFocus] = useState<'all' | MemoryLayer>('all')
   const [distilling, setDistilling] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const { ui } = useStores()
   const [uiState] = ui
   const sid = uiState.settings?.sessionId || 'main'
@@ -222,7 +232,13 @@ export function MemoryPanel(): React.JSX.Element {
   })
 
   const payload = data ?? null
-  const graph = useMemo(() => (payload ? buildGraph(payload) : null), [payload])
+  function refreshNow(): void {
+    setRefreshing(true)
+    void refetch().finally(() => { setRefreshing(false) })
+  }
+  useRefreshOnActivate(() => { void refetch() })
+  const locale = getLocaleSnapshot().locale
+  const graph = useMemo(() => (payload ? buildGraph(payload) : null), [payload, locale])
   const selectedNode = graph?.nodes.find(n => n.id === selected) ?? null
   const loadError = error instanceof Error ? error.message : null
   const allEmpty = graph !== null && graph.nodes.length === 0
@@ -232,12 +248,12 @@ export function MemoryPanel(): React.JSX.Element {
       const body = await invoke<{ scenes?: unknown[]; profile?: unknown[] }>('memory.distill', { sessionId: sid })
       await refetch()
       bus.emit('ui:toast', {
-        text: `记忆整理完成 · ${body.scenes?.length ?? 0} 个场景 · ${body.profile?.length ?? 0} 条画像`,
+        text: t('toast.distilled', { scenes: body.scenes?.length ?? 0, profile: body.profile?.length ?? 0 }),
         durationMs: 5000,
       })
     } catch (e) {
       bus.emit('ui:toast', {
-        text: `整理失败：${e instanceof Error ? e.message : String(e)}`,
+        text: t('toast.distillFailed', { error: e instanceof Error ? e.message : String(e) }),
         durationMs: 6000,
       })
     } finally {
@@ -249,14 +265,20 @@ export function MemoryPanel(): React.JSX.Element {
     <section className={m('memory-panel')}>
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>记忆</h3>
+          <h3>{t('panel.title')}</h3>
           <span className="panel-page-sub">
-            L1 原子 → L2 场景 → L3 画像 · 按会话隔离，user 全局共用
+            {t('panel.subtitle')}
           </span>
         </div>
         <div className="panel-page-actions">
-          <Button variant="outline" disabled={distilling} onClick={() => void distill()}>
-            {distilling ? '整理中…' : '整理记忆'}
+          <RefreshButton
+            label={t('actions.refresh')}
+            busyLabel={t('actions.refreshing')}
+            busy={refreshing}
+            onClick={refreshNow}
+          />
+          <Button variant="outline" disabled={distilling} loading={distilling} onClick={() => void distill()}>
+            {distilling ? t('panel.distilling') : t('panel.distill')}
           </Button>
         </div>
       </header>
@@ -266,13 +288,13 @@ export function MemoryPanel(): React.JSX.Element {
       {loadError && (
         <EmptyState
           variant="error"
-          title="加载失败"
+          title={t('panel.loadFailed')}
           hint={loadError}
-          action={{ label: '重试', onClick: () => { void refetch() } }}
+          action={{ label: t('panel.retry'), onClick: () => { void refetch() } }}
         />
       )}
       {payload && !payload.available && (
-        <div className={m('memory-note')}>dsh 引擎尚未就绪 — 记忆数据在引擎启动后自动加载。</div>
+        <div className={m('memory-note')}>{t('panel.engineNotReady')}</div>
       )}
 
       {payload && graph && !allEmpty && (
@@ -300,8 +322,8 @@ export function MemoryPanel(): React.JSX.Element {
       {payload && graph && allEmpty && (
         <EmptyState
           variant="empty"
-          title="暂无记忆数据"
-          hint="助手保存的记忆、用户画像与角色资料会按 L1 / L2 / L3 汇入这张记忆图谱。"
+          title={t('panel.emptyTitle')}
+          hint={t('panel.emptyHint')}
         />
       )}
     </section>
@@ -311,9 +333,10 @@ export function MemoryPanel(): React.JSX.Element {
 /** Loading surface — the panel's own blocks at their loaded geometry, in the
  *  system's skeleton animation so it reads like every other console page. */
 function MemoryLoading(): React.JSX.Element {
+  const t = useT(NS)
   return (
     <>
-      <div className={m('memory-summary')} role="status" aria-label="加载记忆">
+      <div className={m('memory-summary')} role="status" aria-label={t('panel.loading')}>
         <Skeleton className={m('memory-summary-skeleton')} />
       </div>
       <div className={m('memory-stage')}>

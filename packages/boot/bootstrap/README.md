@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to start the lucky backend process and to share the process-wide boot state every other backend package reads: the boot state machine, the health facts and the persisted agent store. `initCoreServices()` is the single entry both `apps/cli/src/bin.ts` and the HTTP server call: it installs the process log sink and awaits `setup()`, which runs the one-time init (dotenv, config, permission store, default agent registration, persisted-agent re-attach), registers the hot-load phases (`live2d`, `knowledge`, `agent`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — it boots the configured agent runtime with lucky's boot hook and exits the process on failure. It includes no agent loop, no RPC handler and no model calls: those live in the capability packages it drives.
+Use this package to start the lucky backend process and to share the process-wide boot state every other backend package reads: the boot state machine, the health facts and the persisted agent store. `initCoreServices()` is the single entry both `apps/cli/src/bin.ts` and the HTTP server call: it installs the process log sink and awaits `setup()`, which runs the one-time init (dotenv, config, permission store, default agent registration, persisted-agent re-attach), registers the hot-load phases (`knowledge`, `agent`) and fires them so the HTTP listener can bind before any of them settles. The `agent` phase is load-bearing — it boots the configured agent runtime with lucky's boot hook and exits the process on failure. It includes no agent loop, no RPC handler and no model calls: those live in the capability packages it drives.
 
 ## Table of Contents
 
@@ -41,7 +41,7 @@ Use it when you are the process entry point, or when you need one of the pieces 
 
 ### Observable success and failures
 
-The HTTP listener binds and the ready line prints while phases are still settling; the boot flips to `ready` when the last phase leaves `pending`. The `agent` phase is the exception to every soft rule: a boot failure marks the boot failed, logs, and exits the process after 100 ms (no degraded mode — no host means no tools, no providers, no turns). A failure in `live2d` or `knowledge` logs a warning and marks that phase failed while the process keeps serving.
+The HTTP listener binds and the ready line prints while phases are still settling; the boot flips to `ready` when the last phase leaves `pending`. The `agent` phase is the exception to every soft rule: a boot failure marks the boot failed, logs, and exits the process after 100 ms (no degraded mode — no host means no tools, no providers, no turns). A failure in `knowledge` logs a warning and marks that phase failed while the process keeps serving.
 
 `initOnce()` is idempotent: the first caller wins and later ones get `false`. `initAndWait()` returns `1` when the boot state is `failed` and `0` otherwise.
 

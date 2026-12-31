@@ -12,8 +12,9 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { EmptyState, Button, AdaptiveGridSkeleton, Badge, Modal, SearchInput } from '@lucky/ui-primitives'
+import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { HubSearch, type CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
 import { PROVIDER_ROW_PX, ROW_STAGGER_MS, hostOf, rowDelay } from '@lucky/ui-settings/tools/shared.js'
@@ -30,6 +31,8 @@ import {
 } from '@lucky/client-runtime/apis/providers.js'
 import { ttsEngines, updateTtsEngine } from '@lucky/client-runtime/apis/tts.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './providers/locales.js'
 
 const sc = makeScoped(css)
 
@@ -54,12 +57,12 @@ interface ProviderModel {
  *  to exactly one — the first kind it declares, most specific first. `chat` is
  *  the only group whose rows a turn can bind. */
 const MODEL_KINDS = [
-  { key: 'chat', label: '对话模型' },
-  { key: 'tts', label: '语音合成' },
-  { key: 'image', label: '图片生成' },
-  { key: 'video', label: '视频生成' },
-  { key: 'audio', label: '语音识别' },
-  { key: 'embedding', label: '向量嵌入' },
+  { key: 'chat', labelKey: 'kind.chat' },
+  { key: 'tts', labelKey: 'kind.tts' },
+  { key: 'image', labelKey: 'kind.image' },
+  { key: 'video', labelKey: 'kind.video' },
+  { key: 'audio', labelKey: 'kind.audio' },
+  { key: 'embedding', labelKey: 'kind.embedding' },
 ] as const
 
 type ModelKind = (typeof MODEL_KINDS)[number]['key']
@@ -92,6 +95,7 @@ interface ProviderRow {
 }
 
 export function ProvidersPanel(): React.JSX.Element {
+  const t = useT(NS)
   // Warm the shared provider-usage configuration cache for the modal/footers.
   const usageConfig = useUsageConfig()
   const usageTitle = usageConfig?.strings['usageScript.title'] ?? ''
@@ -148,6 +152,7 @@ export function ProvidersPanel(): React.JSX.Element {
   useEffect(() => {
     void fetchRows()
   }, [])
+  useRefreshOnActivate(() => { void fetchRows() })
 
   function remove(id: string): void {
     if (removing.has(id)) return
@@ -158,7 +163,7 @@ export function ProvidersPanel(): React.JSX.Element {
           if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
           await fetchRows()
         })
-        .catch((e: unknown) => { toastError(`删除失败：${errorMessage(e)}`) })
+        .catch((e: unknown) => { toastError(t('toast.deleteFailed', { error: errorMessage(e) })) })
         .finally(() => {
           setRemoving((prev) => {
             const next = new Set(prev)
@@ -176,7 +181,7 @@ export function ProvidersPanel(): React.JSX.Element {
       // The refreshed list carries the new default — no local write to mirror.
       await fetchRows()
     } catch (e) {
-      toastError(`切换默认模型失败：${errorMessage(e)}`)
+      toastError(t('toast.setDefaultFailed', { error: errorMessage(e) }))
     }
   }
 
@@ -188,7 +193,7 @@ export function ProvidersPanel(): React.JSX.Element {
       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       await fetchRows()
     } catch (e) {
-      toastError(`切换语音引擎失败：${errorMessage(e)}`)
+      toastError(t('toast.setActiveEngineFailed', { error: errorMessage(e) }))
     }
   }
 
@@ -207,32 +212,29 @@ export function ProvidersPanel(): React.JSX.Element {
         <div className="panel-page-title">
           <h3>Providers</h3>
           <span className="panel-page-sub">
-            LLM 供应商 + TTS 引擎 · 浏览 catalog 一键添加 · 手动添加支持自定义 endpoint
+            {t('panel.subtitle')}
           </span>
         </div>
         <div className="panel-page-actions">
           <SearchInput
             className={sc('providers-filter')}
+            size="sm"
             value={filter}
             onValueChange={setFilter}
-            placeholder="筛选 provider…"
-            aria-label="筛选 provider"
+            placeholder={t('panel.filterPlaceholder')}
+            aria-label={t('panel.filterAria')}
           />
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label={refreshing ? '刷新中' : '刷新'}
-            title={refreshing ? '刷新中…' : '刷新'}
+          <RefreshButton
+            label={t('panel.refresh')}
+            busyLabel={t('panel.refreshingTitle')}
+            busy={refreshing}
             onClick={() => void refresh()}
-            disabled={refreshing}
-          >
-            <Icon name="refresh" size={12} />
-          </Button>
+          />
           <Button variant="outline" onClick={() => { setShowAdd(true) }}>
-            <Icon name="plus" size={12} /> 手动添加
+            <Icon name="plus" size={12} /> {t('panel.addManual')}
           </Button>
           <Button variant="primary" onClick={() => { setCatalogOpen(true) }}>
-            <Icon name="search" size={12} /> 浏览 catalog
+            <Icon name="search" size={12} /> {t('panel.browseCatalog')}
           </Button>
         </div>
       </header>
@@ -240,10 +242,13 @@ export function ProvidersPanel(): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">CONFIGURED</span>
-          <span className="skills-zone-meta">{rows === null ? '加载中…' : `${visibleRows.length}/${rows.length} 个`}</span>
+          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><LoadingIndicator size={12} /> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
           <span className="skills-zone-meta">
             {rows
-              ? `${rows.filter(r => r.source === 'local').length} 本地 · ${rows.filter(r => r.source === 'default').length} DSH`
+              ? t('panel.sourceCounts', {
+                local: rows.filter(r => r.source === 'local').length,
+                dsh: rows.filter(r => r.source === 'default').length,
+              })
               : null}
           </span>
         </div>
@@ -251,9 +256,9 @@ export function ProvidersPanel(): React.JSX.Element {
         {loadError ? (
           <EmptyState
             variant="error"
-            title="加载失败"
+            title={t('panel.loadFailed')}
             hint={loadError}
-            action={{ label: '重试', onClick: () => void refresh() }}
+            action={{ label: t('panel.retry'), onClick: () => void refresh() }}
           />
         ) : firstLoad ? (
           <AdaptiveGridSkeleton
@@ -262,18 +267,18 @@ export function ProvidersPanel(): React.JSX.Element {
             rowHeight={PROVIDER_ROW_PX}
             staggerMs={ROW_STAGGER_MS}
             min={2}
-            label="加载中"
+            label={t('panel.loadingLabel')}
             onSkip={() => { setRows([]) }}
-            skipHint="点击跳过加载"
+            skipHint={t('panel.skipLoading')}
           />
         ) : rows.length === 0 ? (
           <EmptyState
             variant="empty"
-            title="还没有 provider"
-            hint="在上方浏览 catalog 一键添加，或点「手动添加」填一个"
+            title={t('panel.emptyTitle')}
+            hint={t('panel.emptyHint')}
           />
         ) : visibleRows.length === 0 ? (
-          <EmptyState variant="empty" title="没有匹配的 provider" hint="清空筛选或换一个关键词" />
+          <EmptyState variant="empty" title={t('panel.noMatchTitle')} hint={t('panel.noMatchHint')} />
         ) : (
           <div className="hit-list is-providers">
             {visibleRows.map((r, i) => (
@@ -348,7 +353,7 @@ export function ProvidersPanel(): React.JSX.Element {
         <HubSearch
           kind="provider"
           onPick={(h) => { setCatalogPick(h); setCatalogOpen(false) }}
-          placeholder="浏览 catalog — claude, gpt, qwen, deepseek, gemini…"
+          placeholder={t('panel.catalogPlaceholder')}
         />
       </Modal>
     </section>
@@ -381,6 +386,7 @@ function ProviderCard({
   onRemove: () => void
   onSetDefault: (modelId: string) => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const isLocal = provider.source === 'local'
   // This card holds the default when any of its models is the live
   // "provider/modelId". The per-model pills below let the user pick
@@ -449,7 +455,7 @@ function ProviderCard({
   // Card body click opens the edit modal (local only). Seed providers
   // reject the gesture — they're built-in.
   const handleCardClick = isLocal ? onEdit : () => {}
-  const ariaLabel = isLocal ? `编辑 ${provider.displayName}` : `${provider.displayName} (内置 · 不可编辑)`
+  const ariaLabel = isLocal ? t('card.editAria', { name: provider.displayName }) : t('card.builtinAria', { name: provider.displayName })
   return (
     <div
       role={isLocal ? 'button' : undefined}
@@ -490,8 +496,8 @@ function ProviderCard({
             <button
               type="button"
               className={sc('provider-models-nav-btn is-up')}
-              aria-label="上一个分类"
-              title="上一个分类"
+              aria-label={t('card.prevCategory')}
+              title={t('card.prevCategory')}
               onClick={(e) => { e.stopPropagation(); stepGroup(-1) }}
             >
               <Icon name="chevron-down" size={12} />
@@ -499,8 +505,8 @@ function ProviderCard({
             <button
               type="button"
               className={sc('provider-models-nav-btn')}
-              aria-label="下一个分类"
-              title="下一个分类"
+              aria-label={t('card.nextCategory')}
+              title={t('card.nextCategory')}
               onClick={(e) => { e.stopPropagation(); stepGroup(1) }}
             >
               <Icon name="chevron-down" size={12} />
@@ -512,7 +518,7 @@ function ProviderCard({
       <div className="hit-card-info">
         <div className="hit-card-name-line">
           <span className="hit-card-name">{provider.displayName}</span>
-          {!isLocal ? <Badge variant="neutral">{provider.source === 'default' ? 'DSH 默认' : 'LOCKED'}</Badge> : null}
+          {!isLocal ? <Badge variant="neutral">{provider.source === 'default' ? t('card.dshDefault') : 'LOCKED'}</Badge> : null}
         </div>
         <div className="hit-card-byline" title={provider.baseUrl}>
           <Icon name="globe" size={10} /> {provider.baseUrl}
@@ -522,10 +528,10 @@ function ProviderCard({
           <div
             className={sc('provider-models')}
             role="group"
-            aria-label={`${provider.displayName} 的${shown.kind.label}`}
+            aria-label={t('card.groupAria', { name: provider.displayName, group: t(shown.kind.labelKey) })}
           >
             <span className={sc('provider-models-head')}>
-              {shown.kind.label}
+              {t(shown.kind.labelKey)}
               {grouped.length > 1 ? (
                 <em className={sc('provider-models-count')}>
                   {shownIndex + 1}/{grouped.length}
@@ -547,7 +553,7 @@ function ProviderCard({
                           if (!active) onSetDefault(m.id)
                         }}
                         aria-pressed={active}
-                        title={active ? '当前默认模型' : `设为默认模型：${m.name}`}
+                        title={active ? t('card.currentDefault') : t('card.setDefault', { name: m.name })}
                       >
                         {active ? (
                           <Icon name="check" size={12} />
@@ -564,7 +570,7 @@ function ProviderCard({
                       className={sc('provider-more')}
                       onClick={(e) => { e.stopPropagation(); setShowAllModels(v => !v) }}
                     >
-                      {showAllModels ? '收起' : `显示全部 ${shown.models.length} 个`}
+                      {showAllModels ? t('card.collapse') : t('card.showAll', { count: shown.models.length })}
                     </button>
                   ) : null}
                 </div>
@@ -590,7 +596,7 @@ function ProviderCard({
                             if (!active) onSetActiveEngine(m.id, m.name)
                           }}
                           aria-pressed={active}
-                          title={active ? '当前全局语音引擎' : `设为全局语音引擎：${m.name}`}
+                          title={active ? t('card.currentEngine') : t('card.setEngine', { name: m.name })}
                         >
                           {active ? (
                             <Icon name="check" size={12} />
@@ -613,7 +619,7 @@ function ProviderCard({
                       className={sc('provider-more')}
                       onClick={(e) => { e.stopPropagation(); setShowAllModels(v => !v) }}
                     >
-                      {showAllModels ? '收起' : `显示全部 ${shown.models.length} 个`}
+                      {showAllModels ? t('card.collapse') : t('card.showAll', { count: shown.models.length })}
                     </button>
                   ) : null}
                 </div>
@@ -663,7 +669,7 @@ function ProviderCard({
         <span className="hit-card-mini-actions">
           {isDefault ? (
             <span className="hit-card-installed">
-              <Icon name="check" size={13} /> 默认
+              <Icon name="check" size={13} /> {t('card.defaultBadge')}
             </span>
           ) : null}
           <Button
@@ -688,8 +694,8 @@ function ProviderCard({
                 e.stopPropagation()
                 onRemove()
               }}
-              title="删除"
-              aria-label={`删除 ${provider.displayName}`}
+              title={t('common.delete')}
+              aria-label={t('card.deleteAria', { name: provider.displayName })}
             >
               <Icon name="trash" size={14} />
             </Button>

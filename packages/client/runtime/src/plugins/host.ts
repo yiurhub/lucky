@@ -86,6 +86,9 @@ export type TrayIcon = ComponentType<{ size?: number }> | ReactNode
 export interface TrayMenuContext {
   /** True while the Live2D pet window is visible. */
   readonly petVisible: boolean
+  /** Whether the followed session's persona resolves to an installed Live2D
+   *  model; the pet show/hide row is offered only while true. */
+  readonly petAvailable: boolean
   /** Visibility of any named OS window (`pet`, `console`, `agents`, …). */
   isVisible: (name: string) => boolean
 }

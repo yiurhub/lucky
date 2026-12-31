@@ -2,11 +2,14 @@
  *  list, agent host control, desktop tray menu and agent-layer updates. Each
  *  method delegates to lucky's packages or the agent contract — never the
  *  connected engine's internals. */
-import { randomUUID } from 'node:crypto'
 import type {
   ChangeResult,
+  InstallBundleOptions,
+  InspectOptions,
+  ListVersionsOptions,
   PluginInstallRequestId,
   PluginManager,
+  UpdateBundleOptions,
 } from '@deepseek-ai/dsh-plugin-manager'
 import {
   getAgentContext,
@@ -21,7 +24,17 @@ import { bus } from '@lucky/events'
 import { errorMessage } from '@lucky/util-core/errors.js'
 import logger from '@lucky/util-core/logger.js'
 import { getEffectiveProviders, getGlobalDefaultModel, providersVersion } from '@lucky/providers'
-import type { AgentThemeMode, AgentThemeService } from '@lucky/agent-contract'
+import type {
+  AgentLocaleService,
+  AgentThemeMode,
+  AgentThemeService,
+  AgentUpdatePreparation,
+  AgentUpdateProgress,
+} from '@lucky/agent-contract'
+import {
+  AGENT_UPDATE_PROGRESS_EVENT,
+  type DesktopAgentUpdateProgress,
+} from '@lucky/contracts/update.js'
 
 type Handler = (input: Record<string, unknown>) => unknown
 
@@ -33,34 +46,63 @@ const agentUpdateLog = logger('agent-update')
 
 // ── Plugins ────────────────────────────────────────────────────────
 
-/** The dsh PluginManager of the live host tree (throws while booting/down). */
-async function manager(): Promise<PluginManager> {
-  const ctx = (await getAgentContext()) as unknown as { pluginManager?: PluginManager }
-  if (ctx.pluginManager === undefined) throw new Error('plugin manager unavailable')
-  return ctx.pluginManager
+/** The dsh host context surface lucky's plugin RPCs delegate to: dsh's own
+ *  PluginManager and its companion remote services. */
+interface DshPluginHost {
+  pluginManager?: PluginManager
+  pluginInventory?: { list(): Promise<unknown> }
+  pluginRegistryProbe?: { fastest(): Promise<string | null> }
+  get?: (name: string) => unknown
+  on?: (event: string, listener: (payload: unknown) => void) => () => void
 }
 
-/** The last install that stopped on pending build scripts — the approval
- *  retry replays the same spec with the approved names. */
-let pendingInstall: { spec: string; builds: string[] } | null = null
+const relayedHosts = new WeakSet()
+
+/** Forward dsh's full install/update events onto lucky's bus. The console's
+ *  dsh plugin page consumes the exact chunk/progress payloads (command line,
+ *  registry attempts, update steps); the legacy reduced relay in plugin-host
+ *  stays for outside listeners. One subscription per host tree lifetime. */
+function relayPluginEvents(ctx: DshPluginHost): void {
+  if (relayedHosts.has(ctx) || typeof ctx.on !== 'function') return
+  relayedHosts.add(ctx)
+  ctx.on('plugin-manager/install-state', (progress) => { bus.emit('plugin-manager:install-progress', progress) })
+  ctx.on('plugin-manager/install-log', (chunk) => { bus.emit('plugin-manager:install-chunk', chunk) })
+  ctx.on('plugin-manager/update-state', (progress) => { bus.emit('plugin-manager:update-progress', progress) })
+}
+
+/** The live dsh host context (throws while booting/down). */
+async function host(): Promise<DshPluginHost> {
+  const ctx = (await getAgentContext()) as unknown as DshPluginHost
+  relayPluginEvents(ctx)
+  return ctx
+}
+
+function serviceOf(ctx: DshPluginHost, key: string): unknown {
+  const direct = (ctx as unknown as Record<string, unknown>)[key]
+  return direct ?? ctx.get?.(key)
+}
+
+/** The dsh PluginManager of the live host tree (throws while booting/down). */
+async function manager(): Promise<PluginManager> {
+  const pm = serviceOf(await host(), 'pluginManager') as PluginManager | undefined
+  if (pm === undefined) throw new Error('plugin manager unavailable')
+  return pm
+}
 
 function pluginFailure(error: unknown, event: string): never {
   pluginLog.warn({ err: errorMessage(error) }, event)
   throw new Error(errorMessage(error))
 }
 
-/** A ChangeResult's failure text: dsh's diagnostic, else the package run's
- *  output, else the error code. */
-function failureText(result: ChangeResult): string {
-  const diagnostic = result.error?.diagnostic ?? ''
-  if (diagnostic !== '') return diagnostic
-  const output = result.packageResult?.output ?? ''
-  if (output !== '') return output
-  return result.error?.code ?? 'plugin operation failed'
-}
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
 
-function outputOf(result: ChangeResult | undefined): string {
-  return result?.packageResult?.output ?? (result?.error?.diagnostic ?? '')
+const required = (value: unknown, name: string): string => {
+  const text = str(value)
+  if (text === '') throw new Error(`${name} required`)
+  return text
 }
 
 /** Restart the host tree when dsh could not apply the change live (no-hmr
@@ -85,53 +127,11 @@ function builtinPlugins(): BuiltinPlugin[] {
   return [...builtinLuckyPlugins()]
 }
 
+/** Lucky's own plugin listing and npm search (the dsh-shaped lifecycle calls
+ *  live under the `pluginManager.*` namespace). */
 const plugins: Record<string, Handler> = {
   list() {
     return { plugins: listPlugins(), root: pluginRootPath(), builtins: builtinPlugins() }
-  },
-  async inspect(input) {
-    try {
-      return { inspection: await (await manager()).inspect(str(input.spec)) }
-    } catch (error) {
-      pluginFailure(error, 'plugin inspect failed')
-    }
-  },
-  async select(input) {
-    const id = str(input.id)
-    const enabled = input.enabled === true
-    if (id === '') throw new Error('id required')
-    try {
-      const result = await (await manager()).setBundleEnabled(id, enabled)
-      if (result.application === 'failed') throw new Error(failureText(result))
-      await applyOutcome(result)
-      return { enabled: result.enabled ?? enabled }
-    } catch (error) {
-      pluginFailure(error, 'plugin select failed')
-    }
-  },
-  builds() {
-    return { builds: pendingInstall?.builds ?? [] }
-  },
-  async allowBuilds(input) {
-    const names = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : []
-    if (pendingInstall === null) throw new Error('no pending build scripts')
-    try {
-      const result = await (await manager()).installBundle(pendingInstall.spec, {
-        enabled: true,
-        requestId: randomUUID() as PluginInstallRequestId,
-        approvedBuilds: names,
-      })
-      if (result.application === 'failed') {
-        const next = result.pendingBuilds ?? []
-        pendingInstall = next.length === 0 ? null : { spec: pendingInstall.spec, builds: next }
-        return { output: failureText(result), pendingBuilds: next }
-      }
-      pendingInstall = null
-      await applyOutcome(result)
-      return { output: outputOf(result), pendingBuilds: [] }
-    } catch (error) {
-      pluginFailure(error, 'build approval failed')
-    }
   },
   async search(input) {
     try {
@@ -140,73 +140,126 @@ const plugins: Record<string, Handler> = {
       pluginFailure(error, 'plugin search failed')
     }
   },
-  async installPlugin(input) {
-    const spec = str(input.spec)
-    const requestId = typeof input.requestId === 'string' && input.requestId !== ''
-      ? input.requestId as PluginInstallRequestId
+}
+
+/** Provider-layer pass-through to dsh's PluginManager — the same service the
+ *  dsh web client's PluginManagerPage drives through its `pluginManager`
+ *  Remote. The bundle listing is narrowed to lucky's plugins so the page
+ *  shows lucky's plugin list; every other call keeps dsh's exact result
+ *  shape (inspect, ChangeResult, versions, update result, ...). */
+const pluginManager: Record<string, Handler> = {
+  async listBundles(input) {
+    const pm = await manager()
+    const options = asRecord(input)
+    const requested = Array.isArray(options?.names)
+      ? new Set(options.names.filter((name): name is string => typeof name === 'string'))
       : undefined
-    try {
-      const result = await (await manager()).installBundle(spec, {
+    const luckyPlugins = listPlugins().filter(plugin => requested === undefined || requested.has(plugin.id))
+    const listed = await pm.listBundles(requested === undefined ? undefined : { names: [...requested] })
+    const byName = new Map(listed.map(bundle => [bundle.name, bundle]))
+    return luckyPlugins.map((plugin) => {
+      const bundle = byName.get(plugin.id)
+      if (bundle !== undefined && plugin.bundlePatches !== undefined && plugin.bundlePatches.length > 0) return bundle
+      // A browser-only lucky plugin declares no dsh bundle patch, so dsh's
+      // bundle listing omits it; list it read-only from lucky's own faces.
+      return {
+        name: plugin.id,
+        official: false,
+        availability: 'profile' as const,
+        version: plugin.version,
+        ...(plugin.description === undefined ? {} : {
+          description: plugin.description,
+          meta: { description: plugin.description },
+        }),
         enabled: true,
-        ...(requestId === undefined ? {} : { requestId }),
-      })
-      if (result.application === 'failed') {
-        const pendingBuilds = result.pendingBuilds ?? []
-        if (pendingBuilds.length > 0) {
-          pendingInstall = { spec, builds: pendingBuilds }
-          return { output: outputOf(result), plugin: null, pendingBuilds }
-        }
-        pendingInstall = null
-        throw new Error(failureText(result))
+        installed: true,
+        removable: false,
+        readOnlyReason: 'management-required' as const,
+        rows: [],
+        overrides: [],
+        optional: false,
+        listedByDefault: true,
+        source: plugin.spec,
       }
-      pendingInstall = null
-      await applyOutcome(result)
-      return { output: outputOf(result), bundle: result.bundle ?? null, pendingBuilds: [] }
-    } catch (error) {
-      pluginFailure(error, 'plugin install failed')
-    }
+    })
   },
-  async removePlugin(input) {
-    try {
-      const result = await (await manager()).removeBundle(str(input.id))
-      if (result.application === 'failed') throw new Error(failureText(result))
-      await applyOutcome(result)
-      return { output: outputOf(result) }
-    } catch (error) {
-      pluginFailure(error, 'plugin remove failed')
-    }
+  async listPlugins() {
+    return (await manager()).listPlugins()
   },
-  async update(input) {
-    const id = str(input.id)
-    if (id === '') throw new Error('id required')
-    try {
-      const pm = await manager()
-      const listed = await pm.listVersions(id)
-      if (listed.status === 'refused') throw new Error(`${listed.problem}: ${listed.reason}`)
-      const target = listed.versions.find(version => version.bundle && version.incompatible === undefined)
-      if (target === undefined) return { output: `${id} 已是最新版本 ${listed.installed}` }
-      const updated = await pm.updateBundle(id, target.version, {
-        ...(listed.registry === null ? {} : { registry: listed.registry }),
-        requestId: randomUUID() as PluginInstallRequestId,
-      })
-      if (updated.result.application === 'failed') throw new Error(failureText(updated.result))
-      await applyOutcome(updated.result)
-      return { output: outputOf(updated.result) || `${updated.from} → ${updated.to}` }
-    } catch (error) {
-      pluginFailure(error, 'plugin update failed')
-    }
+  async inspect(input) {
+    const spec = required(input.spec, 'spec')
+    const options = asRecord(input.options) as InspectOptions | undefined
+    return (await manager()).inspect(spec, options)
   },
-  async versions(input) {
-    const id = str(input.id)
-    if (id === '') throw new Error('id required')
-    try {
-      const listed = await (await manager()).listVersions(id)
-      if (listed.status === 'refused') throw new Error(`${listed.problem}: ${listed.reason}`)
-      const versions = listed.versions.map(version => version.version).reverse()
-      return { installed: listed.installed, versions, latest: versions.at(-1) ?? null }
-    } catch (error) {
-      pluginFailure(error, 'plugin versions failed')
-    }
+  async installBundle(input) {
+    const spec = required(input.spec, 'spec')
+    const options = asRecord(input.options) as InstallBundleOptions | undefined
+    const result = await (await manager()).installBundle(spec, options)
+    await applyOutcome(result)
+    return result
+  },
+  async cancelInstall(input) {
+    const requestId = required(input.requestId, 'requestId') as PluginInstallRequestId
+    return (await manager()).cancelInstall(requestId)
+  },
+  async waitForInstall(input) {
+    const requestId = required(input.requestId, 'requestId') as PluginInstallRequestId
+    return (await manager()).waitForInstall(requestId)
+  },
+  async setBundleEnabled(input) {
+    const name = required(input.name, 'name')
+    const result = await (await manager()).setBundleEnabled(name, input.enabled === true)
+    await applyOutcome(result)
+    return result
+  },
+  async setPluginEnabled(input) {
+    const id = required(input.id, 'id') as Parameters<PluginManager['setPluginEnabled']>[0]
+    const result = await (await manager()).setPluginEnabled(id, input.enabled === true)
+    await applyOutcome(result)
+    return result
+  },
+  async removeBundle(input) {
+    const name = required(input.name, 'name')
+    const result = await (await manager()).removeBundle(name)
+    await applyOutcome(result)
+    return result
+  },
+  async listVersions(input) {
+    const name = required(input.name, 'name')
+    const options = asRecord(input.options) as ListVersionsOptions | undefined
+    return (await manager()).listVersions(name, options)
+  },
+  async updateBundle(input) {
+    const name = required(input.name, 'name')
+    const version = required(input.version, 'version')
+    const options = asRecord(input.options) as UpdateBundleOptions | undefined
+    const result = await (await manager()).updateBundle(name, version, options)
+    await applyOutcome(result.result)
+    return result
+  },
+  async registries() {
+    return (await manager()).registries()
+  },
+  async readBundleDetail(input) {
+    const name = required(input.name, 'name')
+    const language = str(input.language) || 'en'
+    const options = asRecord(input.options) as Parameters<PluginManager['readBundleDetail']>[2]
+    return (await manager()).readBundleDetail(name, language, options)
+  },
+}
+
+const pluginInventory: Record<string, Handler> = {
+  async list() {
+    const svc = serviceOf(await host(), 'pluginInventory') as { list(): Promise<unknown> } | undefined
+    if (svc === undefined) throw new Error('plugin inventory unavailable')
+    return svc.list()
+  },
+}
+
+const pluginRegistryProbe: Record<string, Handler> = {
+  async fastest() {
+    const svc = serviceOf(await host(), 'pluginRegistryProbe') as { fastest(): Promise<string | null> } | undefined
+    return svc === undefined ? null : svc.fastest()
   },
 }
 
@@ -243,6 +296,45 @@ const theme: Record<string, Handler> = {
     bus.emit('theme:changed', { mode })
     const synced = await engine.write(mode)
     return { mode, synced }
+  },
+}
+
+// ── Locale ─────────────────────────────────────────────────────────
+
+/** BCP 47-style language tag accepted by the engine's locale setting. */
+const LOCALE_ID_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u
+
+function localeOf(value: unknown): string | null {
+  return typeof value === 'string' && LOCALE_ID_PATTERN.test(value) ? value : null
+}
+
+/** The engine's locale setting; absent while the engine boots or when the
+ *  integration has no locale setting of its own. */
+async function localeSync(): Promise<AgentLocaleService | undefined> {
+  if (!isAgentRuntimeReady()) return undefined
+  try {
+    return (await getAgentContext()).localeSync
+  } catch {
+    return undefined
+  }
+}
+
+const locale: Record<string, Handler> = {
+  async get() {
+    const engine = await localeSync()
+    const value = engine ? await engine.read() : null
+    return { locale: value }
+  },
+  async set(input) {
+    const next = localeOf(input.locale)
+    if (next === null) throw new Error('locale must be a BCP 47-style tag')
+    const engine = await localeSync()
+    if (!engine) throw new Error('agent locale setting unavailable')
+    // Every window follows the same bus event first; the settings write settles
+    // behind it instead of gating the switch.
+    bus.emit('locale:changed', { locale: next })
+    const synced = await engine.write(next)
+    return { locale: next, synced }
   },
 }
 
@@ -330,6 +422,10 @@ function agentUpdateProvider() {
   return provider
 }
 
+/** One staging operation at a time: a repeated prepare joins the running
+ *  transfer instead of writing a second copy into the same staging directory. */
+let preparingAgentUpdate: { readonly version: string; readonly promise: Promise<AgentUpdatePreparation> } | undefined
+
 const agentUpdate: Record<string, Handler> = {
   get() {
     const provider = getAgentUpdateProvider()
@@ -351,11 +447,40 @@ const agentUpdate: Record<string, Handler> = {
     const provider = agentUpdateProvider()
     const version = str(input.version)
     if (version === '') throw new Error('version required')
-    try {
-      return await provider.prepare(version)
-    } catch (error) {
+    if (preparingAgentUpdate !== undefined) {
+      if (preparingAgentUpdate.version !== version) {
+        throw new Error(`agent update: ${preparingAgentUpdate.version} is already being prepared`)
+      }
+      return preparingAgentUpdate.promise
+    }
+    const id = provider.info().id
+    let lastPercent = -1
+    let lastEmit = 0
+    const emit = (progress: AgentUpdateProgress): void => {
+      const percent = Math.max(0, Math.min(100, progress.percent))
+      if (percent === lastPercent) return
+      const now = Date.now()
+      if (percent < 100 && now - lastEmit < 100) return
+      lastPercent = percent
+      lastEmit = now
+      const payload: DesktopAgentUpdateProgress = {
+        id,
+        version,
+        percent,
+        ...(progress.done === undefined ? {} : { done: progress.done }),
+        ...(progress.total === undefined ? {} : { total: progress.total }),
+      }
+      bus.emit(AGENT_UPDATE_PROGRESS_EVENT, payload)
+    }
+    const promise = provider.prepare(version, { onProgress: emit }).catch((error: unknown) => {
       agentUpdateLog.warn({ err: errorMessage(error), version }, 'agent update prepare failed')
       throw new Error(errorMessage(error))
+    })
+    preparingAgentUpdate = { version, promise }
+    try {
+      return await promise
+    } finally {
+      if (preparingAgentUpdate.promise === promise) preparingAgentUpdate = undefined
     }
   },
   async apply(input) {
@@ -391,7 +516,11 @@ const scoped = (prefix: string, methods: Record<string, Handler>): Record<string
 
 export const handlers: Record<string, Handler> = {
   ...scoped('plugins', plugins),
+  ...scoped('pluginManager', pluginManager),
+  ...scoped('pluginInventory', pluginInventory),
+  ...scoped('pluginRegistryProbe', pluginRegistryProbe),
   ...scoped('theme', theme),
+  ...scoped('locale', locale),
   ...scoped('model', model),
   ...scoped('dsh', dsh),
   ...scoped('agentUpdate', agentUpdate),

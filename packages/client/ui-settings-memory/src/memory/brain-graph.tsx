@@ -7,9 +7,11 @@
 // plus the count-up in the page header; prefers-reduced-motion is respected.
 
 import { useEffect, useId, useMemo, useState } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import { TextInput } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-memory/memory-panel.module.css'
+import { NS } from '@lucky/ui-settings-memory/locales.js'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import {
   KIND_LABEL,
@@ -62,6 +64,7 @@ function nodeClass(n: GraphNode): string {
 }
 
 export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }: Props): React.JSX.Element {
+  const t = useT(NS)
   const rawId = useId().replace(/[^a-zA-Z0-9]/g, '')
   const [hovered, setHovered] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -163,9 +166,9 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
     <div className={m('memory-graph-wrap')}>
       <div className={m('memory-graph-toolbar')}>
         <div className={m('memory-graph-legend')} aria-hidden>
-          <span className={m('is-l3')}>L3 画像</span>
-          <span className={m('is-l2')}>L2 场景</span>
-          <span className={m('is-l1')}>L1 原子</span>
+          <span className={m('is-l3')}>{LAYER_META[3].label}</span>
+          <span className={m('is-l2')}>{LAYER_META[2].label}</span>
+          <span className={m('is-l1')}>{LAYER_META[1].label}</span>
         </div>
         <div className={m('memory-graph-search')}>
           <TextInput
@@ -173,8 +176,8 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
             clearable
             className={m('memory-graph-search-field')}
             value={query}
-            placeholder="搜索记忆、场景或人物…"
-            aria-label="搜索记忆节点"
+            placeholder={t('graph.searchPlaceholder')}
+            aria-label={t('graph.searchAria')}
             onValueChange={(v) => { setQuery(v); setMatchIdx(0) }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); stepMatch() }
@@ -183,20 +186,20 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
           />
           {query.trim() !== '' && (
             <span className={m('memory-graph-search-count')}>
-              {matches.length ? `${(matchIdx % matches.length) + 1}/${matches.length}` : '无匹配'}
+              {matches.length ? `${(matchIdx % matches.length) + 1}/${matches.length}` : t('graph.searchNoMatch')}
             </span>
           )}
           {currentMatch && (
             <button type="button" className={m('memory-graph-search-jump')} onClick={stepMatch}>
-              定位「{currentMatch.name}」
+              {t('graph.searchJump', { name: currentMatch.name })}
             </button>
           )}
           {query.trim() !== '' && (apiHits !== null || apiError) ? (
-            <div className={m('memory-graph-hits')} role="listbox" aria-label="记忆搜索结果">
+            <div className={m('memory-graph-hits')} role="listbox" aria-label={t('graph.searchResultsAria')}>
               {apiError ? (
-                <span className={m('memory-graph-hit-empty')}>搜索失败</span>
+                <span className={m('memory-graph-hit-empty')}>{t('graph.searchFailed')}</span>
               ) : apiHits && apiHits.length === 0 ? (
-                <span className={m('memory-graph-hit-empty')}>没有匹配的记忆</span>
+                <span className={m('memory-graph-hit-empty')}>{t('graph.searchEmpty')}</span>
               ) : (
                 (apiHits ?? []).map(hit => (
                   <button
@@ -223,7 +226,7 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
         data-focus={focusLayer ?? 'all'}
         role="listbox"
         tabIndex={0}
-        aria-label={`记忆关系图：${nodes.length} 个节点，${links.length} 条关系。方向键浏览。`}
+        aria-label={t('graph.canvasAria', { nodes: nodes.length, links: links.length })}
         aria-activedescendant={activeIndex >= 0 ? `memory-node-${activeIndex}` : undefined}
         onKeyDown={(e) => {
           const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown'
@@ -301,7 +304,7 @@ export function BrainGraph({ graph, sessionId, selected, focusLayer, onSelect }:
                     <circle className={m('memory-graph-orb')} r={n.size} fill={`url(#${rawId}-l3)`} />
                     <text className={m('memory-graph-initial')} y="6" textAnchor="middle">{n.name.slice(0, 1)}</text>
                     <text className={m('memory-graph-label')} y={n.size + 24} textAnchor="middle">{n.name}</text>
-                    <text className={m('memory-graph-role')} y={n.size + 38} textAnchor="middle">{n.kind === 'persona' ? '角色' : '用户画像'}</text>
+                    <text className={m('memory-graph-role')} y={n.size + 38} textAnchor="middle">{KIND_LABEL[n.kind]}</text>
                   </g>
                 )
               }

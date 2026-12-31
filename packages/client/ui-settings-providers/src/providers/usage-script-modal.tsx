@@ -16,6 +16,8 @@ import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { usageKeys, detectUsageProvider, templateTypeFor, useUsageConfig } from './usage-query'
 import { saveProviderUsage } from '@lucky/client-runtime/apis/providers.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -100,12 +102,13 @@ export function UsageScriptModal({
   onSaved: () => void
 }): React.JSX.Element {
   const config = useUsageConfig()
+  const t = useT(NS)
   if (config === undefined) {
     return (
       <FormModal
         open={open}
         onOpenChange={onClose}
-        title={provider ? `用量查询 - ${provider.displayName}` : '用量查询'}
+        title={provider ? t('usageModal.titleWithProvider', { name: provider.displayName }) : t('usageModal.title')}
         size="lg"
         phase="idle"
         error={null}
@@ -114,7 +117,7 @@ export function UsageScriptModal({
         noEnterSubmit
       >
         <div className={sc('cp-card')}>
-          <span className={sc('cp-hint')}>未读取到 cc-switch 用量配置（请确认本机已安装 cc-switch）</span>
+          <span className={sc('cp-hint')}>{t('usageModal.configMissing')}</span>
         </div>
       </FormModal>
     )
@@ -138,7 +141,8 @@ function UsageScriptForm({
   config: ProviderUsageConfig
 }): React.JSX.Element {
   const queryClient = useQueryClient()
-  const t = (key: string): string => config.strings[key] ?? key
+  const t = useT(NS)
+  const s = (key: string): string => config.strings[key] ?? key
   const [script, setScript] = useState<UsageScript>(() => seedScript(provider, saved, config))
 
   const template = script.templateType ?? config.templates.at(0)?.type ?? ''
@@ -154,8 +158,8 @@ function UsageScriptForm({
 
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
-      if (!provider) throw new Error('未选择 provider')
-      if (!isNative && script.enabled && !(script.code ?? '').trim()) throw new Error(t('usageScript.scriptEmpty'))
+      if (!provider) throw new Error(t('usageModal.noProvider'))
+      if (!isNative && script.enabled && !(script.code ?? '').trim()) throw new Error(s('usageScript.scriptEmpty'))
       const r = await saveProviderUsage(provider.id, script)
       if ('error' in r) throw new Error(r.error)
       await queryClient.invalidateQueries({ queryKey: usageKeys.script(provider.id) })
@@ -196,29 +200,29 @@ function UsageScriptForm({
     <FormModal
       open={open}
       onOpenChange={onClose}
-      title={`${t('usageScript.title')} - ${provider?.displayName ?? ''}`}
+      title={`${s('usageScript.title')} - ${provider?.displayName ?? ''}`}
       size="lg"
       phase={phase}
       error={error}
       onConfirm={() => void submit()}
-      idleLabel={t('usageScript.saveConfig')}
-      hint={t('usageScript.saveConfig')}
+      idleLabel={s('usageScript.saveConfig')}
+      hint={s('usageScript.saveConfig')}
       idleHint=""
       noEnterSubmit
     >
       <div className={sc('cp-card is-row')}>
-        <span className={sc('cp-card-title')}>{t('usageScript.enableUsageQuery')}</span>
+        <span className={sc('cp-card-title')}>{s('usageScript.enableUsageQuery')}</span>
         <Toggle
           checked={script.enabled}
           onCheckedChange={(on) => { patch({ enabled: on }) }}
-          label={t('usageScript.enableUsageQuery')}
+          label={s('usageScript.enableUsageQuery')}
         />
       </div>
 
       {script.enabled ? (
         <>
           <div className={sc('cp-card')}>
-            <span className={sc('cp-card-title')}>{t('usageScript.presetTemplate')}</span>
+            <span className={sc('cp-card-title')}>{s('usageScript.presetTemplate')}</span>
             <div className={sc('cp-templates')}>
               {templates.map(({ type, label }) => (
                 <button
@@ -235,18 +239,18 @@ function UsageScriptForm({
 
           {templateMeta?.key === 'CUSTOM' ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.supportedVariables')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.variablesHint')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.supportedVariables')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.variablesHint')}</span>
               <div className={sc('cp-grid')}>
                 <Field label="API Key">
                   <TextInput
                     value={script.apiKey ?? ''}
-                    placeholder={t('usageScript.apiKeyPlaceholder')}
+                    placeholder={s('usageScript.apiKeyPlaceholder')}
                     onValueChange={(v) => { patch({ apiKey: v }) }}
                     className="is-mono"
                   />
                 </Field>
-                <Field label={t('usageScript.baseUrl')}>
+                <Field label={s('usageScript.baseUrl')}>
                   <TextInput
                     value={script.baseUrl ?? ''}
                     placeholder={provider?.baseUrl ?? ''}
@@ -254,18 +258,18 @@ function UsageScriptForm({
                     className="is-mono"
                   />
                 </Field>
-                <Field label={t('usageScript.accessToken')}>
+                <Field label={s('usageScript.accessToken')}>
                   <TextInput
                     value={script.accessToken ?? ''}
-                    placeholder={t('usageScript.accessTokenPlaceholder')}
+                    placeholder={s('usageScript.accessTokenPlaceholder')}
                     onValueChange={(v) => { patch({ accessToken: v }) }}
                     className="is-mono"
                   />
                 </Field>
-                <Field label={t('usageScript.userId')}>
+                <Field label={s('usageScript.userId')}>
                   <TextInput
                     value={script.userId ?? ''}
-                    placeholder={t('usageScript.userIdPlaceholder')}
+                    placeholder={s('usageScript.userIdPlaceholder')}
                     onValueChange={(v) => { patch({ userId: v }) }}
                     className="is-mono"
                   />
@@ -276,7 +280,7 @@ function UsageScriptForm({
 
           {isCodingPlan ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-hint')}>{t('usageScript.tokenPlanHint')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.tokenPlanHint')}</span>
               <div className={sc('cp-templates')}>
                 {config.codingPlans.map(plan => (
                   <button
@@ -294,59 +298,59 @@ function UsageScriptForm({
 
           {isBalance ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-hint')}>{t('usageScript.balanceHint')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.balanceHint')}</span>
             </div>
           ) : null}
 
           {isOfficialSubscription ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-hint')}>{t('usageScript.officialSubscriptionHint')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.officialSubscriptionHint')}</span>
             </div>
           ) : null}
 
           {templateMeta?.key === 'GITHUB_COPILOT' ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-hint')}>{t('usageScript.copilotAutoAuth')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.copilotAutoAuth')}</span>
             </div>
           ) : null}
 
           {needsCredentials ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.credentialsConfig')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.credentialsHint')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.credentialsConfig')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.credentialsHint')}</span>
               <div className={sc('cp-grid')}>
-                <Field label={t('usageScript.baseUrl')}>
+                <Field label={s('usageScript.baseUrl')}>
                   <TextInput
                     value={script.baseUrl ?? ''}
-                    placeholder={t('usageScript.baseUrlPlaceholder')}
+                    placeholder={s('usageScript.baseUrlPlaceholder')}
                     onValueChange={(v) => { patch({ baseUrl: v }) }}
                     className="is-mono"
                   />
                 </Field>
-                <Field label={`API Key (${t('usageScript.optional')})`}>
+                <Field label={`API Key (${s('usageScript.optional')})`}>
                   <TextInput
                     type="password"
                     value={script.apiKey ?? ''}
-                    placeholder={t('usageScript.apiKeyPlaceholder')}
+                    placeholder={s('usageScript.apiKeyPlaceholder')}
                     onValueChange={(v) => { patch({ apiKey: v }) }}
                     className="is-mono"
                   />
                 </Field>
                 {isNewApi ? (
                   <>
-                    <Field label={t('usageScript.accessToken')}>
+                    <Field label={s('usageScript.accessToken')}>
                       <TextInput
                         type="password"
                         value={script.accessToken ?? ''}
-                        placeholder={t('usageScript.accessTokenPlaceholder')}
+                        placeholder={s('usageScript.accessTokenPlaceholder')}
                         onValueChange={(v) => { patch({ accessToken: v }) }}
                         className="is-mono"
                       />
                     </Field>
-                    <Field label={t('usageScript.userId')}>
+                    <Field label={s('usageScript.userId')}>
                       <TextInput
                         value={script.userId ?? ''}
-                        placeholder={t('usageScript.userIdPlaceholder')}
+                        placeholder={s('usageScript.userIdPlaceholder')}
                         onValueChange={(v) => { patch({ userId: v }) }}
                         className="is-mono"
                       />
@@ -359,12 +363,12 @@ function UsageScriptForm({
 
           {script.codingPlanProvider === 'zenmux' ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.credentialsConfig')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.credentialsConfig')}</span>
               <div className={sc('cp-grid')}>
-                <Field label={t('usageScript.baseUrl')}>
+                <Field label={s('usageScript.baseUrl')}>
                   <TextInput
                     value={script.baseUrl ?? ''}
-                    placeholder={t('usageScript.baseUrlPlaceholder')}
+                    placeholder={s('usageScript.baseUrlPlaceholder')}
                     onValueChange={(v) => { patch({ baseUrl: v }) }}
                     className="is-mono"
                   />
@@ -373,7 +377,7 @@ function UsageScriptForm({
                   <TextInput
                     type="password"
                     value={script.apiKey ?? ''}
-                    placeholder={t('usageScript.apiKeyPlaceholder')}
+                    placeholder={s('usageScript.apiKeyPlaceholder')}
                     onValueChange={(v) => { patch({ apiKey: v }) }}
                     className="is-mono"
                   />
@@ -384,17 +388,17 @@ function UsageScriptForm({
 
           {script.codingPlanProvider === 'volcengine' ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.credentialsConfig')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.volcengineAkSkHint')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.credentialsConfig')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.volcengineAkSkHint')}</span>
               <div className={sc('cp-grid')}>
-                <Field label={t('usageScript.accessKeyId')}>
+                <Field label={s('usageScript.accessKeyId')}>
                   <TextInput
                     value={script.accessKeyId ?? ''}
                     onValueChange={(v) => { patch({ accessKeyId: v }) }}
                     className="is-mono"
                   />
                 </Field>
-                <Field label={t('usageScript.secretAccessKey')}>
+                <Field label={s('usageScript.secretAccessKey')}>
                   <TextInput
                     type="password"
                     value={script.secretAccessKey ?? ''}
@@ -408,21 +412,21 @@ function UsageScriptForm({
 
           {script.codingPlanProvider === 'zhipu_team' ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.credentialsConfig')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.zhipuTeamHint')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.credentialsConfig')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.zhipuTeamHint')}</span>
               <div className={sc('cp-grid')}>
-                <Field label={t('usageScript.organizationId')}>
+                <Field label={s('usageScript.organizationId')}>
                   <TextInput
                     value={script.teamOrganizationId ?? ''}
-                    placeholder={t('usageScript.organizationIdPlaceholder')}
+                    placeholder={s('usageScript.organizationIdPlaceholder')}
                     onValueChange={(v) => { patch({ teamOrganizationId: v }) }}
                     className="is-mono"
                   />
                 </Field>
-                <Field label={t('usageScript.projectId')}>
+                <Field label={s('usageScript.projectId')}>
                   <TextInput
                     value={script.teamProjectId ?? ''}
-                    placeholder={t('usageScript.projectIdPlaceholder')}
+                    placeholder={s('usageScript.projectIdPlaceholder')}
                     onValueChange={(v) => { patch({ teamProjectId: v }) }}
                     className="is-mono"
                   />
@@ -433,14 +437,14 @@ function UsageScriptForm({
 
           <div className={sc('cp-card')}>
             <div className={sc('cp-grid')}>
-              <Field label={t('usageScript.timeoutSeconds')} hint={t('usageScript.timeoutHint')}>
+              <Field label={s('usageScript.timeoutSeconds')} hint={s('usageScript.timeoutHint')}>
                 <TextInput
                   value={script.timeout != null ? String(script.timeout) : ''}
                   placeholder={defaultTimeout !== undefined ? String(defaultTimeout) : ''}
                   onValueChange={(v) => { patch({ timeout: parseNumberField(v) }) }}
                 />
               </Field>
-              <Field label={t('usageScript.autoQueryInterval')} hint={t('usageScript.autoQueryIntervalHint')}>
+              <Field label={s('usageScript.autoQueryInterval')} hint={s('usageScript.autoQueryIntervalHint')}>
                 <TextInput
                   value={script.autoQueryInterval != null ? String(script.autoQueryInterval) : ''}
                   placeholder={defaultInterval !== undefined ? String(defaultInterval) : ''}
@@ -452,8 +456,8 @@ function UsageScriptForm({
 
           {!isNative ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.extractorCode')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.extractorHint')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.extractorCode')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.extractorHint')}</span>
               <CodeEditor
                 id="usage-script-code"
                 value={script.code ?? ''}
@@ -466,10 +470,10 @@ function UsageScriptForm({
 
           {!isNative ? (
             <div className={sc('cp-card')}>
-              <span className={sc('cp-card-title')}>{t('usageScript.scriptHelp')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.tip1')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.tip2')}</span>
-              <span className={sc('cp-hint')}>{t('usageScript.tip3')}</span>
+              <span className={sc('cp-card-title')}>{s('usageScript.scriptHelp')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.tip1')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.tip2')}</span>
+              <span className={sc('cp-hint')}>{s('usageScript.tip3')}</span>
             </div>
           ) : null}
         </>

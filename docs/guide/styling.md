@@ -30,6 +30,15 @@ font-family: var(--lucky-font-family-code);
 
 令牌定义在 `body` 上，暗色由 `body[data-ds-dark-theme]` 覆盖；不要把它们声明到 `html` 或另建根。dsh 自带组件（如 Button）仍读 `--dsw-*`，默认实现同时提供；插件组件用 `--lucky-*`。
 
+## 控件尺寸
+
+表单与设置页共用一套控件高度，面板不要再用 `:global(...)` 按选择器改控件高度：
+
+- **32px 表单控件**：`TextInput`/`TextArea` 默认 `md`、`Dropdown variant="field"`、`Button size="field"`（和字段同排的表单动作）。字段所在行里的输入、下拉、按钮保持同一高度。
+- **28px 紧凑控件**：`Button size="sm"`（工具栏/行内动作默认）、`Dropdown size="sm"`、`TextInput size="sm"`、`SearchInput size="sm"`，以及 `iconOnly` 图标按钮（28×28）。
+- **36px 对话框主操作**：`FormModal`/`Modal` 页脚、`Button size="md"`。
+- 图标/仅图标按钮始终 28×28，不随字段拉高；表单里的文字按钮用 `size="field"` 与 32px 字段对齐。
+
 ## 主题模式
 
 `@lucky/ui-theme` 的 runtime 维护 `light | dark | system`，并把 `data-ds-dark-theme`、`data-ds-theme-source`、`color-scheme` 同步到文档。插件读取：
