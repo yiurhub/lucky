@@ -15,7 +15,7 @@ kind: "package-reference"
 
 `listPlugins()` 读取当前 profile 清单，把每个 lucky 依赖解析成浏览器入口、宿主入口和 bundle patch，并报告其 bundle 是否在 `dsh.profile.bundles` 中被选中。`pluginRootPath()` 返回当前 profile 目录。`searchPlugins(query)` 在 npm registry 搜索 `lucky-agent`。
 
-`packages/api/server/src/rpc/core.ts` 的生命周期 RPC 处理器（`plugins.*`）直接调用 dsh 的 `PluginManager`。
+`packages/api/server/src/rpc/core.ts` 用本包提供 `plugins.list` / `plugins.search`，并把 dsh 形态的 `pluginManager.*` RPC 原样转给 dsh 的 `PluginManager`。
 
 ## 实现
 

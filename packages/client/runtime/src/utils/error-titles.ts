@@ -2,6 +2,7 @@
 // row here (TypeScript will flag missing entries).
 
 import { ERROR_CODES, type ErrorCode } from './error-codes'
+import { t } from '@lucky/client-runtime/locales.js'
 
 export interface ErrorCopy {
   /** Toast headline. */
@@ -12,15 +13,16 @@ export interface ErrorCopy {
   actionLabel: string
 }
 
-const COPY: Record<ErrorCode, ErrorCopy> = {
-  [ERROR_CODES.AUTH]: { title: 'API 认证失败', durationMs: 9000, actionLabel: '打开设置' },
-  [ERROR_CODES.RATE_LIMIT]: { title: '请求过于频繁', durationMs: 6000, actionLabel: '重试' },
-  [ERROR_CODES.NETWORK]: { title: '网络异常', durationMs: 6000, actionLabel: '重试' },
-  [ERROR_CODES.SERVER]: { title: '后端服务错误', durationMs: 6000, actionLabel: '重试' },
-  [ERROR_CODES.TIMEOUT]: { title: '请求超时', durationMs: 6000, actionLabel: '重试' },
-  [ERROR_CODES.UNKNOWN]: { title: '对话错误', durationMs: 6000, actionLabel: '重试' },
+const COPY: Record<ErrorCode, { title: string; actionLabel: string; durationMs: number }> = {
+  [ERROR_CODES.AUTH]: { title: 'error.auth.title', durationMs: 9000, actionLabel: 'error.action.openSettings' },
+  [ERROR_CODES.RATE_LIMIT]: { title: 'error.rateLimit.title', durationMs: 6000, actionLabel: 'error.action.retry' },
+  [ERROR_CODES.NETWORK]: { title: 'error.network.title', durationMs: 6000, actionLabel: 'error.action.retry' },
+  [ERROR_CODES.SERVER]: { title: 'error.server.title', durationMs: 6000, actionLabel: 'error.action.retry' },
+  [ERROR_CODES.TIMEOUT]: { title: 'error.timeout.title', durationMs: 6000, actionLabel: 'error.action.retry' },
+  [ERROR_CODES.UNKNOWN]: { title: 'error.unknown.title', durationMs: 6000, actionLabel: 'error.action.retry' },
 }
 
 export function getErrorCopy(code: ErrorCode): ErrorCopy {
-  return Object.hasOwn(COPY, code) ? COPY[code] : COPY[ERROR_CODES.UNKNOWN]
+  const entry = Object.hasOwn(COPY, code) ? COPY[code] : COPY[ERROR_CODES.UNKNOWN]
+  return { title: t(entry.title), actionLabel: t(entry.actionLabel), durationMs: entry.durationMs }
 }

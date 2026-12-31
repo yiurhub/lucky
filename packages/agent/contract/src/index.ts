@@ -69,6 +69,18 @@ export interface AgentUpdateCheckOptions {
   readonly signal?: AbortSignal
 }
 
+/** Staging progress of one exact agent-layer version (0-100). */
+export interface AgentUpdateProgress {
+  readonly percent: number
+  /** Completed units (packages) so far, once the provider knows the total. */
+  readonly done?: number
+  readonly total?: number
+}
+
+export interface AgentUpdatePrepareOptions extends AgentUpdateCheckOptions {
+  readonly onProgress?: (progress: AgentUpdateProgress) => void
+}
+
 /** Outcome of staging one exact agent-layer version. */
 export interface AgentUpdatePreparation {
   readonly id: string
@@ -96,7 +108,7 @@ export interface AgentUpdateProvider {
   /** Ask the implementation's release source whether a newer layer exists. */
   check(options?: AgentUpdateCheckOptions): Promise<AgentUpdateCheck>
   /** Stage the exact newer version; resolves ready when it can be applied. */
-  prepare(version: string, options?: AgentUpdateCheckOptions): Promise<AgentUpdatePreparation>
+  prepare(version: string, options?: AgentUpdatePrepareOptions): Promise<AgentUpdatePreparation>
   /** Activate a staged newer layer; the agent restart applies it. */
   apply(version: string): Promise<AgentUpdateApplication>
 }
@@ -704,6 +716,18 @@ export interface AgentThemeService {
   watch?(listener: (mode: AgentThemeMode) => void): () => void
 }
 
+/** The engine's UI locale mirror. Lucky owns the window locale and its
+ *  dictionaries; an engine with a locale setting of its own mirrors that
+ *  preference through this seam. Engines without one omit the service. */
+export interface AgentLocaleService {
+  /** The engine's stored locale tag, or null when it has none. */
+  read(): Promise<string | null>
+  /** Mirror the preference into the engine; false when it did not persist. */
+  write(locale: string): Promise<boolean>
+  /** Observe engine-side changes; returns the disposer. */
+  watch?(listener: (locale: string) => void): () => void
+}
+
 /** HTTP request facts for the engine's browser-session auth (index exchange
  *  and cookie verification). */
 export interface AgentAuthRequest {
@@ -901,6 +925,8 @@ export interface AgentContext {
   readonly permissions?: AgentPermissionsService
   /** The engine's UI theme mirror; absent engines have no theme setting. */
   readonly themeSync?: AgentThemeService
+  /** The engine's UI locale mirror; absent engines have no locale setting. */
+  readonly localeSync?: AgentLocaleService
   /** The engine's tokened remote entry URL; absent engines expose none. */
   readonly remoteUrl?: AgentRemoteUrlService
   /** The engine's agent-instructions document, when it has one. */

@@ -21,6 +21,9 @@ const log = scope('tray')
 export interface TrayHostState {
   /** Whether the Live2D pet window is currently on screen. */
   isPetVisible(): boolean
+  /** Whether the followed session's persona resolves to an installed Live2D
+   *  model — the tray's show/hide row is offered only when a window could show. */
+  isPetAvailable(): boolean
 }
 
 /** Opaque fill matching the dsh menu surface (light/dark) — the frame is a
@@ -147,6 +150,7 @@ function animateMenu(
 function contextState(): TrayContextState {
   return {
     petVisible: hostStateRef?.isPetVisible() ?? false,
+    petAvailable: hostStateRef?.isPetAvailable() ?? false,
     visible: visibleWindowStates(),
   }
 }

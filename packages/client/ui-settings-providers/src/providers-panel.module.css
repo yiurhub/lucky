@@ -339,35 +339,53 @@
 .tce-model-head { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-bottom: 2px; }
 .tce-model-head-spacer { flex: 1; }
 
-/* The preset face of a tts model card: a way back on the left, the model's
-   name beside it, the template filling the card below. */
-.tce-model-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 10px 0 8px;
-  border: 1px solid var(--lucky-alias-border-l2);
-  border-radius: 999px;
- corner-shape: round;
-  background: transparent;
-  color: var(--lucky-alias-label-secondary);
-  font: 500 12px/18px var(--lucky-font-family);
-  cursor: pointer;
-  transition: color var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+/* A field whose value runs long (the generation URL, the preset entry)
+   owns the whole row instead of half a column: the row collapses to one
+   grid track. */
+:global(.tce-model-row).tce-model-row-full { grid-template-columns: 1fr; }
+
+/* Request-body editor — replaces one model's card in the models list (the
+   rest of the form stays visible), with the code editor filling the card. */
+.tce-preset-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: min(56vh, 500px);
+  min-height: 280px;
+  padding: 16px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 14px;
+  background: var(--lucky-alias-bg-layer-1);
 }
-.tce-model-back:hover { color: var(--lucky-alias-label-primary); border-color: var(--lucky-alias-border-l1); }
-.tce-model-back-status {
+.tce-preset-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--lucky-alias-border-l1);
+}
+.tce-preset-head-text { flex: 1; min-width: 0; }
+.tce-preset-head-text h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tce-preset-status {
+  flex: none;
   font: 11px/14px var(--lucky-font-family-code);
   color: var(--lucky-alias-label-tertiary);
+  white-space: nowrap;
 }
-.tce-model-back-status.is-err { color: var(--lucky-alias-state-error-primary); }
-
-/* A field whose value runs long (the generation URL, the preset entry and its
-   editor) owns the whole row instead of half a column: the row collapses to
-   one grid track. */
-:global(.tce-model-row).tce-model-row-full { grid-template-columns: 1fr; }
-.tce-preset-fill { flex: 1; min-height: 0; align-items: stretch; }
+.tce-preset-status.is-err { color: var(--lucky-alias-state-error-primary); }
+.tce-preset-hint {
+  flex: none;
+  margin: 0;
+  font: 400 11px/16px var(--lucky-font-family);
+  color: var(--lucky-alias-label-tertiary);
+}
 
 /* Model card controls keep the primitive scale (docs/guide/styling.md): 32px
    fields and field-variant dropdowns, 32px in-form buttons, 28px icon buttons. */
@@ -441,8 +459,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 100%;
-  padding: 16px 10px;
+  padding: 10px;
   border: 1px solid var(--lucky-alias-border-l1);
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--lucky-alias-bg-layer-2) 70%, transparent);

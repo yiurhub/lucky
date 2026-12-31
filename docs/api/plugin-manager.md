@@ -1,93 +1,61 @@
 # 插件管理器 API
 
-后端 provider 层 RPC，控制台插件页也走这些方法。所有方法共用 `POST /api/<namespace>/<method>`（dsh 的 Typert wire 信封：请求体 `{ rpcId, payload: { args: { input } } }`，应答 `{ type: "server-response", rpcId, result: { ok, value | error } }`）。下面写作 `plugins.list` 等形式，即该方法的 `input`。
+后端 provider 层 RPC。控制台的插件页直接渲染 dsh 自己的插件管理界面（`@deepseek-ai/dsh-client-ui-plugin-manager` 的 `PluginManagerPage`），它通过下面这组方法调用 lucky 的后端；数据与动作都委托给 dsh 的 `PluginManager`，lucky 只提供自己的插件清单与 npm 关键词搜索。
 
-## 列表
+所有方法共用 `POST /api/<namespace>/<method>`（dsh 的 Typert wire 信封：请求体 `{ rpcId, payload: { args: { input } } }`，应答 `{ type: "server-response", rpcId, result: { ok, value | error } }`）。下面写作 `plugins.list` 等形式，即该方法的 `input`。
+
+## lucky 自有：清单与搜索
 
 `plugins.list`（`input: {}`）
 
 ```json
 {
   "plugins": [{ "id": "...", "version": "...", "spec": "...", "dir": "...", "file": "...", "hostEntry": "...", "bundlePatches": [], "enabled": true }],
-  "root": "C:/Users/.../.dsh/profiles/web"
+  "root": "C:/Users/.../.dsh/profiles/web",
+  "builtins": [{ "id": "@lucky/cc-switch", "version": "1.0.0", "description": "..." }]
 }
 ```
 
-包按 lucky 声明面识别：`lucky.client.platform = "web"` 且导出 `./client`、Node host 入口（`exports["."]` 或 `main`）、或 `dsh.bundle.patch`——与 dsh 按 manifest 识别 bundle 相同，不依赖标签。`lucky-agent` 关键词只用于 npm 搜索。`enabled` 表示 bundle 是否在 `dsh.profile.bundles` 中选中（无 bundle patch 的包恒为 true）。
-
-## 检查
-
-`plugins.inspect` `{ "spec": "..." }`
-
-安装前读取一个 spec 的事实（dsh 的 `inspect` 形态）：本地路径读自身 `package.json`；registry 名在 profile 里执行 `pnpm view`；git/tarball 只回答形式。
-
-```json
-{
-  "inspection": {
-    "spec": "pkg",
-    "name": "pkg",
-    "version": "1.0.0",
-    "description": "...",
-    "client": true, "host": false, "bundle": true,
-    "installed": false,
-    "problem": "invalid-spec | already-installed | not-found | not-a-plugin | network"
-  }
-}
-```
-
-`problem` 存在时前端不提供安装按钮。
-
-## 安装
-
-`plugins.installPlugin` `{ "spec": "package-or-source", "requestId": "..." }`
-
-支持的 spec：
-
-- npm：`pkg`、`@scope/pkg@^1.2.0`
-- 本地绝对路径：`C:/plugins/my-plugin`（相对路径拒绝）
-- tarball：`.tgz` / `.tar.gz`
-- git：`github:owner/repo`、`git+https://...`、`git@host:...`
-
-安装过程通过事件 socket 流式输出（`requestId` 关联）：
-
-- `plugin-manager.install-state`：`installing` → `applying`
-- `plugin-manager.install-log`：`{ requestId, line }`，逐行 pnpm 输出
-
-返回 `{ output, bundle, pendingBuilds }`。`pendingBuilds` 非空时，前端显示“允许构建”。
-
-## 选择 bundle
-
-`plugins.select` `{ "id": "...", "enabled": true }`
-
-只改 profile `package.json` 的 `dsh.profile.bundles`，不动包；随后重载 host 插件树。返回 `{ enabled }`。无 bundle patch 的包没有可选状态。
-
-## 卸载 / 更新
-
-`plugins.removePlugin` `{ "id": "..." }`
-
-`plugins.update` `{ "id": "..." }`
-
-## 版本
-
-`plugins.versions` `{ "id": "..." }`
-
-```json
-{ "installed": "0.1.0", "versions": ["0.1.0"], "latest": "0.1.0" }
-```
-
-## 搜索
+`plugins` 是当前 profile 里的 lucky 插件（按 lucky 声明面识别：`lucky.client.platform = "web"` 且导出 `./client`、Node host 入口、或 `dsh.bundle.patch`）；`builtins` 是 lucky 内置插件（服务端 `@lucky/plugin-host` 挂载的行；控制台再并上 web 构建内置的客户端插件）。`lucky-agent` 关键词只用于 npm 搜索。
 
 `plugins.search` `{ "q": "..." }`
 
-只返回 npm 上带 `lucky-agent` 关键字的包；不会安装。
+只返回 npm 上带 `lucky-agent` 关键字的包；不会安装。控制台把它放在 dsh 插件页“添加插件”菜单的 `plugins.add.actions` 槽里，选中条目后交给 dsh 的安装弹窗。
 
-## 构建许可
+## dsh PluginManager 直通
 
-`plugins.builds` `{}` → `{ builds: string[] }`
+`pluginManager.*` 与 dsh Web 客户端的 `pluginManager` Remote 同名同形，逐方法委托给 dsh 的 `PluginManager` 服务：
 
-`plugins.allowBuilds` `{ "names": ["pkg"] }`
+| 方法 | `input` | 返回（dsh 类型） |
+|---|---|---|
+| `pluginManager.listBundles` | `{ names?: string[] }` | `BundleInfo[]`，按 `plugins.list` 的 lucky 插件过滤 |
+| `pluginManager.listPlugins` | `{}` | `PluginInfo[]`（Loader 当前条目） |
+| `pluginManager.inspect` | `{ spec, options?: { registry? } }` | `PluginSpecInspection`（`accepted` / `refused`） |
+| `pluginManager.installBundle` | `{ spec, options?: InstallBundleOptions }` | `ChangeResult`（含 `pendingBuilds`、`registries`、`bundle`、`version`） |
+| `pluginManager.cancelInstall` | `{ requestId }` | `PluginInstallCancellation` |
+| `pluginManager.waitForInstall` | `{ requestId }` | `ChangeResult \| null` |
+| `pluginManager.setBundleEnabled` | `{ name, enabled }` | `ChangeResult` |
+| `pluginManager.setPluginEnabled` | `{ id, enabled }` | `ChangeResult` |
+| `pluginManager.removeBundle` | `{ name }` | `ChangeResult` |
+| `pluginManager.listVersions` | `{ name, options?: { registry? } }` | `PluginVersionList` |
+| `pluginManager.updateBundle` | `{ name, version, options?: UpdateBundleOptions }` | `PluginUpdateResult` |
+| `pluginManager.registries` | `{}` | `PluginRegistries` |
+| `pluginManager.readBundleDetail` | `{ name, language, options? }` | `BundleDetail` |
 
-把 `pnpm-workspace.yaml` 的 `allowBuilds` 置为 true，然后重新执行 profile install。只允许你信任的包。
+支持的安装 spec 由 dsh 的 `parseInstallSpec` 决定：npm 包名（`pkg`、`@scope/pkg@^1.2.0`）、绝对本地目录（相对路径拒绝）、tarball（`.tgz` / `.tar.gz`）、git（`github:owner/repo`、`git+https://...`、`git@host:...`）。构建脚本许可走 `installBundle` 的 `options.approvedBuilds`（同 dsh 的“允许这些脚本并重试”）。
+
+结果里的 `application: "restart-required"` 在 lucky 侧会立即重启 dsh 宿主树（与旧处理器一致）；`"failed"` 作为正常结果返回，由 dsh 的界面读取 `error` / `pendingBuilds` / `packageResult`。
+
+`pluginInventory.list`（`{}`）与 `pluginRegistryProbe.fastest`（`{}`）同样是 dsh 同名 Remote 的直通，供插件页的不可用判定与安装源探测使用。
+
+## 事件
+
+通过事件 socket 推送（dsh 的完整载荷）：
+
+- `plugin-manager.install-progress`：`{ requestId, phase, attempt? }`（`installing` / `cancelling` / `applying`）
+- `plugin-manager.install-chunk`：`PluginInstallLogChunk`（`jobId`、`argv`、`cwd`、`text`、`exitCode?`）
+- `plugin-manager.update-progress`：`{ requestId, step }`
+- `plugins.changed`：profile 变更（安装、卸载、启停、行开关）
 
 ## 客户端清单
 
@@ -103,6 +71,6 @@
 
 ## 失败语义
 
-- RPC 方法失败统一折成 `server-response` 错误帧：`result: { ok: false, error: { code: "gateway/internal", message, details: {} } }`（message 即原先 400/404/500 的文案）。
+- RPC 方法失败统一折成 `server-response` 错误帧：`result: { ok: false, error: { code: "gateway/internal", message, details: {} } }`。
 - 未知命名空间或方法在分派前返回 HTTP 404 `{ "error": "not found" }`。
-- 非法 spec、构建许可过期、非插件包（没有 `lucky.client`、host 入口或 `dsh.bundle.patch`）、host 入口缺少 bundle patch 都在 `message` 里报出；安装校验失败会回滚依赖和 bundle 列表。
+- dsh 的 `ChangeResult.application: "failed"` 是正常返回值（带 `error` / `pendingBuilds` / `packageResult`），只有传输或校验错误才走错误帧。

@@ -18,5 +18,8 @@ label, group, order, type, checked, enabled, visible, danger, panel, run,
 keepOpen }`; `panel` is a React component rendered as the level-2 panel to the
 left of the level-1 panel at the same height.
 `ctx.trayMenuConfig` sets an optional fixed `width` or `scale` (omitted =
-content-adaptive). Styling reads the shared `--lucky-alias-*` tokens so the
+content-adaptive). The row context carries `petVisible`, `isVisible(name)` and
+`petAvailable` (from the shell, true only while the followed session's persona
+resolves to an installed Live2D model), so the pet show/hide row hides when no
+model exists to display. Styling reads the shared `--lucky-alias-*` tokens so the
 popup follows the global theme.

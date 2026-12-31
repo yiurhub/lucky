@@ -45,7 +45,10 @@ kind: "package-reference"
   | `config` | `cwd`, `setCwd`, `export` |
   | `registry` | `catalog`, `setSources` |
   | `usage` | `aggregate`, `session`, `requestLogs`, `providerStats`, `modelStats`, `trends` |
-  | `plugins` | `list`, `inspect`, `select`, `builds`, `allowBuilds`, `search`, `installPlugin`, `removePlugin`, `update`, `versions` |
+  | `plugins` | `list`, `search` |
+  | `pluginManager` | `listBundles`, `listPlugins`, `inspect`, `installBundle`, `cancelInstall`, `waitForInstall`, `setBundleEnabled`, `setPluginEnabled`, `removeBundle`, `listVersions`, `updateBundle`, `registries`, `readBundleDetail` |
+  | `pluginInventory` | `list` |
+  | `pluginRegistryProbe` | `fastest` |
   | `theme` | `get`, `set` |
   | `model` | `list` |
   | `dsh` | `info`, `modelCatalog`, `restart` |

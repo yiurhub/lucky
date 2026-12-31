@@ -7,6 +7,8 @@
 // words (Mac calls Meta "Cmd" and Alt "Option"; everyone else uses
 // "Meta" / "Alt"). Storage is unchanged either way.
 
+import { t } from '@lucky/client-runtime/locales.js'
+
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 const MOD_ORDER: Array<'ctrl' | 'meta' | 'alt' | 'shift'> = ['ctrl', 'meta', 'alt', 'shift']
@@ -55,7 +57,7 @@ export function parseHotkey(stored: string): ParsedHotkey | null {
  *  modifiers appear in canonical order with platform-aware words. */
 export function formatHotkey(stored: string): string {
   const parsed = parseHotkey(stored)
-  if (!parsed) return '未设置'
+  if (!parsed) return t('hotkey.unset')
   const labels = IS_MAC ? 'mac' : 'other'
   const modList: Array<'ctrl' | 'meta' | 'alt' | 'shift'> = MOD_ORDER.filter(m => parsed[m])
   const modText = modList.map(m => MOD_LABEL[m][labels === 'mac' ? 0 : 1]).join('+')
@@ -110,7 +112,7 @@ export function previewFromEvent(e: HotkeyEventFields): string {
   if (e.metaKey) mods.push('meta')
   if (e.altKey) mods.push('alt')
   if (e.shiftKey) mods.push('shift')
-  if (mods.length === 0) return '按任意键…'
+  if (mods.length === 0) return t('hotkey.pressAnyKey')
   const labels = IS_MAC ? 'mac' : 'other'
   return mods
     .sort((a, b) => MOD_ORDER.indexOf(a) - MOD_ORDER.indexOf(b))

@@ -26,9 +26,10 @@ import type {
   TextareaHTMLAttributes,
 } from 'react'
 import { Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
-
-const LOADING_GLYPH = '✶'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 export interface TextInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -63,6 +64,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
   },
   ref,
 ) {
+  const t = useT(NS)
   const [current, setValue] = useControllableState<string>({
     value: value === undefined ? undefined : String(value),
     defaultValue: defaultValue === undefined ? '' : String(defaultValue),
@@ -102,8 +104,8 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
         <button
           type="button"
           className="dsh-field-eye"
-          aria-label="清空"
-          title="清空"
+          aria-label={t('input.clear')}
+          title={t('input.clear')}
           onMouseDown={(e) => { e.preventDefault() }}
           onClick={() => { setValue('') }}
         >
@@ -114,7 +116,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
         <button
           type="button"
           className="dsh-field-eye"
-          aria-label={revealed ? '隐藏密码' : '显示密码'}
+          aria-label={revealed ? t('input.hidePassword') : t('input.showPassword')}
           aria-pressed={revealed}
           onMouseDown={(e) => { e.preventDefault() }}
           onClick={() => { setRevealed(v => !v) }}
@@ -298,7 +300,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   /** Square icon-only button — pads evenly so the icon reads centered
    *  and the hit area is big enough for a row-trailing button. */
   iconOnly?: boolean
-  /** Busy state: disables the button, sets aria-busy and shows the shared loading glyph. */
+  /** Busy state: disables the button, sets aria-busy and shows the shared loading indicator. */
   loading?: boolean
   children: ReactNode
 }
@@ -347,11 +349,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const isDisabled = disabled === true || loading
-  const content = (
+  const content = loading ? (
     <>
-      {loading ? <span className="ui-loading-glyph" aria-hidden="true">{LOADING_GLYPH}</span> : null}
-      {children}
+      <LoadingIndicator size={size === 'md' ? 14 : 12} />
+      {iconOnly ? null : children}
     </>
+  ) : (
+    children
   )
   if (variant === 'danger') {
     return (

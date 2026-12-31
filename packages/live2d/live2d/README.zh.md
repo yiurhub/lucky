@@ -40,6 +40,7 @@ kind: "package-reference"
 - **`attachStage(stage | null)`。** 实体所驱动的模块本地句柄。`@lucky/live2d-stage` 在控制器挂载时用它挂上控制器、卸载时传 `null`；它为 null 时每个实体都跳过舞台调用并返回存根文本。
 - **舞台类型面。** `StageController`——模型加载/卸载、口型同步参数、表情与表情栈、动作播放、参数读/写/blip、部位命中测试，以及供选择器渲染的各类清单（动作、表情、部位）——以及 `RuntimeModel`（`Live2DModel<Cubism4InternalModel>`），即工具与舞台实现共同书写所依据的类型。
 - **模型解析器。** `models.js` 上的 `resolveModel`、`listModels`、`readModelFile` 与 `modelResources`——`~/.lucky/live2d/` 下磁盘目录树的唯一解析器，`live2d.*` RPC 方法与 `/media/live2d/files/*` 路由经它向两侧宿主提供模型。
+- **角色 → 模型匹配。** `persona-model.js` 上的 `personaModelId` 与 `personaHasLive2dModel`——两侧宿主共用的纯规则：角色按其 `live2d_model` 解析，否则按自身 id，并在该目录本身或其下命中已安装模型（与 `resolveModel` 遍历的子树一致）。`models.js` 上的 `watchModelTree` 与 `invalidateModelList` 让后端在模型树变化时广播 `live2d:changed`。
 - **`initDefaultLive2DModel()`。** 当 `~/.lucky/live2d/lucky` 尚未填充时，把本包自带的 `seed/model.zip` 解包进去。
 
 ### 可观测的成功与失败
@@ -75,6 +76,7 @@ kind: "package-reference"
 | [`src/tools.ts`](src/tools.ts) | 各工具常量、`LIVE2D_TOOLS`、舞台句柄与 `attachStage`、存根文本 |
 | [`src/stage-types.ts`](src/stage-types.ts) | `StageController` 与 `RuntimeModel`——工具与舞台共享的类型面 |
 | [`src/models.ts`](src/models.ts) | `~/.lucky/live2d/` 下磁盘目录树的模型解析器 |
+| [`src/persona-model.ts`](src/persona-model.ts) | 浏览器安全的角色 → 已安装模型匹配辅助函数（Node 调用方经 `models.js` 再导出） |
 | [`src/index.ts`](src/index.ts) | 播种：目标目录检查、zip 定位、`tar.exe` 解包 |
 
 ### 工具契约

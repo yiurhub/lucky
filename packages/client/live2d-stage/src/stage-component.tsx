@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { live2dModelUrl } from '@lucky/client-runtime/apis/live2d.js'
 import { createStage, setActiveStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
@@ -9,6 +9,8 @@ import type { Live2DConfig, Persona } from '@lucky/contracts/types.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import createLog from '@lucky/client-runtime/logging.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const log = createLog('stage')
 
@@ -44,6 +46,10 @@ function normalizeLive2DConfig(c: Partial<Live2DConfig> | undefined): Required<L
   }
 }
 
+/** Upper bound on the post-load anchor poll (~5s at 60fps); a model whose mesh
+ *  never produces bounds must not leave the rAF poll spinning forever. */
+const ANCHOR_POLL_MAX_FRAMES = 300
+
 /** Flatten the registry shape (flat array OR map of categories) to a flat
  *  list of names. The categories are a prompt-side concern; the runtime
  *  only cares about which names exist. */
@@ -65,7 +71,11 @@ function stageConfigFrom(c: Required<Live2DConfig>): {
   }
 }
 
-export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.JSX.Element {
+// Memoized: the pet's slot consumer passes a persona object and stable
+// callbacks, so unrelated window state changes must not re-render the stage
+// host (its render runs config normalization and layout reads).
+export const Stage = memo(function Stage({ personaId, persona, onReady, onAnchor }: Props): React.JSX.Element {
+  const t = useT(NS)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const ctrlRef = useRef<StageController | null>(null)
@@ -145,7 +155,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           { personaId, width: containerRef.current?.clientWidth, height: containerRef.current?.clientHeight },
           'creating stage',
         )
-        setStatus('creating stage…')
+        setStatus('creating stage')
         ctrl = await createStage(container)
         log.info('stage created')
         if (!isAlive()) {
@@ -319,7 +329,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     }
     setLoading(true)
     setError(null)
-    setStatus(`loading model for ${id}…`)
+    setStatus(`loading model for ${id}`)
     const stale = (): boolean => seq !== loadSeqRef.current || ctrlRef.current !== ctrl
     const run = async (): Promise<void> => {
       if (stale()) return
@@ -335,7 +345,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         setStatus(`url = ${modelUrl ?? 'null'}`)
         if (!modelUrl) {
           ctrl.unloadModel()
-          setError(`未在 ~/.lucky/live2d/${id}/ 下找到可加载的 model 文件`)
+          setError(t('error.modelNotFound', { id }))
           loadedIdRef.current = null
           setStatus('no model url')
           return
@@ -357,6 +367,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         // models on slow disks can take seconds before PIXI computes their
         // mesh bounds. Poll until the bounds exist: giving up drops the anchor
         // and the overlay parks the stack at the screen center.
+        let anchorFrames = 0
         const reportAnchor = (): void => {
           // Abort if a newer load started (persona switch) — don't paint a
           // stale anchor over the incoming model.
@@ -368,10 +379,11 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
             return
           }
           pendingAnchorRef.current = null
+          anchorFrames += 1
           const m = ctrl.getCurrentModel()
           const canvas = canvasRef.current
           if (!m || !canvas) {
-            requestAnimationFrame(reportAnchor)
+            if (anchorFrames < ANCHOR_POLL_MAX_FRAMES) requestAnimationFrame(reportAnchor)
             return
           }
           let b: { x: number; y: number; width: number; height: number }
@@ -385,7 +397,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
             onAnchor?.({ x: r.left + b.x + b.width / 2, y: r.top + b.y + b.height * 0.06 })
             return
           }
-          requestAnimationFrame(reportAnchor)
+          if (anchorFrames < ANCHOR_POLL_MAX_FRAMES) requestAnimationFrame(reportAnchor)
         }
         requestAnimationFrame(reportAnchor)
       } catch (e) {
@@ -463,7 +475,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       <div ref={containerRef} className="stage-canvas" onClick={onCanvasClick} />
       {error && (
         <div className="stage-placeholder">
-          <div style={{ fontWeight: 500 }}>模型加载失败</div>
+          <div style={{ fontWeight: 500 }}>{t('error.loadFailed')}</div>
           <div style={{ maxWidth: 260, whiteSpace: 'pre-wrap' }}>{error}</div>
         </div>
       )}
@@ -472,9 +484,9 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           {/* ✶ glyph with breath animation — claude-code's spinner
               replacement. No system spinner / rotating ring. */}
           <div className="compaction-progress-glyph">✶</div>
-          <div>正在加载模型…</div>
+          <div>{t('loading')}</div>
         </div>
       )}
     </div>
   )
-}
+})

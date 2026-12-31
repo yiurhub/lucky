@@ -1460,6 +1460,31 @@ button.ui-btn.icon-only {
   border-radius: 8px;
 }
 
+/* Refresh action — the glyph spins while its reload runs; reduced motion
+   keeps it still so the busy state is only announced by aria-busy. */
+.ui-refresh-glyph {
+  display: inline-flex;
+  transform-origin: center;
+}
+.ui-refresh-glyph.is-busy {
+  animation: ui-refresh-spin 0.8s linear infinite;
+}
+@keyframes ui-refresh-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-refresh-glyph.is-busy { animation: none; }
+}
+
+/* Inline loading cue — spinner + status label on one centred line. The
+   spinner itself is @lucky/ui-primitives' LoadingIndicator. */
+.ui-loading-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
 /* Toggle — pill checkbox; track/knob ride the alias tokens. */
 .ui-toggle {
   display: inline-flex;

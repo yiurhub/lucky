@@ -30,6 +30,9 @@ catalogs:
     '@deepseek-ai/dsh-client-connection':
       specifier: 0.4.0-rc.1
       version: 0.4.0-rc.1
+    '@deepseek-ai/dsh-client-locale':
+      specifier: 0.4.0-rc.1
+      version: 0.4.0-rc.1
     '@deepseek-ai/dsh-client-store':
       specifier: 0.4.0-rc.1
       version: 0.4.0-rc.1
@@ -305,6 +308,9 @@ importers:
       '@lucky/dsh-knowledge':
         specifier: workspace:*
         version: link:../../plugins/lucky-knowledge
+      '@lucky/dsh-locale':
+        specifier: workspace:*
+        version: link:../../plugins/lucky-locale
       '@lucky/dsh-mcp':
         specifier: workspace:*
         version: link:../../plugins/lucky-mcp
@@ -559,6 +565,9 @@ importers:
       '@lucky/live2d-stage':
         specifier: workspace:*
         version: link:../../packages/client/live2d-stage
+      '@lucky/locale-sync':
+        specifier: workspace:*
+        version: link:../../packages/client/locale-sync
       '@lucky/theme-sync':
         specifier: workspace:*
         version: link:../../packages/client/theme-sync
@@ -1081,6 +1090,15 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1
 
+  packages/client/locale-sync:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@lucky/client-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+
   packages/client/runtime:
     dependencies:
       '@deepseek-ai/cordis':
@@ -1092,6 +1110,9 @@ importers:
       '@deepseek-ai/dsh-api-settings-controller':
         specifier: 'catalog:'
         version: 0.4.0-rc.1(625cb7eb2b214588f37307799e6e7a79)
+      '@deepseek-ai/dsh-client-locale':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
       '@deepseek-ai/dsh-llm':
         specifier: 'catalog:'
         version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))
@@ -1110,6 +1131,9 @@ importers:
       '@lucky/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@lucky/live2d':
+        specifier: workspace:*
+        version: link:../../live2d/live2d
       '@lucky/permissions':
         specifier: workspace:*
         version: link:../../permissions/permissions
@@ -1431,27 +1455,27 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 4.3.0
         version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@deepseek-ai/dsh-client-store':
+        specifier: 'catalog:'
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
       '@deepseek-ai/dsh-client-ui-plugin-manager':
         specifier: 'catalog:'
         version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@4.3.0))
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 'catalog:'
         version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
-      '@deepseek-ai/dsh-util-crypto':
+      '@deepseek-ai/dsh-plugin-manager':
         specifier: 'catalog:'
-        version: 0.4.0-rc.1(@deepseek-ai/cordis@4.3.0)
+        version: 0.4.0-rc.1(f21ce0ac281abd2372b37007043fb019)
       '@lucky/client-runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@lucky/ui-primitives':
-        specifier: workspace:*
-        version: link:../ui-primitives
       '@lucky/ui-settings':
         specifier: workspace:*
         version: link:../ui-settings
-      animejs:
-        specifier: ^4.5.0
-        version: 4.5.0
+      '@lucky/ui-theme':
+        specifier: workspace:*
+        version: link:../ui-theme
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -1770,6 +1794,9 @@ importers:
       '@lucky/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@lucky/live2d':
+        specifier: workspace:*
+        version: link:../../live2d/live2d
       '@lucky/ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -2475,6 +2502,24 @@ importers:
       '@lucky/persona':
         specifier: workspace:*
         version: link:../../packages/persona/persona
+
+  plugins/lucky-locale:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.3.0
+        version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
+      '@lucky/agent-contract':
+        specifier: workspace:*
+        version: link:../../packages/agent/contract
+      '@lucky/dsh-core':
+        specifier: workspace:*
+        version: link:../../packages/dsh/core
+      '@lucky/events':
+        specifier: workspace:*
+        version: link:../../packages/util/events
+      '@lucky/settings':
+        specifier: workspace:*
+        version: link:../../packages/settings/settings
 
   plugins/lucky-mcp:
     dependencies:

@@ -13,6 +13,8 @@ import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { frontmatterRows } from '@lucky/ui-settings/tools/shared.js'
 import { PreviewSkeleton } from './hub-preview'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -33,6 +35,7 @@ interface Props {
 }
 
 export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | null {
+  const t = useT(NS)
   const [data, setData] = useState<SkillDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -50,10 +53,10 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
     void readSkill(name)
       .then((r) => {
         if (r?.skill) setData(r.skill)
-        else setError('Skill not found')
+        else setError(t('skillDetail.notFound'))
       })
       .catch((e: unknown) => { setError(e instanceof Error ? errorMessage(e) : String(e)) })
-  }, [name])
+  }, [name, t])
 
   if (!name) return null
   const frontmatter = data ? frontmatterRows(data.properties) : []
@@ -76,8 +79,8 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
         data={data}
         error={error}
         isEmpty={d => !d.body}
-        emptyTitle="SKILL.md is empty"
-        emptyHint="This skill ships no body — only the frontmatter metadata."
+        emptyTitle={t('skillDetail.emptyTitle')}
+        emptyHint={t('skillDetail.emptyHint')}
         loading={<PreviewSkeleton />}
         onRetry={() => {
           setData(null)
@@ -89,7 +92,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
           <div className={m('skill-detail')}>
             <header className={m('skill-detail-head')}>
               <h3 className={m('skill-detail-name')}>{d.name}</h3>
-              <p className={m('skill-detail-desc')}>{d.description || '（无描述）'}</p>
+              <p className={m('skill-detail-desc')}>{d.description || t('common.noDescription')}</p>
               <div className={m('skill-detail-meta')}>
                 <span>
                   <span className={m('skill-detail-meta-k')}>SOURCE</span> {d.source}

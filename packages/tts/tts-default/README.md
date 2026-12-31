@@ -24,11 +24,8 @@ The lucky bundle mounts `@lucky/tts` as the `lucky-tts` service row (`ctx.tts`) 
 
 | Option | Meaning |
 |---|---|
-| `preset` | Request-body template object; overrides `defaults.tts.enginePresets[id]`. `:text` / `:voice` / `:speed` / `:volume` / `:pitch` placeholders are substituted (whole-string placeholder keeps its type; substring stringified; unknown name left as written). Flat request fields and `model` are merged on top |
-| `audioPath` | Dot-separated path to the audio payload inside a JSON response (e.g. `"data.audio"`). When set, missing/non-string values fail loud instead of falling back to raw bytes |
-| `audioEncoding` | Encoding of the payload at `audioPath`: `"hex"` (default) or `"base64"` |
-
-Without `audioPath`, the HTTP channel keeps the built-in auto behavior: `audio/*` content types stream through untouched; otherwise a JSON response is decoded from the known envelope fields (`data.data.audio`, `data.audio`, `audio`) as hex, and any other body is re-emitted as raw bytes. `defaults.tts.enginePresets[id]` continues to shape the request body without an explicit descriptor option.
+| `preset` | Request-body template (JSON object or array); overrides `defaults.tts.enginePresets[id]`. The rendered template is the exact JSON request body — no flat-field merge and no forced `model`. Placeholders use `{{name}}`: `text`, `voice`, `model` and, when supplied, `speed` / `volume` / `pitch`. A whole-string placeholder keeps its JSON type; embedded placeholders stringify; `\{{`, `\}}` and `\\` escape literals; missing variables and malformed placeholders throw. |
+| `response` | How the HTTP response is read (default `{ "type": "audio" }`): stream the body bytes through untouched. `{ "type": "json", "path": "data.audio", "encoding": "base64" \| "hex" }` buffers JSON, reads the string at the dot path and decodes it. There is no content-type or envelope guessing. |
 
 ### Voice tables
 
@@ -38,6 +35,6 @@ Without `audioPath`, the HTTP channel keeps the built-in auto behavior: `audio/*
 
 - `src/index.ts` — plugin entry (`apply`, `name`, `inject`) and exports
 - `src/edge.ts` — Edge engine and provider channel
-- `src/http.ts` — generic HTTP engine, template substitution, JSON response extraction (`tests/tts-default.spec.ts`)
+- `src/http.ts` — generic HTTP engine, preset template rendering, declarative response decoding (`tests/tts-default.spec.ts`)
 - `src/voices.ts` — built-in voice tables
 - `@lucky/tts` — the `tts` Cordis service, provider/voice registration API, voice resolution, PCM delivery and decoders

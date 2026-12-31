@@ -59,6 +59,9 @@ export interface LuckyAPI {
     showPet(): Promise<void>
     /** Show or hide the Live2D pet window. */
     setPetVisible(visible: boolean): Promise<void>
+    /** Report whether the followed session's persona resolves to an installed
+     *  Live2D model; the shell only shows the pet window while true. */
+    setPetModelAvailable(available: boolean): Promise<void>
     /** Whether the Live2D pet window is on screen (a parked pet reads false). */
     isPetVisible(): Promise<boolean>
     /** Frameless-window controls (upstream-clone console titlebar). */

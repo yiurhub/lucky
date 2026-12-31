@@ -19,11 +19,11 @@
   word-wrap: break-word;
   overflow-wrap: anywhere;
   transition: opacity var(--t-base) var(--ease-out);
-  /* Spring-bloom entrance: small, blurred, drifted; overshoots; settles.
-     Driven by --bubble-bloom-duration / --bubble-bloom-delay tokens so
-     the spec lives in one place — the overlay (bubble-overlay.tsx)
-     overrides the delay to 0 because the streaming flow already pays
-     its own latency tax; the pet placeholder uses the default. */
+  /* Spring-bloom entrance: small, drifted, overshoots, settles. Transform +
+     opacity only — the previous blur filter forced a full offscreen filter
+     pass per frame on the transparent overlay window. Driven by
+     --bubble-bloom-duration / --bubble-bloom-delay tokens so the spec lives
+     in one place. */
   animation: bubble-in var(--bubble-bloom-duration, 480ms) var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) var(--bubble-bloom-delay, 360ms) backwards;
   pointer-events: auto;
   /* Cap the bubble to the viewport; the inner .bubble-text scroll
@@ -303,7 +303,8 @@
   opacity: 0;
 }
 /* 12-tick radial spinner (macOS wait indicator). Each tick is rotated to
-   its angle by --i; anime.js staggers the opacity pulse into a sweep. */
+   its angle by --i; the CSS pulse is phase-staggered by the same index so
+   the running state runs on the compositor without a JS rAF loop. */
 :global(.ta-spin) {
   position: relative;
   display: inline-block;
@@ -323,6 +324,15 @@
   opacity: 0.25;
   transform-origin: 50% 8px;
   transform: rotate(calc(30deg * var(--i, 0)));
+  animation: ta-spin-pulse 960ms linear infinite;
+  animation-delay: calc(var(--i, 0) * -80ms);
+}
+@keyframes ta-spin-pulse {
+  0%, 100% { opacity: 0.25; }
+  20% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ta-spin) i { animation: none; opacity: 0.5; }
 }
 /* Done: ring + checkmark draw-in + sparkle. pathLength="1" normalises the
    stroke so dasharray:1 / dashoffset:1 hides it; anime.js draws to 0. */
@@ -363,13 +373,12 @@
 }
 
 @keyframes bubble-in {
-  /* Spring-bloom: start small + drifted + slightly blurred, breathe
-     past the resting scale (overshoot) at 60% of the curve, then
-     settle. The blur clears as the bubble resolves so the entrance
-     reads as materialising out of soft focus, not popping in. */
-  0%   { opacity: 0; transform: translateY(14px) scale(0.82); filter: blur(2px); }
-  55%  { opacity: 1; transform: translateY(-3px) scale(1.04); filter: blur(0); }
-  100% { opacity: 1; transform: translateY(0)   scale(1);    filter: blur(0); }
+  /* Spring-bloom: start small + drifted, breathe past the resting scale
+     (overshoot) at 55% of the curve, then settle. Opacity/transform stay on
+     the compositor; no blur filter re-rasterizes the card every frame. */
+  0%   { opacity: 0; transform: translateY(14px) scale(0.82); }
+  55%  { opacity: 1; transform: translateY(-3px) scale(1.04); }
+  100% { opacity: 1; transform: translateY(0)   scale(1); }
 }
 
 /* ---- TTS-synced prose ---------------------------------------------------- */

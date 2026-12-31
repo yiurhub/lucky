@@ -13,7 +13,7 @@ import { providerFromEngine, type Voice } from './voices.js'
 const log = createLogger('tts')
 
 /** One engine's preset: the request-body template its provider posts, from
- *  `defaults.tts.enginePresets`. Undefined when the engine uses the flat body. */
+ *  `defaults.tts.enginePresets`. Undefined when the engine uses its default body. */
 export function enginePreset(engineId: string): Record<string, unknown> | undefined {
   return loadConfig().defaults.tts.enginePresets?.[engineId]
 }
@@ -276,3 +276,4 @@ export default TtsService
 export { providerFromEngine, type Voice } from './voices.js'
 export { prepareSpokenText } from './voice.js'
 export { engineStream, type PcmConfig } from './pcm.js'
+export { substituteTemplate, type TemplateVars } from './template.js'

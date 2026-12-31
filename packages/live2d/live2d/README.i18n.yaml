@@ -2,5 +2,5 @@
 # last confirmed-consistent state. Both languages carry equal authority; after
 # editing either side, bring the other along and re-record with:
 #   git hash-object packages/live2d/live2d/README.md packages/live2d/live2d/README.zh.md
-README.md: 748c797deadebc31d0d16cbdedbc9168eff545b8
-README.zh.md: c6eeef2dc6012e48a313501c61fbc9059e106dd0
+README.md: e6b10782ceecdfbca1f1ee6ad2fd8f0d00edd32b
+README.zh.md: d6c0c496a39a5d4b6d8c00a79dcd9e2f4944e586

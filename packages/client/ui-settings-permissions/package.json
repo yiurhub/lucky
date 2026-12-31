@@ -12,6 +12,10 @@
     "./client": {
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
+    },
+    "./locales.js": {
+      "types": "./src/locales.ts",
+      "default": "./src/locales.ts"
     }
   },
   "lucky": {

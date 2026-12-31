@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, TextInput, ChipInput, Dropdown, Icon } from '@lucky/ui-primitives'
+import { MenuSeparator } from '@lucky/ui-primitives/menu.js'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
@@ -15,10 +16,35 @@ import { listLive2dModels } from '@lucky/client-runtime/core/api-client.js'
 import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { createPersona, setPersonaAvatar, updatePersona } from '@lucky/client-runtime/apis/personas.js'
 import { ttsEngines, ttsVoices, type TtsEngine, type TtsVoice } from '@lucky/client-runtime/apis/tts.js'
-import type { ClickAction, Persona, ModelInfo } from '@lucky/contracts/types.js'
+import type {
+  ClickAction,
+  Live2DModelExpression,
+  Live2DModelMotion,
+  Live2DModelResources,
+  Persona,
+  ModelInfo,
+} from '@lucky/contracts/types.js'
 import createLog from '@lucky/client-runtime/logging.js'
+import { useT, getLocaleSnapshot } from '@lucky/client-runtime/i18n.js'
+import {
+  AVATAR_FIT_SCALE,
+  AVATAR_HEAD_FOCUS,
+  avatarClickMode,
+  captureModelAvatar,
+  fileToPngDataUrl,
+  resolveAvatarSavePlan,
+} from './avatar.js'
+import { NS } from './locales.js'
 
 const log = createLog('persona')
+
+const EMPTY_RESOURCES: Live2DModelResources = { motions: [], expressions: [], parts: [] }
+
+/** Whether a persona avatar string is a renderable URL/data URL (older raw
+ *  records only carry the stored file name like "avatar.png"). */
+function isRenderableAvatarSrc(value: string | undefined): value is string {
+  return typeof value === 'string' && /^(?:data:image\/|https?:\/\/|blob:|\/)/u.test(value)
+}
 
 interface Props {
   open: boolean
@@ -29,9 +55,9 @@ interface Props {
 }
 
 const STEPS = [
-  { id: 'identity', label: 'Identity', icon: 'persona' as const, hint: '名字、ID、Live2D 模型' },
-  { id: 'personality', label: 'Personality', icon: 'sparkles' as const, hint: '性格描述 + 特征 + 音色 + 引擎' },
-  { id: 'runtime', label: 'Live2D', icon: 'nav-models' as const, hint: '表情 / 点击反应 / 闲置动作' },
+  { id: 'identity', labelKey: 'steps.identity', icon: 'persona' as const, hintKey: 'steps.identityHint' },
+  { id: 'personality', labelKey: 'steps.personality', icon: 'sparkles' as const, hintKey: 'steps.personalityHint' },
+  { id: 'runtime', labelKey: 'steps.runtime', icon: 'nav-models' as const, hintKey: 'steps.runtimeHint' },
 ] as const
 type StepId = (typeof STEPS)[number]['id']
 
@@ -51,6 +77,7 @@ function readClickActions(p: Persona | null): Record<string, ClickAction> {
 }
 
 export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editing }: Props): React.JSX.Element | null {
+  const t = useT(NS)
   const isEdit = !!editing
 
   const [name, setName] = useState('')
@@ -69,21 +96,23 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   const [idDirty, setIdDirty] = useState(false)
   const [live2d, setLive2d] = useState('')
   const [live2dModels, setLive2dModels] = useState<ModelInfo[]>([])
-  // The avatar preview's container — at save time the preview canvas is
-  // snapshotted (head close-up) and persisted as the persona's avatar.
-  const avatarRef = useRef<HTMLDivElement | null>(null)
-  // Resolved live2d:// URL for the hero-avatar preview — non-null only
-  // when the bound model value actually resolves to a file (real path
-  // input, not the "默认按 ID 查找" empty value).
+  // Resolved model URL + resource vocabulary — non-null only when the bound
+  // value (live2d_model, else the persona id) resolves to an installed model.
   const [modelUrl, setModelUrl] = useState<string | null>(null)
-  const [fullscreen, setFullscreen] = useState(false)
-  // Fullscreen zoom rung (FS_STEPS index) — owned here so the side
-  // rail buttons and the preview share it. Reset on open.
-  const [fsLevel, setFsLevel] = useState(1)
-  // Bumped on every fullscreen close — remounts the avatar preview so a
-  // fresh stage re-renders the model regardless of what the overlay's
-  // stage teardown did to shared PIXI state.
-  const [previewCycle, setPreviewCycle] = useState(0)
+  const [modelResources, setModelResources] = useState<Live2DModelResources>(EMPTY_RESOURCES)
+  const [modelChecking, setModelChecking] = useState(false)
+  // Uploaded or shot avatar data URL; saves overwrite the stored avatar with it.
+  const [diyAvatar, setDiyAvatar] = useState<string | null>(null)
+  const [avatarError, setAvatarError] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewReady, setPreviewReady] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  // Bumped per preview open so the stage always remounts fresh.
+  const [previewKey, setPreviewKey] = useState(0)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const previewRootRef = useRef<HTMLDivElement | null>(null)
+  const captureFrameRef = useRef<HTMLDivElement | null>(null)
+  const previewCtrlRef = useRef<StageController | null>(null)
   const [expressionCategories, setExpressionCategories] = useState<Record<string, string[]>>({})
   const [emotionVector, setEmotionVector] = useState<string[]>([])
   const [clickActions, setClickActions] = useState<Record<string, ClickAction>>({})
@@ -93,9 +122,9 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
       const missing: string[] = []
-      if (name.trim().length === 0) missing.push('名字')
-      if (!/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)) missing.push('ID 格式')
-      if (missing.length > 0) throw new Error(`必填项无效：${missing.join('、')}`)
+      if (name.trim().length === 0) missing.push(t('form.missingName'))
+      if (!/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)) missing.push(t('form.missingId'))
+      if (missing.length > 0) throw new Error(t('form.invalidRequired', { items: missing.join(t('form.listSeparator')) }))
       const live2dConfig = {
         expressions: Object.keys(expressionCategories).length > 0 ? expressionCategories : {},
         idleMotionGroups,
@@ -118,12 +147,21 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         emotionVector: emotionVector.length > 0 ? emotionVector : undefined,
         live2d_config: Object.keys(live2dConfig).length > 0 ? live2dConfig : undefined,
       }
-      // Snapshot the Live2D head close-up from the preview canvas and
-      // persist it as the persona's avatar (best-effort — no model
-      // preview means no avatar, and a failed write keeps the save).
-      const canvas = avatarRef.current?.querySelector('canvas')
-      const avatarDataUrl = canvas?.toDataURL('image/png')
+      // Avatar source per the save plan: a DIY upload/shot wins, an existing
+      // avatar is never overwritten, and a model-matched persona with no
+      // avatar falls back to the head-close-up frame grab (best-effort).
+      const plan = resolveAvatarSavePlan({
+        diyAvatar,
+        existingAvatar: Boolean(editing?.avatar),
+        hasModel: modelUrl !== null,
+      })
       const persistAvatar = async (personaId: string): Promise<Persona | null> => {
+        let avatarDataUrl: string | null = null
+        if (plan.kind === 'diy') avatarDataUrl = plan.dataUrl
+        else if (plan.kind === 'capture') {
+          avatarDataUrl = modelUrl ? await captureModelAvatar(modelUrl) : null
+          if (!avatarDataUrl) log.warn({ id: personaId }, 'avatar frame grab failed')
+        }
         if (!avatarDataUrl?.startsWith('data:image/png')) return null
         const r = await setPersonaAvatar(personaId, avatarDataUrl).catch(() => null)
         return r?.ok ? r.data.persona : null
@@ -149,6 +187,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     if (!open) return
     reset(true)
     setStep('identity')
+    setDiyAvatar(null)
+    setAvatarError(null)
+    setPreviewOpen(false)
+    setPreviewReady(false)
+    setPreviewError(null)
     if (editing) {
       setName(editing.name)
       setId(editing.id)
@@ -227,41 +270,44 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       .catch(() => { setLive2dModels([]) })
   }, [open])
 
-  // Resolve the bound model value to a live2d:// URL whenever it
-  // changes — the avatar preview + fullscreen overlay key off it.
+  // Resolve the bound model value (live2d_model, else the persona id) to a
+  // loadable URL plus its action vocabulary whenever it changes.
   useEffect(() => {
     if (!open) {
       setModelUrl(null)
-      setFullscreen(false)
+      setModelResources(EMPTY_RESOURCES)
+      setModelChecking(false)
+      setPreviewOpen(false)
+      setPreviewReady(false)
       return
     }
-    // The default option carries an empty value and means "look the model up by
-    // the character id" — the label's own promise, and the same fallback a saved
-    // persona's resolver takes (live2d_model, else ~/.lucky/live2d/<id>/).
     const picked = live2d.trim()
     const v = picked || id.trim()
     if (!v) {
       setModelUrl(null)
+      setModelResources(EMPTY_RESOURCES)
+      setModelChecking(false)
       return
     }
     let cancelled = false
-    // `?.` guards a stale preload (models:resolve landed in main, but a
-    // running dev instance may still carry the old bridge until restart).
-    // Chained on the RESULT too — a missing bridge yields undefined, and
-    // `.then` on undefined would throw. A stale MAIN (no handler registered)
-    // rejects the invoke — surface it instead of failing silently.
-    // A missing bridge (stale preload) yields undefined, hence the optional return.
+    setModelChecking(true)
     const resolveNow = (): void => {
       void live2dModel(v)
         .then((m) => {
-          if (!cancelled) setModelUrl(m?.url ?? null)
+          if (cancelled) return
+          setModelUrl(m?.url ?? null)
+          setModelResources(m?.resources ?? EMPTY_RESOURCES)
+          setModelChecking(false)
         })
         .catch(() => {
-          if (!cancelled) setModelUrl(null)
+          if (cancelled) return
+          setModelUrl(null)
+          setModelResources(EMPTY_RESOURCES)
+          setModelChecking(false)
         })
     }
     // A picked model resolves on the spot; an id being typed settles first, so
-    // the preview isn't rebuilt once per keystroke.
+    // the model check isn't repeated once per keystroke.
     const timer = picked ? null : window.setTimeout(resolveNow, 300)
     if (timer === null) resolveNow()
     return () => {
@@ -270,51 +316,137 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     }
   }, [open, live2d, id])
 
-  // Esc closes the fullscreen preview.
-  function closeFullscreen(): void {
-    setFullscreen(false)
-    setPreviewCycle(c => c + 1)
-  }
   useEffect(() => {
-    if (!fullscreen) return
-    // Capture phase + stopPropagation: the modal's own Esc handler
-    // (window, bubble) would otherwise close the edit window too.
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        closeFullscreen()
-      }
+    if (modelUrl === null) {
+      setPreviewOpen(false)
+      setPreviewReady(false)
+    }
+  }, [modelUrl])
+
+  function closePreview(): void {
+    setPreviewOpen(false)
+    setPreviewError(null)
+    previewCtrlRef.current = null
+  }
+
+  useEffect(() => {
+    if (!previewOpen) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      closePreview()
     }
     window.addEventListener('keydown', onKey, true)
     return () => { window.removeEventListener('keydown', onKey, true) }
-  }, [fullscreen])
+  }, [previewOpen])
 
+  const hasModel = modelUrl !== null
+  const existingAvatarSrc = isRenderableAvatarSrc(editing?.avatar) ? editing.avatar : null
+  const heroAvatar = diyAvatar ?? existingAvatarSrc
+  const previewExpressionNames = useMemo(
+    () => modelResources.expressions.map(expression => expression.name),
+    [modelResources],
+  )
+
+  function onAvatarClick(): void {
+    if (modelChecking) return
+    if (avatarClickMode(hasModel) === 'preview') {
+      setPreviewKey(key => key + 1)
+      setPreviewReady(false)
+      setPreviewError(null)
+      setPreviewOpen(true)
+      return
+    }
+    fileInputRef.current?.click()
+  }
+
+  async function onAvatarFile(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = e.currentTarget.files?.[0]
+    e.currentTarget.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setAvatarError(t('avatar.selectImage'))
+      return
+    }
+    try {
+      const dataUrl = await fileToPngDataUrl(file)
+      if (!dataUrl.startsWith('data:image/png')) throw new Error('not png')
+      setDiyAvatar(dataUrl)
+      setAvatarError(null)
+    } catch {
+      setAvatarError(t('avatar.readFailed'))
+    }
+  }
+
+  function shootAvatar(): void {
+    let dataUrl: string | null = null
+    try {
+      const frame = captureFrameRef.current
+      const canvas = previewRootRef.current?.querySelector('canvas')
+      if (frame && canvas) {
+        const frameRect = frame.getBoundingClientRect()
+        const canvasRect = canvas.getBoundingClientRect()
+        const scaleX = canvas.width / Math.max(canvasRect.width, 1)
+        const scaleY = canvas.height / Math.max(canvasRect.height, 1)
+        const size = Math.min(frameRect.width, frameRect.height)
+        const sx = (frameRect.left + (frameRect.width - size) / 2 - canvasRect.left) * scaleX
+        const sy = (frameRect.top + (frameRect.height - size) / 2 - canvasRect.top) * scaleY
+        const out = document.createElement('canvas')
+        out.width = 512
+        out.height = 512
+        const ctx = out.getContext('2d')
+        if (ctx && size > 0) {
+          ctx.drawImage(canvas, sx, sy, size * scaleX, size * scaleY, 0, 0, out.width, out.height)
+          dataUrl = out.toDataURL('image/png')
+        }
+      }
+    } catch {
+      dataUrl = null
+    }
+    if (!dataUrl?.startsWith('data:image/png')) {
+      setPreviewError(t('avatar.captureFailed'))
+      return
+    }
+    setDiyAvatar(dataUrl)
+    setPreviewError(null)
+  }
+
+  function playPreviewMotion(motion: Live2DModelMotion): void {
+    previewCtrlRef.current?.playMotion(motion.group, motion.index)
+  }
+
+  function playPreviewExpression(expression: Live2DModelExpression, mode: 'replace' | 'stack' = 'replace'): void {
+    previewCtrlRef.current?.setExpression(expression.name, { mode, file: expression.file })
+  }
+
+  const localeRevision = getLocaleSnapshot().revision
   const live2dItems = useMemo(
     () => [
-      { value: '', label: '默认（按角色 ID 查找）' },
+      { value: '', label: t('form.live2dDefault') },
       ...live2dModels.map(m => ({ value: m.id, label: m.name })),
     ],
-    [live2dModels],
+    [live2dModels, t, localeRevision],
   )
 
   const engineItems = useMemo(
     () => [
-      { value: '', label: globalEngine ? `跟随全局 · ${globalEngine}` : '跟随全局默认' },
+      { value: '', label: globalEngine ? t('form.followGlobalEngine', { engine: globalEngine }) : t('form.followGlobalDefault') },
       ...engineList.map(e => ({ value: e.id, label: e.displayName, sub: e.id })),
     ],
-    [engineList, globalEngine],
+    [engineList, globalEngine, t, localeRevision],
   )
 
   const voiceItems = useMemo(
     () => [
       {
         value: '',
-        label: '跟随引擎音色',
-        sub: engineList.find(e => e.id === boundEngine)?.voice ?? voiceList.at(0)?.id ?? '引擎未指定音色',
+        label: t('form.followEngineVoice'),
+        sub: engineList.find(e => e.id === boundEngine)?.voice ?? voiceList.at(0)?.id ?? t('form.engineNoVoice'),
       },
       ...voiceList.map(v => ({ value: v.id, label: v.name, sub: v.description ?? v.id })),
     ],
-    [voiceList, engineList, boundEngine],
+    [voiceList, engineList, boundEngine, t, localeRevision],
   )
 
   useEffect(() => {
@@ -324,8 +456,8 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
 
   if (!open) return null
   const initial = (name.trim() || id || '?').charAt(0).toUpperCase()
-  const live2dLabel = live2d ? (live2dModels.find(m => m.id === live2d)?.name ?? live2d) : '默认（按 ID 查找）'
-  const verb = isEdit ? '保存' : '创建'
+  const live2dLabel = live2d ? (live2dModels.find(m => m.id === live2d)?.name ?? live2d) : t('form.live2dDefaultShort')
+  const verb = isEdit ? t('form.save') : t('form.create')
   const currentStepIdx = STEPS.findIndex(s => s.id === step)
   const isLast = currentStepIdx === STEPS.length - 1
 
@@ -351,12 +483,12 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       onNext={!isLast ? goNext : undefined}
       isLastStep={isLast}
       idleLabel={verb}
-      savingLabel={`${verb}中…`}
+      savingLabel={isEdit ? t('form.savingSave') : t('form.savingCreate')}
       hint={verb}
       title={
         <span className={sc('psn-modal-title')}>
-          <span className={sc('psn-modal-title-eyebrow')}>PERSONA · {isEdit ? 'EDIT' : 'CREATE'}</span>
-          <span className={sc('psn-modal-title-main')}>{isEdit ? '编辑角色' : '新增角色'}</span>
+          <span className={sc('psn-modal-title-eyebrow')}>{isEdit ? t('form.eyebrowEdit') : t('form.eyebrowCreate')}</span>
+          <span className={sc('psn-modal-title-main')}>{isEdit ? t('form.titleEdit') : t('form.titleCreate')}</span>
         </span>
       }
     >
@@ -365,40 +497,53 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             body. The FormModal stepper is hidden (steps={false}) so the
             hero doesn't get pushed below the rail. */}
         <div className={sc('psn-hero')}>
-          <div className={sc(`psn-hero-avatar${modelUrl ? ' has-preview' : ''}`)}>
+          <div className={sc('psn-hero-avatar')}>
             <span className={sc('psn-hero-avatar-ring')} aria-hidden />
-            {modelUrl ? (
-              <ModelPreview
-                key={previewCycle}
-                url={modelUrl}
-                role="avatar"
-                onClick={() => {
-                  setFsLevel(1)
-                  setFullscreen(true)
-                }}
-                containerRef={avatarRef}
-              />
-            ) : (
-              <span className={sc('psn-hero-avatar-glyph')}>{initial}</span>
-            )}
+            <button
+              type="button"
+              className={sc('psn-hero-avatar-btn')}
+              onClick={onAvatarClick}
+              disabled={modelChecking}
+              aria-label={hasModel ? t('hero.previewAria') : t('hero.uploadAria')}
+              title={hasModel ? t('hero.previewTitle') : t('hero.uploadTitle')}
+            >
+              {heroAvatar ? (
+                <img className={sc('psn-hero-avatar-img')} src={heroAvatar} alt="" />
+              ) : (
+                <span className={sc('psn-hero-avatar-glyph')}>{initial}</span>
+              )}
+            </button>
+            <span className={sc('psn-hero-avatar-hint')} aria-hidden="true">
+              <Icon name={hasModel ? 'eye' : 'edit'} size={13} />
+            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(e) => { void onAvatarFile(e) }}
+            />
           </div>
           <div className={sc('psn-hero-meta')}>
-            <div className={sc('psn-hero-eyebrow')}>CHARACTER</div>
+            <div className={sc('psn-hero-eyebrow')}>{t('hero.character')}</div>
             <h2 className={sc('psn-hero-name')}>
-              {name.trim() || <span className={sc('psn-hero-name-empty')}>未命名角色</span>}
+              {name.trim() || <span className={sc('psn-hero-name-empty')}>{t('hero.unnamed')}</span>}
             </h2>
             <div className={sc('psn-hero-tags')}>
-              <span className={sc('psn-hero-tag')}>{id || '未设置 ID'}</span>
+              <span className={sc('psn-hero-tag')}>{id || t('hero.noId')}</span>
               {live2d ? <span className={sc('psn-hero-tag is-accent')}>Live2D · {live2dLabel}</span> : null}
-              {traits.length > 0 ? <span className={sc('psn-hero-tag')}>{traits.length} traits</span> : null}
+              {traits.length > 0 ? <span className={sc('psn-hero-tag')}>{t('hero.traitsCount', { count: traits.length })}</span> : null}
             </div>
+            {avatarError ? <p className={sc('psn-hero-avatar-error')} role="alert">{avatarError}</p> : null}
           </div>
         </div>
 
         {/* Custom stepper inside the body (below the hero, above the
             active pane). Same step data as the FormModal's built-in
             rail — we just want the layout to put the hero at the top. */}
-        <nav className={sc('psn-rail')} aria-label="persona wizard steps">
+        <nav className={sc('psn-rail')} aria-label={t('wizard.stepsAria')}>
           {STEPS.map((s, i) => {
             const isActive = s.id === step
             const isPast = i < currentStepIdx
@@ -416,8 +561,8 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 <span className={sc('psn-rail-step-icon')}>
                   <Icon name={s.icon} size={14} />
                 </span>
-                <span className={sc('psn-rail-step-label')}>{s.label}</span>
-                <span className={sc('psn-rail-step-hint')}>{s.hint}</span>
+                <span className={sc('psn-rail-step-label')}>{t(s.labelKey)}</span>
+                <span className={sc('psn-rail-step-hint')}>{t(s.hintKey)}</span>
               </button>
             )
           })}
@@ -426,24 +571,24 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         {step === 'identity' ? (
           <div className={sc('psn-pane')}>
             <div className={sc('psn-pane-head')}>
-              <h3 className={sc('psn-pane-title')}>Identity</h3>
-              <p className={sc('psn-pane-hint')}>角色对外显示的称呼和 ID。Live2D 模型留空按 ID 自动查找。</p>
+              <h3 className={sc('psn-pane-title')}>{t('step.identityTitle')}</h3>
+              <p className={sc('psn-pane-hint')}>{t('step.identityHint')}</p>
             </div>
             <div className={sc('psn-grid is-cols-2')}>
-              <FormField label="名字" required hint="对外显示的称呼。中英文皆可。" valid={name.trim().length > 0}>
-                <TextInput value={name} placeholder="例: Mioi" autoFocus onValueChange={(v) => { setName(v) }} />
+              <FormField label={t('field.name')} required hint={t('field.nameHint')} valid={name.trim().length > 0}>
+                <TextInput value={name} placeholder={t('field.namePlaceholder')} autoFocus onValueChange={(v) => { setName(v) }} />
               </FormField>
               <FormField
-                label="ID"
+                label={t('field.id')}
                 required
-                hint={isEdit ? 'ID 锁定, 不可改。' : idDirty ? '已锁定为自定义 ID。' : '从名字自动派生, 可手动覆盖。'}
+                hint={isEdit ? t('field.idHintLocked') : idDirty ? t('field.idHintCustom') : t('field.idHintDerived')}
                 valid={/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)}
                 invalid={id.length > 0 && !/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)}
                 disabled={isEdit}
               >
                 <TextInput
                   value={id}
-                  placeholder="不指定自动派生"
+                  placeholder={t('field.idPlaceholder')}
                   disabled={isEdit}
                   onValueChange={(v) => {
                     setId(asciiKebab(v))
@@ -453,8 +598,8 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               </FormField>
             </div>
             <FormField
-              label="Live2D 模型"
-              hint="选择已扫描的模型，或直接输入真实路径（如 mioi 或 models/mioi/model3.json）。绑定了可解析路径后，顶部头像会渲染模型头部预览。"
+              label={t('field.live2dModel')}
+              hint={t('field.live2dHint')}
             >
               <Dropdown
                 items={live2dItems}
@@ -463,7 +608,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 variant="field"
                 block
                 searchable
-                searchPlaceholder="搜索或输入路径…"
+                searchPlaceholder={t('field.live2dSearchPlaceholder')}
                 allowCustom
               />
             </FormField>
@@ -473,12 +618,12 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         {step === 'personality' ? (
           <div className={sc('psn-pane')}>
             <div className={sc('psn-pane-head')}>
-              <h3 className={sc('psn-pane-title')}>Personality</h3>
-              <p className={sc('psn-pane-hint')}>性格、特征、音色。下方实时预览渲染结果。</p>
+              <h3 className={sc('psn-pane-title')}>{t('step.personalityTitle')}</h3>
+              <p className={sc('psn-pane-hint')}>{t('step.personalityHint')}</p>
             </div>
             <FormField
-              label="性格描述"
-              hint="Markdown · 列表 / 标题 / **强调** 都会被渲染。"
+              label={t('field.character')}
+              hint={t('field.characterHint')}
               valid={character.trim().length > 0}
             >
               <CodeEditor
@@ -486,19 +631,19 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                 onValueChange={setCharacter}
                 language="markdown"
                 height="180px"
-                placeholder="例：十八岁的开朗女孩子，喜欢画画、玩拼图……"
+                placeholder={t('field.characterPlaceholder')}
               />
             </FormField>
             <div className={sc('psn-grid is-cols-2')}>
-              <FormField label="特征" hint="回车或逗号分隔, 点击 × 删除。">
-                <ChipInput values={traits} onValueChange={setTraits} placeholder="活泼, 好奇, 热情" />
+              <FormField label={t('field.traits')} hint={t('field.traitsHint')}>
+                <ChipInput values={traits} onValueChange={setTraits} placeholder={t('field.traitsPlaceholder')} />
               </FormField>
-              <FormField label="说话风格" hint="写进角色卡给模型读的文风描述——不是 TTS 音色，发声的音色在下面选。">
+              <FormField label={t('field.voiceStyle')} hint={t('field.voiceStyleHint')}>
                 <div className={sc('psn-voice')}>
                   <span className={sc('psn-voice-mark')} aria-hidden>
                     「
                   </span>
-                  <TextInput value={voice} placeholder="例: 甜美童声, 带一点俏皮" onValueChange={setVoice} />
+                  <TextInput value={voice} placeholder={t('field.voiceStylePlaceholder')} onValueChange={setVoice} />
                   <span className={sc('psn-voice-mark')} aria-hidden>
                     」
                   </span>
@@ -507,14 +652,14 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
             </div>
             <div className={sc('psn-grid is-cols-2')}>
               <FormField
-                label="TTS 引擎"
-                hint="这个角色用哪个引擎说话。留空跟随全局默认——换引擎时音色要一起重选。"
+                label={t('field.ttsEngine')}
+                hint={t('field.ttsEngineHint')}
               >
                 <Dropdown variant="field" block value={ttsEngine} onValueChange={setTtsEngine} items={engineItems} />
               </FormField>
               <FormField
-                label="TTS 音色"
-                hint={`来自 ${voiceProviderId || '—'} 的音色库。留空跟随引擎自己的音色。`}
+                label={t('field.ttsVoice')}
+                hint={t('field.ttsVoiceHint', { provider: voiceProviderId || '—' })}
               >
                 <Dropdown variant="field" block value={ttsVoice} onValueChange={setTtsVoice} items={voiceItems} />
               </FormField>
@@ -525,11 +670,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         {step === 'runtime' ? (
           <div className={sc('psn-pane')}>
             <div className={sc('psn-pane-head')}>
-              <h3 className={sc('psn-pane-title')}>Live2D Runtime</h3>
-              <p className={sc('psn-pane-hint')}>表情清单、情绪标签、闲置动作组、点击身体部位的反应。</p>
+              <h3 className={sc('psn-pane-title')}>{t('step.runtimeTitle')}</h3>
+              <p className={sc('psn-pane-hint')}>{t('step.runtimeHint')}</p>
             </div>
 
-            <FormField label="可用表情" hint="按分类管理 LLM 可调用的表情。点击未分类表情可分配到分类。">
+            <FormField label={t('field.expressions')} hint={t('field.expressionsHint')}>
               <ExpressionPicker
                 personaId={editing?.id ?? id}
                 categories={expressionCategories}
@@ -537,11 +682,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               />
             </FormField>
 
-            <FormField label="情绪标签" hint="LLM 可能在回复里使用这些括号标签, 如 (laughs)、(sighs)。">
-              <ChipInput values={emotionVector} onValueChange={setEmotionVector} placeholder="(laughs), (sighs), (gasps)" />
+            <FormField label={t('field.emotionTags')} hint={t('field.emotionTagsHint')}>
+              <ChipInput values={emotionVector} onValueChange={setEmotionVector} placeholder={t('field.emotionTagsPlaceholder')} />
             </FormField>
 
-            <FormField label="闲置动作组" hint="定时器会从这些 motion group 里随机抽一个播放。">
+            <FormField label={t('field.idleMotions')} hint={t('field.idleMotionsHint')}>
               <IdleMotionGroupsPicker
                 selected={idleMotionGroups}
                 onChange={setIdleMotionGroups}
@@ -549,7 +694,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               />
             </FormField>
 
-            <FormField label="点击身体部位的反应" hint="从下方选一个身体部位即可绑定反应。">
+            <FormField label={t('field.clickActions')} hint={t('field.clickActionsHint')}>
               <ClickActionsEditor
                 value={clickActions}
                 onChange={setClickActions}
@@ -561,19 +706,160 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         ) : null}
       </div>
 
-      {fullscreen && modelUrl ? createPortal(
-        <div className={sc('psn-preview-fullscreen')} role="dialog" aria-modal="true" aria-label="Live2D 模型全屏预览">
+      {previewOpen && modelUrl ? createPortal(
+        <div
+          ref={previewRootRef}
+          className={sc('psn-preview-fullscreen')}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('preview.dialogAria')}
+        >
+          <ModelPreview
+            key={previewKey}
+            url={modelUrl}
+            controllerRef={previewCtrlRef}
+            fitFrameRef={captureFrameRef}
+            expressionNames={previewExpressionNames}
+            onReady={() => { setPreviewReady(true) }}
+            onStageClick={() => {
+              if (modelResources.motions.length > 0) playPreviewMotion(modelResources.motions[0])
+            }}
+          />
+
+          <div className={sc('psn-preview-topbar')}>
+            <div className={sc('psn-preview-heading')}>
+              <span className={sc('psn-preview-eyebrow')}>{t('preview.eyebrow')}</span>
+              <h3 className={sc('psn-preview-title')}>{t('preview.title')}</h3>
+            </div>
+            <p className={sc('psn-preview-tip')}>{t('preview.tip')}</p>
+          </div>
+
           <Button
             variant="ghost"
             iconOnly
             className={sc('psn-preview-close')}
-            onClick={closeFullscreen}
-            aria-label="关闭预览"
-            title="关闭预览 (Esc)"
+            onClick={closePreview}
+            aria-label={t('preview.closeAria')}
+            title={t('preview.closeTitle')}
+            autoFocus
           >
             <Icon name="close" size={16} />
           </Button>
-          <ModelPreview url={modelUrl} role="fullscreen" level={fsLevel} onLevelChange={setFsLevel} />
+
+          <div className={sc('psn-preview-stage')}>
+            <div ref={captureFrameRef} className={sc('psn-capture-frame')}>
+              <span className={sc('psn-capture-tag')}>{t('preview.frameTag')}</span>
+            </div>
+          </div>
+
+          <aside className={sc('psn-capture-dock')}>
+            <div className={sc('psn-capture-side')}>
+              <div className={sc('psn-capture-result-row')}>
+                <div className={sc('psn-capture-result')}>
+                  {heroAvatar ? (
+                    <img src={heroAvatar} alt={t('preview.avatarAlt')} />
+                  ) : (
+                    <span className={sc('psn-capture-result-glyph')}>{initial}</span>
+                  )}
+                </div>
+                <div className={sc('psn-capture-result-meta')}>
+                  <span className={sc('psn-capture-result-label')}>
+                    {diyAvatar ? t('preview.avatarDiy') : existingAvatarSrc ? t('preview.avatarCurrent') : t('preview.avatarNone')}
+                  </span>
+                  <span className={sc('psn-capture-result-hint')}>
+                    {diyAvatar
+                      ? t('preview.hintDiy')
+                      : editing?.avatar
+                        ? t('preview.hintExisting')
+                        : t('preview.hintAutoCapture')}
+                  </span>
+                </div>
+              </div>
+              <div className={sc('psn-capture-actions')}>
+                <Button variant="primary" size="field" onClick={shootAvatar} disabled={!previewReady}>
+                  <Icon name="save" size={12} /> {diyAvatar ? t('preview.reshoot') : t('preview.shoot')}
+                </Button>
+                {diyAvatar ? (
+                  <Button
+                    variant="outline"
+                    size="field"
+                    onClick={() => { setDiyAvatar(null); setPreviewError(null) }}
+                  >
+                    <Icon name="trash" size={12} /> {t('preview.clear')}
+                  </Button>
+                ) : null}
+              </div>
+              {previewError ? <p className={sc('psn-capture-error')} role="alert">{previewError}</p> : null}
+            </div>
+
+            <div className={sc('psn-preview-vocab')}>
+              <div className={sc('psn-preview-vocab-head')}>
+                <span>{t('preview.vocabTitle')}</span>
+                <span className={sc('psn-preview-vocab-count')}>
+                  {modelResources.motions.length + modelResources.expressions.length}
+                </span>
+              </div>
+              {modelResources.motions.length + modelResources.expressions.length === 0 ? (
+                <div className={sc('psn-preview-empty')}>{t('preview.vocabEmpty')}</div>
+              ) : (
+                <div className={sc('psn-preview-menu')} role="menu" aria-label={t('preview.vocabTitle')}>
+                  {modelResources.motions.length > 0 ? (
+                    <div className={sc('psn-preview-section')} role="group" aria-label={t('preview.motions')}>
+                      <div className={sc('psn-preview-section-head')}>
+                        <span>{t('preview.motions')}</span>
+                        <span>{modelResources.motions.length}</span>
+                      </div>
+                      {modelResources.motions.map(motion => (
+                        <button
+                          key={`${motion.group}:${motion.index}`}
+                          type="button"
+                          role="menuitem"
+                          className={sc('psn-preview-row')}
+                          onClick={() => { playPreviewMotion(motion) }}
+                          title={t('preview.motionTitle', { label: motion.label })}
+                        >
+                          {motion.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {modelResources.motions.length > 0 && modelResources.expressions.length > 0 ? (
+                    <MenuSeparator className={sc('psn-preview-sep')} />
+                  ) : null}
+                  {modelResources.expressions.length > 0 ? (
+                    <div className={sc('psn-preview-section')} role="group" aria-label={t('preview.expressions')}>
+                      <div className={sc('psn-preview-section-head')}>
+                        <span>{t('preview.expressions')}</span>
+                        <span>{modelResources.expressions.length}</span>
+                      </div>
+                      {modelResources.expressions.map(expression => (
+                        <div key={expression.name} className={sc('psn-preview-split-row')}>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={sc('psn-preview-row')}
+                            onClick={() => { playPreviewExpression(expression, 'replace') }}
+                            title={t('preview.expressionTitle', { name: expression.name })}
+                          >
+                            {expression.name}
+                          </button>
+                          <button
+                            type="button"
+                            className={sc('psn-preview-trailing')}
+                            onClick={() => { playPreviewExpression(expression, 'stack') }}
+                            title={t('preview.stackTitle', { name: expression.name })}
+                            aria-label={t('preview.stackAria', { name: expression.name })}
+                          >
+                            <Icon name="plus" size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </aside>
         </div>,
         document.body,
       ) : null}
@@ -601,6 +887,7 @@ function ExpressionPicker({
   categories: Record<string, string[]>
   onChange: (next: Record<string, string[]>) => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const [modelExprs, setModelExprs] = useState<string[]>([])
   const [addingCat, setAddingCat] = useState(false)
   const [newCatName, setNewCatName] = useState('')
@@ -672,8 +959,8 @@ function ExpressionPicker({
                   Reflect.deleteProperty(u, cat)
                   onChange(u)
                 }}
-                title="删除分类"
-                aria-label={`删除 ${cat}`}
+                title={t('expr.deleteCategoryTitle')}
+                aria-label={t('expr.deleteCategoryAria', { category: cat })}
               >
                 <Icon name="trash" size={14} />
               </Button>
@@ -686,7 +973,7 @@ function ExpressionPicker({
                     type="button"
                     className={sc('psn-expr-chip-x')}
                     onClick={() => { removeFrom(cat, name) }}
-                    aria-label={`移除 ${name}`}
+                    aria-label={t('expr.removeAria', { name })}
                   >
                     <Icon name="close" size={12} />
                   </button>
@@ -699,7 +986,7 @@ function ExpressionPicker({
                   onValueChange={(v) => { addTo(cat, v) }}
                   placeholder="+"
                   searchable
-                  searchPlaceholder="搜索或新增表达式…"
+                  searchPlaceholder={t('expr.searchOrAdd')}
                   allowCustom
                   size="sm"
                 />
@@ -713,7 +1000,7 @@ function ExpressionPicker({
         <div className={sc('psn-expr-add-cat')}>
           <TextInput
             value={newCatName}
-            placeholder="分类名称"
+            placeholder={t('expr.categoryNamePlaceholder')}
             autoFocus
             onValueChange={setNewCatName}
             onKeyDown={(e) => {
@@ -731,7 +1018,7 @@ function ExpressionPicker({
             onClick={addCategory}
             disabled={!newCatName.trim()}
           >
-            确认
+            {t('expr.confirm')}
           </Button>
           <Button
             variant="outline"
@@ -741,7 +1028,7 @@ function ExpressionPicker({
               setNewCatName('')
             }}
           >
-            取消
+            {t('expr.cancel')}
           </Button>
         </div>
       ) : (
@@ -751,7 +1038,7 @@ function ExpressionPicker({
           className={sc('psn-expr-add-cat-btn')}
           onClick={() => { setAddingCat(true) }}
         >
-          <Icon name="plus" size={12} /> 添加分类
+          <Icon name="plus" size={12} /> {t('expr.addCategory')}
         </Button>
       )}
     </div>
@@ -770,6 +1057,7 @@ function ClickActionsEditor({
   disabled?: boolean
   personaId: string
 }): React.JSX.Element {
+  const t = useT(NS)
   const [modelParts, setModelParts] = useState<Array<{ id: string; name?: string }>>([])
   const [modelExprs, setModelExprs] = useState<string[]>([])
   useEffect(() => {
@@ -838,9 +1126,9 @@ function ClickActionsEditor({
           value=""
           items={partItems}
           onValueChange={addPart}
-          placeholder="添加身体部位反应…"
+          placeholder={t('click.addPartPlaceholder')}
           searchable
-          searchPlaceholder="搜索部位…"
+          searchPlaceholder={t('click.searchPart')}
           variant="field"
           block
           disabled={disabled || partItems.length === 0}
@@ -850,7 +1138,7 @@ function ClickActionsEditor({
         </span>
       </div>
 
-      {entries.length === 0 ? <div className={sc('psn-click-empty')}>从上方选择一个身体部位绑定反应</div> : null}
+      {entries.length === 0 ? <div className={sc('psn-click-empty')}>{t('click.empty')}</div> : null}
 
       {entries.map(([partId, action]) => (
         <div key={partId} className={sc('psn-click-row')}>
@@ -861,15 +1149,15 @@ function ClickActionsEditor({
               iconOnly
               className="list-del"
               onClick={() => { updatePart(partId, null) }}
-              title="删除"
-              aria-label={`删除 ${partId}`}
+              title={t('click.deleteTitle')}
+              aria-label={t('click.deleteAria', { part: partId })}
             >
               <Icon name="trash" size={14} />
             </Button>
           </div>
 
           <div className={sc('psn-click-field')}>
-            <span className={sc('psn-click-field-label')}>表情</span>
+            <span className={sc('psn-click-field-label')}>{t('click.expressions')}</span>
             <Dropdown
               items={exprItems}
               multi
@@ -877,9 +1165,9 @@ function ClickActionsEditor({
               onValuesChange={(next) => {
                 updatePart(partId, { ...action, expressions: next })
               }}
-              placeholder="选择表情…"
+              placeholder={t('click.selectExpressions')}
               searchable
-              searchPlaceholder="搜索表情…"
+              searchPlaceholder={t('click.searchExpressions')}
               variant="field"
               block
               disabled={exprItems.length === 0}
@@ -887,7 +1175,7 @@ function ClickActionsEditor({
           </div>
 
           <div className={sc('psn-click-field')}>
-            <span className={sc('psn-click-field-label')}>参数闪烁</span>
+            <span className={sc('psn-click-field-label')}>{t('click.paramBlips')}</span>
             <div className={sc('psn-click-blip')}>
               <ChipInput
                 values={action.params ?? []}
@@ -952,6 +1240,7 @@ function IdleMotionGroupsPicker({
   onChange: (next: string[]) => void
   personaId: string
 }): React.JSX.Element {
+  const t = useT(NS)
   const [motionGroups, setMotionGroups] = useState<string[]>([])
   useEffect(() => {
     let cancelled = false
@@ -979,7 +1268,7 @@ function IdleMotionGroupsPicker({
     return [...s]
   }, [motionGroups, selected])
 
-  const items = allGroups.map(group => ({ value: group, label: group || '默认动作组' }))
+  const items = allGroups.map(group => ({ value: group, label: group || t('idle.defaultGroup') }))
 
   return (
     <Dropdown
@@ -987,9 +1276,9 @@ function IdleMotionGroupsPicker({
       multi
       values={selected}
       onValuesChange={onChange}
-      placeholder="选择或输入动作组…"
+      placeholder={t('idle.placeholder')}
       searchable
-      searchPlaceholder="搜索 / 输入自定义…"
+      searchPlaceholder={t('idle.searchPlaceholder')}
       variant="field"
       block
       allowCustom
@@ -1008,78 +1297,67 @@ function asciiKebab(input: string): string {
     .slice(0, 40)
 }
 
-/** Fraction of the model height that holds the head's centre — the
- *  default close-up focus for both preview roles. */
-const HEAD_FOCUS = 0.1
-/** Free-view zoom bounds for the fullscreen role. */
-const ZOOM_MIN = 0.6
+/** Free-view zoom bounds around the avatar head framing. */
+const ZOOM_MIN = 0.2
 const ZOOM_MAX = 8
-// Fullscreen zoom ladder — whole body (default) → body close-up → head
-// close-up scrolling up, whole body → feet scrolling down. One wheel
-// step jumps straight to the next rung; the ends are hard boundaries.
-const FS_STEPS = [
-  { zoom: 3.2, focus: 0.82 }, // 0 bottom close-up (legs + feet)
-  { zoom: 1, focus: 0.5 }, // 1 whole body (default)
-  { zoom: 3.2, focus: 0.5 }, // 2 body close-up
-  { zoom: 4.2, focus: 0.1 }, // 3 head close-up
-] as const
-// Side rail — quick jump buttons in visual order (top = head).
-/** Live2D head preview — a mini PIXI stage that loads the model and
- *  frames its head. Two roles share one component: the hero-avatar
- *  tile (tight head close-up, click → fullscreen) and the fullscreen
- *  overlay (wheel zoom with three focus zones — head / body / bottom).
- *  `containerRef` lets the parent snapshot the canvas (avatar save).
+const KEY_PAN_STEP = 16
+
+/** Live2D avatar capture preview — a mini PIXI stage that frames the model's
+ *  head inside the capture box. Dragging pans, the wheel zooms about the
+ *  cursor, double-click (or 0 / Home) resets the view; the parent reads the
+ *  canvas to shoot a DIY avatar.
  *
- *  Framing math: the model's height is divided into three zones by a
- *  focus fraction f ∈ [0,1]; the point f of the model height is kept
- *  at the canvas centre: m.y = h/2 + ih·scale·(0.5 − f). The head
- *  close-up default is HEAD_FOCUS (the head's centre ≈ 10% down the
- *  model); f=0.5 is the body, f=1 the feet. */
+ *  Framing math: the point f of the model height stays at the canvas centre:
+ *  m.y = h/2 + ih·scale·(0.5 − f) with f = AVATAR_HEAD_FOCUS (the head). */
 function ModelPreview({
   url,
-  role,
-  onClick,
-  containerRef,
-  level,
-  onLevelChange,
+  controllerRef,
+  fitFrameRef,
+  expressionNames,
+  onReady,
+  onStageClick,
 }: {
   url: string
-  role: 'avatar' | 'fullscreen'
-  onClick?: () => void
-  containerRef?: React.Ref<HTMLDivElement>
-  /** Fullscreen zoom rung (FS_STEPS index) — owned by the parent so the
-   *  side rail and the preview share it. Avatar role ignores it. */
-  level?: number
-  onLevelChange?: (l: number) => void
+  controllerRef?: React.MutableRefObject<StageController | null>
+  /** Avatar guide frame that the default fit scale is measured against. */
+  fitFrameRef?: React.RefObject<HTMLDivElement | null>
+  expressionNames: string[]
+  onReady?: () => void
+  /** A press without a drag on the stage: play the model's first motion. */
+  onStageClick?: () => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const localRef = useRef<HTMLDivElement | null>(null)
-  const containerRefFinal = containerRef ?? localRef
   const ctrlRef = useRef<StageController | null>(null)
   const modelRef = useRef<import('pixi-live2d-display').Live2DModel | null>(null)
   // Base-fit scale + canvas dims captured at load; used to recompute
   // the model pose for every view change.
   const metricsRef = useRef<{ w: number; h: number; ih: number; base: number } | null>(null)
   const [failed, setFailed] = useState(false)
-  const view = role === 'fullscreen' ? FS_STEPS[level ?? 1] : { zoom: 1, focus: HEAD_FOCUS }
-  // Free view layered on the rung framing: pan in layer px + a zoom override
-  // (null = whatever zoom the current rung carries). Fullscreen role only —
-  // the avatar tile stays framed on the head.
+  // Pan in layer px + a zoom override (null = default avatar framing).
   const panRef = useRef({ x: 0, y: 0 })
   const zoomRef = useRef<number | null>(null)
   const rafRef = useRef<number | null>(null)
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
+  const pressStartRef = useRef<{ x: number; y: number } | null>(null)
+  const movedRef = useRef(false)
+  const expressionNamesRef = useRef(expressionNames)
+  expressionNamesRef.current = expressionNames
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
+  const onStageClickRef = useRef(onStageClick)
+  onStageClickRef.current = onStageClick
 
   const applyView = (): void => {
     const m = modelRef.current
     const met = metricsRef.current
     if (!m || !met) return
-    const zoom = zoomRef.current ?? view.zoom
-    const pan = role === 'fullscreen' ? panRef.current : { x: 0, y: 0 }
+    const zoom = zoomRef.current ?? 1
     const scale = met.base * zoom
     m.scale.set(scale)
     m.anchor.set(0.5, 0.5)
-    m.x = met.w / 2 + pan.x
-    m.y = met.h / 2 + met.ih * scale * (0.5 - view.focus) + pan.y
+    m.x = met.w / 2 + panRef.current.x
+    m.y = met.h / 2 + met.ih * scale * (0.5 - AVATAR_HEAD_FOCUS) + panRef.current.y
   }
   /** Frame-budget apply: pointer movement must never render React. */
   const scheduleView = (): void => {
@@ -1095,31 +1373,25 @@ function ModelPreview({
     },
     [],
   )
-  // A rung change (the side rail / the middle-click reset) is a snap: the free
-  // view it was layered on goes back to the rung's own framing.
-  useEffect(() => {
-    zoomRef.current = null
-    panRef.current = { x: 0, y: 0 }
-    applyView()
-  }, [level])
 
   useEffect(() => {
-    // A callback ref has no `.current` — fall back to the local one.
-    const el = typeof containerRefFinal === 'function' ? localRef.current : containerRefFinal.current
+    const el = localRef.current
     if (!el || !url) return
     let alive = true
     /** Opaque read — the cleanup closure flips the flag outside this scope. */
     const isAlive = (): boolean => alive
     setFailed(false)
-    onLevelChange?.(1)
     void (async () => {
       try {
-        const ctrl = await createStage(el, { preserveDrawingBuffer: true })
+        const ctrl = await createStage(el, { preserveDrawingBuffer: true, maxFps: 30 })
         ctrlRef.current = ctrl
+        if (controllerRef) controllerRef.current = ctrl
+        ctrl.setLive2DConfig({ lipSyncParam: '', idleMotionGroups: [], expressionNames: expressionNamesRef.current })
         const m = await ctrl.loadModel(url)
         if (!isAlive()) {
           ctrl.destroy()
           ctrlRef.current = null
+          if (controllerRef) controllerRef.current = null
           return
         }
         modelRef.current = m
@@ -1145,13 +1417,17 @@ function ModelPreview({
           }
           const cw = Math.max(el.clientWidth, 1)
           const ch = Math.max(el.clientHeight, 1)
+          const frame = fitFrameRef?.current
+          const fitW = Math.max(frame?.clientWidth ?? cw, 1)
+          const fitH = Math.max(frame?.clientHeight ?? ch, 1)
           metricsRef.current = {
             w: cw,
             h: ch,
             ih,
-            base: Math.min(cw / (iw || 1), ch / (ih || 1)) * (role === 'fullscreen' ? 1 : 2.8),
+            base: Math.min(fitW / (iw || 1), fitH / (ih || 1)) * AVATAR_FIT_SCALE,
           }
           applyView()
+          if (frames === 0) onReadyRef.current?.()
           if (++frames < 8) requestAnimationFrame(measure)
         }
         measure()
@@ -1166,23 +1442,24 @@ function ModelPreview({
       metricsRef.current = null
       ctrlRef.current?.destroy()
       ctrlRef.current = null
+      if (controllerRef) controllerRef.current = null
     }
-  }, [url, role])
+  }, [url])
 
-  // Wheel — fullscreen only, close-ups only: one step per event moves
-  // between 底部 / 身体 / 头部 (up → head, down → bottom; ends are hard
-  // boundaries). Scrolling never zooms OUT — 全身 is reachable only via
-  // the middle button (还原) or the side rail.
+  useEffect(() => {
+    const ctrl = ctrlRef.current
+    if (ctrl) ctrl.setLive2DConfig({ lipSyncParam: '', idleMotionGroups: [], expressionNames })
+  }, [expressionNames])
+
   /** Continuous zoom about the cursor: the point under the pointer keeps its
    *  place while the scale changes, so the gesture reads as "the model moved",
-   *  not "the picture jumped". The rail's rungs stay as snap targets. */
-  function onWheel(e: React.WheelEvent<HTMLDivElement>): void {
-    if (role !== 'fullscreen') return
+   *  not "the picture jumped". */
+  function handleWheel(e: { deltaY: number; clientX: number; clientY: number; preventDefault: () => void }): void {
     e.preventDefault()
     const met = metricsRef.current
-    const el = typeof containerRefFinal === 'function' ? localRef.current : containerRefFinal.current
+    const el = localRef.current
     if (!met || !el) return
-    const zoom = zoomRef.current ?? view.zoom
+    const zoom = zoomRef.current ?? 1
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * Math.exp(-e.deltaY * 0.0016)))
     if (next === zoom) return
     const r = el.getBoundingClientRect()
@@ -1193,8 +1470,8 @@ function ModelPreview({
     const pan = panRef.current
     // The focus term scales with the model, so the anchor has to account for it
     // as well as for the pan — otherwise the model creeps while zooming.
-    const c0 = met.ih * s0 * (0.5 - view.focus)
-    const c1 = met.ih * s1 * (0.5 - view.focus)
+    const c0 = met.ih * s0 * (0.5 - AVATAR_HEAD_FOCUS)
+    const c1 = met.ih * s1 * (0.5 - AVATAR_HEAD_FOCUS)
     const k = next / zoom
     const anchorY = (py - c0 - pan.y) / s0
     panRef.current = {
@@ -1205,15 +1482,27 @@ function ModelPreview({
     scheduleView()
   }
 
+  useEffect(() => {
+    const el = localRef.current
+    if (!el) return
+    const listener = (e: WheelEvent): void => { handleWheel(e) }
+    el.addEventListener('wheel', listener, { passive: false })
+    return () => { el.removeEventListener('wheel', listener) }
+  }, [])
+
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>): void {
-    if (role !== 'fullscreen' || e.button !== 0) return
+    if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    pressStartRef.current = { x: e.clientX, y: e.clientY }
+    movedRef.current = false
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     const d = dragRef.current
     if (!d || d.id !== e.pointerId) return
+    const start = pressStartRef.current
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) movedRef.current = true
     panRef.current = { x: panRef.current.x + (e.clientX - d.x), y: panRef.current.y + (e.clientY - d.y) }
     d.x = e.clientX
     d.y = e.clientY
@@ -1222,24 +1511,44 @@ function ModelPreview({
 
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>): void {
     const d = dragRef.current
-    if (d && d.id === e.pointerId) dragRef.current = null
+    if (d && d.id === e.pointerId) {
+      dragRef.current = null
+      if (!movedRef.current) onStageClickRef.current?.()
+    }
+    pressStartRef.current = null
   }
 
-  /** Double-click / middle-click: back to the whole-body rung, no pan. */
+  /** Double-click / middle-click: back to the default avatar framing. */
   function resetView(): void {
-    if (role !== 'fullscreen') return
     zoomRef.current = null
     panRef.current = { x: 0, y: 0 }
-    onLevelChange?.(1)
     applyView()
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
+    let handled = true
+    if (e.key === 'ArrowLeft') panRef.current.x -= KEY_PAN_STEP
+    else if (e.key === 'ArrowRight') panRef.current.x += KEY_PAN_STEP
+    else if (e.key === 'ArrowUp') panRef.current.y -= KEY_PAN_STEP
+    else if (e.key === 'ArrowDown') panRef.current.y += KEY_PAN_STEP
+    else if (e.key === '+' || e.key === '=') zoomRef.current = Math.min(ZOOM_MAX, (zoomRef.current ?? 1) * 1.15)
+    else if (e.key === '-' || e.key === '_') zoomRef.current = Math.max(ZOOM_MIN, (zoomRef.current ?? 1) / 1.15)
+    else if (e.key === '0' || e.key === 'Home') resetView()
+    else handled = false
+    if (handled) {
+      e.preventDefault()
+      scheduleView()
+    }
   }
 
   return (
     <div
-      ref={containerRefFinal}
-      className={sc(`psn-model-preview is-${role}`)}
-      onClick={onClick}
-      onWheel={onWheel}
+      ref={localRef}
+      className={sc('psn-model-preview')}
+      role="group"
+      tabIndex={0}
+      aria-label={t('preview.frameAria')}
+      title={t('preview.tip')}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -1254,22 +1563,9 @@ function ModelPreview({
       onMouseDown={(e) => {
         if (e.button === 1) e.preventDefault()
       }}
-      onKeyDown={
-        onClick
-          ? (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              onClick()
-            }
-          }
-          : undefined
-      }
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      aria-label={onClick ? '查看全屏模型预览' : undefined}
-      title={onClick ? '点击查看全屏预览' : undefined}
+      onKeyDown={onKeyDown}
     >
-      {failed ? <span className={sc('psn-model-preview-failed')}>模型不可用</span> : null}
+      {failed ? <span className={sc('psn-model-preview-failed')}>{t('preview.modelUnavailable')}</span> : null}
     </div>
   )
 }

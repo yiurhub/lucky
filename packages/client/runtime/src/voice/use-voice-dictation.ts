@@ -6,6 +6,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startCapture, stopCapture, closeVoiceAudio } from './audio-engine'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
+import { t } from '@lucky/client-runtime/locales.js'
 
 export interface VoiceStatus {
   phase: 'downloading' | 'extracting' | 'loading' | 'ready' | 'error'
@@ -123,14 +124,14 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
         teardown()
         setListening(false)
         const msg = e instanceof Error ? errorMessage(e) : String(e)
-        optsRef.current.onError(`语音识别启动失败：${msg}`)
+        optsRef.current.onError(t('voice.startFailed', { msg }))
       }
     } catch (e) {
       activeRef.current = false
       teardown()
       const msg = e instanceof Error ? errorMessage(e) : String(e)
       // getUserMedia rejection surfaces as "Permission denied" / "NotAllowed".
-      optsRef.current.onError(`无法开启麦克风：${msg}`)
+      optsRef.current.onError(t('voice.micFailed', { msg }))
     } finally {
       armingRef.current = false
     }

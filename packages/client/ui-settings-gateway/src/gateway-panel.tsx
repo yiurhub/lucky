@@ -6,9 +6,11 @@
 // The plugin's status/logs are boot-scoped memory — 503 while the dsh host
 // boots renders the offline state, never an error page.
 import { useEffect, useMemo, useState } from 'react'
+import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconRefreshOutlineRegular, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Button, EmptyState, Icon, Skeleton } from '@lucky/ui-primitives'
+import { IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, EmptyState, Icon, RefreshButton, Skeleton } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   gatewayConfig,
   gatewayLogs,
@@ -29,13 +31,9 @@ import { PlatformForm } from './gateway/platform-form'
 import { GatewayLogs } from './gateway/logs'
 import css from './gateway-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
-
-const TAB_ITEMS = [
-  { value: 'config', label: '实例配置' },
-  { value: 'logs', label: '运行日志' },
-]
 
 const sumMetrics = (status: {
   metrics: Record<string, { inbound: number; outbound: number; failed: number }>
@@ -106,18 +104,32 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 export function GatewayPanel(): React.JSX.Element {
+  const t = useT(NS)
+  const locale = getLocaleSnapshot().locale
+  const tabItems = [
+    { value: 'config', label: t('tabs.config') },
+    { value: 'logs', label: t('tabs.logs') },
+  ]
   const queryClient = useQueryClient()
   const [uiState] = useUI()
   const [tab, setTab] = useState('config')
   const [draft, setDraft] = useState<GatewayConfig | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   /** Re-pull the gateway data — the session picker's rows read the backend's
    *  session list, so they go with it (the only remedy while the event socket
    *  is down). */
-  const refresh = (): void => {
-    for (const key of ['status', 'config', 'logs', 'sessions']) {
-      void queryClient.invalidateQueries({ queryKey: ['gateway', key] })
-    }
+  const refresh = async (): Promise<void> => {
+    await Promise.all(
+      ['status', 'config', 'logs', 'sessions'].map(key =>
+        queryClient.invalidateQueries({ queryKey: ['gateway', key] }),
+      ),
+    )
   }
+  function refreshNow(): void {
+    setRefreshing(true)
+    void refresh().finally(() => { setRefreshing(false) })
+  }
+  useRefreshOnActivate(() => { void refresh() })
 
   // Every read below is push-driven: the gateway engine announces each burst
   // of activity (a log line or a config write) on the bus, so an unbound chat's
@@ -186,9 +198,9 @@ export function GatewayPanel(): React.JSX.Element {
     // line, so the synthesized row names the session's state there.
     return [
       ...listed,
-      ...bound.map(id => byId.get(id) ?? { id, model: '', createdAt: 0, active: false, title: '会话已删除或归档' }),
+      ...bound.map(id => byId.get(id) ?? { id, model: '', createdAt: 0, active: false, title: t('session.deletedOrArchived') }),
     ]
-  }, [sessions, uiState.settings?.sessionId, draft])
+  }, [sessions, uiState.settings?.sessionId, draft, locale])
 
   // Draft follows the server copy until the user edits; a save clears dirty
   // so the next fetch re-syncs (external changes reach the form again).
@@ -205,14 +217,14 @@ export function GatewayPanel(): React.JSX.Element {
      *  since the last read would be overwritten unseen. Re-read and refuse on a
      *  mismatch: the draft stays on screen and the operator sees why. */
     action: async () => {
-      if (!draft) throw new Error('配置尚未加载')
+      if (!draft) throw new Error(t('error.configNotLoaded'))
       const server = await gatewayConfig()
       const base = queryClient.getQueryData<GatewayConfig>(['gateway', 'config'])
       if (base && !sameValue(editableConfigValue(server), editableConfigValue(base))) {
-        throw new Error('服务端配置已被其他窗口改动，请先刷新再保存')
+        throw new Error(t('error.serverChanged'))
       }
       const result = await saveGatewayConfig(carryServerBindings(draft, server))
-      if (!result.ok) throw new Error('保存失败')
+      if (!result.ok) throw new Error(t('error.saveFailed'))
       queryClient.setQueryData(['gateway', 'status'], result.status)
       // Re-read the persisted document before clearing dirty so the draft
       // never syncs from the stale pre-save cache and snaps back.
@@ -220,7 +232,7 @@ export function GatewayPanel(): React.JSX.Element {
       queryClient.setQueryData(['gateway', 'config'], saved)
       setDraft(saved)
       setDirty(false)
-      refresh()
+      await refresh()
       return result
     },
     minSuccessMs: 1200,
@@ -243,15 +255,15 @@ export function GatewayPanel(): React.JSX.Element {
 
   // Hero counters — labels are static, only the numbers are unknown.
   const heroStats: Array<{ label: string; value: React.ReactNode; bad?: boolean }> = [
-    { label: '入站', value: loadingStatus ? <Skeleton height={19} width={36} /> : totals.inbound },
-    { label: '出站', value: loadingStatus ? <Skeleton height={19} width={36} delay={50} /> : totals.outbound },
+    { label: t('hero.inbound'), value: loadingStatus ? <Skeleton height={19} width={36} /> : totals.inbound },
+    { label: t('hero.outbound'), value: loadingStatus ? <Skeleton height={19} width={36} delay={50} /> : totals.outbound },
     {
-      label: '失败',
+      label: t('hero.failed'),
       value: loadingStatus ? <Skeleton height={19} width={36} delay={100} /> : totals.failed,
       bad: true,
     },
     {
-      label: '已连接',
+      label: t('hero.connected'),
       value: loadingStatus ? <Skeleton height={19} width={36} delay={150} /> : status.connected.length,
     },
   ]
@@ -260,19 +272,16 @@ export function GatewayPanel(): React.JSX.Element {
     <section className={m('gw-panel')}>
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>网关</h3>
-          <span className="panel-page-sub">多平台消息网关 · 连接 · 统计 · 配置 · 日志（数据来自 gateway 插件）</span>
+          <h3>{t('panel.title')}</h3>
+          <span className="panel-page-sub">{t('panel.subtitle')}</span>
         </div>
         <div className="panel-page-actions">
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label="刷新"
-            title="刷新"
-            onClick={refresh}
-          >
-            <IconRefreshOutlineRegular size={12} />
-          </Button>
+          <RefreshButton
+            label={t('panel.refresh')}
+            busyLabel={t('panel.refreshing')}
+            busy={refreshing}
+            onClick={refreshNow}
+          />
         </div>
       </header>
 
@@ -280,7 +289,7 @@ export function GatewayPanel(): React.JSX.Element {
       <div
         className={m('gw-hero')}
         role={loadingStatus ? 'status' : undefined}
-        aria-label={loadingStatus ? '加载网关状态' : undefined}
+        aria-label={loadingStatus ? t('hero.loading') : undefined}
       >
         <div className={m('gw-hero-state')}>
           {loadingStatus ? (
@@ -296,11 +305,11 @@ export function GatewayPanel(): React.JSX.Element {
               </>
             ) : (
               <>
-                <span className={m('gw-hero-title')}>{available ? '网关服务运行中' : '网关服务未就绪'}</span>
+                <span className={m('gw-hero-title')}>{available ? t('hero.running') : t('hero.offline')}</span>
                 <span className={m('gw-hero-sub')}>
                   {available
-                    ? `${status.connected.length} 个实例已连接 · 统计自本次启动累计`
-                    : 'dsh 引擎启动后自动恢复（日志与统计为内存态，重启清零）'}
+                    ? t('hero.runningSub', { count: status.connected.length })
+                    : t('hero.offlineSub')}
                 </span>
               </>
             )}
@@ -318,7 +327,7 @@ export function GatewayPanel(): React.JSX.Element {
 
       <div className={m('gw-charts-row')}>
         <div className={m('gw-card')}>
-          <span className={m('gw-card-title')}>实例消息量</span>
+          <span className={m('gw-card-title')}>{t('chart.title')}</span>
           {loadingStatus ? (
             <div className={m('gw-chart-plot')} aria-hidden>
               <Skeleton style={{ width: '100%', height: '100%' }} />
@@ -328,12 +337,12 @@ export function GatewayPanel(): React.JSX.Element {
               <GatewayMetricsChart metrics={status.metrics} />
             </div>
           ) : (
-            <div className={m('gw-card-empty')}>暂无消息流量 — 实例收发消息后出现统计。</div>
+            <div className={m('gw-card-empty')}>{t('chart.empty')}</div>
           )}
         </div>
         <div className={m('gw-card')}>
           <span className={m('gw-card-title')}>
-            实例连接
+            {t('conn.title')}
             <span className={m('gw-card-count')}>
               {loadingStatus ? <Skeleton width={20} height={13} /> : status.platforms.length}
             </span>
@@ -363,7 +372,7 @@ export function GatewayPanel(): React.JSX.Element {
             </ul>
           ) : (
             <div className={m('gw-card-empty')}>
-              尚未配置实例 — 在下方「实例配置」里添加平台并启用，同一平台可添加多个实例。
+              {t('conn.empty')}
             </div>
           )}
         </div>
@@ -371,17 +380,17 @@ export function GatewayPanel(): React.JSX.Element {
 
       <div className={m('gw-tabs-block')}>
         <div className={m('gw-tabs')}>
-          <div className={m('gw-tabs-capsule')} role="tablist" aria-label="网关明细">
-            {TAB_ITEMS.map(t => (
+          <div className={m('gw-tabs-capsule')} role="tablist" aria-label={t('tabs.aria')}>
+            {tabItems.map(item => (
               <button
-                key={t.value}
+                key={item.value}
                 type="button"
                 role="tab"
-                aria-selected={tab === t.value}
-                className={m(`gw-tabs-trigger${tab === t.value ? ' is-active' : ''}`)}
-                onClick={() => { setTab(t.value) }}
+                aria-selected={tab === item.value}
+                className={m(`gw-tabs-trigger${tab === item.value ? ' is-active' : ''}`)}
+                onClick={() => { setTab(item.value) }}
               >
-                {t.label}
+                {item.label}
               </button>
             ))}
           </div>
@@ -396,13 +405,13 @@ export function GatewayPanel(): React.JSX.Element {
                 }}
               >
                 {save.phase === 'saving' ? (
-                  '保存中…'
+                  t('save.saving')
                 ) : save.phase === 'success' ? (
-                  <span className={m('gw-save-label')}><Icon name="check" size={14} /> 已保存</span>
+                  <span className={m('gw-save-label')}><Icon name="check" size={14} /> {t('save.saved')}</span>
                 ) : save.phase === 'error' ? (
-                  <span className={m('gw-save-label')}><Icon name="alert-triangle" size={14} /> 重试</span>
+                  <span className={m('gw-save-label')}><Icon name="alert-triangle" size={14} /> {t('save.retry')}</span>
                 ) : (
-                  <span className={m('gw-save-label')}><IconCheckOutlineRegular size={14} /> 保存并重连</span>
+                  <span className={m('gw-save-label')}><IconCheckOutlineRegular size={14} /> {t('save.saveAndReconnect')}</span>
                 )}
               </Button>
             </div>
@@ -411,14 +420,14 @@ export function GatewayPanel(): React.JSX.Element {
 
         {tab === 'config' &&
           (configLoadError ? (
-            <EmptyState variant="error" title="配置加载失败" hint={configLoadError} />
+            <EmptyState variant="error" title={t('error.configLoadFailed')} hint={configLoadError} />
           ) : draft ? (
             <>
               {save.phase === 'error' && save.error && (
-                <p className={m('gw-editor-error')} role="alert">保存失败：{save.error}</p>
+                <p className={m('gw-editor-error')} role="alert">{t('error.saveFailedWith', { error: save.error })}</p>
               )}
               {save.phase === 'success' && (
-                <p className={m('gw-saved-hint')} role="status">已保存并按新配置重连全部平台。</p>
+                <p className={m('gw-saved-hint')} role="status">{t('save.successHint')}</p>
               )}
               <PlatformForm
                 draft={draft}
@@ -435,11 +444,11 @@ export function GatewayPanel(): React.JSX.Element {
                 statusLoaded={!loadingStatus}
                 sessionsLoaded={sessions !== undefined}
                 sessions={pickableSessions}
-                onRefresh={refresh}
+                onRefresh={() => { void refresh() }}
               />
             </>
           ) : (
-            <div className={m('gw-config')} role="status" aria-label="加载网关配置">
+            <div className={m('gw-config')} role="status" aria-label={t('panel.loadingConfig')}>
               <div className={m('gw-config-side')}>
                 <div className={m('gw-config-list')} aria-hidden>
                   {[0, 1].map(i => (
@@ -460,7 +469,7 @@ export function GatewayPanel(): React.JSX.Element {
       {/* Plugin extension point — platforms beyond the built-in 8 register via
           the gateway plugin's adapter registry at runtime. */}
       <p className={m('gw-ext-hint')}>
-        扩展点：新平台由 gateway 插件的适配器注册表在运行时接入；其已有实例仍按同一份配置在此编辑。
+        {t('panel.extHint')}
       </p>
     </section>
   )

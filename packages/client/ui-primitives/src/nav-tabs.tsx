@@ -6,6 +6,8 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Icon, type IconName } from './icon'
 import { useControllableState } from './use-controllable-state'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 export interface NavItem<T extends string> {
   value: T
@@ -61,8 +63,9 @@ export function NavTabs<T extends string>({
   onValueChange,
   variant = 'switch',
   trailing,
-  label = '导航',
+  label,
 }: NavTabsProps<T>): React.JSX.Element {
+  const t = useT(NS)
   const fallback = defaultValue !== undefined ? defaultValue : (items[0]?.value ?? null)
   const [current, setCurrent] = useControllableState<T | null>({
     value: value === undefined ? undefined : value,
@@ -83,7 +86,7 @@ export function NavTabs<T extends string>({
     <nav
       className={`ui-nav-tabs is-${variant}${current === null ? ' has-no-active' : ''}`}
       role="tablist"
-      aria-label={label}
+      aria-label={label ?? t('nav.label')}
     >
       <ul className="ui-nav-tabs-list">
         {items.map((it, index) => {

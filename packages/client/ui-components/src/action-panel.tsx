@@ -5,6 +5,8 @@ import { Icon, type IconName } from '@lucky/ui-primitives'
 import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { petActions, type PetActionContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 /** Panel geometry mirrored from style.css: 40px slots with 4px gaps and 6px
  *  symmetrical insets fit eight rows (six fixed + 更多 + 退出) in the 360px
@@ -44,6 +46,7 @@ function actionPanelCapacity(): number {
  * (scrollbar hidden).
  */
 function ActionPanelInner(): React.JSX.Element | null {
+  const t = useT(NS)
   const [uiState, dispatchUI] = useUI()
   const [personasState] = usePersonas()
   const ttsEnabled = useChatSelector(s => s.ttsEnabled)
@@ -195,7 +198,7 @@ function ActionPanelInner(): React.JSX.Element | null {
       ref={panelRef}
       className="action-panel"
       role="menu"
-      aria-label="功能菜单"
+      aria-label={t('action.menu')}
       onClick={(e) => { e.stopPropagation() }}
       onKeyDown={(e) => {
         const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? [])
@@ -216,7 +219,7 @@ function ActionPanelInner(): React.JSX.Element | null {
         <div
           className="action-panel-more"
           role="menu"
-          aria-label="更多功能"
+          aria-label={t('action.moreMenu')}
           style={{ maxHeight: moreViewportHeight }}
           onWheel={(e) => {
             if (e.deltaY === 0) return
@@ -233,7 +236,7 @@ function ActionPanelInner(): React.JSX.Element | null {
       ) : null}
       {fixedEntries.map(entry => actionSlot(entry))}
       {overflowEntries.length > 0
-        ? moreSlot('更多', 'more', toggleMore, moreVisible)
+        ? moreSlot(t('action.more'), 'more', toggleMore, moreVisible)
         : null}
       {exitEntry === undefined ? null : actionSlot(exitEntry)}
     </div>

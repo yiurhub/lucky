@@ -1,6 +1,7 @@
 // Shared types and helpers for the Sessions panel sub-components.
 
 import type { SessionListItem } from '@lucky/session'
+import { t } from '@lucky/ui-settings-sessions/locales.js'
 
 /** One session row as returned by the backend's list endpoint — its own row
  *  type, not a mirror of it. */
@@ -10,8 +11,8 @@ export type Session = SessionListItem
 export function fmtTimeShort(ts: number): string {
   if (!ts) return ''
   const diff = Date.now() - ts
-  if (diff < 60_000) return '刚刚'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  if (diff < 60_000) return t('time.justNow')
+  if (diff < 3_600_000) return t('time.minutesAgo', { n: Math.floor(diff / 60_000) })
+  if (diff < 86_400_000) return t('time.hoursAgo', { n: Math.floor(diff / 3_600_000) })
   return new Date(ts).toLocaleDateString()
 }

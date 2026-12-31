@@ -40,6 +40,7 @@ Choose it when a host must expose the stage tools to a model, when the web app m
 - **`attachStage(stage | null)`.** The module-local handle the bodies drive. `@lucky/live2d-stage` calls it with its controller when one mounts and with `null` when it unmounts; while it is null every body skips its stage call and returns the stub text.
 - **The stage type surface.** `StageController` — model load/unload, the lip-sync parameter, expressions and the expression stack, motion playback, parameter read/write/blip, part hit-testing, and the listings (motions, expressions, parts) the pickers render — and `RuntimeModel` (`Live2DModel<Cubism4InternalModel>`), the types the tools and the stage implementation are both written against.
 - **The model resolver.** `resolveModel`, `listModels`, `readModelFile` and `modelResources` on `models.js` — the one resolver over the on-disk tree under `~/.lucky/live2d/`, which the `live2d.*` RPC methods and the `/media/live2d/files/*` route serve to both hosts.
+- **Persona → model matching.** `personaModelId` and `personaHasLive2dModel` on `persona-model.js` — the pure rule both hosts share: a persona resolves against its `live2d_model`, else its own id, and matches an installed model at or under that directory (the same subtree `resolveModel` walks). `watchModelTree` and `invalidateModelList` on `models.js` let the backend announce `live2d:changed` when the model tree changes.
 - **`initDefaultLive2DModel()`.** Unpacks the package's own `seed/model.zip` into `~/.lucky/live2d/lucky` when that directory is not already populated.
 
 ### Observable success and failures
@@ -75,6 +76,7 @@ The seed is deliberately a boot step rather than a service. Its result is neithe
 | [`src/tools.ts`](src/tools.ts) | The tool consts, `LIVE2D_TOOLS`, the stage handle and `attachStage`, the stub text |
 | [`src/stage-types.ts`](src/stage-types.ts) | `StageController` and `RuntimeModel` — the type surface the tools and the stage share |
 | [`src/models.ts`](src/models.ts) | The model resolver over the on-disk tree under `~/.lucky/live2d/` |
+| [`src/persona-model.ts`](src/persona-model.ts) | Browser-safe persona → installed model matching helpers (re-exported from `models.js` for Node callers) |
 | [`src/index.ts`](src/index.ts) | The seed: destination check, zip location, `tar.exe` extraction |
 
 ### The tool contract

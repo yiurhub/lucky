@@ -16,6 +16,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 import {
   IconCheckOutlineRegular,
   Menu as DshMenu,
@@ -214,8 +216,9 @@ export function TrayMenu<C = unknown>({
   onFit,
   onClose,
   openTick = 0,
-  emptyLabel = '菜单为空',
+  emptyLabel,
 }: TrayMenuProps<C>): React.JSX.Element {
+  const t = useT(NS)
   // The active row is scoped to one openTick so a reopen never paints the
   // previous open's submenu before the effect/state flush.
   const [active, setActive] = useState<{ id: string; tick: number } | null>(null)
@@ -494,7 +497,7 @@ export function TrayMenu<C = unknown>({
       ) : null}
       <MenuPanel className={panelClass} role="menu" aria-label="Lucky">
         {mainEntries.length === 0 ? (
-          <div className={css.trayEmpty}>{emptyLabel}</div>
+          <div className={css.trayEmpty}>{emptyLabel ?? t('menu.empty')}</div>
         ) : (
           mainEntries.map((entry) => {
             if (entry.kind === 'divider') return <MenuSeparator key={entry.key} />

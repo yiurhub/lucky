@@ -88,7 +88,7 @@ describe('EmptyState', () => {
   it('announces errors as alerts and loading as busy', () => {
     const { rerender } = render(<EmptyState variant="error" title="加载失败" hint="网络错误" />)
     expect(screen.getByRole('alert').className).toContain('ui-empty-error')
-    rerender(<EmptyState variant="loading" title="加载中…" />)
+    rerender(<EmptyState variant="loading" title="加载中" />)
     const status = screen.getByRole('status')
     expect(status.getAttribute('aria-busy')).toBe('true')
   })
@@ -218,7 +218,7 @@ describe('Button', () => {
     const button = screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.getAttribute('aria-busy')).toBe('true')
-    expect(button.querySelector('.ui-loading-glyph')).toBeTruthy()
+    expect(button.querySelector('[data-loading-indicator]')).toBeTruthy()
     fireEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
   })
@@ -768,7 +768,8 @@ describe('SearchableSelect', () => {
     expect(screen.getByRole('button', { name: /添加/ }).className).toContain('ss-trigger')
     const trigger = screen.getByRole('button', { name: /添加/ })
     fireEvent.click(trigger)
-    expect(screen.getByText('加载中…')).toBeTruthy()
+    expect(screen.getByText('加载中')).toBeTruthy()
+    expect(document.querySelector('[data-loading-indicator]')).toBeTruthy()
     rerender(<SearchableSelect triggerLabel="添加" options={OPTIONS} defaultValue="b" onValueChange={onValueChange} />)
     expect(screen.getByRole('option', { name: /乙/ }).getAttribute('aria-selected')).toBe('true')
     const search = screen.getByPlaceholderText('搜索…') as HTMLInputElement

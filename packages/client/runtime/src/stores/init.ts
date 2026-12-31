@@ -3,10 +3,11 @@ import type { Settings, Persona } from '@lucky/contracts/types.js'
 import { useStores } from './context'
 import type { ChatAction } from './chat-store'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { t } from '@lucky/client-runtime/locales.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
-import { live2dModelUrl } from '@lucky/client-runtime/apis/live2d.js'
 import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
+import { personaHasLive2dModel } from '@lucky/live2d/persona-model.js'
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
 import { getSettings, setActiveSession, subscribeClientSettings } from '@lucky/client-runtime/stores/index.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
@@ -51,26 +52,22 @@ export function useInit() {
     async (isCancelled: () => boolean, silent = false): Promise<Persona | null> => {
       if (!silent) dispatchPersonas({ type: 'set-loading', loading: true })
       try {
-        const [list, models] = await Promise.all([listPersonas(), listLive2dModels()])
-        if (isCancelled()) return null
-        // Resolve the bound persona before dispatching: the readiness effect
-        // is keyed on the personas list, so a dispatch here re-renders and
-        // cancels this flow mid-await — the list would paint with no persona.
-        const current = await currentPersona(list)
+        // Paint the list as soon as it lands; the model list and the bound
+        // persona resolve alongside so neither delays the grid or its avatars.
+        const list = await listPersonas()
         if (isCancelled()) return null
         dispatchPersonas({ type: 'set-list', list })
+        if (list.length > 0) dispatchPersonas({ type: 'set-loading', loading: false })
+        const [models, current] = await Promise.all([listLive2dModels(), currentPersona(list)])
+        if (isCancelled()) return null
         dispatchPersonas({ type: 'set-models', models })
-        if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel: null })
+        // The installed list is the one authority for "has a model": the
+        // predicate matches the bound `live2d_model` (else the persona id)
+        // against it, the same rule the stage and the flyout follow.
         if (current) {
-          // The stage resolves `live2d_model` first; probing the persona id
-          // instead reported "no model" for every persona bound to a model
-          // stored under another directory.
-          const modelId = current.live2d_model || current.id
-          void live2dModelUrl(modelId).then((url) => {
-            if (!isCancelled()) dispatchPersonas({ type: 'set-has-model', hasModel: url !== null })
-          }).catch(() => {
-            if (!isCancelled()) dispatchPersonas({ type: 'set-has-model', hasModel: false })
-          })
+          dispatchPersonas({ type: 'set-current', persona: current, hasModel: personaHasLive2dModel(current, models) })
+        } else {
+          dispatchPersonas({ type: 'set-has-model', hasModel: false })
         }
         return current
       } finally {
@@ -133,11 +130,12 @@ export function useInit() {
           window.location.reload()
           return
         }
-        // Both carry the same instruction: re-read. `config.changed` moves the
+        // All carry the same instruction: re-read. `config.changed` moves the
         // session's persona binding (it lives in config.json), `personas.changed`
-        // moves the files themselves, and `session.active-changed` moves which
-        // session this window follows — which every panel reads off `settings`,
-        // so that one re-reads the settings, not just the persona triple.
+        // moves the files themselves, `live2d.changed` moves the installed model
+        // tree, and `session.active-changed` moves which session this window
+        // follows — which every panel reads off `settings`, so that one re-reads
+        // the settings, not just the persona triple.
         if (event === 'session.active-changed') {
           // The event carries the new id, and the list route folds every
           // session's transcript — so the id is taken from the event rather
@@ -154,7 +152,12 @@ export function useInit() {
             if (shell !== null) void shell.settings.update({ sessionId: settings.sessionId })
           })
         }
-        if (event === 'personas.changed' || event === 'config.changed' || event === 'session.active-changed') {
+        if (
+          event === 'personas.changed'
+          || event === 'config.changed'
+          || event === 'live2d.changed'
+          || event === 'session.active-changed'
+        ) {
           void loadPersonasTriple(() => cancelled, true)
         }
       },
@@ -232,7 +235,7 @@ export function useInit() {
       }
       // The backend answered and the read was retried to its deadline: the
       // persona really is missing, so say so instead of leaving the skeleton.
-      const msg = `初始化超时：persona 未在 ${INIT_TIMEOUT_MS / 1000}s 内加载（详见日志）`
+      const msg = t('init.timeout', { seconds: INIT_TIMEOUT_MS / 1000 })
       log.error({ ms: INIT_TIMEOUT_MS }, 'persona load timed out')
       dispatchUI({ type: 'set-init-error', error: msg })
       dispatchPersonas({ type: 'set-loading', loading: false })

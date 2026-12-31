@@ -5,8 +5,10 @@
 
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
 import type { SessionStats } from '@lucky/contracts/types.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import { Badge, Button, Dropdown, Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-sessions/sessions-panel.module.css'
+import { NS } from '@lucky/ui-settings-sessions/locales.js'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import type { Session } from './shared'
 import { fmtTimeShort } from './shared'
@@ -53,6 +55,7 @@ export function SessionCard({
   deleting = false,
   defaultModel,
 }: Props): React.JSX.Element {
+  const t = useT(NS)
   // Ring fill = dsh's context occupancy — its token-meter pressure run through
   // dsh's own `contextOccupancy`, not a lucky-side fold.
   const occupancy = contextOccupancy(s.contextPressure ?? undefined)
@@ -97,9 +100,9 @@ export function SessionCard({
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleKey}
-      aria-label={`打开 session ${s.id}`}
+      aria-label={t('card.openAria', { id: s.id })}
       aria-busy={deleting || undefined}
-      title={s.active ? undefined : '双击切换会话'}
+      title={s.active ? undefined : t('card.doubleClickHint')}
     >
       <div className={sc('session-card-id')}>
         <span className={sc('session-card-dot')} aria-hidden />
@@ -137,7 +140,7 @@ export function SessionCard({
                 value={s.model}
                 onValueChange={onBindModel}
                 items={modelItems}
-                placeholder={defaultModel ? `跟随全局 · ${defaultModel}` : '跟随全局默认'}
+                placeholder={defaultModel ? t('model.followGlobalWith', { model: defaultModel }) : t('model.followGlobal')}
               />
             </span>
           </div>
@@ -162,13 +165,14 @@ export function SessionCard({
         <Button
           variant="ghost"
           iconOnly
-          aria-label={deleting ? '删除中' : '删除'}
-          title={deleting ? '删除中…' : '删除'}
+          aria-label={deleting ? t('card.deletingAria') : t('card.delete')}
+          title={deleting ? t('card.deletingTitle') : t('card.delete')}
           className="list-del"
           disabled={deleting}
+          loading={deleting}
           onClick={onRemove}
         >
-          <Icon name="trash" size={14} />
+          {deleting ? null : <Icon name="trash" size={14} />}
         </Button>
       </div>
     </div>

@@ -3,6 +3,8 @@ import { animate } from 'animejs'
 import { Icon } from '@lucky/ui-primitives'
 import { animateIn, animateOut, prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 interface Props {
   toast: ToastMsg
@@ -22,6 +24,7 @@ interface Props {
  *  route through the shared anime.js helpers, so prefers-reduced-motion
  *  snaps instantly and the motion vocabulary stays uniform across chrome. */
 export function ToastItem({ toast, fading, onFadeOut, onRemove }: Props): React.JSX.Element {
+  const t = useT(NS)
   const ref = useRef<HTMLDivElement | null>(null)
   const barRef = useRef<HTMLDivElement | null>(null)
   const onRemoveRef = useRef(onRemove)
@@ -90,7 +93,7 @@ export function ToastItem({ toast, fading, onFadeOut, onRemove }: Props): React.
             type="button"
             className="toast-expand"
             onClick={() => { setExpanded(v => !v) }}
-            aria-label={expanded ? '收起' : '展开'}
+            aria-label={expanded ? t('toast.collapse') : t('toast.expand')}
             aria-expanded={expanded}
           >
             {expanded ? '—' : '…'}
@@ -140,7 +143,7 @@ export function ToastItem({ toast, fading, onFadeOut, onRemove }: Props): React.
             onFadeOut(toast.id)
           }}
         >
-          重试
+          {t('toast.retry')}
         </button>
       ) : null}
     </div>

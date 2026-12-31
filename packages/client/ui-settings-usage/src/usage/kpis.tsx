@@ -9,11 +9,14 @@ import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { fmtCost, fmtTokens, type UsageFetchHandle } from './shared'
 import { useChartTheme } from './chart-theme'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
 /** Filter-free hero — the page header owns range/scope now. */
 export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.Element {
+  const t = useT(NS)
   const { block, loadError } = handle
   const theme = useChartTheme()
 
@@ -42,7 +45,7 @@ export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.E
   return (
     <div className={m('usage-hero')}>
       {loadError ? (
-        <EmptyState variant="error" title="加载失败" hint={loadError} />
+        <EmptyState variant="error" title={t('common.loadFailed')} hint={loadError} />
       ) : !stats ? (
         <UsageHeroSkeleton />
       ) : (
@@ -50,7 +53,7 @@ export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.E
           <div className={m('usage-hero-top')}>
             <div className={m('usage-hero-title')}>
               <div className={m('usage-hero-caption')}>
-                <span className={m('usage-hero-accent')}>真实消耗 Tokens</span>
+                <span className={m('usage-hero-accent')}>{t('hero.caption')}</span>
               </div>
               <div className={m('usage-hero-number')}>
                 <span className={m('usage-hero-value')}>{stats.tokens.toLocaleString()}</span>
@@ -59,7 +62,7 @@ export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.E
             </div>
             <div className={m('usage-hero-sub')}>
               <div className={m('usage-hero-stat')}>
-                <span className={m('usage-hero-stat-label')}>请求数</span>
+                <span className={m('usage-hero-stat-label')}>{t('data.requests')}</span>
                 <span className={m('usage-hero-stat-value')}>
                   <span className={m('usage-hero-ico usage-hero-ico--accent')} aria-hidden />
                   {stats.messages.toLocaleString()}
@@ -67,19 +70,19 @@ export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.E
               </div>
               <span className={m('usage-hero-divider')} aria-hidden />
               <div className={m('usage-hero-stat')}>
-                <span className={m('usage-hero-stat-label')}>成本</span>
+                <span className={m('usage-hero-stat-label')}>{t('data.cost')}</span>
                 <span className={m('usage-hero-stat-value')}>{fmtCost(stats.cost)}</span>
               </div>
             </div>
           </div>
           <div className={m('usage-mini-stats')}>
-            <MiniStat accent={theme.ok} label="输入·命中" value={fmtTokens(stats.cacheRead)} />
-            <MiniStat accent={theme.warning} label="输入·未命中" value={fmtTokens(stats.fresh)} />
-            <MiniStat accent={theme.accent} label="缓存写入" value={fmtTokens(stats.cacheWrite)} />
-            <MiniStat accent={theme.textMuted} label="输出" value={fmtTokens(stats.output)} />
+            <MiniStat accent={theme.ok} label={t('stat.inputHit')} value={fmtTokens(stats.cacheRead)} />
+            <MiniStat accent={theme.warning} label={t('stat.inputMiss')} value={fmtTokens(stats.fresh)} />
+            <MiniStat accent={theme.accent} label={t('stat.cacheWrite')} value={fmtTokens(stats.cacheWrite)} />
+            <MiniStat accent={theme.textMuted} label={t('data.output')} value={fmtTokens(stats.output)} />
             <div className={m('usage-hit')}>
               <div className={m('usage-hit-head')}>
-                <span className={m('usage-hit-label')}>缓存命中率</span>
+                <span className={m('usage-hit-label')}>{t('hero.hitRate')}</span>
                 <span className={m('usage-hit-pct')}>{stats.hitPct >= 99.95 ? '100' : stats.hitPct.toFixed(1)}%</span>
               </div>
               <div className={m('usage-hit-track')}>
@@ -112,8 +115,9 @@ function MiniStat({ accent, label, value }: { accent: string; label: string; val
 
 /** Hero skeleton — big number line, sub-panel, and four stat tiles. */
 function UsageHeroSkeleton(): React.JSX.Element {
+  const t = useT(NS)
   return (
-    <div className={m('usage-hero')} role="status" aria-label="加载用量中">
+    <div className={m('usage-hero')} role="status" aria-label={t('hero.skeletonAria')}>
       <div className={m('usage-hero-top')}>
         <div className={m('usage-hero-title')}>
           <Skeleton height={10} width={150} delay={0} />

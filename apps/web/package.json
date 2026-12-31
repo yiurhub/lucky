@@ -36,6 +36,7 @@
     "@lucky/contracts": "workspace:*",
     "@lucky/live2d": "workspace:*",
     "@lucky/live2d-stage": "workspace:*",
+    "@lucky/locale-sync": "workspace:*",
     "@lucky/theme-sync": "workspace:*",
     "@lucky/ui-components": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",

@@ -5,10 +5,13 @@ import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useModelStats } from './query'
 import { fmtInt, fmtUsd, parseFiniteNumber, type TrendRange } from './shared'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
 export function ModelStatsTable({ range, session }: { range: TrendRange; session?: string }): React.JSX.Element {
+  const t = useT(NS)
   const { data, isLoading, error, refetch } = useModelStats(range, session)
   const rows = data ?? []
   const loadError = error ? error.message : null
@@ -17,9 +20,9 @@ export function ModelStatsTable({ range, session }: { range: TrendRange; session
       {loadError ? (
         <EmptyState
           variant="error"
-          title="加载失败"
+          title={t('common.loadFailed')}
           hint={loadError}
-          action={{ label: '重试', onClick: () => { void refetch() } }}
+          action={{ label: t('common.retry'), onClick: () => { void refetch() } }}
         />
       ) : isLoading ? (
         <div className={m('usage-table-loading')}>
@@ -30,18 +33,18 @@ export function ModelStatsTable({ range, session }: { range: TrendRange; session
           <table className={m('usage-table')}>
             <thead>
               <tr>
-                <th className={m('left')}>模型</th>
-                <th className={m('right')}>请求数</th>
-                <th className={m('right')}>Tokens</th>
-                <th className={m('right')}>总成本</th>
-                <th className={m('right')}>平均成本</th>
+                <th className={m('left')}>{t('data.model')}</th>
+                <th className={m('right')}>{t('data.requests')}</th>
+                <th className={m('right')}>{t('data.tokens')}</th>
+                <th className={m('right')}>{t('data.totalCost')}</th>
+                <th className={m('right')}>{t('data.avgCost')}</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={5} className={m('usage-table-empty')}>
-                    暂无数据
+                    {t('common.noData')}
                   </td>
                 </tr>
               ) : (

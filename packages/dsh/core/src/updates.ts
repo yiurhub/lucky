@@ -12,6 +12,7 @@ import type {
   AgentUpdateCheck,
   AgentUpdateCheckOptions,
   AgentUpdatePreparation,
+  AgentUpdatePrepareOptions,
   AgentUpdateProvider,
 } from '@lucky/agent-contract'
 import { getLuckyDir } from '@lucky/home-paths'
@@ -170,7 +171,7 @@ function readyMarker(dir: string): boolean {
   return existsSync(join(dir, 'ready.json')) && existsSync(join(dir, 'node_modules'))
 }
 
-async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
   let next = 0
   let failed = false
   const worker = async (): Promise<void> => {
@@ -180,7 +181,7 @@ async function eachLimit<T>(items: readonly T[], limit: number, fn: (item: T) =>
       next += 1
       if (index >= items.length) return
       try {
-        await fn(items[index])
+        await fn(items[index], index)
       } catch (error) {
         failed = true
         throw error
@@ -335,15 +336,36 @@ async function stagePackage(
   dist: DistInfo,
   destination: string,
   signal?: AbortSignal,
+  onProgress?: (fraction: number) => void,
 ): Promise<void> {
   if (typeof dist.tarball !== 'string') throw new Error(`agent update: ${name}@${version} has no tarball`)
   const response = await fetch(dist.tarball, { signal: requestSignal(signal) })
   if (!response.ok) throw new Error(`agent update: HTTP ${String(response.status)} downloading ${name}@${version}`)
-  const archive = Buffer.from(await response.arrayBuffer())
+  const contentLength = Number(response.headers.get('content-length'))
+  const hasLength = Number.isFinite(contentLength) && contentLength > 0
+  const chunks: Buffer[] = []
+  let received = 0
+  if (response.body !== null) {
+    const reader = response.body.getReader()
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      const bytes = chunk.value as Uint8Array
+      chunks.push(Buffer.from(bytes))
+      received += bytes.byteLength
+      onProgress?.(hasLength ? Math.min(0.8, (0.8 * received) / contentLength) : 0.4)
+    }
+  } else {
+    const buffer = Buffer.from(await response.arrayBuffer())
+    chunks.push(buffer)
+  }
+  const archive = Buffer.concat(chunks)
+  onProgress?.(0.8)
   verifyTarball(archive, dist, name)
   const packageDir = join(destination, ...name.split('/'))
   rmSync(packageDir, { recursive: true, force: true })
   extractTarball(archive, packageDir)
+  onProgress?.(1)
 }
 
 /** dsh agent layer update provider (`@deepseek-ai` npm release line). */
@@ -376,7 +398,7 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
       }
     },
 
-    async prepare(version: string, options?: AgentUpdateCheckOptions): Promise<AgentUpdatePreparation> {
+    async prepare(version: string, options?: AgentUpdatePrepareOptions): Promise<AgentUpdatePreparation> {
       if (parseVersion(version) === undefined) throw new Error(`agent update: invalid dsh version ${JSON.stringify(version)}`)
       const finalDir = stagingDir(version)
       if (readyMarker(finalDir)) return { id: 'dsh', version, ready: true }
@@ -393,11 +415,30 @@ export function createDshUpdateProvider(): AgentUpdateProvider {
       const nodeModules = join(tempDir, 'node_modules')
       mkdirSync(nodeModules, { recursive: true })
       try {
+        options?.onProgress?.({ percent: 0 })
         const targets = await collectReleaseTargets(seed, version, options?.signal)
         if (targets.length === 0) throw new Error(`agent update: dsh ${version} published no matching packages`)
-        await eachLimit(targets, CONCURRENCY, async (target) => {
-          await stagePackage(target.name, version, target.dist, nodeModules, options?.signal)
+        const total = targets.length
+        const fractions = new Array<number>(total).fill(0)
+        let reported = -1
+        const report = (): void => {
+          const sum = fractions.reduce((acc, value) => acc + value, 0)
+          const complete = fractions.every(value => value >= 1)
+          const percent = complete ? 100 : Math.min(99, Math.floor((sum / total) * 100))
+          if (percent === reported) return
+          reported = percent
+          options?.onProgress?.({ percent, done: fractions.filter(value => value >= 1).length, total })
+        }
+        report()
+        await eachLimit(targets, CONCURRENCY, async (target, index) => {
+          await stagePackage(target.name, version, target.dist, nodeModules, options?.signal, (fraction) => {
+            fractions[index] = fraction
+            report()
+          })
+          fractions[index] = 1
+          report()
         })
+        report()
         const staged = targets.length
         writeFileSync(join(tempDir, 'ready.json'), `${JSON.stringify({ id: 'dsh', version, packages: staged, stagedAt: Date.now() }, null, 2)}\n`)
         rmSync(finalDir, { recursive: true, force: true })

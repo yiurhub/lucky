@@ -3,6 +3,7 @@
 // keyed by gateway instance id. Renders only when at least one instance has
 // traffic; colours are --lucky-* tokens.
 import { useEffect, useMemo, useRef } from 'react'
+import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import { useThemeRevision } from '@lucky/ui-settings/color.js'
 import * as echarts from 'echarts/core'
 import { BarChart } from 'echarts/charts'
@@ -10,6 +11,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsType } from 'echarts/core'
 import type { GatewayPlatformMetrics } from '@lucky/client-runtime/apis/gateway.js'
+import { NS } from '@lucky/ui-settings-gateway/locales.js'
 
 echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -38,6 +40,8 @@ function useChartColors(): Record<string, string> {
 
 /** Traffic bars. Empty/zero metrics are the caller's empty state. */
 export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
+  const t = useT(NS)
+  const locale = getLocaleSnapshot().locale
   const hostRef = useRef<HTMLDivElement | null>(null)
   const chartRef = useRef<EChartsType | null>(null)
   const lastSignatureRef = useRef<string | null>(null)
@@ -75,7 +79,7 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
     }
   }, [])
 
-  const plotKey = `${signature}|${colors.accent}|${colors.ok}|${colors.danger}|${colors.label}|${colors.split}|${colors.surface}`
+  const plotKey = `${signature}|${colors.accent}|${colors.ok}|${colors.danger}|${colors.label}|${colors.split}|${colors.surface}|${locale}`
 
   useEffect(() => {
     const chart = chartRef.current
@@ -116,21 +120,21 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
         },
         series: [
           {
-            name: '入站',
+            name: t('hero.inbound'),
             type: 'bar',
             data: platforms.map(p => metrics[p]?.inbound ?? 0),
             itemStyle: { color: colors.accent, borderRadius: [3, 3, 0, 0] },
             barMaxWidth: 18,
           },
           {
-            name: '出站',
+            name: t('hero.outbound'),
             type: 'bar',
             data: platforms.map(p => metrics[p]?.outbound ?? 0),
             itemStyle: { color: colors.ok, borderRadius: [3, 3, 0, 0] },
             barMaxWidth: 18,
           },
           {
-            name: '失败',
+            name: t('hero.failed'),
             type: 'bar',
             data: platforms.map(p => metrics[p]?.failed ?? 0),
             itemStyle: { color: colors.danger, borderRadius: [3, 3, 0, 0] },

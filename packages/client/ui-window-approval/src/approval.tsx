@@ -25,7 +25,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import appIcon from '@lucky/assets/favicon.ico'
-import { Icon } from '@lucky/ui-primitives'
+import { Icon, LoadingIndicator } from '@lucky/ui-primitives'
 import { useDragWindow } from '@lucky/ui-primitives'
 
 // The diff preview (and its heavy deps: diff2html + jsdiff) loads only when
@@ -35,6 +35,8 @@ import { ApprovalRequestSchema, type ApprovalRequest, type ApprovalOption } from
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { approvalReply, onApprovalRequest } from '@lucky/client-runtime/events/approval-channel.js'
 import createLog from '@lucky/client-runtime/logging.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const log = createLog('approval')
 
@@ -48,6 +50,7 @@ const MAX_LIST_ROWS = 16
 /** Mono code block with a fade-out mask and a show-all toggle for long
  *  payloads (write/edit content, bash commands, ...). */
 function CodeBlock({ text }: { text: string }): React.JSX.Element {
+  const t = useT(NS)
   const [open, setOpen] = useState(false)
   const lines = text.split('\n')
   const clamped = lines.length > 10 || text.length > 700
@@ -58,7 +61,7 @@ function CodeBlock({ text }: { text: string }): React.JSX.Element {
       {clamped ? (
         <button type="button" className="approval-expand" onClick={() => { setOpen(o => !o) }}>
           <Icon name={open ? 'chevron-down' : 'chevron-right'} size={10} />
-          {open ? '收起' : `显示全部 ${lines.length} 行`}
+          {open ? t('code.collapse') : t('code.showAll', { count: lines.length })}
         </button>
       ) : null}
     </div>
@@ -68,6 +71,7 @@ function CodeBlock({ text }: { text: string }): React.JSX.Element {
 /** One label → value row. `depth` caps recursion; past it, objects fall
  *  back to a JSON dump so pathological args can't nest forever. */
 function ArgRow({ label, value, depth }: { label: string; value: unknown; depth: number }): React.JSX.Element {
+  const t = useT(NS)
   if (value == null || value === '') return <></>
   if (typeof value === 'string') {
     if (value.includes('\n') || value.length > 80) {
@@ -117,14 +121,18 @@ function ArgRow({ label, value, depth }: { label: string; value: unknown; depth:
                 </span>
               ))}
             </span>
-            {value.length > MAX_LIST_ROWS && <span className="approval-row-more">… 共 {value.length} 项</span>}
+            {value.length > MAX_LIST_ROWS && (
+              <span className="approval-row-more">{t('rows.more', { count: value.length })}</span>
+            )}
           </>
         ) : (
           <div className="approval-group">
             {rows.map((v: unknown, i) => (
               <ArgRow key={i} label={`${i}`} value={v} depth={depth + 1} />
             ))}
-            {value.length > MAX_LIST_ROWS && <span className="approval-row-more">… 共 {value.length} 项</span>}
+            {value.length > MAX_LIST_ROWS && (
+              <span className="approval-row-more">{t('rows.more', { count: value.length })}</span>
+            )}
           </div>
         )}
       </div>
@@ -184,6 +192,7 @@ function ArgsView({ args }: { args: unknown }): React.JSX.Element | null {
 // ─── Window ────────────────────────────────────────────────────────────
 
 export function ApprovalWindow(): React.JSX.Element {
+  const t = useT(NS)
   const [req, setReq] = useState<ApprovalRequest | null>(null)
   const [approvalToken, setApprovalToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -337,9 +346,9 @@ export function ApprovalWindow(): React.JSX.Element {
   return (
     <div ref={shellRef} className={`approval-root${open ? ' is-open' : ''}`}>
       <WindowShell
-        title="审批"
+        title={t('title')}
         icon={<img src={appIcon} alt="Lucky" />}
-        aside={req ? '等待决策' : '空闲'}
+        aside={req ? t('aside.pending') : t('aside.idle')}
         onClose={() => { decide('deny') }}
         bodyClassName="approval-body"
         className="approval-shell"
@@ -358,12 +367,12 @@ export function ApprovalWindow(): React.JSX.Element {
                 {(req.sandbox || req.preset) && (
                   <span className="approval-ctx">
                     {req.sandbox && (
-                      <span className="approval-chip" title="沙箱">
+                      <span className="approval-chip" title={t('sandbox')}>
                         {req.sandbox}
                       </span>
                     )}
                     {req.preset && (
-                      <span className="approval-chip" title="审批 preset">
+                      <span className="approval-chip" title={t('preset')}>
                         {req.preset}
                       </span>
                     )}
@@ -373,7 +382,7 @@ export function ApprovalWindow(): React.JSX.Element {
               {req.reason && <p className="approval-reason">{req.reason}</p>}
               {args !== undefined && args !== null && args !== '' && !hideArgs && (
                 <div className="approval-args-wrap">
-                  <div className="approval-args-label">参数</div>
+                  <div className="approval-args-label">{t('args')}</div>
                   <ArgsView args={args} />
                 </div>
               )}
@@ -391,15 +400,21 @@ export function ApprovalWindow(): React.JSX.Element {
                   disabled={busy}
                   onClick={() => { decide('deny', 'rejected') }}
                 >
-                  拒绝
+                  {t('deny')}
                 </button>
                 <button
                   type="button"
                   className="approval-btn is-ghost"
                   disabled={busy}
+                  aria-busy={busy || undefined}
                   onClick={() => { decide('allow', 'allowed-once') }}
                 >
-                  {busy ? '…' : '允许一次'}
+                  {busy ? (
+                    <span className="ui-loading-inline">
+                      <LoadingIndicator size={12} />
+                      {t('allowOnce')}
+                    </span>
+                  ) : t('allowOnce')}
                 </button>
                 <button
                   type="button"
@@ -407,7 +422,7 @@ export function ApprovalWindow(): React.JSX.Element {
                   disabled={busy}
                   onClick={() => { decide('allow', 'allowed-always') }}
                 >
-                  允许始终
+                  {t('allowAlways')}
                 </button>
               </div>
             </div>
@@ -417,7 +432,7 @@ export function ApprovalWindow(): React.JSX.Element {
             <span className="approval-waiting-glyph" aria-hidden>
               §
             </span>
-            <p>等待审批请求</p>
+            <p>{t('waiting')}</p>
           </div>
         )}
       </WindowShell>

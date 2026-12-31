@@ -13,15 +13,16 @@
 // follower, no manual-override toggle.
 
 import { useDeferredValue, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { getLocaleSnapshot, useT, type Translate } from '@lucky/client-runtime/i18n.js'
 import {
   IconCheckOutlineRegular,
   IconPlusOutlineRegular,
-  IconRefreshOutlineRegular,
   IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { displayPermissionPreset } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/presentation.ts'
-import { zh as permissionZh } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/locales.ts'
-import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, useAdaptiveCount } from '@lucky/ui-primitives'
+import { en as permissionEn, zh as permissionZh } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/locales.ts'
+import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, RefreshButton, useAdaptiveCount } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   listPermissionRules,
   addPermissionRule,
@@ -40,6 +41,7 @@ import css from './permissions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
@@ -78,13 +80,15 @@ function permissionsPerGroup(room: number): number {
 // Layers the user can write to. local is the default for "don't ask
 // again" (runtime-added allow rules land here); session is cleared on
 // session end. user/policy are forward-looking but selectable.
-const LAYER_ITEMS = [
-  { value: 'local' as PermissionLayer, label: 'local', sub: '工作区默认（允许始终）' },
-  { value: 'session' as PermissionLayer, label: 'session', sub: '本次会话（结束清除）' },
-  { value: 'project' as PermissionLayer, label: 'project', sub: '持久到 permissions.json' },
-  { value: 'user' as PermissionLayer, label: 'user', sub: '跨设备同步' },
-  { value: 'policy' as PermissionLayer, label: 'policy', sub: '策略层' },
-]
+function layerItems(t: Translate) {
+  return [
+    { value: 'local' as PermissionLayer, label: 'local', sub: t('layer.localHint') },
+    { value: 'session' as PermissionLayer, label: 'session', sub: t('layer.sessionHint') },
+    { value: 'project' as PermissionLayer, label: 'project', sub: t('layer.projectHint') },
+    { value: 'user' as PermissionLayer, label: 'user', sub: t('layer.userHint') },
+    { value: 'policy' as PermissionLayer, label: 'policy', sub: t('layer.policyHint') },
+  ]
+}
 
 const BEHAVIOR_ITEMS = [
   { value: 'allow' as PermissionBehavior, label: 'Allow' },
@@ -92,10 +96,11 @@ const BEHAVIOR_ITEMS = [
   { value: 'deny' as PermissionBehavior, label: 'Deny' },
 ]
 
-/** dsh's own preset-label presentation and zh dictionary: the host preset
+/** dsh's own preset-label presentation and dictionaries: the host preset
  *  table carries raw ids, so dsh's client owns the built-in product labels and
  *  leaves configured preset names alone. */
-const tPermission = (key: keyof typeof permissionZh): string => permissionZh[key]
+const tPermission = (key: keyof typeof permissionZh): string =>
+  (getLocaleSnapshot().locale === 'en' ? permissionEn[key] : permissionZh[key])
 
 export function presetLabel(p: DshPresetSpec): string {
   return displayPermissionPreset(p.id, p.name ?? p.id, tPermission)
@@ -105,7 +110,7 @@ export function presetLabel(p: DshPresetSpec): string {
  *  advertised table (names + descriptions are dsh's own copy). No icons:
  *  dsh's preset glyphs are private to its PermissionSelect (not exported
  *  from the @deepseek-ai packages), so none are shown here either. */
-function presetItemsOf(pm: PermissionModeState | null): Array<{ value: string; label: string; sub: string }> {
+function presetItemsOf(pm: PermissionModeState | null, t: Translate): Array<{ value: string; label: string; sub: string }> {
   const items = (pm?.presets ?? []).map(p => ({
     value: p.id,
     label: presetLabel(p),
@@ -116,7 +121,7 @@ function presetItemsOf(pm: PermissionModeState | null): Array<{ value: string; l
   // "custom" — never a switch target); surface it as a display-only row so
   // the dropdown still shows what is actually running.
   if (current && !items.some(i => i.value === current)) {
-    items.push({ value: current, label: current, sub: '当前沙箱 × 审批组合（非表内 preset）' })
+    items.push({ value: current, label: current, sub: t('preset.customHint') })
   }
   return items
 }
@@ -143,6 +148,7 @@ function flatten(byLayer: PermissionRulesByLayer): FlatRule[] {
 }
 
 export function PermissionsPanel(): React.JSX.Element {
+  const t = useT(NS)
   const [byLayer, setByLayer] = useState<PermissionRulesByLayer | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [spec, setSpec] = useState('')
@@ -152,9 +158,10 @@ export function PermissionsPanel(): React.JSX.Element {
   const [removing, setRemoving] = useState<string | null>(null)
   const [pm, setPm] = useState<PermissionModeState | null>(null)
   const [modeBusy, setModeBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   // Everything here is dsh-owned: the advertised preset table, the display
   // copy, and the in-force id. No lucky-side list to drift out of sync.
-  const presetItems = presetItemsOf(pm)
+  const presetItems = presetItemsOf(pm, t)
   const presetValue = pm?.preset ?? ''
   const bypass = pm?.presets.find(p => p.id === presetValue)?.sandbox === 'danger-full-access'
 
@@ -172,6 +179,11 @@ export function PermissionsPanel(): React.JSX.Element {
   useEffect(() => {
     void reload()
   }, [])
+  useRefreshOnActivate(() => { void reload() })
+  function refreshNow(): void {
+    setRefreshing(true)
+    void reload().finally(() => { setRefreshing(false) })
+  }
 
   /** The preset can also flip from the dsh composer (`/permissions`); the
    *  backend relays those commits as `permission:mode-changed` (dotted on the
@@ -217,7 +229,7 @@ export function PermissionsPanel(): React.JSX.Element {
       setSpec('')
       await reload()
     } catch (e) {
-      toastError(`添加规则失败：${errorMessage(e)}`)
+      toastError(t('toast.addFailed', { error: errorMessage(e) }))
     } finally {
       setAdding(false)
     }
@@ -231,7 +243,7 @@ export function PermissionsPanel(): React.JSX.Element {
       await deletePermissionRule(rule, rule.layer)
       await reload()
     } catch (e) {
-      toastError(`删除规则失败：${errorMessage(e)}`)
+      toastError(t('toast.removeFailed', { error: errorMessage(e) }))
     } finally {
       setRemoving(null)
     }
@@ -243,7 +255,7 @@ export function PermissionsPanel(): React.JSX.Element {
     try {
       setPm(await setPermissionMode(next))
     } catch (e) {
-      toastError(`切换 preset 失败：${errorMessage(e)}`)
+      toastError(t('toast.presetFailed', { error: errorMessage(e) }))
     } finally {
       setModeBusy(false)
     }
@@ -262,10 +274,9 @@ export function PermissionsPanel(): React.JSX.Element {
     <section className="panel-page">
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>权限规则</h3>
+          <h3>{t('panel.title')}</h3>
           <span className="panel-page-sub">
-            匹配工具调用并自动放行（Allow）或拦截（Deny）· Deny 全局优先 · 语法：bash（整工具）· bash:git
-            diff（命令前缀）· write:/tmp/*（路径前缀）
+            {t('panel.subtitle')}
           </span>
         </div>
         <div className="panel-page-actions">
@@ -275,26 +286,21 @@ export function PermissionsPanel(): React.JSX.Element {
             clearable
             value={filter}
             onValueChange={setFilter}
-            placeholder="筛选规则…"
-            aria-label="筛选权限规则"
+            placeholder={t('filter.placeholder')}
+            aria-label={t('filter.aria')}
           />
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label="刷新"
-            title="刷新"
-            onClick={() => {
-              void reload()
-            }}
-          >
-            <IconRefreshOutlineRegular size={12} />
-          </Button>
+          <RefreshButton
+            label={t('actions.refresh')}
+            busyLabel={t('actions.refreshing')}
+            busy={refreshing}
+            onClick={refreshNow}
+          />
         </div>
       </header>
       {/* dsh permission preset — the only mode control (sandbox × approval
           in one pick, written through PUT /permissions/mode). */}
       <div className={`perm-mode${bypass ? ' is-bypass' : ''}`}>
-        <span className="perm-mode-label">审批 preset</span>
+        <span className="perm-mode-label">{t('preset.label')}</span>
         <Dropdown
           value={presetValue}
           items={presetItems}
@@ -303,10 +309,10 @@ export function PermissionsPanel(): React.JSX.Element {
           disabled={modeBusy || presetItems.length === 0}
         />
         {bypass ? (
-          <Badge variant="error">⚠ 全部审批已跳过</Badge>
+          <Badge variant="error">{t('preset.bypass')}</Badge>
         ) : (
           <span className="perm-mode-hint">
-            dsh 原生 preset（沙箱 × 审批）· 跟着 Live2D 会话 {pm?.session ?? 'main'} 走，dsh 里改了这里也变
+            {t('preset.hint', { session: pm?.session ?? 'main' })}
           </span>
         )}
       </div>
@@ -319,7 +325,7 @@ export function PermissionsPanel(): React.JSX.Element {
       <div className={sc('perm-add')}>
         <TextInput
           className={sc('perm-add-pattern')}
-          placeholder="bash  或  bash:git diff  或  write:/tmp/*"
+          placeholder={t('add.placeholder')}
           value={spec}
           onValueChange={setSpec}
           onKeyDown={(e) => {
@@ -328,13 +334,13 @@ export function PermissionsPanel(): React.JSX.Element {
               void add()
             }
           }}
-          aria-label="规则 toolName[:ruleContent]"
+          aria-label={t('add.aria')}
         />
         <div className={sc('perm-add-decision')}>
           <Dropdown value={behavior} items={BEHAVIOR_ITEMS} onValueChange={(v) => { setBehavior(v) }} variant="field" />
         </div>
         <div className={sc('perm-add-layer')}>
-          <Dropdown value={layer} items={LAYER_ITEMS} onValueChange={(v) => { setLayer(v) }} variant="field" />
+          <Dropdown value={layer} items={layerItems(t)} onValueChange={(v) => { setLayer(v) }} variant="field" />
         </div>
         <Button
           variant={behavior === 'deny' ? 'danger' : 'primary'}
@@ -342,19 +348,20 @@ export function PermissionsPanel(): React.JSX.Element {
           onClick={() => {
             void add()
           }}
-          disabled={!spec.trim() || adding}
+          disabled={!spec.trim()}
+          loading={adding}
         >
-          <IconPlusOutlineRegular size={14} /> {adding ? '…' : '添加'}
+          {adding ? null : <IconPlusOutlineRegular size={14} />} {t('add.submit')}
         </Button>
       </div>
 
       {loadError ? (
         <EmptyState
           variant="error"
-          title="加载失败"
+          title={t('error.loadFailed')}
           hint={loadError}
           action={{
-            label: '重试',
+            label: t('error.retry'),
             onClick: () => {
               void reload()
             },
@@ -365,8 +372,8 @@ export function PermissionsPanel(): React.JSX.Element {
       ) : flat.length === 0 ? (
         <EmptyState
           variant="empty"
-          title="还没有权限规则"
-          hint="添加一条 Allow 规则让命令免审批，或一条 Deny 规则永久拦截危险命令（如 bash:rm -rf）"
+          title={t('empty.title')}
+          hint={t('empty.hint')}
         />
       ) : (
         <div className={sc('perm-groups')}>
@@ -394,6 +401,7 @@ export function PermissionsPanel(): React.JSX.Element {
  *  same three layer groups the list renders — so a tall panel is covered
  *  without the skeleton itself scrolling. */
 function PermSkeleton(): React.JSX.Element {
+  const t = useT(NS)
   // Pattern-line widths vary so the list reads organic instead of as a
   // stack of identical bars.
   const widths = ['44%', '61%', '36%']
@@ -410,7 +418,7 @@ function PermSkeleton(): React.JSX.Element {
   // placeholder, where rows (or bare headers past the edge) would scroll.
   const layers = room < PERM_CHROME_PX ? [] : PERM_LAYERS
   return (
-    <div ref={ref} className={sc('perm-groups')} role="status" aria-label="加载权限规则">
+    <div ref={ref} className={sc('perm-groups')} role="status" aria-label={t('panel.loadingRules')}>
       {layers.map((layer, group) => (
         <div key={layer} className={sc('perm-group')}>
           <div className={sc('perm-group-head')}>
@@ -458,6 +466,7 @@ function RuleGroup({
   onRemove: (r: FlatRule) => void
   variant: 'allow' | 'ask' | 'deny'
 }): React.JSX.Element | null {
+  const t = useT(NS)
   if (rules.length === 0) return null
   return (
     <div className={sc(`perm-group perm-group--${variant}`)}>
@@ -484,8 +493,8 @@ function RuleGroup({
                 className="list-del"
                 onClick={() => { onRemove(r) }}
                 disabled={removing === key}
-                aria-label={`删除规则 ${label}`}
-                title="删除"
+                aria-label={t('rule.deleteAria', { label })}
+                title={t('rule.delete')}
               >
                 <Icon name="trash" size={14} />
               </Button>

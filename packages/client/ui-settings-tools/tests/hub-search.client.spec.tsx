@@ -270,7 +270,7 @@ describe('HubSearch', () => {
     render(<HubSearch kind="mcp" placeholder="搜索 MCP" />)
     setQuery('zz')
     await advance(300)
-    expect(screen.getByText('正在加载来源…', { selector: '.ui-empty-title' })).toBeTruthy()
+    expect(screen.getByText('正在加载来源', { selector: '.ui-empty-title' })).toBeTruthy()
     cleanup()
 
     api.mcpSources.mockResolvedValue([])

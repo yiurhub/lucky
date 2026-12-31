@@ -56,6 +56,7 @@
     "plugins/lucky-commands/src/**/*",
     "plugins/lucky-gateway/src/**/*",
     "plugins/lucky-knowledge/src/**/*",
+    "plugins/lucky-locale/src/**/*",
     "plugins/lucky-mcp/src/**/*",
     "plugins/lucky-memory/src/**/*",
     "plugins/lucky-permissions/src/**/*",

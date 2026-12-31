@@ -4,11 +4,12 @@
  *  the pet plugin only in the pet document, so pixi and the window frame never
  *  enter the tray document's chunk graph. */
 
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { registerSlot } from '@lucky/client-runtime/plugins/slots.js'
-import { StoresProvider } from '@lucky/client-runtime/stores/index.js'
+import { StoresProvider, usePersonas } from '@lucky/client-runtime/stores/index.js'
+import { shell } from '@lucky/client-runtime/host.js'
 import { mountWindow } from '@lucky/ui-window/mount.js'
 import * as personaMenu from './menu/persona.js'
 import * as ttsMenu from './menu/tts.js'
@@ -32,6 +33,19 @@ const FEATURES = [
   { id: 'overlay', slot: 'pet.overlay', load: () => import('./pet-slots.js').then(m => ({ default: m.OverlaySlot })) },
 ] as const
 
+/** Report the session persona's model availability to the desktop shell. The
+ *  shell owns the pet window and reveals it only for a persona that binds (or
+ *  id-matches) an installed model; a browser has no shell. */
+function PetModelAvailability(): null {
+  const [personasState] = usePersonas()
+  const hasModel = personasState.hasModel
+  useEffect(() => {
+    if (shell === null || hasModel === null) return
+    void shell.window.setPetModelAvailable(hasModel)
+  }, [hasModel])
+  return null
+}
+
 export function mountPetWindow(ctx: Context): void {
   // Start the Cubism core download while the React root boots; the stage
   // otherwise waits for it after mount.
@@ -49,6 +63,9 @@ export function mountPetWindow(ctx: Context): void {
     })
   }
   ctx.effect(() => mountWindow(() => (
-    <StoresProvider><Suspense fallback={null}><Component /></Suspense></StoresProvider>
+    <StoresProvider>
+      <Suspense fallback={null}><Component /></Suspense>
+      <PetModelAvailability />
+    </StoresProvider>
   )))
 }

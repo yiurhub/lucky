@@ -130,6 +130,12 @@
     - id: lucky-theme
       name: '@lucky/dsh-theme'
 
+    # Locale mirror: publishes dsh's locale setting as the engine-neutral
+    # ctx.localeSync service. Lucky's window locale and dictionaries stay
+    # lucky's; the plugin only mirrors the preference into dsh.
+    - id: lucky-locale
+      name: '@lucky/dsh-locale'
+
     # Remote entry URL seam: publishes dsh's tokened entry URL (its existing
     # webserver/entry-url url-token design) as the engine-neutral ctx.remoteUrl
     # service lucky's host state and surfaces call and display.

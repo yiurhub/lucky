@@ -11,6 +11,7 @@ import feishuIco from '@lucky/ui-settings-gateway/assets/platforms/feishu.ico'
 import dingtalkSvg from '@lucky/ui-settings-gateway/assets/platforms/dingtalk.svg'
 import discordSvg from '@lucky/ui-settings-gateway/assets/platforms/discord.svg'
 import telegramSvg from '@lucky/ui-settings-gateway/assets/platforms/telegram.svg'
+import { t } from '@lucky/ui-settings-gateway/locales.js'
 
 export interface PlatformMeta {
   label: string
@@ -23,11 +24,11 @@ export interface PlatformMeta {
 }
 
 export const PLATFORM_META: Record<string, PlatformMeta> = {
-  qqbot: { label: 'QQ 机器人', svg: qqbotSvg },
-  weixin: { label: '微信', svg: weixinSvg },
-  wecom: { label: '企业微信', svg: wecomSvg },
-  feishu: { label: '飞书', img: feishuIco },
-  dingtalk: { label: '钉钉', svg: dingtalkSvg },
+  qqbot: { get label() { return t('platform.qqbot') }, svg: qqbotSvg },
+  weixin: { get label() { return t('platform.weixin') }, svg: weixinSvg },
+  wecom: { get label() { return t('platform.wecom') }, svg: wecomSvg },
+  feishu: { get label() { return t('platform.feishu') }, img: feishuIco },
+  dingtalk: { get label() { return t('platform.dingtalk') }, svg: dingtalkSvg },
   discord: { label: 'Discord', svg: discordSvg },
   telegram: { label: 'Telegram', svg: telegramSvg },
   webhook: { label: 'Webhook', icon: 'plat-webhook' },

@@ -9,10 +9,13 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useStores, useUIActions } from '@lucky/client-runtime/stores/index.js'
 import { defaultClientSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 import { type ShellInfo, shell } from '@lucky/client-runtime/host.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
 export function AboutPanel(): React.JSX.Element {
+  const t = useT(NS)
   const { ui, personas } = useStores()
   const [uiState] = ui
   const [personasState] = personas
@@ -38,7 +41,7 @@ export function AboutPanel(): React.JSX.Element {
     const def = defaultClientSettings()
     await updateSettings(def)
     setConfirmOpen(false)
-    uiActions.toast('已恢复默认设置', 3000)
+    uiActions.toast(t('reset.toast'), 3000)
   }
 
   return (
@@ -47,14 +50,14 @@ export function AboutPanel(): React.JSX.Element {
       <section className="panel-page">
         <header className="panel-page-head">
           <div className="panel-page-title">
-            <h3>关于</h3>
-            <span className="panel-page-sub">Lucky 桌面客户端 · dsh Cordis</span>
+            <h3>{t('panel.title')}</h3>
+            <span className="panel-page-sub">{t('panel.subtitle')}</span>
           </div>
         </header>
 
         <div className={m('about-section')}>
           <div className="skills-zone-head">
-            <span className="skills-zone-eyebrow">VERSION</span>
+            <span className="skills-zone-eyebrow">{t('section.version')}</span>
           </div>
           <div className="ui-group">
             <DataRow
@@ -69,7 +72,7 @@ export function AboutPanel(): React.JSX.Element {
               value={info ? `v${info.version}` : <Skeleton height={13} width={64} />}
             />
             <DataRow
-              label="平台"
+              label={t('row.platform')}
               value={
                 info ? (
                   `electron ${info.electron} · node ${info.node} · ${info.platform}`
@@ -83,40 +86,40 @@ export function AboutPanel(): React.JSX.Element {
 
         <div className={m('about-section')}>
           <div className="skills-zone-head">
-            <span className="skills-zone-eyebrow">RUNTIME</span>
+            <span className="skills-zone-eyebrow">{t('section.runtime')}</span>
           </div>
           <div className="ui-group">
-            <DataRow label="服务地址" value={s?.baseUrl ?? '—'} />
-            <DataRow label="当前 session" value={s?.sessionId ?? '—'} />
-            <DataRow label="当前 persona" value={p ? `${p.name} (${p.id})` : '—'} />
-            <DataRow label="角色音色" value={p?.voice ?? '—'} />
+            <DataRow label={t('row.baseUrl')} value={s?.baseUrl ?? '—'} />
+            <DataRow label={t('row.session')} value={s?.sessionId ?? '—'} />
+            <DataRow label={t('row.persona')} value={p ? `${p.name} (${p.id})` : '—'} />
+            <DataRow label={t('row.voice')} value={p?.voice ?? '—'} />
           </div>
         </div>
 
         <div className={m('about-section')}>
           <div className="skills-zone-head">
-            <span className="skills-zone-eyebrow">HOTKEYS</span>
+            <span className="skills-zone-eyebrow">{t('section.hotkeys')}</span>
           </div>
           <div className="ui-group">
-            <DataRow label="双击角色" value="打开 / 关闭输入框" />
-            <DataRow label="Esc" value="关闭窗口 / 关闭输入" />
-            <DataRow label="Enter" value="发送消息" />
-            <DataRow label="Shift + Enter" value="输入框换行" />
-            <DataRow label="右键" value="打开动作面板" />
+            <DataRow label={t('hotkey.doubleClickLabel')} value={t('hotkey.doubleClickValue')} />
+            <DataRow label={t('hotkey.escLabel')} value={t('hotkey.escValue')} />
+            <DataRow label={t('hotkey.enterLabel')} value={t('hotkey.enterValue')} />
+            <DataRow label={t('hotkey.shiftEnterLabel')} value={t('hotkey.shiftEnterValue')} />
+            <DataRow label={t('hotkey.rightClickLabel')} value={t('hotkey.rightClickValue')} />
           </div>
         </div>
 
         <div className={m('about-section')}>
           <div className="skills-zone-head">
-            <span className="skills-zone-eyebrow is-danger">DANGER ZONE</span>
+            <span className="skills-zone-eyebrow is-danger">{t('section.danger')}</span>
           </div>
           <div className="ui-group">
             <DataRow
-              label="重置所有设置"
-              hint="恢复客户端偏好（语音输入、TTS、输入框等）为默认值；角色与对话不受影响"
+              label={t('reset.label')}
+              hint={t('reset.hint')}
               trailing={
                 <Button variant="danger" onClick={() => { setConfirmOpen(true) }}>
-                  <Icon name="reset" size={14} /> 重置
+                  <Icon name="reset" size={14} /> {t('reset.action')}
                 </Button>
               }
             />
@@ -126,16 +129,16 @@ export function AboutPanel(): React.JSX.Element {
 
       <Modal
         open={confirmOpen}
-        title="重置所有设置？"
-        confirmLabel="重置"
+        title={t('reset.confirmTitle')}
+        confirmLabel={t('reset.action')}
         confirmVariant="danger"
         onConfirm={() => void doReset()}
         onOpenChange={() => { setConfirmOpen(false) }}
       >
         <p>
-          这会将客户端偏好（语音输入、TTS、输入框、窗口行为等）恢复为默认值。
+          {t('reset.confirmBody1')}
         </p>
-        <p>当前 persona 和对话历史不受影响。</p>
+        <p>{t('reset.confirmBody2')}</p>
       </Modal>
     </>
   )

@@ -6,7 +6,7 @@ import type { AgentContext } from '@lucky/agent-contract'
 import { DEFAULT_SESSION } from '@lucky/agent/index.js'
 import { getAgentContext, getAgentTurns, isAgentRuntimeReady } from '@lucky/agent-runtime'
 import { dispatch } from '@lucky/events'
-import { listModels, modelResources, resolveModel } from '@lucky/live2d/models.js'
+import { listModels, modelResources, resolveModel, watchModelTree } from '@lucky/live2d/models.js'
 import { getSessionPersona } from '@lucky/persona'
 import type { TtsService, Voice } from '@lucky/tts'
 import { decoderStatus, ffmpegInstalling, installFfmpeg as startFfmpegInstall, selectedDecoder } from '@lucky/tts/decoders.js'
@@ -31,8 +31,19 @@ const DispatchSchema = z.object({
   mode: z.enum(['replace', 'stack']).optional(),
 })
 
+let stopModelWatch: (() => void) | null = null
+
+/** Watch the model tree once; a model installed or removed under
+ *  `~/.lucky/live2d` announces `live2d:changed` so windows re-evaluate which
+ *  personas resolve to a model. */
+function ensureModelWatch(): void {
+  if (stopModelWatch !== null) return
+  stopModelWatch = watchModelTree(() => { dispatch('live2d:changed') })
+}
+
 const live2d: Record<string, Handler> = {
   async listModels() {
+    ensureModelWatch()
     return { models: await listModels() }
   },
   async model(input) {

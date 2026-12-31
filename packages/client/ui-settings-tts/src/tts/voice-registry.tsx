@@ -10,7 +10,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import type { TtsEngine, TtsProviderInfo, TtsVoice, TtsVoices } from '@lucky/client-runtime/apis/tts.js'
+import { NS } from './locales.js'
 // Voice-card skeleton row pitch — the `.voice-card.is-skeleton` pill height
 // plus the grid gap, so the placeholder reserves the rows the real pills will
 // occupy.
@@ -49,6 +51,7 @@ export function VoiceRegistryCard({
   onUpdate,
   onSelect,
 }: Props): React.JSX.Element {
+  const t = useT(NS)
   // Default the filter to the active engine's provider; fall back to
   // the first TTS provider so a chip is always selected.
   const [providerFilter, setProviderFilter] = useState<string>(() => providerFromEngine(activeEngine))
@@ -102,12 +105,12 @@ export function VoiceRegistryCard({
     // filter + voice grid.
     <>
       <div className="skills-zone-head">
-        <span className="skills-zone-eyebrow">音色库</span>
+        <span className="skills-zone-eyebrow">{t('voices.zone')}</span>
         <span className="skills-zone-meta">
-          按服务商管理 · 写入 config.json 的 defaults.tts.voices · 当前：{activeProvider || '—'}
+          {t('voices.meta', { provider: activeProvider || '—' })}
         </span>
         <Button variant="primary" onClick={() => { setShowAdd(true) }} disabled={!activeProvider}>
-          + 添加音色
+          {t('voices.add')}
         </Button>
       </div>
       {allEngines === null ? (
@@ -115,7 +118,7 @@ export function VoiceRegistryCard({
       ) : (
         <>
           <div className="engine-filter">
-            <span className="engine-filter-label">按服务商筛选</span>
+            <span className="engine-filter-label">{t('voices.filterLabel')}</span>
             <div className="engine-filter-chips">
               {ttsProviders.map((pid) => {
                 const active = pid === activeProvider
@@ -137,14 +140,14 @@ export function VoiceRegistryCard({
           </div>
 
           {voices.length === 0 ? (
-            <EmptyState variant="empty" title="该服务商还没有音色" hint="点击音色库区头右侧「+ 添加音色」新增一条" />
+            <EmptyState variant="empty" title={t('voices.emptyTitle')} hint={t('voices.emptyHint')} />
           ) : (
             <div className="voice-grid" data-stagger>
               {voices.map((v, i) => (
                 <div
                   key={v.id}
                   className={`voice-card is-voice${selectable && v.id === currentId ? ' is-current' : ''}`}
-                  title={selectable && v.id === currentId ? '当前引擎正在用这个音色说话' : undefined}
+                  title={selectable && v.id === currentId ? t('voices.currentTooltip') : undefined}
                   style={{ '--i': i } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
@@ -170,14 +173,14 @@ export function VoiceRegistryCard({
                   <div className="voice-card-actions">
                     {selectable ? (
                       v.id === currentId ? (
-                        <span className="voice-card-picked" title="当前引擎正在用这个音色说话">
+                        <span className="voice-card-picked" title={t('voices.currentTooltip')}>
                           <Icon name="heart" size={12} />
                         </span>
                       ) : (
                         <Button
                           variant="ghost"
-                          aria-label="切换"
-                          title="设为当前音色"
+                          aria-label={t('common.switch')}
+                          title={t('voices.setCurrent')}
                           onClick={(e) => {
                             e.stopPropagation()
                             void onSelect(v.id)
@@ -191,8 +194,8 @@ export function VoiceRegistryCard({
                       variant="ghost"
                       iconOnly
                       className="list-del"
-                      aria-label="删除"
-                      title="删除"
+                      aria-label={t('common.delete')}
+                      title={t('common.delete')}
                       onClick={(e) => {
                         e.stopPropagation()
                         // writeVoice already surfaced the failure as a toast.
@@ -255,6 +258,7 @@ export function AddVoiceModal({
   onClose,
   onSubmit,
 }: AddVoiceModalProps): React.JSX.Element | null {
+  const t = useT(NS)
   const [providerId, setProviderId] = useState<string>(defaultProvider)
   const [id, setId] = useState('')
   const [name, setName] = useState('')
@@ -293,17 +297,17 @@ export function AddVoiceModal({
 
   const confirmLabel =
     phase === 'saving' ? (
-      '添加中…'
+      t('voiceModal.adding')
     ) : phase === 'success' ? (
       <>
-        <Icon name="check" size={14} /> 已添加
+        <Icon name="check" size={14} /> {t('voiceModal.added')}
       </>
     ) : phase === 'error' ? (
       <>
-        <Icon name="alert-triangle" size={14} /> 再试一次
+        <Icon name="alert-triangle" size={14} /> {t('voiceModal.retry')}
       </>
     ) : (
-      '添加到音色库'
+      t('voiceModal.addConfirm')
     )
 
   if (!open) return null
@@ -341,11 +345,11 @@ export function AddVoiceModal({
 
           <div className="add-voice-grid">
             <div className="add-voice-col add-voice-col--left">
-              <div className="add-voice-eyebrow">选择通道</div>
-              <h3 className="add-voice-h">服务商</h3>
+              <div className="add-voice-eyebrow">{t('addVoice.chooseChannel')}</div>
+              <h3 className="add-voice-h">{t('addVoice.provider')}</h3>
               <div className="add-voice-channel-list">
                 {providers.length === 0 ? (
-                  <div className="add-voice-empty">暂无服务商</div>
+                  <div className="add-voice-empty">{t('addVoice.noProviders')}</div>
                 ) : (
                   providers.map((p) => {
                     const active = p.id === providerId
@@ -371,35 +375,35 @@ export function AddVoiceModal({
             </div>
 
             <div className="add-voice-col add-voice-col--right">
-              <div className="add-voice-eyebrow">音色参数</div>
+              <div className="add-voice-eyebrow">{t('addVoice.params')}</div>
               <h3 className="add-voice-h">Voice</h3>
 
               <Field
                 label="Voice ID"
                 required
-                hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
+                hint={t('voiceField.idHint')}
                 htmlFor="voice-add-id"
               >
                 <TextInput id="voice-add-id" value={id} placeholder="voice-id" onValueChange={setId} />
               </Field>
-              <Field label="显示名称" required hint="音色库里看到的标签" htmlFor="voice-add-name">
-                <TextInput id="voice-add-name" value={name} placeholder="音色名称" onValueChange={setName} />
+              <Field label={t('voiceField.name')} required hint={t('voiceField.nameHint')} htmlFor="voice-add-name">
+                <TextInput id="voice-add-name" value={name} placeholder={t('voiceField.namePlaceholder')} onValueChange={setName} />
               </Field>
               <Field
-                label="描述"
-                hint="这个音色听起来什么样 —— 选择器里的第二行，选填"
+                label={t('voiceField.description')}
+                hint={t('voiceField.descriptionHint')}
                 htmlFor="voice-add-desc"
               >
-                <TextInput id="voice-add-desc" value={description} placeholder="描述音色特点（选填）" onValueChange={setDescription} />
+                <TextInput id="voice-add-desc" value={description} placeholder={t('voiceField.descriptionPlaceholder')} onValueChange={setDescription} />
               </Field>
 
               {/* The preview IS the list's card — same markup, same hue
                   rotation, so what is previewed is what the library renders. */}
               <div className={`add-voice-preview${previewReady ? ' is-ready' : ''}`}>
-                <div className="add-voice-preview-eyebrow">预览</div>
+                <div className="add-voice-preview-eyebrow">{t('addVoice.preview')}</div>
                 <div className="voice-card is-voice" style={{ '--i': 0 } as React.CSSProperties}>
                   <div className="voice-card-body">
-                    <div className="voice-card-name">{name || '未命名音色'}</div>
+                    <div className="voice-card-name">{name || t('voiceField.unnamed')}</div>
                     <div className="voice-card-id">
                       <code>{id || 'voice-id'}</code>
                     </div>
@@ -433,6 +437,7 @@ export function EditVoiceModal({
   onClose,
   onSubmit,
 }: EditVoiceModalProps): React.JSX.Element | null {
+  const t = useT(NS)
   const [id, setId] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -464,17 +469,17 @@ export function EditVoiceModal({
 
   const confirmLabel =
     phase === 'saving' ? (
-      '保存中…'
+      t('voiceModal.saving')
     ) : phase === 'success' ? (
       <>
-        <Icon name="check" size={14} /> 已保存
+        <Icon name="check" size={14} /> {t('voiceModal.saved')}
       </>
     ) : phase === 'error' ? (
       <>
-        <Icon name="alert-triangle" size={14} /> 再试一次
+        <Icon name="alert-triangle" size={14} /> {t('voiceModal.retry')}
       </>
     ) : (
-      '保存'
+      t('voiceModal.save')
     )
 
   if (!open) return null
@@ -488,7 +493,7 @@ export function EditVoiceModal({
         error={phase === 'error'}
         confirmLoading={phase === 'saving'}
         confirmDisabled={!canSubmit}
-        title="编辑音色"
+        title={t('voiceModal.editTitle')}
         confirmLabel={confirmLabel}
         confirmVariant="primary"
         onConfirm={() => {
@@ -516,23 +521,23 @@ export function EditVoiceModal({
             <Field
               label="Voice ID"
               required
-              hint="provider 侧标识；backend 在合成时把它替换到 :voice 占位符"
+              hint={t('voiceField.idHint')}
               htmlFor="voice-edit-id"
             >
               <TextInput id="voice-edit-id" value={id} placeholder="voice-id" onValueChange={setId} />
             </Field>
-            <Field label="显示名称" required hint="音色库里看到的标签" htmlFor="voice-edit-name">
-              <TextInput id="voice-edit-name" value={name} placeholder="音色名称" onValueChange={setName} />
+            <Field label={t('voiceField.name')} required hint={t('voiceField.nameHint')} htmlFor="voice-edit-name">
+              <TextInput id="voice-edit-name" value={name} placeholder={t('voiceField.namePlaceholder')} onValueChange={setName} />
             </Field>
             <Field
-              label="描述"
-              hint="这个音色听起来什么样 —— 选择器里的第二行，选填"
+              label={t('voiceField.description')}
+              hint={t('voiceField.descriptionHint')}
               htmlFor="voice-edit-desc"
             >
               <TextInput
                 id="voice-edit-desc"
                 value={description}
-                placeholder="描述音色特点（选填）"
+                placeholder={t('voiceField.descriptionPlaceholder')}
                 onValueChange={setDescription}
               />
             </Field>

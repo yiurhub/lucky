@@ -17,6 +17,8 @@ export interface CodeEditorProps {
   onValueChange?: (v: string) => void
   language: 'markdown' | 'json' | 'javascript'
   height?: string
+  /** Fill the parent's remaining height (flex column panel) instead of a fixed height. */
+  fill?: boolean
   id?: string
   placeholder?: string
   className?: string
@@ -28,6 +30,7 @@ export function CodeEditor({
   onValueChange,
   language,
   height = '220px',
+  fill = false,
   id,
   placeholder,
   className,
@@ -43,13 +46,13 @@ export function CodeEditor({
   }, [language])
   return (
     <div
-      className={['ui-code-editor', className].filter(Boolean).join(' ')}
+      className={['ui-code-editor', fill ? 'is-fill' : '', className].filter(Boolean).join(' ')}
       data-language={language}
     >
       <CodeMirror
         id={id}
         value={current}
-        height={height}
+        height={fill ? '100%' : height}
         extensions={extensions}
         placeholder={placeholder}
         basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: true }}

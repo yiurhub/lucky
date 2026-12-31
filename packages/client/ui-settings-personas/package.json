@@ -12,6 +12,14 @@
     "./client": {
       "types": "./src/client.tsx",
       "default": "./src/client.tsx"
+    },
+    "./avatar.js": {
+      "types": "./src/avatar.ts",
+      "default": "./src/avatar.ts"
+    },
+    "./persona-create-modal.js": {
+      "types": "./src/persona-create-modal.tsx",
+      "default": "./src/persona-create-modal.tsx"
     }
   },
   "lucky": {

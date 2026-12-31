@@ -14,7 +14,11 @@
       "default": "./src/client.tsx"
     },
     "./*.css": "./src/*.css",
-    "./assets/*": "./src/assets/*"
+    "./assets/*": "./src/assets/*",
+    "./locales.js": {
+      "types": "./src/locales.ts",
+      "default": "./src/locales.ts"
+    }
   },
   "lucky": {
     "client": {

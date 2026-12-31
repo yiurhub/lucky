@@ -27,6 +27,23 @@ export interface DesktopAgentUpdateState {
   readonly updatable?: boolean
   readonly phase: DesktopAgentUpdatePhase
   readonly message?: string
+  /** Staging progress (0-100) while `phase === 'downloading'`. */
+  readonly percent?: number
+  /** Operation that failed while `phase === 'error'`. */
+  readonly failedOperation?: 'check' | 'download' | 'install'
+}
+
+/** Bus event the backend emits while staging an agent layer; the `/ws` bridge
+ *  forwards it as `agentUpdate.progress` to every client. */
+export const AGENT_UPDATE_PROGRESS_EVENT = 'agentUpdate:progress'
+
+/** Progress payload of {@link AGENT_UPDATE_PROGRESS_EVENT}. */
+export interface DesktopAgentUpdateProgress {
+  readonly id: string
+  readonly version: string
+  readonly percent: number
+  readonly done?: number
+  readonly total?: number
 }
 
 /** Desktop release update state rendered by desktop-owned UI. */

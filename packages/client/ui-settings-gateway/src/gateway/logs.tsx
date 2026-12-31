@@ -3,9 +3,11 @@
 // mono text; ring resets on backend restart, so the empty state says exactly
 // that.
 import { useMemo } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import type { GatewayLogEntry } from '@lucky/client-runtime/apis/gateway.js'
 import { Skeleton } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-gateway/gateway-panel.module.css'
+import { NS } from '@lucky/ui-settings-gateway/locales.js'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { platformOfScope } from './platform'
 import { PlatformMark } from './platform-mark'
@@ -21,11 +23,12 @@ const timeOf = (ts: number): string => {
 /** `logs: null` means the ring has not been read yet — distinct from an
  *  empty ring, which is the ordinary state on a fresh boot. */
 export function GatewayLogs({ logs }: { logs: GatewayLogEntry[] | null }): React.JSX.Element {
+  const t = useT(NS)
   // Reversal memoized on the ring identity — not per render.
   const rows = useMemo(() => [...(logs ?? [])].reverse(), [logs])
   if (logs === null) {
     return (
-      <div className={m('gw-logs')} role="status" aria-label="加载网关日志">
+      <div className={m('gw-logs')} role="status" aria-label={t('logs.loading')}>
         {[0, 1, 2].map(i => (
           <div key={i} className={m('gw-log-row')} aria-hidden>
             {/* `.gw-log-row` is baseline-aligned; the real level dot opts
@@ -40,10 +43,10 @@ export function GatewayLogs({ logs }: { logs: GatewayLogEntry[] | null }): React
     )
   }
   if (logs.length === 0) {
-    return <p className={m('gw-logs-empty')}>暂无日志 — 网关活动（连接、收发消息）会写进这里，重启后端后清零。</p>
+    return <p className={m('gw-logs-empty')}>{t('logs.empty')}</p>
   }
   return (
-    <div className={m('gw-logs')} role="log" aria-label="网关日志">
+    <div className={m('gw-logs')} role="log" aria-label={t('logs.aria')}>
       {rows.map((l, i) => {
         const platform = platformOfScope(l.scope)
         return (

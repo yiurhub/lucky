@@ -1,8 +1,8 @@
 // FormModal — the one save/create modal chrome. dsh Modal skeleton
 // (header / body / footer with the dsh primitives' paddings) plus the
 // shared save behaviours: phase status line under the title, busy
-// confirm button (label swap + disabled — no spinner, no morph),
-// inline error line, and the failure vignette from ModalShell.
+// confirm button (spinner + label swap + disabled), inline error line,
+// and the failure vignette from ModalShell.
 //
 // The caller owns the phase machine (`useSaveAction`) and the body;
 // add/edit dual mode is just different labels, step flows ride
@@ -12,8 +12,10 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from '@lucky/ui-primitives'
-import { Button, ModalShell, useControllableState } from '@lucky/ui-primitives'
+import { Button, LoadingIndicator, ModalShell, useControllableState } from '@lucky/ui-primitives'
 import type { SavePhase } from '@lucky/client-runtime/hooks/use-save-action.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from '@lucky/ui-components/locales.js'
 
 export interface FormModalProps {
   /** Controlled open state. Omit for uncontrolled usage with `defaultOpen`. */
@@ -37,7 +39,7 @@ export interface FormModalProps {
   successLabel?: ReactNode
   /** Confirm label while phase === 'error' (re-submit affordance). */
   errorLabel?: ReactNode
-  /** Verb stem inside the status line — "保存" → "保存中…" / "保存未成：…". */
+  /** Verb stem inside the status line — "保存" → "保存中" / "保存未成：…". */
   hint?: string
   /** Idle status hint shown under the title. */
   idleHint?: ReactNode
@@ -70,11 +72,11 @@ export function FormModal({
   error,
   onConfirm,
   confirmDisabled = false,
-  idleLabel = '保存',
+  idleLabel,
   savingLabel,
-  successLabel = '已保存',
-  errorLabel = '重试',
-  hint = '保存',
+  successLabel,
+  errorLabel,
+  hint,
   idleHint,
   readOnly = false,
   noEnterSubmit = false,
@@ -83,9 +85,11 @@ export function FormModal({
   onNext,
   isLastStep = true,
   className,
-  closeLabel = '关闭',
+  closeLabel,
   children,
 }: FormModalProps): React.JSX.Element | null {
+  const t = useT(NS)
+  const hintText = hint ?? t('formModal.save')
   const titleId = useId()
   const [openState, setOpenState] = useControllableState<boolean>({
     value: open,
@@ -97,10 +101,12 @@ export function FormModal({
   useEffect(() => {
     if (bodyRef.current !== null) bodyRef.current.inert = busy && lockBody
   }, [busy, lockBody])
-  const saving = savingLabel ?? `${hint}中…`
+  const saving = savingLabel ?? t('formModal.saving', { hint: hintText })
   // String labels double as status-line copy so the header text and the
   // button always tell the same story (icon-node labels fall back).
-  const success = typeof successLabel === 'string' ? successLabel : '已保存'
+  const success = typeof successLabel === 'string' ? successLabel : t('formModal.saved')
+  const idle = idleLabel ?? t('formModal.save')
+  const failure = errorLabel ?? t('formModal.retry')
 
   function handleOpenChange(next: boolean): void {
     if (!next && busy) return
@@ -142,13 +148,13 @@ export function FormModal({
             role={phase === 'error' ? 'alert' : undefined}
           >
             {phase === 'saving'
-              ? saving
+              ? <span className="ui-loading-inline"><LoadingIndicator size={12} />{saving}</span>
               : phase === 'success'
                 ? success
                 : phase === 'error'
                   ? error
-                    ? `${hint}未成：${error}`
-                    : `${hint}未成，请重试`
+                    ? t('formModal.failed', { hint: hintText, error })
+                    : t('formModal.failedRetry', { hint: hintText })
                   : idleHint}
           </span>
         </div>
@@ -157,7 +163,7 @@ export function FormModal({
           className="ui-modal-close"
           onClick={requestClose}
           disabled={busy}
-          aria-label={closeLabel}
+          aria-label={closeLabel ?? t('formModal.close')}
         >
           <Icon name="close" size={14} />
         </button>
@@ -170,22 +176,22 @@ export function FormModal({
       <footer className="fm-foot">
         {onPrev ? (
           <Button variant="outline" onClick={onPrev} disabled={busy}>
-            上一步
+            {t('formModal.prev')}
           </Button>
         ) : null}
         {!isLastStep && onNext ? (
           <Button variant="primary" onClick={onNext} disabled={busy}>
-            下一步
+            {t('formModal.next')}
           </Button>
         ) : readOnly ? null : (
           <Button variant="primary" onClick={onConfirm} disabled={busy || confirmDisabled} loading={busy}>
             {phase === 'saving'
               ? saving
               : phase === 'success'
-                ? <span className="fm-confirm-content"><Icon name="check" size={14} /> {successLabel}</span>
+                ? <span className="fm-confirm-content"><Icon name="check" size={14} /> {success}</span>
                 : phase === 'error'
-                  ? <span className="fm-confirm-content"><Icon name="alert-triangle" size={14} /> {errorLabel}</span>
-                  : idleLabel}
+                  ? <span className="fm-confirm-content"><Icon name="alert-triangle" size={14} /> {failure}</span>
+                  : idle}
           </Button>
         )}
       </footer>

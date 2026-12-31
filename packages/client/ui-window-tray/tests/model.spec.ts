@@ -3,8 +3,8 @@ import { buildTrayModel, mergeTrayConfig } from '@lucky/ui-window-tray/model.js'
 import type { TrayItem, TrayMenuContext } from '@lucky/client-runtime/plugins/host.js'
 import type { RegisteredEntry } from '@lucky/client-runtime/plugins/registry.js'
 
-function ctx(petVisible: boolean): TrayMenuContext {
-  return { petVisible, isVisible: name => (name === 'pet' ? petVisible : false) }
+function ctx(petVisible: boolean, petAvailable = petVisible): TrayMenuContext {
+  return { petVisible, petAvailable, isVisible: name => (name === 'pet' ? petVisible : false) }
 }
 
 function entry(id: string, value: TrayItem): RegisteredEntry<TrayItem> {
@@ -38,6 +38,18 @@ describe('tray menu model', () => {
     expect(buildTrayModel({ clientItems: items, hostItems: [], context: ctx(true) })).toEqual([])
     const shown = buildTrayModel({ clientItems: items, hostItems: [], context: ctx(false) })
     expect(shown[0]?.rows.map(r => r.id)).toEqual(['core:pet'])
+  })
+
+  it('passes the shell pet-availability field through to row predicates', () => {
+    const items = [entry('core:pet', {
+      label: '显示角色',
+      group: 'windows',
+      visible: c => (c as TrayMenuContext & { readonly petAvailable?: boolean }).petAvailable === true,
+    })]
+    const available = { ...ctx(false), petAvailable: true }
+    expect(buildTrayModel({ clientItems: items, hostItems: [], context: available })[0]?.rows.map(r => r.id))
+      .toEqual(['core:pet'])
+    expect(buildTrayModel({ clientItems: items, hostItems: [], context: ctx(false) })).toEqual([])
   })
 
   it('carries icon and level-2 panel components through unchanged', () => {

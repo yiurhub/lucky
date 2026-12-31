@@ -57,7 +57,7 @@ describe('SkillsTab', () => {
     api.listSkills.mockReturnValue(new Promise<Skill[]>(() => {}))
     api.toggleSkill.mockResolvedValue({ ok: true })
     const view = render(<SkillsTab />)
-    expect(screen.getByText('加载中…')).toBeTruthy()
+    expect(screen.getByText('加载中')).toBeTruthy()
     const bones = view.container.querySelectorAll('.hit-card.is-skeleton')
     expect(bones).toHaveLength(2)
     expect(bones[0]?.getAttribute('role')).toBe('button')

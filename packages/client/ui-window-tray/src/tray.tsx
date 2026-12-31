@@ -2,15 +2,31 @@
  *  (`ctx.trayItems` / `ctx.trayMenuConfig`), merges host-plugin rows fetched
  *  over `tray.menu`, tracks shell visibility state, and hands resolved rows to
  *  the shared `TrayMenu` component from `@lucky/ui-primitives/menu.js`. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type TrayMenuItem } from '@lucky/contracts/tray.js'
 import { invoke } from '@lucky/client-runtime/remote/index.js'
+import { getLocaleSnapshot, subscribeLocale } from '@lucky/client-runtime/i18n.js'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 import { trayClick, trayItems, trayMenuConfig, type TrayMenuContext } from '@lucky/client-runtime/plugins/host.js'
 import { useRegistry } from '@lucky/client-runtime/plugins/registry.js'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { TrayMenu as TrayMenuView, type TrayMenuIcon, type TrayMenuSection } from '@lucky/ui-primitives/menu.js'
 import { buildTrayModel, mergeTrayConfig, type TrayRow } from './model.js'
+
+/** Tray context plus the shell's answer to "does the followed session's
+ *  persona resolve to an installed Live2D model" — rows use it to hide the
+ *  pet show/hide toggle when no model exists to show. */
+interface TrayVisibilityState {
+  petVisible: boolean
+  petAvailable: boolean
+  visible: Record<string, boolean>
+}
+
+interface TrayOpenPayload {
+  petVisible?: unknown
+  petAvailable?: unknown
+  visible?: unknown
+}
 
 function rowIcon(row: TrayRow): TrayMenuIcon {
   if (row.icon !== undefined) return row.icon
@@ -41,14 +57,16 @@ function sameHostItems(a: readonly TrayMenuItem[], b: readonly TrayMenuItem[]): 
 }
 
 export function TrayMenu(): React.JSX.Element {
+  const locale = useSyncExternalStore(subscribeLocale, getLocaleSnapshot, getLocaleSnapshot)
   const clientItems = useRegistry(trayItems)
   const configEntries = useRegistry(trayMenuConfig)
   const clickActions = useRegistry(trayClick)
   const clickActionsRef = useRef(clickActions)
   clickActionsRef.current = clickActions
   const config = useMemo(() => mergeTrayConfig(configEntries.map(entry => entry.value)), [configEntries])
-  const [visibility, setVisibility] = useState<{ petVisible: boolean; visible: Record<string, boolean> }>({
+  const [visibility, setVisibility] = useState<TrayVisibilityState>({
     petVisible: false,
+    petAvailable: false,
     visible: {},
   })
   const [hostItems, setHostItems] = useState<readonly TrayMenuItem[]>([])
@@ -73,20 +91,21 @@ export function TrayMenu(): React.JSX.Element {
 
   useEffect(() => {
     let alive = true
-    const applyState = (next: { petVisible?: unknown; visible?: unknown }): void => {
+    const applyState = (next: TrayOpenPayload): void => {
       if (!alive) return
       const petVisible = next.petVisible === true
+      const petAvailable = next.petAvailable === true
       const visible = typeof next.visible === 'object' && next.visible !== null
         ? next.visible as Record<string, boolean>
         : {}
       setVisibility(prev => (
-        prev.petVisible === petVisible && sameVisible(prev.visible, visible)
+        prev.petVisible === petVisible && prev.petAvailable === petAvailable && sameVisible(prev.visible, visible)
           ? prev
-          : { petVisible, visible }
+          : { petVisible, petAvailable, visible }
       ))
     }
     const openMenu = (raw: unknown): void => {
-      const next = (typeof raw === 'object' && raw !== null ? raw : {}) as { petVisible?: unknown; visible?: unknown }
+      const next = (typeof raw === 'object' && raw !== null ? raw : {}) as TrayOpenPayload
       applyState(next)
       setOpenTick(t => t + 1)
       refreshHost()
@@ -99,15 +118,17 @@ export function TrayMenu(): React.JSX.Element {
     // (the menu itself is right-click only). The shell queues the click until
     // this document reports ready, so a cold click is never lost.
     const activate = (raw: unknown): void => {
-      const next = (typeof raw === 'object' && raw !== null ? raw : {}) as { petVisible?: unknown; visible?: unknown }
+      const next = (typeof raw === 'object' && raw !== null ? raw : {}) as TrayOpenPayload
       const visible: Partial<Record<string, boolean>> = typeof next.visible === 'object' && next.visible !== null
         ? next.visible
         : {}
       const petVisible = next.petVisible === true
+      const petAvailable = next.petAvailable === true
       const first = clickActionsRef.current.at(0)
       if (first === undefined) return
       const context: TrayMenuContext = {
         petVisible,
+        petAvailable,
         isVisible: name => (name === 'pet' ? petVisible : visible[name] === true),
       }
       void Promise.resolve(first.value.run(context)).catch(() => undefined)
@@ -127,12 +148,13 @@ export function TrayMenu(): React.JSX.Element {
 
   const context = useMemo<TrayMenuContext>(() => ({
     petVisible: visibility.petVisible,
+    petAvailable: visibility.petAvailable,
     isVisible: (name: string) => (name === 'pet' ? visibility.petVisible : visibility.visible[name]),
   }), [visibility])
 
   const model = useMemo(
     () => buildTrayModel({ clientItems, hostItems, context, hostClick }),
-    [clientItems, hostItems, context, hostClick],
+    [clientItems, hostItems, context, hostClick, locale.revision],
   )
 
   const sections = useMemo<TrayMenuSection<TrayMenuContext>[]>(() => model.map(section => ({

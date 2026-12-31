@@ -2,7 +2,7 @@
  *  rules/presets, the memory graph, and the messaging gateway console. The
  *  transport-only protocols (avatar bytes, webhooks, Feishu callback) stay in
  *  routes/org. */
-import { access, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { AgentGatewayService, AgentPermissionsService, AgentSessionHandle } from '@lucky/agent-contract'
@@ -37,6 +37,13 @@ type Handler = (input: Record<string, unknown>) => unknown
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const PERSONAS_DIR = join(getLuckyDir(), 'characters')
+
+/** Avatar presence + content version (file mtime) so clients can render the
+ *  avatar route with a cache-busting query that changes on every write. */
+async function avatarInfo(id: string): Promise<{ hasAvatar: boolean; avatarVersion?: number }> {
+  const info = await stat(join(PERSONAS_DIR, id, 'avatar.png')).catch(() => null)
+  return info === null ? { hasAvatar: false } : { hasAvatar: true, avatarVersion: Math.round(info.mtimeMs) }
+}
 
 // ── Personas ───────────────────────────────────────────────────────
 
@@ -97,13 +104,7 @@ const personaMethods: Record<string, Handler> = {
     // route without probing it — and can keep its own placeholder when none.
     return {
       personas: await Promise.all(
-        personas.map(async p => ({
-          ...p,
-          hasAvatar: await access(join(PERSONAS_DIR, p.id, 'avatar.png')).then(
-            () => true,
-            () => false,
-          ),
-        })),
+        personas.map(async p => ({ ...p, ...(await avatarInfo(p.id)) })),
       ),
     }
   },
@@ -117,7 +118,8 @@ const personaMethods: Record<string, Handler> = {
       typeof persona.writePersona
     >[0])
     log.info({ id: data.id }, 'persona created')
-    return { ok: true, id: data.id, persona: await persona.getPersona(data.id) }
+    const created = await persona.getPersona(data.id)
+    return { ok: true, id: data.id, persona: created ? { ...created, ...(await avatarInfo(data.id)) } : created }
   },
   async update(input) {
     const id = str(input.id)
@@ -129,7 +131,8 @@ const personaMethods: Record<string, Handler> = {
     const data = parsed.data
     await persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0])
     log.info({ id }, 'persona updated')
-    return { ok: true, id, persona: await persona.getPersona(id) }
+    const updated = await persona.getPersona(id)
+    return { ok: true, id, persona: updated ? { ...updated, ...(await avatarInfo(id)) } : updated }
   },
   async setAvatar(input) {
     const id = str(input.id)
@@ -143,7 +146,8 @@ const personaMethods: Record<string, Handler> = {
     await writeFile(join(dir, 'avatar.png'), Buffer.from(m[1], 'base64'))
     await persona.writePersona({ ...existing, id, avatar: 'avatar.png' })
     log.info({ id }, 'persona avatar saved')
-    return { ok: true, id, persona: await persona.getPersona(id) }
+    const saved = await persona.getPersona(id)
+    return { ok: true, id, persona: saved ? { ...saved, ...(await avatarInfo(id)) } : saved }
   },
   async deletePersona(input) {
     const id = str(input.id)

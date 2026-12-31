@@ -13,6 +13,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -56,6 +58,7 @@ export const EffortUltracode = memo(function EffortUltracode({
    *  lights up (no synthetic node when dsh reports a default). */
   defaultId?: string
 }): React.JSX.Element {
+  const t = useT(NS)
   const stops = levels ?? []
   const maxIdx = stops.length - 1
   const denom = Math.max(1, maxIdx)
@@ -372,7 +375,7 @@ export const EffortUltracode = memo(function EffortUltracode({
         <div className={m('effort-uc-title')}>
           {/* dsh's own name for this control (`menu.effort`); its client
               bundle is not importable, so the rule is mirrored, not invented. */}
-          <span className={m('effort-uc-title-dim')}>推理等级</span>{' '}
+          <span className={m('effort-uc-title-dim')}>{t('effort.label')}</span>{' '}
           <span className={m('effort-uc-label-slot')}>
             <span key={active.value} className={m(`effort-uc-title-accent${isMax ? ' is-max' : ''}`)}>
               {active.label}

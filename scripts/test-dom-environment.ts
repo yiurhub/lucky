@@ -1,5 +1,10 @@
 /** DOM globals jsdom does not model; guarded so node-environment suites are untouched. */
 import { afterAll, beforeEach } from 'vitest'
+import { setLocale } from '@lucky/client-runtime/i18n.js'
+
+// UI copy assertions target the Chinese dictionaries regardless of the
+// machine's OS language.
+setLocale('zh')
 
 interface SizeTarget {
   offsetWidth: number

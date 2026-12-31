@@ -45,6 +45,34 @@
     "./window-options.js": {
       "types": "./src/window-options.ts",
       "default": "./src/window-options.ts"
+    },
+    "./api-fetch.js": {
+      "types": "./src/api-fetch.ts",
+      "default": "./src/api-fetch.ts"
+    },
+    "./backend.js": {
+      "types": "./src/backend.ts",
+      "default": "./src/backend.ts"
+    },
+    "./log.js": {
+      "types": "./src/log.ts",
+      "default": "./src/log.ts"
+    },
+    "./quit-state.js": {
+      "types": "./src/quit-state.ts",
+      "default": "./src/quit-state.ts"
+    },
+    "./update.js": {
+      "types": "./src/update.ts",
+      "default": "./src/update.ts"
+    },
+    "./update-channel.js": {
+      "types": "./src/update-channel.ts",
+      "default": "./src/update-channel.ts"
+    },
+    "./update-coordinator.js": {
+      "types": "./src/update-coordinator.ts",
+      "default": "./src/update-coordinator.ts"
     }
   },
   "scripts": {

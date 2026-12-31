@@ -10,13 +10,17 @@
 // status-0 read backs off and re-probes before surfacing as an error.
 
 import { useEffect, useRef, useState } from 'react'
+import { useT } from '@lucky/client-runtime/i18n.js'
 import type { BackendEnvelope, Settings } from '@lucky/contracts/types.js'
-import { Button, EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { LoadingIndicator } from '@lucky/ui-primitives'
+import { Button, EmptyState, RefreshButton, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { FrontendSettings, FormSection, FormRow } from './frontend-settings.js'
 import { useUIActions } from '@lucky/client-runtime/stores/index.js'
 import css from './backend-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { NS } from './locales.js'
 import { getSettings } from '@lucky/client-runtime/stores/index.js'
 import { getBackendUrl } from '@lucky/client-runtime/apis/base.js'
 import { exportConfig } from '@lucky/client-runtime/apis/config.js'
@@ -34,28 +38,29 @@ type SourceState =
   | { phase: 'ok'; data: unknown }
   | { phase: 'error'; status: number; error: string; retriesLeft: number }
 
-const FILES: Record<Source, { path: string; title: string; hint: string }> = {
-  frontend: {
-    path: '~/.lucky/live2d-config.json',
-    title: '前端 Live2D 配置',
-    hint: '桌面客户端自身设置 · 改动 mtime 自动重载',
-  },
-  backend: {
-    path: '~/.lucky/config.json',
-    title: '后端 Config',
-    hint: '只读视图 · 编辑请直接修改 config.json（mtime 自动重载）',
-  },
-}
-
 /** Connectivity failures re-probe on this backoff before handing retry to the user. */
 const BACKOFF_MS = [2000, 4000, 8000]
 
 export function BackendPanel(): React.JSX.Element {
+  const t = useT(NS)
+  const files: Record<Source, { path: string; title: string; hint: string }> = {
+    frontend: {
+      path: '~/.lucky/live2d-config.json',
+      title: t('source.frontend.title'),
+      hint: t('source.frontend.hint'),
+    },
+    backend: {
+      path: '~/.lucky/config.json',
+      title: t('source.backend.title'),
+      hint: t('source.backend.hint'),
+    },
+  }
   const [source, setSource] = useState<Source>('frontend')
   const [frontend, setFrontend] = useState<SourceState>({ phase: 'loading' })
   const [backend, setBackend] = useState<SourceState>({ phase: 'loading' })
   const [frontendTick, setFrontendTick] = useState(0)
   const [backendTick, setBackendTick] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const { toast } = useUIActions()
   // The backend's address as THIS window resolves it — the hint below names
   // where it looked, so a changed port is visible instead of guessed at.
@@ -141,7 +146,7 @@ export function BackendPanel(): React.JSX.Element {
   }, [backendTick])
 
   const state = source === 'frontend' ? frontend : backend
-  const meta = FILES[source]
+  const meta = files[source]
   const fileForDownload = `lucky-${source === 'frontend' ? 'live2d' : 'backend'}-config.json`
 
   function downloadJson(): void {
@@ -159,14 +164,15 @@ export function BackendPanel(): React.JSX.Element {
   async function copyPath(): Promise<void> {
     try {
       await navigator.clipboard.writeText(meta.path)
-      toast('已复制路径')
+      toast(t('toast.copiedPath'))
     } catch (e) {
-      toast(`复制失败：${e instanceof Error ? e.message : String(e)}`)
+      toast(t('toast.copyFailed', { error: e instanceof Error ? e.message : String(e) }))
     }
   }
 
   /** Manual retry — re-runs the active source's load from scratch. */
   function refetch(): void {
+    setRefreshing(true)
     if (source === 'frontend') {
       setFrontend({ phase: 'loading' })
       setFrontendTick(n => n + 1)
@@ -175,14 +181,21 @@ export function BackendPanel(): React.JSX.Element {
       setBackendTick(n => n + 1)
     }
   }
+  useEffect(() => {
+    if (refreshing && state.phase !== 'loading') setRefreshing(false)
+  }, [refreshing, state.phase])
+  useRefreshOnActivate(() => {
+    setFrontendTick(n => n + 1)
+    setBackendTick(n => n + 1)
+  })
 
   return (
     // No wrapping Card — flat page: header row + viewer on canvas.
     <section className="panel-page">
       <header className="panel-page-head">
         <div className="panel-page-title">
-          <h3>配置</h3>
-          <span className={m('panel-page-sub config-switch')} role="tablist" aria-label="配置来源">
+          <h3>{t('panel.title')}</h3>
+          <span className={m('panel-page-sub config-switch')} role="tablist" aria-label={t('source.tabsAria')}>
             <span
               role="tab"
               tabIndex={0}
@@ -196,7 +209,7 @@ export function BackendPanel(): React.JSX.Element {
                 }
               }}
             >
-              前端 Live2D
+              {t('source.frontend.tab')}
             </span>
             <span
               role="tab"
@@ -211,13 +224,19 @@ export function BackendPanel(): React.JSX.Element {
                 }
               }}
             >
-              后端 Config
+              {t('source.backend.tab')}
             </span>
           </span>
         </div>
         <div className="panel-page-actions">
+          <RefreshButton
+            label={t('actions.refresh')}
+            busyLabel={t('actions.refreshing')}
+            busy={refreshing}
+            onClick={refetch}
+          />
           <Button variant="ghost" onClick={downloadJson} disabled={state.phase !== 'ok'}>
-            <Icon name="arrow-up-right" size={12} /> 导出 JSON
+            <Icon name="arrow-up-right" size={12} /> {t('panel.exportJson')}
           </Button>
         </div>
       </header>
@@ -229,8 +248,8 @@ export function BackendPanel(): React.JSX.Element {
           <button
             type="button"
             className={m('backend-file-copy')}
-            aria-label="复制路径"
-            title="复制路径"
+            aria-label={t('path.copy')}
+            title={t('path.copy')}
             onClick={() => { void copyPath() }}
           >
             <Icon name="copy" size={12} />
@@ -244,20 +263,25 @@ export function BackendPanel(): React.JSX.Element {
             title={
               state.status === 0
                 ? source === 'backend'
-                  ? '无法连接后端'
-                  : '加载失败'
-                : `加载失败 · HTTP ${state.status}`
+                  ? t('error.unreachable')
+                  : t('error.loadFailed')
+                : t('error.loadFailedHttp', { status: state.status })
             }
             hint={
               <span className={m('config-error-hint')}>
                 {state.error ? <span>{state.error}</span> : null}
                 {state.status === 0 && source === 'backend' ? (
-                  <span>检查后端 {apiBase || '地址'} 是否正在运行</span>
+                  <span>{t('error.checkBackend', { base: apiBase || t('error.defaultBase') })}</span>
                 ) : null}
-                {state.retriesLeft > 0 ? <span>正在自动重试…</span> : null}
+                {state.retriesLeft > 0 ? (
+                  <span className="ui-loading-inline">
+                    <LoadingIndicator size={11} />
+                    {t('error.retrying')}
+                  </span>
+                ) : null}
               </span>
             }
-            action={{ label: '重试', onClick: refetch }}
+            action={{ label: t('error.retry'), onClick: refetch }}
           />
         ) : source === 'frontend' ? (
           <FrontendSettings
@@ -277,8 +301,9 @@ export function BackendPanel(): React.JSX.Element {
  *  the height the loaded config occupies instead of a centred glyph in an
  *  otherwise empty page. */
 function ConfigSkeleton(): React.JSX.Element {
+  const t = useT(NS)
   return (
-    <div className={m('config-summary')} role="status" aria-label="加载配置">
+    <div className={m('config-summary')} role="status" aria-label={t('panel.loadingConfig')}>
       <div className={m('config-summary-grid')}>
         {[0, 1, 2, 3].map(i => (
           <div key={i} className={m('config-summary-row')} aria-hidden>
@@ -312,27 +337,28 @@ interface BackendConfig {
  *  service rows, providers/MCP pills and the session→persona bindings first;
  *  the raw document stays available under 高级. */
 function BackendSettings({ config }: { config: BackendConfig }): React.JSX.Element {
+  const t = useT(NS)
   const personaRows = Object.entries(config.personas ?? {})
   return (
     <div className={m('config-form')}>
-      <FormSection title="默认" hint="新会话沿用">
+      <FormSection title={t('backend.defaultsTitle')} hint={t('backend.defaultsHint')}>
         <FormRow label="TTS Engine">
           <code className={m('config-form-code')}>{config.defaults?.tts?.primary ?? '—'}</code>
         </FormRow>
       </FormSection>
 
-      <FormSection title="服务" hint="进程与能力">
-        <FormRow label="API 端口">
+      <FormSection title={t('backend.serviceTitle')} hint={t('backend.serviceHint')}>
+        <FormRow label={t('backend.apiPort')}>
           <code className={m('config-form-code')}>{String(config.api?.port ?? '—')}</code>
         </FormRow>
-        <FormRow label="Agent 引擎">
+        <FormRow label={t('backend.agentRuntime')}>
           <code className={m('config-form-code')}>{config.agent?.runtime ?? 'dsh'}</code>
         </FormRow>
       </FormSection>
 
-      <FormSection title="角色绑定" hint="会话 → persona">
+      <FormSection title={t('backend.personaTitle')} hint={t('backend.personaHint')}>
         {personaRows.length === 0 ? (
-          <FormRow label="绑定"><span className={m('config-form-code')}>—</span></FormRow>
+          <FormRow label={t('backend.personaBinding')}><span className={m('config-form-code')}>—</span></FormRow>
         ) : (
           personaRows.map(([sessionId, personaId]) => (
             <FormRow key={sessionId} label={sessionId}>

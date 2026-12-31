@@ -24,6 +24,9 @@ export interface TrayMenuItem {
 /** Live window visibility the menu's `visible` predicates read. */
 export interface TrayContextState {
   readonly petVisible: boolean
+  /** Whether the followed session's persona resolves to an installed Live2D
+   *  model (the pet show/hide affordance exists only while true). */
+  readonly petAvailable: boolean
   readonly visible: Readonly<Record<string, boolean>>
 }
 

@@ -5,8 +5,10 @@ import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/ind
 // Sub-components live in `./sessions/`; this file is the orchestrator.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { AsyncContent, Button, RefreshButton, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { openSessionInDsh } from '@lucky/client-runtime/apis/sessions.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { connectEvents, getCwdConfig, getModelCatalog, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
@@ -16,6 +18,7 @@ import type { Session } from './sessions/shared'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import css from './sessions-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
+import { NS } from './locales.js'
 import {
   bindSession,
   bindSessionPersona as bindSessionPersonaApi,
@@ -58,6 +61,7 @@ function useNarrowCard(): boolean {
 }
 
 export function SessionsPanel(): React.JSX.Element {
+  const t = useT(NS)
   const { ui, personas: personasStore, health } = useStores()
   const [healthState] = health
   const [uiState] = ui
@@ -67,6 +71,7 @@ export function SessionsPanel(): React.JSX.Element {
   // store instead.
   const activeSessionId = uiState.settings?.sessionId ?? null
   const [sessions, setSessions] = useState<Session[] | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const [showNew, setShowNew] = useState(false)
   const [newId, setNewId] = useState('')
   const [newPersona, setNewPersona] = useState('')
@@ -198,6 +203,11 @@ export function SessionsPanel(): React.JSX.Element {
     void refresh()
     // refresh() is re-created per render; the two verdicts are the trigger.
   }, [healthState.state, healthState.hostReady])
+  useRefreshOnActivate(() => { void refresh() })
+  function refreshNow(): void {
+    setRefreshing(true)
+    void refresh().finally(() => { setRefreshing(false) })
+  }
 
   // The catalog route answers `catalog:null` while the dsh host boots. The
   // panel is warmed at startup, so the mount-time read can lose that race and
@@ -342,7 +352,7 @@ export function SessionsPanel(): React.JSX.Element {
       error: e instanceof Error ? errorMessage(e) : String(e),
     }))
     if (!r.ok) {
-      bus.emit('ui:toast', { text: r.error ?? `创建失败（HTTP ${r.status}）`, durationMs: 6000 })
+      bus.emit('ui:toast', { text: r.error ?? t('toast.createFailed', { status: r.status }), durationMs: 6000 })
       return
     }
     setShowNew(false)
@@ -365,7 +375,7 @@ export function SessionsPanel(): React.JSX.Element {
       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       await refresh(true)
     } catch (e) {
-      bus.emit('ui:toast', { text: `切换会话失败：${errorMessage(e)}`, durationMs: 5000 })
+      bus.emit('ui:toast', { text: t('toast.bindFailed', { error: errorMessage(e) }), durationMs: 5000 })
     }
   }
 
@@ -378,7 +388,7 @@ export function SessionsPanel(): React.JSX.Element {
       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       await refresh(true)
     } catch (e) {
-      bus.emit('ui:toast', { text: `切换角色失败：${errorMessage(e)}`, durationMs: 5000 })
+      bus.emit('ui:toast', { text: t('toast.bindPersonaFailed', { error: errorMessage(e) }), durationMs: 5000 })
     }
   }
 
@@ -387,10 +397,10 @@ export function SessionsPanel(): React.JSX.Element {
   async function bindSessionModel(id: string, modelId: string): Promise<void> {
     try {
       const ok = await setSessionModel(id, modelId)
-      if (!ok) throw new Error('后端拒绝切换模型')
+      if (!ok) throw new Error(t('error.modelRejected'))
       await refresh(true)
     } catch (e) {
-      bus.emit('ui:toast', { text: `切换模型失败：${errorMessage(e)}`, durationMs: 5000 })
+      bus.emit('ui:toast', { text: t('toast.bindModelFailed', { error: errorMessage(e) }), durationMs: 5000 })
     }
   }
 
@@ -433,13 +443,13 @@ export function SessionsPanel(): React.JSX.Element {
       setDeleting(id, false)
     }
     if (!ok) {
-      bus.emit('ui:toast', { text: error ?? `删除失败（HTTP ${status}）`, durationMs: 6000 })
+      bus.emit('ui:toast', { text: error ?? t('toast.deleteFailed', { status }), durationMs: 6000 })
       return
     }
     // Gone on the backend — drop the row now rather than waiting on the
     // re-read, which the write generation keeps from reviving it.
     updateSessions(prev => prev?.filter(s => s.id !== id) ?? prev)
-    bus.emit('ui:toast', { text: `已删除会话 ${id}`, durationMs: 4000 })
+    bus.emit('ui:toast', { text: t('toast.deleted', { id }), durationMs: 4000 })
     await refresh(true)
   }
 
@@ -471,14 +481,20 @@ export function SessionsPanel(): React.JSX.Element {
       <section className="panel-page">
         <header className="panel-page-head">
           <div className="panel-page-title">
-            <h3>会话</h3>
+            <h3>{t('panel.title')}</h3>
             <span className="panel-page-sub">
-              {ordered ? `${ordered.length} 个会话 · 点击卡片在 dsh 中打开` : undefined}
+              {ordered ? t('panel.subtitle', { count: ordered.length }) : undefined}
             </span>
           </div>
           <div className="panel-page-actions">
+            <RefreshButton
+              label={t('actions.refresh')}
+              busyLabel={t('actions.refreshing')}
+              busy={refreshing}
+              onClick={refreshNow}
+            />
             <Button variant="primary" onClick={() => { setShowNew(true) }}>
-              + 新建会话
+              {t('panel.new')}
             </Button>
           </div>
         </header>
@@ -486,8 +502,8 @@ export function SessionsPanel(): React.JSX.Element {
           data={ordered}
           error={loadError}
           isEmpty={l => l.length === 0}
-          emptyTitle="还没有会话"
-          emptyHint="点击右上角「+ 新建会话」"
+          emptyTitle={t('panel.emptyTitle')}
+          emptyHint={t('panel.emptyHint')}
           loading={<SessionsLoading />}
           onRetry={() => void refresh()}
         >
@@ -530,10 +546,10 @@ export function SessionsPanel(): React.JSX.Element {
         title={
           <span className="shell-header">
             <span className="shell-header-eyebrow">NEW</span>
-            <span className="shell-header-id">新建会话</span>
+            <span className="shell-header-id">{t('new.title')}</span>
           </span>
         }
-        confirmLabel="创建会话"
+        confirmLabel={t('new.confirm')}
         confirmVariant="primary"
         // Fixed box: the ledger below the fields swaps values as the user
         // types, and a dialog that resizes under the cursor moves the button
@@ -560,10 +576,10 @@ export function SessionsPanel(): React.JSX.Element {
         title={
           <span className="shell-header">
             <span className="shell-header-eyebrow">DELETE</span>
-            <span className="shell-header-id">删除会话？</span>
+            <span className="shell-header-id">{t('delete.title')}</span>
           </span>
         }
-        confirmLabel="确认删除"
+        confirmLabel={t('delete.confirm')}
         confirmVariant="danger"
         // The confirmation is the tallest dialog in the console (subject card,
         // active-session banner, consequences). `.ui-modal` sizes itself to its
@@ -605,18 +621,19 @@ function NewSessionForm({
   cwd: string
   defaultModel: string
 }): React.JSX.Element {
+  const t = useT(NS)
   const trimmed = newId.trim()
   const selectedPersona = personas.find(p => p.id === newPersona)
   const facts: Array<{ key: string; value: string; mono?: boolean }> = [
-    { key: '会话', value: trimmed || '（待填 ID）', mono: true },
-    { key: 'Persona', value: selectedPersona ? `${selectedPersona.name} · ${selectedPersona.id}` : '不绑定' },
-    { key: '工作目录', value: cwd || '后端进程目录', mono: true },
-    { key: '模型', value: defaultModel || '跟随全局默认', mono: true },
+    { key: t('new.fact.session'), value: trimmed || t('new.pendingId'), mono: true },
+    { key: 'Persona', value: selectedPersona ? `${selectedPersona.name} · ${selectedPersona.id}` : t('new.unbound') },
+    { key: t('new.fact.cwd'), value: cwd || t('new.backendCwd'), mono: true },
+    { key: t('new.fact.model'), value: defaultModel || t('new.globalDefault'), mono: true },
   ]
 
   return (
     <div className={m('new-session-form')}>
-      <p className={m('new-session-desc')}>给 LLM 一个独立的对话线程，persona 可以不绑。</p>
+      <p className={m('new-session-desc')}>{t('new.desc')}</p>
 
       <div className={m('new-session-fields')}>
         <label className={m('new-session-field')} htmlFor="new-session-id">
@@ -624,7 +641,7 @@ function NewSessionForm({
           <TextInput
             id="new-session-id"
             value={newId}
-            placeholder="例如 work / journal / research"
+            placeholder={t('new.idPlaceholder')}
             onValueChange={setNewId}
           />
         </label>
@@ -637,7 +654,7 @@ function NewSessionForm({
             value={newPersona}
             onValueChange={setNewPersona}
             disabled={personas.length === 0}
-            placeholder={personas.length === 0 ? '（后端暂无 persona）' : '不绑定 persona'}
+            placeholder={personas.length === 0 ? t('new.noPersona') : t('new.unboundPersona')}
             items={personas.map(p => ({ value: p.id, label: p.name, sub: p.id }))}
           />
         </label>
@@ -665,6 +682,7 @@ function NewSessionForm({
  *    4. Consequences list — session log / transcript / history
  *    5. Footer note — "此操作无法撤销" */
 function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div className={m('delete-session-body')}>
       <div className={m('delete-session-hero')}>
@@ -674,7 +692,7 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
         <div className={m('delete-session-hero-text')}>
           <span className={m('delete-session-hero-eyebrow')}>DESTRUCTIVE ACTION</span>
           <strong className={m('delete-session-hero-title')}>
-            删除会话 <code className={m('delete-session-hero-id')}>{s.id}</code> ？
+            {t('delete.headingBefore')} <code className={m('delete-session-hero-id')}>{s.id}</code>{t('delete.headingAfter')}
           </strong>
         </div>
       </div>
@@ -685,12 +703,12 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
           <div className={m('delete-session-subject-id-block')}>
             <div className={m('delete-session-subject-id-row')}>
               <strong>{s.id}</strong>
-              {s.active ? <span className={m('delete-session-live-tag')}>当前活跃</span> : null}
+              {s.active ? <span className={m('delete-session-live-tag')}>{t('delete.liveTag')}</span> : null}
             </div>
             <div className={m('delete-session-subject-sub')}>
-              <span>{(s.boundPersona ?? s.persona) || '未绑定 persona'}</span>
+              <span>{(s.boundPersona ?? s.persona) || t('delete.unboundPersona')}</span>
               <span className={m('delete-session-subject-sep')}>·</span>
-              <span>{s.model || '默认模型'}</span>
+              <span>{s.model || t('delete.defaultModel')}</span>
             </div>
           </div>
         </div>
@@ -702,8 +720,8 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             ⚡
           </span>
           <div className={m('delete-session-active-banner-body')}>
-            <strong>这是当前活跃会话</strong>
-            <span>删除后，桌面宠物会暂时没有绑定的 session，需要重新创建或绑定一个。</span>
+            <strong>{t('delete.activeTitle')}</strong>
+            <span>{t('delete.activeHint')}</span>
           </div>
         </div>
       ) : null}
@@ -714,8 +732,8 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             <Icon name="folder" size={14} />
           </span>
           <div className={m('delete-session-consequences-text')}>
-            <strong>从 dsh 归档</strong>
-            <span>所有 dsh 界面不再列出这个会话，正在跑的这一轮会断开</span>
+            <strong>{t('delete.archiveTitle')}</strong>
+            <span>{t('delete.archiveHint')}</span>
           </div>
         </li>
         <li>
@@ -723,8 +741,8 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             <Icon name="database" size={14} />
           </span>
           <div className={m('delete-session-consequences-text')}>
-            <strong>清除 lucky 侧绑定</strong>
-            <span>config.json 的 persona 绑定、会话列表状态、网关会话绑定</span>
+            <strong>{t('delete.unbindTitle')}</strong>
+            <span>{t('delete.unbindHint')}</span>
           </div>
         </li>
         <li>
@@ -732,13 +750,13 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             <Icon name="message-square" size={14} />
           </span>
           <div className={m('delete-session-consequences-text')}>
-            <strong>日志与用量不删</strong>
-            <span>会话日志留在 $DSH_HOME，用量留在 ~/.lucky/usage.db</span>
+            <strong>{t('delete.keepTitle')}</strong>
+            <span>{t('delete.keepHint')}</span>
           </div>
         </li>
       </ul>
 
-      <div className={m('delete-session-finale')}>此操作无法撤销。</div>
+      <div className={m('delete-session-finale')}>{t('delete.irreversible')}</div>
     </div>
   )
 }
@@ -781,12 +799,13 @@ function SessionCardSkeleton({ delay }: { delay: number }): React.JSX.Element {
  *  tall panel never shows a short list of bones on top of empty space.
  *  40ms cascade so they arrive in sequence instead of as one block. */
 function SessionsLoading(): React.JSX.Element {
+  const t = useT(NS)
   const rowPx = useNarrowCard() ? SESSION_ROW_PX_NARROW : SESSION_ROW_PX
   // min 1, not the primitive's 2: at the console's 480px minimum only one card
   // fits, and a floor above the measured fit is what makes a placeholder scroll.
   const [n, ref] = useAdaptiveCount({ rowHeight: rowPx, min: 1, singleColumn: true, measurePitch: true })
   return (
-    <div ref={ref} className={m('sessions-grid')} role="status" aria-label="加载会话中">
+    <div ref={ref} className={m('sessions-grid')} role="status" aria-label={t('panel.loading')}>
       {Array.from({ length: n }, (_, i) => (
         <SessionCardSkeleton key={i} delay={i * 40} />
       ))}

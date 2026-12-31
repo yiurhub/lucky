@@ -1,0 +1,71 @@
+import { bindMessages, registerMessages } from '@lucky/client-runtime/i18n.js'
+
+export const NS = 'about'
+
+const zh = {
+  'page.label': '关于',
+  'panel.title': '关于',
+  'panel.subtitle': 'Lucky 桌面客户端 · dsh Cordis',
+  'section.version': 'VERSION',
+  'row.platform': '平台',
+  'section.runtime': 'RUNTIME',
+  'row.baseUrl': '服务地址',
+  'row.session': '当前 session',
+  'row.persona': '当前 persona',
+  'row.voice': '角色音色',
+  'section.hotkeys': 'HOTKEYS',
+  'hotkey.doubleClickLabel': '双击角色',
+  'hotkey.doubleClickValue': '打开 / 关闭输入框',
+  'hotkey.escLabel': 'Esc',
+  'hotkey.escValue': '关闭窗口 / 关闭输入',
+  'hotkey.enterLabel': 'Enter',
+  'hotkey.enterValue': '发送消息',
+  'hotkey.shiftEnterLabel': 'Shift + Enter',
+  'hotkey.shiftEnterValue': '输入框换行',
+  'hotkey.rightClickLabel': '右键',
+  'hotkey.rightClickValue': '打开动作面板',
+  'section.danger': 'DANGER ZONE',
+  'reset.label': '重置所有设置',
+  'reset.hint': '恢复客户端偏好（语音输入、TTS、输入框等）为默认值；角色与对话不受影响',
+  'reset.action': '重置',
+  'reset.toast': '已恢复默认设置',
+  'reset.confirmTitle': '重置所有设置？',
+  'reset.confirmBody1': '这会将客户端偏好（语音输入、TTS、输入框、窗口行为等）恢复为默认值。',
+  'reset.confirmBody2': '当前 persona 和对话历史不受影响。',
+} as const
+
+const en = {
+  'page.label': 'About',
+  'panel.title': 'About',
+  'panel.subtitle': 'Lucky desktop client · dsh Cordis',
+  'section.version': 'VERSION',
+  'row.platform': 'Platform',
+  'section.runtime': 'RUNTIME',
+  'row.baseUrl': 'Server URL',
+  'row.session': 'Current session',
+  'row.persona': 'Current persona',
+  'row.voice': 'Persona voice',
+  'section.hotkeys': 'HOTKEYS',
+  'hotkey.doubleClickLabel': 'Double-click persona',
+  'hotkey.doubleClickValue': 'Show / hide chat input',
+  'hotkey.escLabel': 'Esc',
+  'hotkey.escValue': 'Close window / close input',
+  'hotkey.enterLabel': 'Enter',
+  'hotkey.enterValue': 'Send message',
+  'hotkey.shiftEnterLabel': 'Shift + Enter',
+  'hotkey.shiftEnterValue': 'New line in input',
+  'hotkey.rightClickLabel': 'Right-click',
+  'hotkey.rightClickValue': 'Open motion panel',
+  'section.danger': 'DANGER ZONE',
+  'reset.label': 'Reset all settings',
+  'reset.hint': 'Restore client preferences (voice input, TTS, chat input, etc.) to defaults; personas and chats are unaffected',
+  'reset.action': 'Reset',
+  'reset.toast': 'Default settings restored',
+  'reset.confirmTitle': 'Reset all settings?',
+  'reset.confirmBody1': 'This restores client preferences (voice input, TTS, chat input, window behavior, etc.) to defaults.',
+  'reset.confirmBody2': 'The current persona and conversation history are unaffected.',
+} satisfies Record<keyof typeof zh, string>
+
+registerMessages(NS, { zh, en })
+
+export const t = bindMessages(NS)

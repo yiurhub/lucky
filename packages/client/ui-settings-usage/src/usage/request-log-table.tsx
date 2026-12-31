@@ -11,6 +11,8 @@ import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useRequestLogs } from './query'
 import { fmtUsd, parseFiniteNumber, type TrendRange } from './shared'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -26,6 +28,7 @@ function fmtTime(ts: number): string {
 }
 
 export function RequestLogTable({ range, session }: { range: TrendRange; session?: string }): React.JSX.Element {
+  const t = useT(NS)
   const [status, setStatus] = useState<number | undefined>(undefined)
   const [page, setPage] = useState(0)
   const [pageInput, setPageInput] = useState('')
@@ -62,7 +65,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
             setPage(0)
           }}
           items={[
-            { value: 'all', label: '全部状态' },
+            { value: 'all', label: t('log.statusAll') },
             ...STATUS_OPTIONS.map(s => ({ value: String(s), label: s === 200 ? '200 OK' : String(s) })),
           ]}
         />
@@ -70,9 +73,9 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
       {loadError ? (
         <EmptyState
           variant="error"
-          title="加载失败"
+          title={t('common.loadFailed')}
           hint={loadError}
-          action={{ label: '重试', onClick: () => { void refetch() } }}
+          action={{ label: t('common.retry'), onClick: () => { void refetch() } }}
         />
       ) : isLoading ? (
         <div className={m('usage-table-loading')}>
@@ -83,22 +86,22 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
           <table className={m('usage-table')}>
             <thead>
               <tr>
-                <th>时间</th>
-                <th>Provider</th>
-                <th>模型</th>
-                <th>输入</th>
-                <th>输出</th>
-                <th>总成本</th>
-                <th>延迟</th>
-                <th>状态</th>
-                <th className={m('session-col')}>会话</th>
+                <th>{t('data.time')}</th>
+                <th>{t('data.provider')}</th>
+                <th>{t('data.model')}</th>
+                <th>{t('data.input')}</th>
+                <th>{t('data.output')}</th>
+                <th>{t('data.totalCost')}</th>
+                <th>{t('data.latency')}</th>
+                <th>{t('data.status')}</th>
+                <th className={m('session-col')}>{t('data.session')}</th>
               </tr>
             </thead>
             <tbody>
               {logs.length === 0 ? (
                 <tr>
                   <td colSpan={9} className={m('usage-table-empty')}>
-                    暂无数据
+                    {t('common.noData')}
                   </td>
                 </tr>
               ) : (
@@ -125,7 +128,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
                         )}
                       </td>
                       <td>{fmtInt(log.outputTokens)}</td>
-                      <td>{unpriced ? '未定价' : fmtUsd(cost ?? 0, 4)}</td>
+                      <td>{unpriced ? t('log.unpriced') : fmtUsd(cost ?? 0, 4)}</td>
                       <td className="time">{log.latencyMs != null ? `${(log.latencyMs / 1000).toFixed(1)}s` : '—'}</td>
                       <td>
                         <span
@@ -148,14 +151,14 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
         </div>
       )}
       <div className={m('usage-table-pager')}>
-        <span>共 {total} 条</span>
+        <span>{t('log.total', { total })}</span>
         <div className={m('usage-pager-nav')}>
           <button
             type="button"
             className={m('usage-pager-btn')}
             disabled={page === 0}
             onClick={() => { setPage(Math.max(0, page - 1)) }}
-            aria-label="上一页"
+            aria-label={t('log.prevPage')}
           >
             ‹
           </button>
@@ -177,7 +180,7 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
             className={m('usage-pager-btn')}
             disabled={page >= totalPages - 1}
             onClick={() => { setPage(Math.min(totalPages - 1, page + 1)) }}
-            aria-label="下一页"
+            aria-label={t('log.nextPage')}
           >
             ›
           </button>
@@ -191,11 +194,11 @@ export function RequestLogTable({ range, session }: { range: TrendRange; session
               onKeyDown={(e) => {
                 if (e.key === 'Enter') goToPage()
               }}
-              placeholder="页"
-              aria-label="跳转到页"
+              placeholder={t('log.pagePlaceholder')}
+              aria-label={t('log.jumpAria')}
             />
             <button type="button" className={m('usage-pager-btn')} onClick={goToPage}>
-              跳转
+              {t('log.jump')}
             </button>
           </div>
         </div>

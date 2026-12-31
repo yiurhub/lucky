@@ -1,44 +1,8 @@
 import { getEffectiveProvider } from '@lucky/providers'
 import { enginePreset } from '@lucky/tts'
 import { engineStream, type PcmConfig } from '@lucky/tts/pcm.js'
+import { substituteTemplate, type TemplateVars } from '@lucky/tts/template.js'
 import type { TTSEngine, TTSEngineSpec, TTSContext, TTSProvider, TTSRequest } from '@lucky/tts'
-
-/** A template's `:name` placeholders filled from `vars`. A whole-string
- *  placeholder keeps the value's type; a substring one is stringified; an
- *  unknown name stays as written so a typo surfaces at the provider. */
-export function substituteTemplate(template: unknown, vars: Record<string, unknown>): unknown {
-  if (typeof template === 'string') {
-    const whole = /^:(\w+)$/.exec(template)
-    if (whole) {
-      const value = vars[whole[1]]
-      return value === undefined ? template : value
-    }
-    return template.replace(/:(\w+)/g, (placeholder, name: string) => {
-      const value = vars[name]
-      if (value === undefined) return placeholder
-      return typeof value === 'string' ? value : JSON.stringify(value)
-    })
-  }
-  if (Array.isArray(template)) return template.map(item => substituteTemplate(item, vars))
-  if (template !== null && typeof template === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(template)) out[key] = substituteTemplate(value, vars)
-    return out
-  }
-  return template
-}
-
-/** Walk the common JSON envelope shapes for a hex audio field. */
-export function pickAudio(json: Record<string, unknown>): unknown {
-  const outer = json.data as Record<string, unknown> | undefined
-  if (outer && typeof outer === 'object') {
-    const inner = outer.data as Record<string, unknown> | undefined
-    if (inner && typeof inner === 'object' && typeof inner.audio === 'string') return inner.audio
-    if (typeof outer.audio === 'string') return outer.audio
-  }
-  if (typeof json.audio === 'string') return json.audio
-  return undefined
-}
 
 /** Hex string → Uint8Array. */
 export function hexToBytes(hex: string): Uint8Array {
@@ -48,14 +12,44 @@ export function hexToBytes(hex: string): Uint8Array {
   return bytes
 }
 
+/** How one HTTP engine reads its response body: raw audio bytes streamed
+ *  through, or JSON with the audio string at a dot-separated path. */
+export type HttpTtsResponse =
+  | { readonly type: 'audio' }
+  | { readonly type: 'json'; readonly path: string; readonly encoding: 'hex' | 'base64' }
+
 /** JSON options for an HTTP engine descriptor (`defaults.tts.engines[id].options`). */
 export interface HttpTTSEngineOptions {
   /** Request body template; overrides `defaults.tts.enginePresets[id]`. */
-  preset?: Record<string, unknown>
-  /** Dot-separated field path to the audio payload in a JSON response. */
-  audioPath?: string
-  /** Encoding of the payload at `audioPath`; default `hex`. */
-  audioEncoding?: 'hex' | 'base64'
+  preset?: unknown
+  /** How the response is decoded; default streams the body bytes through. */
+  response?: HttpTtsResponse
+}
+
+const OPTION_KEYS = new Set(['preset', 'response'])
+const RESPONSE_KEYS = new Set(['type', 'path', 'encoding'])
+
+function parseResponse(raw: unknown): HttpTtsResponse {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('HTTP TTS engine option response must be a JSON object')
+  }
+  const source = raw as Record<string, unknown>
+  for (const key of Object.keys(source)) {
+    if (!RESPONSE_KEYS.has(key)) {
+      throw new Error(`HTTP TTS engine option response.${key} is not supported`)
+    }
+  }
+  if (source.type === 'audio') return { type: 'audio' }
+  if (source.type === 'json') {
+    if (typeof source.path !== 'string' || source.path.trim() === '') {
+      throw new Error('HTTP TTS engine option response.path must be a non-empty string')
+    }
+    if (source.encoding !== 'hex' && source.encoding !== 'base64') {
+      throw new Error('HTTP TTS engine option response.encoding must be "hex" or "base64"')
+    }
+    return { type: 'json', path: source.path, encoding: source.encoding }
+  }
+  throw new Error('HTTP TTS engine option response.type must be "audio" or "json"')
 }
 
 function parseHttpOptions(raw: unknown): HttpTTSEngineOptions {
@@ -64,25 +58,19 @@ function parseHttpOptions(raw: unknown): HttpTTSEngineOptions {
     throw new Error('HTTP TTS engine options must be a JSON object')
   }
   const source = raw as Record<string, unknown>
+  for (const key of Object.keys(source)) {
+    if (!OPTION_KEYS.has(key)) {
+      throw new Error(`HTTP TTS engine option "${key}" is not supported; allowed: preset, response`)
+    }
+  }
   const options: HttpTTSEngineOptions = {}
   if (source.preset !== undefined) {
-    if (source.preset === null || typeof source.preset !== 'object' || Array.isArray(source.preset)) {
-      throw new Error('HTTP TTS engine option preset must be a JSON object')
+    if (source.preset === null || typeof source.preset !== 'object') {
+      throw new Error('HTTP TTS engine option preset must be a JSON object or array')
     }
-    options.preset = source.preset as Record<string, unknown>
+    options.preset = source.preset
   }
-  if (source.audioPath !== undefined) {
-    if (typeof source.audioPath !== 'string' || source.audioPath.trim() === '') {
-      throw new Error('HTTP TTS engine option audioPath must be a non-empty string')
-    }
-    options.audioPath = source.audioPath
-  }
-  if (source.audioEncoding !== undefined) {
-    if (source.audioEncoding !== 'hex' && source.audioEncoding !== 'base64') {
-      throw new Error('HTTP TTS engine option audioEncoding must be "hex" or "base64"')
-    }
-    options.audioEncoding = source.audioEncoding
-  }
+  if (source.response !== undefined) options.response = parseResponse(source.response)
   return options
 }
 
@@ -131,11 +119,26 @@ class GenericHttpTTSEngine implements TTSEngine {
       throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 Providers 设置中配置该提供商的 API Key)`)
     }
 
-    const preset = this.options.preset ?? enginePreset(this.id)
-    const body: Record<string, unknown> = preset
-      ? { ...(substituteTemplate(preset, data) as object), ...data }
-      : { ...data }
-    body.model = this.modelId
+    const vars: TemplateVars = {
+      text: data.text,
+      voice: data.voice,
+      model: this.modelId,
+      ...(data.speed === undefined ? {} : { speed: data.speed }),
+      ...(data.volume === undefined ? {} : { volume: data.volume }),
+      ...(data.pitch === undefined ? {} : { pitch: data.pitch }),
+    }
+    const { model: _model, ...flatBody } = vars
+    const template = this.options.preset ?? enginePreset(this.id)
+    let body: unknown
+    if (template === undefined) {
+      body = flatBody
+    } else {
+      try {
+        body = substituteTemplate(template, vars)
+      } catch (e) {
+        throw new Error(`TTS ${this.providerId} ${this.modelId}: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
+      }
+    }
 
     const res = await fetch(this.url, {
       method: 'POST',
@@ -145,33 +148,23 @@ class GenericHttpTTSEngine implements TTSEngine {
     })
     if (!res.ok) throw new Error(`TTS ${this.providerId} ${this.modelId} ${res.status}: ${await res.text()}`)
 
-    const ct = res.headers.get('content-type') ?? ''
-    if (ct.startsWith('audio/')) {
-      if (!res.body) throw new Error(`TTS ${this.providerId}: empty response body`)
-      return res.body
-    }
-    const buf = new Uint8Array(await res.arrayBuffer())
-    if (this.options.audioPath !== undefined) {
+    const response = this.options.response ?? { type: 'audio' }
+    if (response.type === 'json') {
+      const text = await res.text()
       let json: unknown
       try {
-        json = JSON.parse(new TextDecoder().decode(buf))
+        json = JSON.parse(text)
       } catch (e) {
         throw new Error(`TTS ${this.providerId} ${this.modelId}: response is not JSON`, { cause: e })
       }
-      const audio = valueAtPath(json, this.options.audioPath)
+      const audio = valueAtPath(json, response.path)
       if (typeof audio !== 'string') {
-        throw new Error(`TTS ${this.providerId} ${this.modelId}: response has no audio at "${this.options.audioPath}"`)
+        throw new Error(`TTS ${this.providerId} ${this.modelId}: response has no audio at "${response.path}"`)
       }
-      return singleChunk(this.options.audioEncoding === 'base64' ? Buffer.from(audio, 'base64') : hexToBytes(audio))
+      return singleChunk(response.encoding === 'base64' ? Buffer.from(audio, 'base64') : hexToBytes(audio))
     }
-    try {
-      const json = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>
-      const audio = pickAudio(json)
-      if (typeof audio === 'string') return singleChunk(hexToBytes(audio))
-    } catch {
-      /* not JSON — fall through to raw bytes */
-    }
-    return singleChunk(buf)
+    if (!res.body) throw new Error(`TTS ${this.providerId}: empty response body`)
+    return res.body
   }
 }
 

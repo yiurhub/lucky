@@ -26,6 +26,7 @@
     "@deepseek-ai/cordis": "catalog:",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",
+    "@lucky/live2d": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-window": "workspace:*",
     "react": "^18.3.1"

@@ -11,6 +11,8 @@ import {
 } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { ProviderIcon } from './provider-icon'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 import styles from './icon-picker.module.css'
 
 export interface IconPickerProps {
@@ -40,6 +42,7 @@ export function IconPicker({
   size = 'md',
   id,
 }: IconPickerProps): React.JSX.Element {
+  const t = useT(NS)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useControllableState<string>({
     value,
@@ -64,8 +67,8 @@ export function IconPicker({
       <SearchInput
         value={query}
         onValueChange={setQuery}
-        placeholder="搜索图标 — 来自本机 cc-switch 图标库"
-        aria-label="搜索图标"
+        placeholder={t('iconPicker.placeholder')}
+        aria-label={t('iconPicker.searchAria')}
         disabled={disabled}
         loading={loading}
       />
@@ -76,7 +79,7 @@ export function IconPicker({
           rowHeight={previewSize + 32}
           min={8}
           staggerMs={25}
-          label="正在读取本机 cc-switch 图标"
+          label={t('iconPicker.loading')}
           renderItem={i => (
             <>
               <Skeleton variant="circle" height={previewSize} width={previewSize} delay={i * 25} />
@@ -85,9 +88,9 @@ export function IconPicker({
           )}
         />
       ) : icons.length === 0 ? (
-        <div className="icon-picker-empty" role="status">未检测到本机 cc-switch 图标库</div>
+        <div className="icon-picker-empty" role="status">{t('iconPicker.empty')}</div>
       ) : (
-        <div className="icon-picker-grid" role="listbox" aria-label="选择图标">
+        <div className="icon-picker-grid" role="listbox" aria-label={t('iconPicker.listAria')}>
           {filtered.map((icon) => {
             const isSelected = selected === icon.id
             return (
@@ -115,7 +118,7 @@ export function IconPicker({
         </div>
       )}
       {icons.length > 0 && filtered.length === 0 ? (
-        <div className="icon-picker-empty" role="status">未找到匹配的图标</div>
+        <div className="icon-picker-empty" role="status">{t('iconPicker.noMatch')}</div>
       ) : null}
     </div>
   )

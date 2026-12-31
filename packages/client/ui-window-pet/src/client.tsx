@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import '@lucky/client-runtime/plugins/host.js'
 import { quitApp, shell } from '@lucky/client-runtime/host.js'
 import { Icon } from '@lucky/ui-primitives'
+import { t } from './menu/locales.js'
 
 export const name = '@lucky/ui-window-pet'
 
@@ -22,15 +23,18 @@ export async function apply(ctx: Context): Promise<void> {
       group: 'windows',
       order: 10,
       icon: PetIcon,
+      // The window only exists for a persona that binds (or id-matches) an
+      // installed model; no model means no show/hide row to offer.
+      visible: context => context.petAvailable,
       // Action follows the Live2D window state: hide while shown, show while hidden.
-      label: context => context.petVisible ? '隐藏角色' : '显示角色',
+      label: context => context.petVisible ? t('tray.hidePet') : t('tray.showPet'),
       run: (context) => { void shell?.window.setPetVisible(!context.petVisible) },
     }))
     ctx.effect(() => ctx.trayItems.register('core:exit', {
       group: 'system',
       order: 1000,
       icon: ExitIcon,
-      label: '退出',
+      label: () => t('tray.exit'),
       run: () => { void quitApp() },
     }))
     return

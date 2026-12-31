@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useReducer, useRef } from 'react'
-import { Bubble, type BubbleMessage } from '@lucky/chat/bubble.js'
+import { Bubble, sameBubbleMessage, type BubbleMessage } from '@lucky/chat/bubble.js'
 import { CHAT_LIMITS } from '@lucky/client-runtime/core/config.js'
 import overlayCss from './bubble-overlay.module.css'
 import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
@@ -22,7 +22,7 @@ const BUBBLE_HEAD_GAP_PX = 8
  *  the stack and from state, never parked as a hidden or transparent node. */
 const BUBBLE_LIFETIME_MS = 3_000
 
-interface OverlayState {
+export interface OverlayState {
   bubbles: BubbleMsg[]
   /** How many pushes have been applied. Lets the "nothing left to paint"
    *  check below re-run after a push that changes nothing — a payload whose
@@ -64,7 +64,7 @@ type OverlayAction =
   | { type: 'retire'; id: string }
   | { type: 'drop'; id: string }
 
-function overlayReducer(state: OverlayState, action: OverlayAction): OverlayState {
+export function overlayReducer(state: OverlayState, action: OverlayAction): OverlayState {
   switch (action.type) {
     case 'set-messages': {
       // Hard display cap: only the newest CHAT_LIMITS.maxVisible entries are
@@ -74,6 +74,19 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
       const windowed = action.next.slice(-CHAT_LIMITS.maxVisible)
       const dead = new Set(state.dead)
       const capped = windowed.filter(m => !dead.has(m.id))
+      // The pet re-pushes the whole stack on every stream frame; when not a
+      // single bubble changed, reuse the previous entries and skip the
+      // re-render (the overlay must not churn every frame).
+      const unchanged = capped.length === state.bubbles.length
+        && capped.every((m, index) => {
+          const prior = state.bubbles.at(index)
+          return prior !== undefined && prior.id === m.id && sameBubbleMessage(prior, m)
+        })
+      if (unchanged) {
+        // An empty stack still needs `pushes` to bump so the hide effect runs
+        // for a payload main re-showed the window for.
+        return capped.length === 0 ? { ...state, pushes: state.pushes + 1 } : state
+      }
       const keep = new Set(capped.map(m => m.id))
       for (const b of state.bubbles) if (!keep.has(b.id)) markDead(dead, b.id)
       for (const m of action.next) if (!keep.has(m.id)) markDead(dead, m.id)
@@ -85,18 +98,33 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
       for (const m of capped) {
         if (m.id !== newest && !fading.has(m.id)) retiring.add(m.id)
       }
-      return { ...state, pushes: state.pushes + 1, bubbles: capped, retiring, fading, dead }
+      const bubbles = capped.map((m, index) => {
+        const prior = state.bubbles.at(index)
+        return prior !== undefined && prior.id === m.id && sameBubbleMessage(prior, m) ? prior : m
+      })
+      return { ...state, pushes: state.pushes + 1, bubbles, retiring, fading, dead }
     }
-    case 'set-anchor':
-      return { ...state, anchor: action.anchor }
+    case 'set-anchor': {
+      const anchor = action.anchor
+      const current = state.anchor
+      if (anchor === null) return current === null ? state : { ...state, anchor: null }
+      if (current !== null && current.x === anchor.x && current.y === anchor.y) return state
+      return { ...state, anchor }
+    }
     case 'mark-retiring': {
       // Intersect with currently-rendered ids: callers snapshot refs that can
       // be one batch behind a drop, and a countdown without a rendered bubble
       // would linger as a dead entry in state.
       const rendered = new Set(state.bubbles.map(m => m.id))
+      let changed = false
       const retiring = new Set(state.retiring)
-      for (const id of action.ids) if (rendered.has(id)) retiring.add(id)
-      return { ...state, retiring }
+      for (const id of action.ids) {
+        if (rendered.has(id) && !retiring.has(id)) {
+          retiring.add(id)
+          changed = true
+        }
+      }
+      return changed ? { ...state, retiring } : state
     }
     case 'retire': {
       // Countdown over — hand the bubble to the exit, which unmounts it.
@@ -171,16 +199,21 @@ export function BubbleOverlay(): React.JSX.Element {
       canvas.height = Math.max(2, Math.floor(window.innerHeight * dpr))
     }
     fit()
-    window.addEventListener('resize', fit)
-    let raf = 0
-    const loop = (): void => {
+    const clear = (): void => {
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
-      raf = requestAnimationFrame(loop)
     }
-    loop()
+    // The surface only has to exist for compositing — a transparent canvas
+    // needs one clear per resize, not a fullscreen 60 Hz clear loop.
+    let raf = requestAnimationFrame(clear)
+    const onResize = (): void => {
+      fit()
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(clear)
+    }
+    window.addEventListener('resize', onResize)
     return () => {
-      window.removeEventListener('resize', fit)
+      window.removeEventListener('resize', onResize)
       cancelAnimationFrame(raf)
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     }

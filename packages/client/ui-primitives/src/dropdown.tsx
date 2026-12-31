@@ -23,6 +23,8 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icon'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 import { useControllableState } from './use-controllable-state'
 
 export interface DropdownItem<V extends string = string> {
@@ -109,7 +111,7 @@ export function Dropdown<V extends string = string>({
   multi = false,
   label,
   placeholder,
-  searchPlaceholder = '搜索…',
+  searchPlaceholder,
   trailing,
   size = 'md',
   variant = 'pill',
@@ -129,6 +131,7 @@ export function Dropdown<V extends string = string>({
   required = false,
   'aria-describedby': ariaDescribedBy,
 }: DropdownProps<V>): React.JSX.Element {
+  const t = useT(NS)
   const [selected, setSelected] = useControllableState<V>({
     value,
     defaultValue: defaultValue ?? ('' as V),
@@ -405,7 +408,7 @@ export function Dropdown<V extends string = string>({
           }}
         >
           {filtered.length === 0 ? (
-            <div className="ui-dropdown-empty">{searchable && filter ? `没有匹配「${filter}」` : '无可选项'}</div>
+            <div className="ui-dropdown-empty">{searchable && filter ? t('dropdown.noMatch', { filter }) : t('dropdown.empty')}</div>
           ) : (
             filtered.map((it, i) => {
               const isActive = multi ? (selectedSet?.has(it.value) ?? false) : it.value === selected
@@ -463,7 +466,7 @@ export function Dropdown<V extends string = string>({
     open && searchable ? true : !(multi ? false : !!active)
   )
   const inputPlaceholder = showPlaceholder
-    ? (open && searchable ? searchPlaceholder : (placeholder ?? '—'))
+    ? (open && searchable ? (searchPlaceholder ?? t('dropdown.searchPlaceholder')) : (placeholder ?? '—'))
     : ''
   const visibleTags = tagList.slice(0, maxTags)
   const overflowCount = tagList.length - visibleTags.length
@@ -491,7 +494,7 @@ export function Dropdown<V extends string = string>({
               <button
                 type="button"
                 className="ui-dropdown-tag-x"
-                aria-label={`移除 ${tagLabel}`}
+                aria-label={t('dropdown.removeTag', { tag: tagLabel })}
                 tabIndex={disabled ? -1 : 0}
                 disabled={disabled}
                 onMouseDown={(e) => {

@@ -1,7 +1,8 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, Button, AdaptiveGridSkeleton, Modal, TextInput } from '@lucky/ui-primitives'
+import { EmptyState, Button, AdaptiveGridSkeleton, LoadingIndicator, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -18,6 +19,8 @@ import {
   toggleMcpServer,
   updateMcpServer,
 } from '@lucky/client-runtime/apis/mcp.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -65,6 +68,7 @@ type McpModalState =
   | { kind: 'inspect'; payload: McpAddPayload }
 
 export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
+  const t = useT(NS)
   const [servers, setServers] = useState<McpServer[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<McpModalState>({ kind: 'closed' })
@@ -151,6 +155,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   useEffect(() => {
     void fetchFast()
   }, [])
+  useRefreshOnActivate(() => { void fetchFast() })
   // The backend relays the agent manager's own status stream as
   // `mcp.status-changed` (every status flip, authorization phase and entry
   // change) plus `mcp.enabled-changed` on a toggle. A toggle patch rides the
@@ -189,12 +194,12 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       // status only refreshes on the next refetch).
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled } : s)))
       const r = await toggleMcpServer(id, enabled)
-      if (!r.ok) throw new Error(r.error ?? '后端不可达')
+      if (!r.ok) throw new Error(r.error ?? t('mcp.backendUnreachable'))
       void fetchFast()
     } catch (e) {
       // Toggle threw after the optimistic flip — revert.
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled: !enabled } : s)))
-      toastError(`切换失败：${e instanceof Error ? errorMessage(e) : String(e)}`)
+      toastError(t('common.toggleFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }))
     } finally {
       window.setTimeout(() => {
         setToggling((prev) => {
@@ -246,8 +251,8 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     // the IPC layer rejected the request (network down, 409 duplicate).
     const r = await addMcpServer(toBody(payload))
     void fetchFast()
-    if (!r.ok && r.status === 0) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
-    return unwrap(r, 'manifest 已保存，但连接到 server 失败')
+    if (!r.ok && r.status === 0) return { ok: false, error: t('mcp.backendUnreachableHint') }
+    return unwrap(r, t('mcp.savedButConnectFailed'))
   }
   async function amend(id: string, payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
     // Same single-handshake contract as `add`; a failed remote amend
@@ -256,8 +261,8 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
     // and we forward that to the modal so the user can edit again.
     const r = await updateMcpServer(id, toBody(payload))
     void fetchFast()
-    if (!r.ok && r.status === 0) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
-    return unwrap(r, 'manifest 已更新，但重新连接失败')
+    if (!r.ok && r.status === 0) return { ok: false, error: t('mcp.backendUnreachableHint') }
+    return unwrap(r, t('mcp.updatedButReconnectFailed'))
   }
   function remove(id: string): void {
     if (removing.has(id)) return
@@ -268,7 +273,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
           await fetchFresh()
         })
-        .catch((e: unknown) => { toastError(`删除失败：${e instanceof Error ? errorMessage(e) : String(e)}`) })
+        .catch((e: unknown) => { toastError(t('mcp.removeFailed', { message: e instanceof Error ? errorMessage(e) : String(e) })) })
         .finally(() => {
           setRemoving((prev) => {
             const next = new Set(prev)
@@ -291,12 +296,12 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       const r = await authenticateMcpServer(id)
       if (!r.ok && r.status === 0) {
         markAuthorizing(id, false)
-        toastError('后端不可达 — 检查 lucky 是否在运行')
+        toastError(t('mcp.backendUnreachableHint'))
         return
       }
       if (!r.ok) {
         markAuthorizing(id, false)
-        toastError(r.error ?? '授权未能启动')
+        toastError(r.error ?? t('mcp.authorizeStartFailed'))
         return
       }
       // The backend opens the authorization page on the host as soon as the
@@ -340,7 +345,14 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
         <div className="panel-page-title">
           <h3>MCP Servers</h3>
           <span className="panel-page-sub">
-            {refreshing ? '正在重启每个 server…' : '搜索官方 MCP Registry / 内置精选 · 一键安装 · 或手动添加'}
+            {refreshing
+              ? (
+                <span className="ui-loading-inline">
+                  <LoadingIndicator size={11} />
+                  {t('mcp.restarting')}
+                </span>
+              )
+              : t('mcp.subtitle')}
           </span>
         </div>
         <div className="panel-page-actions">
@@ -350,23 +362,19 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             clearable
             value={filter}
             onValueChange={setFilter}
-            placeholder="筛选 server…"
+            placeholder={t('mcp.filterPlaceholder')}
           />
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label={refreshing ? '刷新中' : '刷新'}
-            title={refreshing ? '刷新中…' : '刷新'}
+          <RefreshButton
+            label={t('common.refresh')}
+            busyLabel={t('common.refreshing')}
+            busy={refreshing}
             onClick={() => void fetchFresh()}
-            disabled={refreshing}
-          >
-            <Icon name="refresh" size={12} />
-          </Button>
+          />
           <Button variant="outline" onClick={() => { setMode({ kind: 'add' }) }}>
-            <Icon name="plus" size={12} /> 手动添加
+            <Icon name="plus" size={12} /> {t('mcp.addManual')}
           </Button>
           <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
-            <Icon name="plus" size={12} /> 安装
+            <Icon name="plus" size={12} /> {t('common.install')}
           </Button>
         </div>
       </header>
@@ -374,15 +382,19 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">SERVERS</span>
-          <span className="skills-zone-meta">{servers === null ? '加载中…' : `${visibleServers.length}/${servers.length} 个`}</span>
+          <span className="skills-zone-meta">
+            {servers === null
+              ? t('common.loading')
+              : t('mcp.countOfTotal', { visible: visibleServers.length, total: servers.length })}
+          </span>
         </div>
 
         {loadError ? (
           <EmptyState
             variant="error"
-            title="加载失败"
+            title={t('common.loadFailed')}
             hint={loadError}
-            action={{ label: '重试', onClick: () => void fetchFresh() }}
+            action={{ label: t('common.retry'), onClick: () => void fetchFresh() }}
           />
         ) : firstLoad ? (
           <AdaptiveGridSkeleton
@@ -391,16 +403,16 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             staggerMs={ROW_STAGGER_MS}
             min={2}
             onSkip={() => { setServers([]) }}
-            skipHint="点击跳过加载"
+            skipHint={t('common.skipLoading')}
           />
         ) : servers.length === 0 ? (
           <EmptyState
             variant="empty"
-            title="还没有 MCP server"
-            hint="在上方搜索 MCP Registry 或内置精选一键安装，或点「手动添加」填 manifest"
+            title={t('mcp.emptyTitle')}
+            hint={t('mcp.emptyHint')}
           />
         ) : visibleServers.length === 0 ? (
-          <EmptyState variant="empty" title="没有匹配的 server" hint="清空筛选或换一个关键词" />
+          <EmptyState variant="empty" title={t('mcp.noMatchTitle')} hint={t('common.clearFilterHint')} />
         ) : (
           <div className="hit-list">
             {visibleServers.map((s, i) => (
@@ -435,7 +447,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
 
       <Modal
         open={installOpen}
-        title="安装 MCP Server"
+        title={t('mcp.installTitle')}
         size="lg"
         shellClassName={m('install-modal')}
         hideConfirm
@@ -449,7 +461,7 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             void fetchFast()
             setInstallOpen(false)
           }}
-          placeholder="搜索 MCP Registry / 内置目录 — github, filesystem, slack, sqlite…"
+          placeholder={t('mcp.searchPlaceholder')}
         />
       </Modal>
       <McpAddModal
@@ -496,6 +508,7 @@ function McpCard({
   onView,
   onToggle,
 }: McpCardProps): React.JSX.Element {
+  const t = useT(NS)
   // Status pill tint: green when connected, red on error, neutral
   // otherwise. Disabled wins over the live status — a freshly-disabled
   // server reads OFF (muted card) even if the cached status is still
@@ -562,8 +575,8 @@ function McpCard({
       }
       aria-label={
         readOnly
-          ? `${server.name}（由已安装插件注册，只读 · 右键查看）`
-          : `${server.enabled ? '关闭' : '开启'} ${server.name}（右键编辑 manifest）`
+          ? t('mcp.ariaReadOnly', { name: server.name })
+          : t(server.enabled ? 'mcp.ariaDisableEdit' : 'mcp.ariaEnableEdit', { name: server.name })
       }
     >
       <span className="hit-card-icon" aria-hidden>
@@ -584,7 +597,7 @@ function McpCard({
           {server.url ? (
             <>↗ {server.url}</>
           ) : readOnly && !server.command ? (
-            <>由已安装插件注册 · 配置由其插件管理</>
+            <>{t('mcp.pluginManaged')}</>
           ) : (
             <>
               $ {server.command} {server.args.join(' ')}
@@ -594,13 +607,14 @@ function McpCard({
         <div className="hit-card-tags">
           <span className={m(`hit-tag hit-card-status${statusTagClass}`)}>{stateLabel}</span>
           {authorizing ? (
-            <span className={m('hit-tag hit-tag--accent')} title="已打开浏览器，等待 OAuth 回调">
-              等待授权…
+            <span className={m('hit-tag hit-tag--accent')} title={t('mcp.oauthWaitingHint')}>
+              <LoadingIndicator size={10} />
+              {t('mcp.authorizing')}
             </span>
           ) : null}
           {readOnly ? (
-            <span className="hit-tag" title="由已安装的 agent 插件注册（只读）">
-              插件注册
+            <span className="hit-tag" title={t('mcp.pluginReadOnlyHint')}>
+              {t('mcp.pluginRegistered')}
             </span>
           ) : null}
           {server.lastError ? (
@@ -630,10 +644,14 @@ function McpCard({
                 }}
                 title={
                   authorizing
-                    ? '已在浏览器打开授权页 · 点此停止等待（授权本身不受影响）'
-                    : '在浏览器中完成 OAuth 授权'
+                    ? t('mcp.authStopTitle')
+                    : t('mcp.authStartTitle')
                 }
-                aria-label={authorizing ? `停止等待 ${server.name} 授权` : `授权 ${server.name}`}
+                aria-label={
+                  authorizing
+                    ? t('mcp.authStopAria', { name: server.name })
+                    : t('mcp.authAria', { name: server.name })
+                }
               >
                 {authorizing ? (
                   <>
@@ -654,8 +672,8 @@ function McpCard({
                   e.stopPropagation()
                   onRemove()
                 }}
-                title="删除"
-                aria-label={`删除 ${server.name}`}
+                title={t('common.delete')}
+                aria-label={t('common.deleteNamed', { name: server.name })}
               >
                 <Icon name="trash" size={14} />
               </Button>
@@ -668,7 +686,7 @@ function McpCard({
           <span className={m('reg-card-flash-pill')}>
             <Icon name={flash.ok ? 'check' : 'alert-triangle'} size={16} />
             <span>
-              {flash.ok ? '授权成功' : '授权未完成'}
+              {flash.ok ? t('mcp.authSuccess') : t('mcp.authFailed')}
             </span>
           </span>
         </div>

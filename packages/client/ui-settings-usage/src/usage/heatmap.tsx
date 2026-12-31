@@ -21,10 +21,12 @@ import {
 } from './shared'
 import { useChartTheme } from './chart-theme'
 import { usageAggregate } from '@lucky/client-runtime/apis/usage.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const sc = makeScoped(css)
 
-const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日']
+const WEEKDAY_KEYS = ['weekday.mon', 'weekday.tue', 'weekday.wed', 'weekday.thu', 'weekday.fri', 'weekday.sat', 'weekday.sun']
 
 interface HeatCell {
   key: string
@@ -46,6 +48,7 @@ interface HeatTip {
 }
 
 export function Heatmap(): React.JSX.Element {
+  const t = useT(NS)
   const [data, setData] = useState<UsageAggregate | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   useEffect(() => {
@@ -57,7 +60,7 @@ export function Heatmap(): React.JSX.Element {
         // The IPC read path resolves null on backend failure — leaving `data`
         // null would park the card on its skeleton forever.
         if (!r) {
-          setLoadError('后端不可达')
+          setLoadError(t('error.backendUnreachable'))
           setData(null)
           return
         }
@@ -76,11 +79,11 @@ export function Heatmap(): React.JSX.Element {
   return (
     <div className={sc('usage-chart-card')}>
       <div className={sc('usage-chart-card-head')}>
-        <span className={sc('usage-chart-card-title')}>热力图</span>
-        <span className={sc('usage-chart-card-subtitle')}>近 5 个月</span>
+        <span className={sc('usage-chart-card-title')}>{t('heatmap.title')}</span>
+        <span className={sc('usage-chart-card-subtitle')}>{t('heatmap.subtitle')}</span>
       </div>
       {loadError ? (
-        <EmptyState variant="error" title="加载失败" hint={loadError} />
+        <EmptyState variant="error" title={t('common.loadFailed')} hint={loadError} />
       ) : !data ? (
         <div className={sc('usage-heatmap')}>
           <Skeleton style={{ width: '100%', height: '100%' }} />
@@ -93,6 +96,7 @@ export function Heatmap(): React.JSX.Element {
 }
 
 function HeatmapGrid({ daily }: { daily: DailyBucket[] }): React.JSX.Element {
+  const t = useT(NS)
   const theme = useChartTheme()
   // Hover tooltip — follows the hovered cell, styled like the chart tooltips
   // (usage-trend-tip, cc-switch CustomTooltip 观感). pointer-events none so it
@@ -111,15 +115,15 @@ function HeatmapGrid({ daily }: { daily: DailyBucket[] }): React.JSX.Element {
     <div className={sc('usage-heatmap')}>
       <div className={sc('usage-heat-months')}>
         {months.map(m => (
-          <span key={m.label} style={{ gridColumn: m.week + 2 }}>
-            {m.label}
+          <span key={m.week} style={{ gridColumn: m.week + 2 }}>
+            {t('heatmap.month', { month: m.month })}
           </span>
         ))}
       </div>
       <div className={sc('usage-heat-grid')} onMouseLeave={() => { setTip(null) }}>
-        {WEEKDAY_LABELS.map((w, i) => (
+        {WEEKDAY_KEYS.map((w, i) => (
           <span key={w} className={sc('usage-heat-day')} style={{ gridColumn: 1, gridRow: i + 1 }}>
-            {w}
+            {t(w)}
           </span>
         ))}
         {cells.map(c => (
@@ -154,23 +158,23 @@ function HeatmapGrid({ daily }: { daily: DailyBucket[] }): React.JSX.Element {
             <p className={sc('usage-trend-tip-label')}>{tip.label}</p>
             <div className={sc('usage-trend-tip-row')}>
               <i style={{ background: theme.accent }} aria-hidden />
-              <span>调用:</span>
+              <span>{t('heatmap.calls')}</span>
               <b>{fmtTokens(tip.tokens)}</b>
             </div>
             <div className={sc('usage-trend-tip-row')}>
               <i style={{ background: theme.ok }} aria-hidden />
-              <span>命中:</span>
+              <span>{t('heatmap.hit')}</span>
               <b>{tip.hitPct.toFixed(1)}%</b>
             </div>
           </div>,
           document.body,
         )}
       <div className={sc('usage-heat-legend')}>
-        <span>low</span>
+        <span>{t('heatmap.legendLow')}</span>
         {ramp.map(c => (
           <i key={c} style={{ background: c }} />
         ))}
-        <span>high</span>
+        <span>{t('heatmap.legendHigh')}</span>
       </div>
     </div>
   )
@@ -185,7 +189,7 @@ function buildHeatmap(
   ramp: string[],
 ): {
   cells: HeatCell[]
-  months: { label: string; week: number }[]
+  months: { month: number; week: number }[]
 } {
   const today = new Date()
   const daysSinceMonday = (today.getDay() + 6) % 7
@@ -199,7 +203,7 @@ function buildHeatmap(
   const max = Math.max(1, ...daily.map(d => d.tokens))
 
   const cells: HeatCell[] = []
-  const months: { label: string; week: number }[] = []
+  const months: { month: number; week: number }[] = []
   let dayCount = 0
   for (let t = startDate.getTime(); t <= today.getTime(); t += 86_400_000) {
     const d = new Date(t)
@@ -220,7 +224,7 @@ function buildHeatmap(
       dayRow,
       color: ramp[level],
     })
-    if (d.getDate() === 1) months.push({ label: `${d.getMonth() + 1}月`, week })
+    if (d.getDate() === 1) months.push({ month: d.getMonth() + 1, week })
     dayCount++
   }
   return { cells, months: months.length > 5 ? months.slice(-5) : months }

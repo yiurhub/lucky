@@ -16,6 +16,8 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { registryCatalog, setRegistries } from '@lucky/client-runtime/apis/registries.js'
 import { navigateTo } from '@lucky/ui-settings/panels.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -25,7 +27,11 @@ interface Props {
   onClose: () => void
 }
 
-const KIND_LABEL: Record<'skill' | 'mcp' | 'provider', string> = { skill: 'Skill', mcp: 'MCP', provider: 'Provider' }
+const KIND_KEY: Record<'skill' | 'mcp' | 'provider', string> = {
+  skill: 'sources.kindSkill',
+  mcp: 'sources.kindMcp',
+  provider: 'sources.kindProvider',
+}
 
 const EMPTY_DRAFT = { id: '', name: '', baseUrl: '', adapter: '' }
 const CUSTOM_ADAPTER = '__custom__'
@@ -45,6 +51,7 @@ function httpUrl(v: string): boolean {
 }
 
 export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element {
+  const t = useT(NS)
   const [all, setAll] = useState<ManageableSource[] | null>(null)
   const [adapters, setAdapters] = useState<AdapterMeta[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +76,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           // Backend reachable but the read failed — list renders its
           // empty states instead of stale rows from a previous open.
           setAll([])
-          setError(env.error ?? `读取来源目录失败（HTTP ${env.status}）`)
+          setError(env.error ?? t('sources.catalogLoadFailed', { status: env.status }))
         }
       })
       .catch((e: unknown) => {
@@ -106,7 +113,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       // always exist), so an empty read-back means the persist failed: keep
       // the optimistic merge and surface it.
       if (refreshed && refreshed.length > 0) setAll(refreshed)
-      else setError('保存失败 — 无法连接后端或写入被拒绝')
+      else setError(t('sources.saveFailed'))
     } catch (e) {
       setError(msg(e))
     }
@@ -123,26 +130,26 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     const name = draft.name.trim()
     const baseUrl = draft.baseUrl.trim()
     if (!id) {
-      setError('ID 必填')
+      setError(t('sources.idRequired'))
       return
     }
     // registries.json is one namespace across every kind + built-ins.
     if ((all ?? []).some(s => s.id === id)) {
-      setError(`id “${id}” 已存在`)
+      setError(t('sources.idExists', { id }))
       return
     }
     if (!name) {
-      setError('显示名必填')
+      setError(t('sources.nameRequired'))
       return
     }
     if (!selected) {
       setError(effectiveAdapter
-        ? `适配器 “${effectiveAdapter}” 尚未注册 — 先安装提供它的插件`
-        : '适配器必填')
+        ? t('sources.adapterNotRegistered', { adapter: effectiveAdapter })
+        : t('sources.adapterRequired'))
       return
     }
     if (selected.baseUrlRequired && !httpUrl(baseUrl)) {
-      setError('Base URL 必须是可解析的 http(s) 地址')
+      setError(t('sources.baseUrlInvalid'))
       return
     }
     const next: ManageableSource = {
@@ -173,11 +180,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       size="lg"
       title={
         <span className={m('sources-title')}>
-          <span className={m('sources-title-eyebrow')}>REGISTRIES · {KIND_LABEL[kind].toUpperCase()}</span>
-          <span className={m('sources-title-meta')}>安装来源管理</span>
+          <span className={m('sources-title-eyebrow')}>
+            {t('sources.eyebrow', { kind: t(KIND_KEY[kind]).toUpperCase() })}
+          </span>
+          <span className={m('sources-title-meta')}>{t('sources.title')}</span>
         </span>
       }
-      confirmLabel="完成"
+      confirmLabel={t('sources.done')}
       confirmVariant="primary"
       onConfirm={onClose}
       onOpenChange={onClose}
@@ -185,11 +194,11 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       <div className={m('sources-modal')}>
         <div className={m('sources-stats')}>
           <div className={m('sources-stat-cell')}>
-            <span className={m('sources-stat-k')}>类型</span>
-            <span className={m('sources-stat-v')}>{KIND_LABEL[kind]}</span>
+            <span className={m('sources-stat-k')}>{t('sources.type')}</span>
+            <span className={m('sources-stat-v')}>{t(KIND_KEY[kind])}</span>
           </div>
           <div className={m('sources-stat-cell')}>
-            <span className={m('sources-stat-k')}>已启用</span>
+            <span className={m('sources-stat-k')}>{t('sources.enabled')}</span>
             {loading ? (
               <Skeleton width={26} height={18} />
             ) : (
@@ -197,23 +206,23 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
             )}
           </div>
           <div className={m('sources-stat-cell')}>
-            <span className={m('sources-stat-k')}>来源数</span>
+            <span className={m('sources-stat-k')}>{t('sources.count')}</span>
             {loading ? <Skeleton width={26} height={18} /> : <span className={m('sources-stat-v')}>{mine.length}</span>}
           </div>
         </div>
 
         <section className={m('sources-section')}>
           <header className={m('sources-section-head')}>
-            <span>安装来源</span>
-            <span className={m('sources-section-sub')}>SOURCES</span>
+            <span>{t('sources.section')}</span>
+            <span className={m('sources-section-sub')}>{t('sources.sectionSub')}</span>
             {formOpen ? null : (
               <Button
                 variant="ghost"
                 className={m('sources-section-add')}
                 onClick={() => { setFormOpen(true) }}
-                title="添加自定义来源"
+                title={t('sources.addCustom')}
               >
-                <Icon name="plus" size={12} /> 添加自定义来源
+                <Icon name="plus" size={12} /> {t('sources.addCustom')}
               </Button>
             )}
           </header>
@@ -229,7 +238,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 />
               ))}
               {!loading && mine.length === 0 ? (
-                <p className={m('sources-empty')}>— 暂无安装来源 —</p>
+                <p className={m('sources-empty')}>{t('sources.empty')}</p>
               ) : null}
             </>
           )}
@@ -237,13 +246,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           {formOpen ? (
             <div className={m('sources-issue')}>
               <div className={m('sources-issue-head')}>
-                <Icon name="plus" size={13} /> 添加自定义来源
+                <Icon name="plus" size={13} /> {t('sources.addCustom')}
                 <div className={m('sources-issue-actions')}>
                   <Button variant="outline" onClick={cancelForm}>
-                    取消
+                    {t('sources.cancel')}
                   </Button>
                   <Button variant="primary" disabled={!effectiveAdapter} onClick={addCustom}>
-                    签发并新增
+                    {t('sources.issueSubmit')}
                   </Button>
                 </div>
               </div>
@@ -258,16 +267,16 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   <span className={m('sources-field-label')}>ID</span>
                   <TextInput
                     className={m('sources-field-input')}
-                    placeholder="如 my-mirror"
+                    placeholder={t('sources.idPlaceholder')}
                     value={draft.id}
                     onValueChange={(v) => { setDraft({ ...draft, id: v }) }}
                   />
                 </label>
                 <label className={m('sources-field')}>
-                  <span className={m('sources-field-label')}>显示名</span>
+                  <span className={m('sources-field-label')}>{t('sources.fieldDisplayName')}</span>
                   <TextInput
                     className={m('sources-field-input')}
-                    placeholder="如 我的镜像"
+                    placeholder={t('sources.namePlaceholder')}
                     value={draft.name}
                     onValueChange={(v) => { setDraft({ ...draft, name: v }) }}
                   />
@@ -282,7 +291,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                   />
                 </label>
                 <label className={m('sources-field')}>
-                  <span className={m('sources-field-label')}>适配器</span>
+                  <span className={m('sources-field-label')}>{t('sources.adapterLabel')}</span>
                   <Dropdown
                     variant="field"
                     block
@@ -290,16 +299,16 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                     onValueChange={(v: string) => { setDraft({ ...draft, adapter: v }) }}
                     items={[
                       ...kindAdapters.map(a => ({ value: a.id, label: a.label, sub: a.sub })),
-                      { value: CUSTOM_ADAPTER, label: '自定义适配器 ID…', sub: '插件注册' },
+                      { value: CUSTOM_ADAPTER, label: t('sources.adapterCustomOption'), sub: t('sources.adapterCustomSub') },
                     ]}
                   />
                 </label>
                 {customMode ? (
                   <label className={m('sources-field')}>
-                    <span className={m('sources-field-label')}>适配器 ID</span>
+                    <span className={m('sources-field-label')}>{t('sources.adapterIdLabel')}</span>
                     <TextInput
                       className={m('sources-field-input')}
-                      placeholder="插件注册的 adapter id"
+                      placeholder={t('sources.adapterIdPlaceholder')}
                       value={customAdapter}
                       onValueChange={setCustomAdapter}
                     />
@@ -307,13 +316,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 ) : null}
               </form>
               <div className={m('sources-adapter-note')}>
-                <span>适配器是可执行代码，由插件注册；下拉项就是当前后端已注册的全部适配器。</span>
+                <span>{t('sources.adapterNote')}</span>
                 <Link onClick={() => { onClose(); navigateTo('plugins') }}>
-                  安装自定义适配器插件
+                  {t('sources.installAdapterLink')}
                 </Link>
               </div>
               {selected && !selected.searchable ? (
-                <p className={m('sources-issue-hint')}>该适配器不支持关键词搜索，仅用于解析/直装</p>
+                <p className={m('sources-issue-hint')}>{t('sources.notSearchableHint')}</p>
               ) : null}
             </div>
           ) : null}
@@ -331,10 +340,11 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
 /** Two placeholder rows in the real `.sources-row` box, so the list keeps
  *  its height and the row anatomy while the catalog read is in flight. */
 function SourceRowsSkeleton(): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div
       role="status"
-      aria-label="加载来源目录"
+      aria-label={t('sources.loadingCatalog')}
       // Mirrors `.sources-section`'s own flex column so the placeholder rows
       // keep the list's 8px rhythm.
       style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
@@ -360,13 +370,14 @@ function SourceRow({
   onToggle?: () => void
   onRemove?: () => void
 }): React.JSX.Element {
+  const t = useT(NS)
   return (
     <div className={m(`sources-row${src.enabled ? '' : ' is-off'}`)}>
       <div className={m('sources-row-main')}>
         <span className={m('sources-row-name')}>
           {src.name}
           <span className={m(`sources-row-tag${src.builtin ? '' : ' is-custom'}`)}>
-            {src.builtin ? 'BUILTIN' : 'CUSTOM'}
+            {t(src.builtin ? 'sources.tagBuiltin' : 'sources.tagCustom')}
           </span>
         </span>
         <span className={m('sources-row-url')} title={src.baseUrl}>
@@ -381,8 +392,8 @@ function SourceRow({
           iconOnly
           className="list-del"
           onClick={onRemove}
-          title="删除"
-          aria-label={`删除 ${src.name}`}
+          title={t('common.delete')}
+          aria-label={t('sources.removeNamed', { name: src.name })}
         >
           <Icon name="trash" size={14} />
         </Button>

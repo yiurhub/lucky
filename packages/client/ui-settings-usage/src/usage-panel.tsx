@@ -18,16 +18,19 @@ import { TREND_TABS, type TrendRange, type UsageBlock, type UsageFetchHandle } f
 import css from './usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './usage/locales.js'
 
 const m = makeScoped(css)
 
-const TAB_ITEMS: { value: string; label: string }[] = [
-  { value: 'logs', label: '请求日志' },
-  { value: 'providers', label: 'Provider 统计' },
-  { value: 'models', label: '模型统计' },
+const TAB_ITEMS: { value: string; labelKey: string }[] = [
+  { value: 'logs', labelKey: 'panel.tab.logs' },
+  { value: 'providers', labelKey: 'panel.tab.providers' },
+  { value: 'models', labelKey: 'panel.tab.models' },
 ]
 
 export function UsagePanel(): React.JSX.Element {
+  const t = useT(NS)
   const [range, setRange] = useState<TrendRange>('7')
   const [scope, setScope] = useState<string>('all')
   const [tab, setTab] = useState<string>('logs')
@@ -73,39 +76,36 @@ export function UsagePanel(): React.JSX.Element {
     return [...sessions, ...orphans]
   }, [sessions, aggregate])
 
-  const sessionOptions = useMemo(() => {
-    const seen = new Set<string>()
-    const opts: { value: string; label: string }[] = [{ value: 'all', label: '所有 session' }]
-    for (const s of sessionList) {
-      if (seen.has(s.id)) continue
-      seen.add(s.id)
-      // Orphan threads are sessions deleted after their usage was written —
-      // usage survives, so keep them selectable with a marker.
-      opts.push({ value: s.id, label: s.deleted ? `${s.id}（已删除）` : s.id })
-    }
-    return opts
-  }, [sessionList])
+  const seenSessions = new Set<string>()
+  const sessionOptions: { value: string; label: string }[] = [{ value: 'all', label: t('session.all') }]
+  for (const s of sessionList) {
+    if (seenSessions.has(s.id)) continue
+    seenSessions.add(s.id)
+    // Orphan threads are sessions deleted after their usage was written —
+    // usage survives, so keep them selectable with a marker.
+    sessionOptions.push({ value: s.id, label: s.deleted ? t('session.deleted', { id: s.id }) : s.id })
+  }
 
   return (
     <div className={m('usage-panel')}>
       <div className={m('usage-page-head')}>
         <div className={m('usage-page-titleblock')}>
-          <h2 className={m('usage-page-title')}>用量</h2>
-          <p className={m('usage-page-sub')}>tokens · 缓存命中 · cost</p>
+          <h2 className={m('usage-page-title')}>{t('panel.title')}</h2>
+          <p className={m('usage-page-sub')}>{t('panel.subtitle')}</p>
         </div>
         <div className={m('usage-filter-row')}>
           {/* 范围 — 与底部 tabs 同一胶囊组件/样式（rounded track + active 高亮 pill） */}
-          <div className={m('usage-tabs-capsule')} role="tablist" aria-label="时间范围">
-            {TREND_TABS.map(t => (
+          <div className={m('usage-tabs-capsule')} role="tablist" aria-label={t('panel.rangeAria')}>
+            {TREND_TABS.map(item => (
               <button
-                key={t.value}
+                key={item.value}
                 type="button"
                 role="tab"
-                aria-selected={range === t.value}
-                className={m(`usage-tabs-trigger${range === t.value ? ' is-active' : ''}`)}
-                onClick={() => { setRange(t.value) }}
+                aria-selected={range === item.value}
+                className={m(`usage-tabs-trigger${range === item.value ? ' is-active' : ''}`)}
+                onClick={() => { setRange(item.value) }}
               >
-                {t.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </div>
@@ -124,17 +124,17 @@ export function UsagePanel(): React.JSX.Element {
       <div className={m('usage-tabs-block')}>
         <div className={m('usage-tabs')}>
           {/* cc-switch 胶囊切换：rounded track + active 高亮 pill */}
-          <div className={m('usage-tabs-capsule')} role="tablist" aria-label="用量明细">
-            {TAB_ITEMS.map(t => (
+          <div className={m('usage-tabs-capsule')} role="tablist" aria-label={t('panel.detailsAria')}>
+            {TAB_ITEMS.map(item => (
               <button
-                key={t.value}
+                key={item.value}
                 type="button"
                 role="tab"
-                aria-selected={tab === t.value}
-                className={m(`usage-tabs-trigger${tab === t.value ? ' is-active' : ''}`)}
-                onClick={() => { setTab(t.value) }}
+                aria-selected={tab === item.value}
+                className={m(`usage-tabs-trigger${tab === item.value ? ' is-active' : ''}`)}
+                onClick={() => { setTab(item.value) }}
               >
-                {t.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </div>

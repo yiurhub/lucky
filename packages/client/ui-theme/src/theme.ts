@@ -12,6 +12,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { applyThemeTokenLayers } from './tokens.js'
+import { installIconFeedback } from './icon-feedback.js'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -173,6 +174,7 @@ export function initTheme(): () => void {
  *  every window entry makes before its plugin kernel runs. */
 export function applyDshTheme(): void {
   applyThemeAttributes()
+  installIconFeedback()
 }
 
 /** Subscribe a component to the shared mode. */

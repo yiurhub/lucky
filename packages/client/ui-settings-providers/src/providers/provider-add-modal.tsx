@@ -9,7 +9,7 @@
 // single Provider can mix kinds.
 
 import { useEffect, useRef, useState } from 'react'
-import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip } from '@lucky/ui-primitives'
+import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, LoadingIndicator } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
 import { Icon } from '@lucky/ui-primitives'
@@ -23,7 +23,9 @@ import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import type { CatalogHit } from '@lucky/ui-settings-tools/tools/hub-search.js'
 import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
-import { CATEGORY_HINTS, ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
+import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
+import { categoryHint, ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
+import { NS, t } from './locales.js'
 import {
   addProvider,
   discoverProviderModels,
@@ -59,9 +61,13 @@ export const KIND_OPTIONS: readonly {
   { value: 'tts', label: 'TTS', sub: 'text → audio', input: ['tts'], output: ['audio'] },
   { value: 'image', label: 'Image gen', sub: 'text → image', input: ['text'], output: ['image'] },
   { value: 'video', label: 'Video gen', sub: 'text → video', input: ['text'], output: ['video'] },
-  { value: 'audio', label: 'Audio gen', sub: 'text → audio (非 TTS)', input: ['text'], output: ['audio'] },
+  { value: 'audio', label: 'Audio gen', sub: 'text → audio', input: ['text'], output: ['audio'] },
   { value: 'embedding', label: 'Embedding', sub: 'text → vector', input: ['text'], output: ['embedding'] },
 ]
+
+function kindOptions(t: Translate): (typeof KIND_OPTIONS)[number][] {
+  return KIND_OPTIONS.map(k => ({ ...k, sub: k.value === 'audio' ? t('kind.audioSub') : k.sub }))
+}
 
 const KIND_BY_VALUE: Record<ModelKind, (typeof KIND_OPTIONS)[number]> = Object.fromEntries(
   KIND_OPTIONS.map(k => [k.value, k]),
@@ -160,25 +166,16 @@ function entriesToEfforts(entries: EffortEntry[]): Record<string, string | null>
 function reasoningError(entries: EffortEntry[] | undefined, api: string): string | null {
   if (!Array.isArray(entries)) return null
   const { levels, levelsOnly } = reasoningLevelsFor(api)
-  if (entries.length === 0) return '至少添加一个 Off 以外的档位；不需要思考请关闭推理等级'
+  if (entries.length === 0) return t('reasoning.noLevel')
   if (levelsOnly && entries.some(e => !levels.includes(e.level) || (e.level !== 'off' && e.value.trim() !== e.level))) {
-    return '此 API 协议仅接受 minimal、low、medium、high、xhigh 档位，且 API 参数值须与档位名称相同'
+    return t('reasoning.geminiLevels')
   }
-  if (!entries.some(e => e.level !== 'off')) return '至少添加一个 Off 以外的档位；不需要思考请关闭推理等级'
+  if (!entries.some(e => e.level !== 'off')) return t('reasoning.noLevel')
   if (entries.some(e => e.level !== 'off' && e.value.trim().length === 0)) {
-    return 'Off 以外的档位都需要填写 API 参数值，且参数值不能为空字符串'
+    return t('reasoning.emptyValue')
   }
   return null
 }
-
-/** How one speech engine synthesizes: the empty value is whole-file playback,
- *  `pcm` is a provider answering raw PCM itself, `transcode` is the server
- *  decoding a compressed answer. */
-const STREAM_MODES: Array<{ value: '' | 'pcm' | 'transcode'; label: string; sub: string }> = [
-  { value: '', label: '关', sub: '整段播放' },
-  { value: 'pcm', label: 'PCM', sub: 'provider 直出 PCM' },
-  { value: 'transcode', label: '转码', sub: '服务端解码' },
-]
 
 /** The preset editor's text as the object the backend stores: `undefined` for
  *  empty (no template, so the flat body goes out), `null` for text that is not
@@ -292,42 +289,10 @@ interface ProviderAddModalProps {
   onSaved: (provider: ProviderAddPayload) => Promise<void>
 }
 
-/** cc-switch `ClaudeApiFormat` union verbatim — the four wire formats the
- *  provider speaks. No invented trio: values mirror cc-switch `types.ts`. */
-const API_OPTIONS = [
-  { value: 'anthropic', label: 'Anthropic Messages', sub: '原生' },
-  { value: 'openai_chat', label: 'OpenAI Chat Completions', sub: '兼容 · 多数网关' },
-  { value: 'openai_responses', label: 'OpenAI Responses API', sub: '需转换' },
-  { value: 'gemini_native', label: 'Gemini Native generateContent', sub: '需转换' },
-]
-
-/** cc-switch `ProviderCategory` union — the eight-way vendor classification
- *  shared by both frontends. The form exposes it as a manual dropdown; preset /
- *  catalog picks still derive it (useProviderCategory parity), but the user
- *  can override right after the fill. Values mirror cc-switch `types.ts`. */
-const CATEGORY_OPTIONS: { value: string; label: string; sub: string }[] = [
-  { value: 'official', label: '官方', sub: '直连官方 API' },
-  { value: 'cn_official', label: '国内官方', sub: '仅需 API Key' },
-  { value: 'cloud_provider', label: '云服务商', sub: 'AWS Bedrock 等云托管' },
-  { value: 'aggregator', label: '聚合服务', sub: '只需 API Key' },
-  { value: 'third_party', label: '第三方', sub: '需 Key + 请求地址' },
-  { value: 'custom', label: '自定义', sub: '手动填写全部字段' },
-  { value: 'omo', label: 'OMO', sub: 'Oh My OpenCode' },
-  { value: 'omo-slim', label: 'OMO Slim', sub: 'Oh My OpenCode Slim' },
-]
-
-function categoryHint(category?: string): string {
-  return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '分类决定认证字段组合 · 可随时调整'
-}
-
 /** cc-switch `ClaudeApiKeyField` — the two Anthropic auth slots. Meaningful for
  *  anthropic-messages providers (which header the API key authenticates); the
  *  selector hides for the other protocols. */
 type ApiKeyField = 'ANTHROPIC_AUTH_TOKEN' | 'ANTHROPIC_API_KEY'
-const API_KEY_FIELD_OPTIONS: { value: ApiKeyField; label: string; sub?: string }[] = [
-  { value: 'ANTHROPIC_AUTH_TOKEN', label: 'ANTHROPIC_AUTH_TOKEN', sub: '（默认）' },
-  { value: 'ANTHROPIC_API_KEY', label: 'ANTHROPIC_API_KEY' },
-]
 
 export function ProviderAddModal({
   open,
@@ -337,6 +302,33 @@ export function ProviderAddModal({
   onClose,
   onSaved,
 }: ProviderAddModalProps): React.JSX.Element | null {
+  const t = useT(NS)
+  /** cc-switch `ClaudeApiFormat` union verbatim — the four wire formats the
+   *  provider speaks. No invented trio: values mirror cc-switch `types.ts`. */
+  const apiOptions = [
+    { value: 'anthropic', label: 'Anthropic Messages', sub: t('api.native') },
+    { value: 'openai_chat', label: 'OpenAI Chat Completions', sub: t('api.compatGateway') },
+    { value: 'openai_responses', label: 'OpenAI Responses API', sub: t('api.needsTransform') },
+    { value: 'gemini_native', label: 'Gemini Native generateContent', sub: t('api.needsTransform') },
+  ]
+  /** cc-switch `ProviderCategory` union — the eight-way vendor classification
+   *  shared by both frontends. The form exposes it as a manual dropdown; preset /
+   *  catalog picks still derive it (useProviderCategory parity), but the user
+   *  can override right after the fill. Values mirror cc-switch `types.ts`. */
+  const categoryOptions: { value: string; label: string; sub: string }[] = [
+    { value: 'official', label: t('category.official'), sub: t('category.officialSub') },
+    { value: 'cn_official', label: t('category.cnOfficial'), sub: t('category.cnOfficialSub') },
+    { value: 'cloud_provider', label: t('category.cloudProvider'), sub: t('category.cloudProviderSub') },
+    { value: 'aggregator', label: t('category.aggregator'), sub: t('category.aggregatorSub') },
+    { value: 'third_party', label: t('category.thirdParty'), sub: t('category.thirdPartySub') },
+    { value: 'custom', label: t('category.custom'), sub: t('category.customSub') },
+    { value: 'omo', label: 'OMO', sub: 'Oh My OpenCode' },
+    { value: 'omo-slim', label: 'OMO Slim', sub: 'Oh My OpenCode Slim' },
+  ]
+  const apiKeyFieldOptions: { value: ApiKeyField; label: string; sub?: string }[] = [
+    { value: 'ANTHROPIC_AUTH_TOKEN', label: 'ANTHROPIC_AUTH_TOKEN', sub: t('authField.defaultSub') },
+    { value: 'ANTHROPIC_API_KEY', label: 'ANTHROPIC_API_KEY' },
+  ]
   const entryMode: EntryMode = editing ? 'edit' : catalogPick ? 'catalog' : 'custom'
   const [name, setName] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -425,6 +417,7 @@ export function ProviderAddModal({
     })
   }
   const removeModelAt = (index: number): void => {
+    setPresetTarget(prev => (prev === null ? null : prev === index ? null : prev > index ? prev - 1 : prev))
     setModels(prev => prev.filter((_, i) => i !== index))
     setExpandedModels((prev) => {
       const next = new Set<number>()
@@ -439,6 +432,8 @@ export function ProviderAddModal({
   // reveals the search + icon grid inline below. The icon list comes from
   // the local provider sources (cc-switch extraction), never a bundled set.
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
+  // Model whose card is replaced in place by the request-body template editor.
+  const [presetTarget, setPresetTarget] = useState<number | null>(null)
   const [iconOptions, setIconOptions] = useState<ProviderIconOption[] | null>(null)
   const [iconLoading, setIconLoading] = useState(false)
   useEffect(() => {
@@ -459,11 +454,11 @@ export function ProviderAddModal({
   function pickIconFile(file: File | undefined): void {
     if (!file) return
     if (!file.type.startsWith('image/')) {
-      bus.emit('ui:toast', { text: '图标需要是图片文件', durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('icon.needImage'), durationMs: 4000 })
       return
     }
     if (file.size > 256 * 1024) {
-      bus.emit('ui:toast', { text: '图标不能超过 256 KB', durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('icon.tooLarge'), durationMs: 4000 })
       return
     }
     const reader = new FileReader()
@@ -473,7 +468,7 @@ export function ProviderAddModal({
         setIconUrl('')
       }
     }
-    reader.onerror = () => { bus.emit('ui:toast', { text: '读取图片失败', durationMs: 4000 }) }
+    reader.onerror = () => { bus.emit('ui:toast', { text: t('icon.readFailed'), durationMs: 4000 }) }
     reader.readAsDataURL(file)
   }
 
@@ -519,7 +514,7 @@ export function ProviderAddModal({
       for (const m of models) {
         if (m.kind !== 'tts' || !m.id.trim()) continue
         const preset = parsePreset(m.preset)
-        if (preset === null) throw new Error(`模型 ${m.id.trim()} 的预设不是合法 JSON 对象`)
+        if (preset === null) throw new Error(t('preset.invalidJsonModel', { id: m.id.trim() }))
         const er = await updateTtsEngine(payload.name, m.id.trim(), {
           displayName: m.name.trim() || m.id.trim(),
           preset: preset ?? {},
@@ -546,7 +541,7 @@ export function ProviderAddModal({
     const provider = name.trim()
     const baseURL = baseUrl.trim()
     if (!provider && !baseURL) {
-      bus.emit('ui:toast', { text: '请先填写 API 地址，再获取可用模型', durationMs: 4000 })
+      bus.emit('ui:toast', { text: t('discover.addressRequired'), durationMs: 4000 })
       return
     }
     const seq = ++discoverSeqRef.current
@@ -560,12 +555,12 @@ export function ProviderAddModal({
       })
       if (seq !== discoverSeqRef.current) return
       if (!response.ok) {
-        bus.emit('ui:toast', { text: `获取可用模型失败: ${response.error ?? '未知错误'}`, durationMs: 5000 })
+        bus.emit('ui:toast', { text: t('discover.failed', { error: response.error ?? t('common.unknownError') }), durationMs: 5000 })
         return
       }
       const found = response.data.models
       if (found.length === 0) {
-        bus.emit('ui:toast', { text: '该提供商没有列出任何模型，请手动添加', durationMs: 4000 })
+        bus.emit('ui:toast', { text: t('discover.none'), durationMs: 4000 })
         return
       }
       const unique = [...new Map(found.map(model => [model.id, model])).values()]
@@ -578,7 +573,7 @@ export function ProviderAddModal({
     } catch (e) {
       if (seq === discoverSeqRef.current) {
         bus.emit('ui:toast', {
-          text: `获取可用模型失败: ${e instanceof Error ? e.message : String(e)}`,
+          text: t('discover.failed', { error: e instanceof Error ? e.message : String(e) }),
           durationMs: 5000,
         })
       }
@@ -653,6 +648,7 @@ export function ProviderAddModal({
     if (!open) return
     // A reopen always lands on the form, never mid-way through the icon chooser.
     setIconPickerOpen(false)
+    setPresetTarget(null)
     resetDiscovery()
     if (editing) {
       setSelectedPresetId(null)
@@ -821,16 +817,17 @@ export function ProviderAddModal({
     if (next.length === 0) return
     setModels(next)
     setExpandedModels(new Set())
+    setPresetTarget(null)
     setDiscoveredModels(null)
     setPickedModels(new Set())
     setDiscoverQuery('')
   }
 
   if (!open) return null
-  const idleLabel = entryMode === 'edit' ? '保存' : '添加'
+  const idleLabel = entryMode === 'edit' ? t('modal.save') : t('modal.add')
 
   const title =
-    entryMode === 'edit' ? `编辑 ${editing?.id}` : entryMode === 'catalog' ? '从目录添加 Provider' : '添加 Provider'
+    entryMode === 'edit' ? t('modal.titleEdit', { id: editing?.id ?? '' }) : entryMode === 'catalog' ? t('modal.titleCatalog') : t('modal.titleAdd')
 
   return (
     <FormModal
@@ -847,7 +844,7 @@ export function ProviderAddModal({
       confirmDisabled={!canSubmit}
       idleLabel={idleLabel}
       hint={idleLabel}
-      idleHint={`点击右下「${idleLabel}」以提交`}
+      idleHint={t('modal.idleHint', { label: idleLabel })}
     >
       <div className="tce-layout">
         <div className="tce-edit" ref={editRef}>
@@ -856,10 +853,10 @@ export function ProviderAddModal({
               <div className={sc('tce-icon-picker-head')}>
                 <div>
                   <span className={sc('tce-icon-picker-eyebrow')}>ICON</span>
-                  <h3 className={sc('tce-icon-picker-title')}>选择图标</h3>
+                  <h3 className={sc('tce-icon-picker-title')}>{t('icon.choose')}</h3>
                 </div>
                 <Button variant="outline" onClick={() => { setIconPickerOpen(false) }}>
-                  返回表单
+                  {t('icon.back')}
                 </Button>
               </div>
               {/* Custom source: a local image (inline data URL) or a pasted
@@ -868,16 +865,16 @@ export function ProviderAddModal({
               <div className={sc('tce-icon-custom')}>
                 <TextInput
                   value={isCustomIconSource(icon) ? icon : ''}
-                  placeholder="图片 URL，或 data:image/…"
+                  placeholder={t('icon.urlPlaceholder')}
                   onValueChange={(v) => { setIcon(v); setIconUrl('') }}
                   className="is-mono"
                 />
                 <div className={sc('tce-icon-custom-actions')}>
                   <Button variant="outline" size="field" onClick={() => { iconFileRef.current?.click() }}>
-                    上传图片
+                    {t('icon.upload')}
                   </Button>
                   <Button variant="ghost" size="field" onClick={() => { setIcon(''); setIconUrl('') }}>
-                    清除
+                    {t('icon.clear')}
                   </Button>
                 </div>
                 <input
@@ -916,7 +913,7 @@ export function ProviderAddModal({
                 <ChannelStrip
                   index="01"
                   label="Provider id"
-                  hint="字母 / 数字 / . _ - · 全局唯一 · 编辑时不可改"
+                  hint={t('form.providerIdHint')}
                   status={editing ? 'ok' : nameStatus}
                 >
                   <TextInput
@@ -930,8 +927,8 @@ export function ProviderAddModal({
 
                 <ChannelStrip
                   index="02"
-                  label="显示名称"
-                  hint="UI 上展示 · 留空使用 provider id"
+                  label={t('form.displayName')}
+                  hint={t('form.displayNameHint')}
                   status={displayName.trim() ? 'ok' : 'empty'}
                 >
                   <TextInput value={displayName} placeholder="Anthropic" onValueChange={setDisplayName} />
@@ -939,21 +936,21 @@ export function ProviderAddModal({
 
                 <ChannelStrip
                   index="03"
-                  label="官网"
-                  hint="服务商主页 · 可留空"
+                  label={t('form.website')}
+                  hint={t('form.websiteHint')}
                   status={!websiteUrl.trim() ? 'empty' : websiteValid ? 'ok' : 'err'}
                 >
                   <TextInput value={websiteUrl} placeholder="https://…" onValueChange={setWebsiteUrl} className="is-mono" />
                 </ChannelStrip>
 
-                <ChannelStrip index="04" label="分类" hint={categoryHint(category)} status={category ? 'ok' : 'empty'}>
-                  <Dropdown block variant="field" value={category || 'custom'} onValueChange={(v) => { setCategory(v) }} items={CATEGORY_OPTIONS} />
+                <ChannelStrip index="04" label={t('form.category')} hint={categoryHint(category, 'categoryHint.addFallback', t)} status={category ? 'ok' : 'empty'}>
+                  <Dropdown block variant="field" value={category || 'custom'} onValueChange={(v) => { setCategory(v) }} items={categoryOptions} />
                 </ChannelStrip>
 
                 <ChannelStrip
                   index="05"
                   label="Base URL"
-                  hint={category === 'official' ? '官方默认端点 · 按需覆盖' : 'provider 的 API endpoint · 必须 http(s)://'}
+                  hint={category === 'official' ? t('form.baseUrlOfficialHint') : t('form.baseUrlHint')}
                   status={baseStatus}
                 >
                   <TextInput
@@ -966,7 +963,7 @@ export function ProviderAddModal({
 
                 <ChannelStrip
                   index="06"
-                  label="API 协议"
+                  label={t('form.apiProtocol')}
                   hint="anthropic · openai_chat · openai_responses · gemini_native"
                   status="ok"
                 >
@@ -975,7 +972,7 @@ export function ProviderAddModal({
                     variant="field"
                     value={api}
                     onValueChange={setApi}
-                    items={API_OPTIONS}
+                    items={apiOptions}
                   />
                 </ChannelStrip>
 
@@ -984,10 +981,10 @@ export function ProviderAddModal({
                   label="API Key"
                   hint={
                     category === 'official'
-                      ? '官方服务商 · 可留空'
+                      ? t('form.apiKeyOfficialHint')
                       : category === 'cloud_provider'
-                        ? '云服务商 · 可留空（托管账号认证）'
-                        : '保存到 dsh 设置'
+                        ? t('form.apiKeyCloudHint')
+                        : t('form.apiKeyHint')
                   }
                   status={apiKeyStatus}
                 >
@@ -997,11 +994,11 @@ export function ProviderAddModal({
                 {api === 'anthropic' ? (
                   <ChannelStrip
                     index="08"
-                    label="认证字段"
-                    hint="anthropic 协议下 API Key 认证槽 · cc-switch 双认证"
+                    label={t('form.authField')}
+                    hint={t('form.authFieldHint')}
                     status="ok"
                   >
-                    <Dropdown block variant="field" value={apiKeyField} onValueChange={setApiKeyField} items={API_KEY_FIELD_OPTIONS} />
+                    <Dropdown block variant="field" value={apiKeyField} onValueChange={setApiKeyField} items={apiKeyFieldOptions} />
                   </ChannelStrip>
                 ) : null}
 
@@ -1016,17 +1013,18 @@ export function ProviderAddModal({
                         <Button
                           variant="outline"
                           size="field"
-                          disabled={discovering || (!name.trim() && !baseUrl.trim())}
-                          title={!name.trim() && !baseUrl.trim() ? '请先填写 API 地址，再获取可用模型' : undefined}
+                          disabled={(!name.trim() && !baseUrl.trim())}
+                          loading={discovering}
+                          title={!name.trim() && !baseUrl.trim() ? t('discover.addressRequired') : undefined}
                           onClick={() => { void fetchAvailableModels() }}
                         >
-                          {discovering ? '获取中…' : '获取可用模型'}
+                          {discovering ? t('discover.fetching') : t('discover.fetch')}
                         </Button>
                         <Button variant="outline" size="field" onClick={() => {
                           setModels([...models, { ...EMPTY_MODEL }])
                           setModelExpanded(models.length, true)
                         }}>
-                          <Icon name="plus" size={12} /> 添加 model
+                          <Icon name="plus" size={12} /> {t('form.addModel')}
                         </Button>
                         <span className={`tce-strip-pill is-${modelsStatus}`}>
                           <span className="tce-strip-pill-dot" aria-hidden />
@@ -1035,10 +1033,10 @@ export function ProviderAddModal({
                       </span>
                     </div>
                     {discovering && discoveredModels === null ? (
-                      <div className={sc('tce-candidates')} role="status" aria-label="正在获取可用模型" aria-busy="true">
+                      <div className={sc('tce-candidates')} role="status" aria-label={t('discover.ariaLoading')} aria-busy="true">
                         <div className={sc('tce-candidates-head')}>
-                          <span className={sc('tce-candidates-title')}>可用模型</span>
-                          <span className={sc('tce-candidates-count')}>加载中…</span>
+                          <span className={sc('tce-candidates-title')}>{t('discover.candidatesTitle')}</span>
+                          <span className={`${sc('tce-candidates-count')} ui-loading-inline`}><LoadingIndicator size={11} /> {t('common.loading')}</span>
                         </div>
                         <div className={sc('tce-candidate-list')}>
                           {Array.from({ length: 4 }, (_, i) => (
@@ -1052,25 +1050,25 @@ export function ProviderAddModal({
                     ) : discoveredModels !== null ? (
                       <div className={sc('tce-candidates')} aria-busy={discovering || undefined}>
                         <div className={sc('tce-candidates-head')}>
-                          <span className={sc('tce-candidates-title')}>可用模型</span>
+                          <span className={sc('tce-candidates-title')}>{t('discover.candidatesTitle')}</span>
                           <span className={sc('tce-candidates-count')}>{pickedModels.size} / {discoveredModels.length}</span>
                           <Button
                             variant="ghost"
                             disabled={visibleDiscovered.length === 0}
                             onClick={toggleAllVisibleDiscovered}
                           >
-                            {allVisiblePicked ? '取消全选' : '全选'}
+                            {allVisiblePicked ? t('discover.deselectAll') : t('discover.selectAll')}
                           </Button>
                         </div>
                         <SearchInput
                           value={discoverQuery}
                           onValueChange={setDiscoverQuery}
-                          placeholder="搜索模型"
-                          aria-label="搜索可用模型"
+                          placeholder={t('discover.searchPlaceholder')}
+                          aria-label={t('discover.searchAria')}
                         />
                         <div className={sc('tce-candidate-list')}>
                           {visibleDiscovered.length === 0 ? (
-                            <p className={sc('tce-candidates-empty')} role="status">没有匹配的模型。</p>
+                            <p className={sc('tce-candidates-empty')} role="status">{t('discover.noMatch')}</p>
                           ) : visibleDiscovered.map(model => (
                             <label key={model.id} className={sc('tce-candidate')}>
                               <input
@@ -1086,30 +1084,40 @@ export function ProviderAddModal({
                           ))}
                         </div>
                         <div className={sc('tce-candidates-actions')}>
-                          <Button variant="outline" size="field" onClick={resetDiscovery}>取消</Button>
+                          <Button variant="outline" size="field" onClick={resetDiscovery}>{t('common.cancel')}</Button>
                           <Button
                             variant="primary"
                             size="field"
                             disabled={!canAdoptDiscovered}
-                            title={!canAdoptDiscovered ? '请至少保留一个模型' : undefined}
+                            title={!canAdoptDiscovered ? t('discover.keepOne') : undefined}
                             onClick={adoptDiscoveredModels}
                           >
-                            更新列表
+                            {t('discover.updateList')}
                           </Button>
                         </div>
                       </div>
                     ) : null}
                     <div className={sc('tce-models')}>
                       {models.map((m, idx) => (
-                        <ModelEditor
-                          key={idx}
-                          model={m}
-                          api={api}
-                          expanded={expandedModels.has(idx)}
-                          onToggle={() => { setModelExpanded(idx, !expandedModels.has(idx)) }}
-                          onChange={(next) => { setModels(models.map((x, i) => (i === idx ? next : x))) }}
-                          onRemove={models.length > 1 ? () => { removeModelAt(idx) } : undefined}
-                        />
+                        presetTarget === idx ? (
+                          <PresetEditorPanel
+                            key={idx}
+                            model={m}
+                            onChange={(next) => { setModels(prev => prev.map((x, i) => (i === idx ? next : x))) }}
+                            onBack={() => { setPresetTarget(null) }}
+                          />
+                        ) : (
+                          <ModelEditor
+                            key={idx}
+                            model={m}
+                            api={api}
+                            expanded={expandedModels.has(idx)}
+                            onToggle={() => { setModelExpanded(idx, !expandedModels.has(idx)) }}
+                            onChange={(next) => { setModels(models.map((x, i) => (i === idx ? next : x))) }}
+                            onEditPreset={() => { setPresetTarget(idx); setIconPickerOpen(false) }}
+                            onRemove={models.length > 1 ? () => { removeModelAt(idx) } : undefined}
+                          />
+                        )
                       ))}
                     </div>
                   </div>
@@ -1133,9 +1141,9 @@ export function ProviderAddModal({
           <button
             type="button"
             className={sc('tce-preview-icon')}
-            onClick={() => { setIconPickerOpen(v => !v) }}
-            title="选择图标"
-            aria-label="选择图标"
+            onClick={() => { setPresetTarget(null); setIconPickerOpen(v => !v) }}
+            title={t('icon.choose')}
+            aria-label={t('icon.choose')}
             aria-pressed={iconPickerOpen}
           >
             <ProviderIcon
@@ -1150,7 +1158,7 @@ export function ProviderAddModal({
           <div className="tce-preview-block">
             <span className="tce-preview-label">ENGINE ID</span>
             {engineId ? (
-              <code className="tce-preview-id-val">{engineId}</code>
+              <EngineIdValue id={engineId} />
             ) : (
               <span className="tce-preview-id-empty">provider / model-id</span>
             )}
@@ -1159,22 +1167,22 @@ export function ProviderAddModal({
           <div className="tce-preview-block">
             <span className="tce-preview-label">NAME</span>
             <span className={sc('tce-preview-brand')}>
-              <span className="tce-preview-val">
-                {displayName.trim() || <span className="tce-preview-empty">（填写后显示）</span>}
+              <span className="tce-preview-val" title={displayName.trim() || undefined}>
+                {displayName.trim() || <span className="tce-preview-empty">{t('preview.nameEmpty')}</span>}
               </span>
             </span>
           </div>
 
           <div className="tce-preview-block">
             <span className="tce-preview-label">CATEGORY</span>
-            <span className="tce-preview-val">
-              {category || <span className="tce-preview-empty">（选择预设自动设置）</span>}
+            <span className="tce-preview-val" title={category || undefined}>
+              {category || <span className="tce-preview-empty">{t('preview.categoryEmpty')}</span>}
             </span>
           </div>
 
           <div className={`tce-preview-block is-${baseStatus}`}>
             <span className="tce-preview-label">ENDPOINT</span>
-            <span className="tce-preview-val tce-preview-val-mono">
+            <span className="tce-preview-val tce-preview-val-mono" title={baseUrl.trim() || undefined}>
               {baseUrl.trim() || <span className="tce-preview-empty">https://…</span>}
             </span>
           </div>
@@ -1193,9 +1201,12 @@ export function ProviderAddModal({
 
           <div className="tce-preview-block">
             <span className="tce-preview-label">KINDS</span>
-            <span className="tce-preview-val">
+            <span
+              className="tce-preview-val"
+              title={[...new Set(models.filter(m => m.id).map(m => m.kind))].join(' · ') || undefined}
+            >
               {[...new Set(models.filter(m => m.id).map(m => m.kind))].join(' · ') || (
-                <span className="tce-preview-empty">（添加 model）</span>
+                <span className="tce-preview-empty">{t('preview.addModelEmpty')}</span>
               )}
             </span>
           </div>
@@ -1203,8 +1214,9 @@ export function ProviderAddModal({
           <div className="tce-preview-block">
             <span className="tce-preview-label">MODELS</span>
             <span className="tce-preview-val">
-              {models.filter(m => m.id).length || <span className="tce-preview-empty">（添加 model）</span>}
-              {models.filter(m => m.id).length > 0 ? ' 个' : ''}
+              {models.filter(m => m.id).length > 0
+                ? t('preview.modelCount', { count: models.filter(m => m.id).length })
+                : <span className="tce-preview-empty">{t('preview.addModelEmpty')}</span>}
             </span>
           </div>
         </aside>
@@ -1266,6 +1278,83 @@ function parseFloatOrUndef(s: string): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+/** Engine id readout: splits at the provider/model slash so the provider id
+ *  ellipsizes and the model id stays intact (middle truncation), and clicking
+ *  copies the full id. */
+function EngineIdValue({ id }: { id: string }): React.JSX.Element {
+  const t = useT(NS)
+  const slash = id.lastIndexOf('/')
+  const split = slash > 0 && slash < id.length - 1 ? slash : Math.ceil(id.length / 2)
+  return (
+    <button
+      type="button"
+      className={sc('tce-preview-id-val')}
+      title={t('engineId.copyTitle', { id })}
+      aria-label={t('engineId.copyAria', { id })}
+      onClick={() => {
+        void navigator.clipboard.writeText(id).then(
+          () => { bus.emit('ui:toast', { text: t('engineId.copied'), durationMs: 1500 }) },
+          () => { bus.emit('ui:toast', { text: t('engineId.copyFailed'), durationMs: 2500 }) },
+        )
+      }}
+    >
+      <span className={sc('tce-preview-id-head')}>{id.slice(0, split)}</span>
+      <span className={sc('tce-preview-id-tail')}>{id.slice(split)}</span>
+      <Icon name="copy" size={10} className={sc('tce-preview-id-copy')} />
+    </button>
+  )
+}
+
+// ── PresetEditorPanel — edits one TTS model's request-body template. It
+//    replaces that model's card in the models list (the rest of the form
+//    stays visible); the code editor fills the card.
+function PresetEditorPanel({
+  model,
+  onChange,
+  onBack,
+}: {
+  model: ModelRow
+  onChange: (m: ModelRow) => void
+  onBack: () => void
+}): React.JSX.Element {
+  const t = useT(NS)
+  const parsed = parsePreset(model.preset)
+  const fields = parsed === null ? -1 : parsed === undefined ? 0 : Object.keys(parsed).length
+  const title = model.name.trim() || model.id.trim() || t('preset.newModel')
+  return (
+    <div className={sc('tce-preset-editor')}>
+      <div className={sc('tce-preset-head')}>
+        <Button
+          variant="ghost"
+          iconOnly
+          onClick={onBack}
+          aria-label={t('preset.back')}
+          title={t('preset.back')}
+        >
+          <Icon name="arrow-left" size={16} />
+        </Button>
+        <div className={sc('tce-preset-head-text')}>
+          <span className={sc('tce-icon-picker-eyebrow')}>REQUEST BODY</span>
+          <h3 className={sc('tce-icon-picker-title')}>{t('preset.title', { name: title })}</h3>
+        </div>
+        <span className={sc(`tce-preset-status${fields < 0 ? ' is-err' : ''}`)}>
+          {fields < 0 ? t('preset.invalidJson') : fields > 0 ? t('preset.fieldCount', { count: fields }) : t('preset.unset')}
+        </span>
+      </div>
+      <CodeEditor
+        fill
+        id={`tts-preset-${model.id || 'new'}`}
+        language="json"
+        value={model.preset}
+        onValueChange={(value) => { onChange({ ...model, preset: value }) }}
+      />
+      <p className={sc('tce-preset-hint')}>
+        {t('preset.hint')}
+      </p>
+    </div>
+  )
+}
+
 // ── ModelEditor — one collapsible row per model. The folded summary shows the
 //    id and display name; unfolding reveals the kind picker and every model
 //    parameter (dsh Models page row shape). The Kind picker drives both the
@@ -1276,6 +1365,7 @@ function ModelEditor({
   expanded,
   onToggle,
   onChange,
+  onEditPreset,
   onRemove,
 }: {
   model: ModelRow
@@ -1283,13 +1373,16 @@ function ModelEditor({
   expanded: boolean
   onToggle: () => void
   onChange: (m: ModelRow) => void
+  onEditPreset: () => void
   onRemove?: () => void
 }): React.JSX.Element {
+  const t = useT(NS)
   const isLlmLike: boolean = model.kind === 'chat' || model.kind === 'vision'
-  // A tts row has two faces: its fields, and the request-body template it
-  // posts. The template is a document, so it gets the whole card and a way
-  // back rather than a box squeezed between two inputs.
-  const [presetOpen, setPresetOpen] = useState(false)
+  const streamModes: Array<{ value: '' | 'pcm' | 'transcode'; label: string; sub: string }> = [
+    { value: '', label: t('stream.off'), sub: t('stream.offSub') },
+    { value: 'pcm', label: 'PCM', sub: t('stream.pcmSub') },
+    { value: 'transcode', label: t('stream.transcode'), sub: t('stream.transcodeSub') },
+  ]
   const presetFields = (() => {
     const parsed = parsePreset(model.preset)
     return parsed === null ? -1 : parsed === undefined ? 0 : Object.keys(parsed).length
@@ -1303,7 +1396,6 @@ function ModelEditor({
   const summaryName = model.name.trim()
 
   const toggleExpanded = (): void => {
-    if (expanded) setPresetOpen(false)
     onToggle()
   }
   const setChosenKind = (value: string): void => {
@@ -1361,31 +1453,23 @@ function ModelEditor({
           iconOnly
           onClick={toggleExpanded}
           aria-expanded={expanded}
-          aria-label={expanded ? '收起模型' : '展开编辑模型'}
-          title={expanded ? '收起' : '展开编辑更多参数'}
+          aria-label={expanded ? t('model.collapseAria') : t('model.expandAria')}
+          title={expanded ? t('card.collapse') : t('model.expandTitle')}
         >
           <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />
         </Button>
         {expanded ? (
-          presetOpen ? (
-            <span className={sc('tce-model-summary')}>
-              <span className={sc('tce-model-summary-id')}>
-                预设（JSON） · {summaryName || summaryId || '新模型'}
-              </span>
-            </span>
-          ) : (
-            <Dropdown
-              block
-              variant="field"
-              value={model.kind}
-              onValueChange={setChosenKind}
-              items={KIND_OPTIONS}
-            />
-          )
+          <Dropdown
+            block
+            variant="field"
+            value={model.kind}
+            onValueChange={setChosenKind}
+            items={kindOptions(t)}
+          />
         ) : (
           <button type="button" className={sc('tce-model-summary')} onClick={toggleExpanded}>
             <span className={sc(`tce-model-summary-id${summaryId ? '' : ' is-empty'}`)}>
-              {summaryId || '未命名模型'}
+              {summaryId || t('model.unnamed')}
             </span>
             {summaryName ? <span className={sc('tce-model-summary-name')}>{summaryName}</span> : null}
             <span className={sc('tce-model-kind-chip')}>{KIND_BY_VALUE[model.kind].label}</span>
@@ -1398,315 +1482,282 @@ function ModelEditor({
             iconOnly
             className="list-del"
             onClick={onRemove}
-            title="移除模型"
-            aria-label="移除模型"
+            title={t('model.remove')}
+            aria-label={t('model.remove')}
           >
             <Icon name="trash" size={14} />
           </Button>
         ) : null}
       </div>
       {expanded ? (
-        presetOpen ? (
-          <>
-            <div className={sc('tce-model-preset-bar')}>
-              <button
-                type="button"
-                className={sc('tce-model-back')}
-                onClick={() => { setPresetOpen(false) }}
-                title="返回模型设置"
-              >
-                <Icon name="arrow-left" size={14} /> 返回
-              </button>
-              <span className={sc('tce-model-head-spacer')} />
-              <span className={sc(`tce-model-back-status${presetFields < 0 ? ' is-err' : ''}`)}>
-                {presetFields < 0 ? '不是合法 JSON 对象' : presetFields > 0 ? `${presetFields} 个字段` : '未设置'}
-              </span>
-            </div>
-            <div className={sc('tce-model-row tce-model-row-full tce-preset-fill')}>
-              <Field
-                label="请求体模板"
-                hint=":text / :voice / :speed / :volume / :pitch 会被替换；留空 = 平铺 body"
-              >
-                <CodeEditor
-                  id={`tts-preset-${model.id || 'new'}`}
-                  language="json"
-                  value={model.preset}
-                  onValueChange={(v) => { onChange({ ...model, preset: v }) }}
-                  height="320px"
-                />
-              </Field>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="tce-model-row">
-              <Field label="id">
-                <TextInput
-                  value={model.id}
-                  placeholder={model.kind === 'tts' ? 'tts-model' : 'claude-sonnet-4-6'}
-                  onValueChange={(v) => { onChange({ ...model, id: v }) }}
-                  className="is-mono"
-                />
-              </Field>
-              <Field label="显示名称">
-                <TextInput
-                  value={model.name}
-                  placeholder={model.kind === 'tts' ? 'TTS Model' : 'Claude Sonnet 4.6'}
-                  onValueChange={(v) => { onChange({ ...model, name: v }) }}
-                />
-              </Field>
-            </div>
-            <div className="tce-model-row">
-              <Field label="input">
-                <Dropdown
-                  items={MODALITY_ITEMS}
-                  multi
-                  block
-                  variant="field"
-                  values={model.input}
-                  onValuesChange={(next) => { onChange({ ...model, input: next as Modality[] }) }}
-                  placeholder="input 模态"
-                />
-              </Field>
-              <Field label="output">
-                <Dropdown
-                  items={MODALITY_ITEMS}
-                  multi
-                  block
-                  variant="field"
-                  values={model.output}
-                  onValuesChange={(next) => { onChange({ ...model, output: next as Modality[] }) }}
-                  placeholder="output 模态"
-                />
-              </Field>
-            </div>
-            {isLlmLike ? (
-              <>
-                <div className="tce-model-row">
-                  <Field label="context">
-                    <TextInput
-                      value={model.contextWindow}
-                      placeholder="200000"
-                      onValueChange={(v) => { onChange({ ...model, contextWindow: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                  <Field label="max out">
-                    <TextInput
-                      value={model.maxTokens}
-                      placeholder="8192"
-                      onValueChange={(v) => { onChange({ ...model, maxTokens: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                  <Field label="cost in $/M">
-                    <TextInput
-                      value={model.costInput}
-                      placeholder="3"
-                      onValueChange={(v) => { onChange({ ...model, costInput: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                  <Field label="cost out $/M">
-                    <TextInput
-                      value={model.costOutput}
-                      placeholder="15"
-                      onValueChange={(v) => { onChange({ ...model, costOutput: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                </div>
-                <div className="tce-model-row">
-                  <Field label="cache read $/M">
-                    <TextInput
-                      value={model.costCacheRead}
-                      placeholder="0.3"
-                      onValueChange={(v) => { onChange({ ...model, costCacheRead: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                  <Field label="cache write $/M">
-                    <TextInput
-                      value={model.costCacheWrite}
-                      placeholder="3.75"
-                      onValueChange={(v) => { onChange({ ...model, costCacheWrite: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                </div>
-                <div className={sc('tce-reasoning')}>
-                  <div className={sc('tce-reasoning-head')}>
-                    <div className={sc('tce-reasoning-title')}>
-                      <span className={sc('tce-reasoning-label')}>思考档位</span>
-                    </div>
-                    <Toggle
-                      checked={reasoningEnabled}
-                      onCheckedChange={toggleReasoning}
-                      label={reasoningEnabled ? '已启用' : '关闭'}
-                    />
+        <>
+          <div className="tce-model-row">
+            <Field label="id">
+              <TextInput
+                value={model.id}
+                placeholder={model.kind === 'tts' ? 'tts-model' : 'claude-sonnet-4-6'}
+                onValueChange={(v) => { onChange({ ...model, id: v }) }}
+                className="is-mono"
+              />
+            </Field>
+            <Field label={t('form.displayName')}>
+              <TextInput
+                value={model.name}
+                placeholder={model.kind === 'tts' ? 'TTS Model' : 'Claude Sonnet 4.6'}
+                onValueChange={(v) => { onChange({ ...model, name: v }) }}
+              />
+            </Field>
+          </div>
+          <div className="tce-model-row">
+            <Field label="input">
+              <Dropdown
+                items={MODALITY_ITEMS}
+                multi
+                block
+                variant="field"
+                values={model.input}
+                onValuesChange={(next) => { onChange({ ...model, input: next as Modality[] }) }}
+                placeholder={t('model.inputPlaceholder')}
+              />
+            </Field>
+            <Field label="output">
+              <Dropdown
+                items={MODALITY_ITEMS}
+                multi
+                block
+                variant="field"
+                values={model.output}
+                onValuesChange={(next) => { onChange({ ...model, output: next as Modality[] }) }}
+                placeholder={t('model.outputPlaceholder')}
+              />
+            </Field>
+          </div>
+          {isLlmLike ? (
+            <>
+              <div className="tce-model-row">
+                <Field label="context">
+                  <TextInput
+                    value={model.contextWindow}
+                    placeholder="200000"
+                    onValueChange={(v) => { onChange({ ...model, contextWindow: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="max out">
+                  <TextInput
+                    value={model.maxTokens}
+                    placeholder="8192"
+                    onValueChange={(v) => { onChange({ ...model, maxTokens: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="cost in $/M">
+                  <TextInput
+                    value={model.costInput}
+                    placeholder="3"
+                    onValueChange={(v) => { onChange({ ...model, costInput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="cost out $/M">
+                  <TextInput
+                    value={model.costOutput}
+                    placeholder="15"
+                    onValueChange={(v) => { onChange({ ...model, costOutput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+              <div className="tce-model-row">
+                <Field label="cache read $/M">
+                  <TextInput
+                    value={model.costCacheRead}
+                    placeholder="0.3"
+                    onValueChange={(v) => { onChange({ ...model, costCacheRead: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field label="cache write $/M">
+                  <TextInput
+                    value={model.costCacheWrite}
+                    placeholder="3.75"
+                    onValueChange={(v) => { onChange({ ...model, costCacheWrite: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+              <div className={sc('tce-reasoning')}>
+                <div className={sc('tce-reasoning-head')}>
+                  <div className={sc('tce-reasoning-title')}>
+                    <span className={sc('tce-reasoning-label')}>{t('reasoning.title')}</span>
                   </div>
-                  {reasoningEntries !== undefined ? (
-                    <>
-                      <p className={sc('tce-reasoning-hint')}>
-                        档位名给选择器显示，API 参数值写入请求的推理强度字段（如 reasoning_effort）；默认同名，只有 Off 可留空。
-                      </p>
-                      {reasoningEntries.length > 0 ? (
-                        <div className={sc('tce-reasoning-labels')} aria-hidden="true">
-                          <span>档位</span>
-                          <span>API 参数值</span>
-                          <span />
-                        </div>
-                      ) : null}
-                      {reasoningEntries.map((entry, index) => (
-                        <div key={index} className={sc('tce-reasoning-row')}>
-                          <Dropdown
-                            block
-                            variant="field"
-                            value={entry.level}
-                            items={choicesFor(entry.level).map(choice => ({ value: choice, label: choice }))}
-                            onValueChange={(next) => { changeReasoningLevel(index, entry, next) }}
-                          />
-                          <TextInput
-                            value={entry.value}
-                            placeholder={entry.level === 'off' ? '关闭思考' : entry.level}
-                            onValueChange={(next) => { editReasoningValue(index, next) }}
-                            disabled={entry.level === 'off' || reasoningSetup.levelsOnly}
-                            className="is-mono"
-                          />
-                          <Button
-                            variant="ghost"
-                            iconOnly
-                            className={sc('tce-reasoning-remove')}
-                            onClick={() => { removeReasoningLevel(index) }}
-                            title="删除档位"
-                            aria-label={`删除档位 ${entry.level}`}
-                          >
-                            <Icon name="close" size={12} />
-                          </Button>
-                        </div>
-                      ))}
-                      {effortError ? <p className={sc('tce-reasoning-error')}>{effortError}</p> : null}
-                      <div className={sc('tce-reasoning-actions')}>
-                        <Button
-                          variant="outline"
-                          size="field"
-                          disabled={reasoningSetup.levels.every(level => usedLevels.has(level))}
-                          onClick={addReasoningLevel}
-                        >
-                          <Icon name="plus" size={12} /> 添加档位
-                        </Button>
-                      </div>
-                    </>
-                  ) : null}
+                  <Toggle
+                    checked={reasoningEnabled}
+                    onCheckedChange={toggleReasoning}
+                    label={reasoningEnabled ? t('reasoning.enabled') : t('reasoning.off')}
+                  />
                 </div>
-              </>
-            ) : (
-              <>
-                <div className={sc('tce-model-row tce-model-row-full')}>
-                  <Field label="URL" hint="generation endpoint · http(s)://">
-                    <TextInput
-                      value={model.url}
-                      placeholder="https://api.example.com/v1/tts"
-                      onValueChange={(v) => { onChange({ ...model, url: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                </div>
-                {model.kind === 'tts' && (
+                {reasoningEntries !== undefined ? (
                   <>
-                    {/* The card's own grid: two columns a row, block controls —
-                        the same shape the modality rows above use. */}
-                    <div className="tce-model-row">
-                      <Field label="流式">
+                    <p className={sc('tce-reasoning-hint')}>
+                      {t('reasoning.hint')}
+                    </p>
+                    {reasoningEntries.length > 0 ? (
+                      <div className={sc('tce-reasoning-labels')} aria-hidden="true">
+                        <span>{t('reasoning.levelCol')}</span>
+                        <span>{t('reasoning.valueCol')}</span>
+                        <span />
+                      </div>
+                    ) : null}
+                    {reasoningEntries.map((entry, index) => (
+                      <div key={index} className={sc('tce-reasoning-row')}>
                         <Dropdown
                           block
                           variant="field"
-                          value={model.stream}
-                          items={[...STREAM_MODES]}
-                          onValueChange={(v) => { onChange({ ...model, stream: v }) }}
+                          value={entry.level}
+                          items={choicesFor(entry.level).map(choice => ({ value: choice, label: choice }))}
+                          onValueChange={(next) => { changeReasoningLevel(index, entry, next) }}
                         />
-                      </Field>
-                      <Field label="采样率（Hz）">
                         <TextInput
-                          value={model.rate}
-                          placeholder="24000"
-                          onValueChange={(v) => { onChange({ ...model, rate: v }) }}
+                          value={entry.value}
+                          placeholder={entry.level === 'off' ? t('reasoning.offPlaceholder') : entry.level}
+                          onValueChange={(next) => { editReasoningValue(index, next) }}
+                          disabled={entry.level === 'off' || reasoningSetup.levelsOnly}
                           className="is-mono"
                         />
-                      </Field>
-                    </div>
-                    <div className="tce-model-row">
-                      <Field label="声道">
-                        <TextInput
-                          value={model.channels}
-                          placeholder="1"
-                          onValueChange={(v) => { onChange({ ...model, channels: v }) }}
-                          className="is-mono"
-                        />
-                      </Field>
-                    </div>
-                    {/* The template is a document: its way in spans the row. */}
-                    <div className={sc('tce-model-row tce-model-row-full')}>
-                      <Field label="预设（JSON）">
                         <Button
-                          variant={presetFields < 0 ? 'danger' : 'outline'}
-                          size="field"
-                          onClick={() => { setPresetOpen(true) }}
+                          variant="ghost"
+                          iconOnly
+                          className={sc('tce-reasoning-remove')}
+                          onClick={() => { removeReasoningLevel(index) }}
+                          title={t('reasoning.removeTitle')}
+                          aria-label={t('reasoning.removeAria', { level: entry.level })}
                         >
-                          {presetFields < 0 ? '预设格式有误 · 修正' : '编辑预设（JSON）'}
+                          <Icon name="close" size={12} />
                         </Button>
-                      </Field>
+                      </div>
+                    ))}
+                    {effortError ? <p className={sc('tce-reasoning-error')}>{effortError}</p> : null}
+                    <div className={sc('tce-reasoning-actions')}>
+                      <Button
+                        variant="outline"
+                        size="field"
+                        disabled={reasoningSetup.levels.every(level => usedLevels.has(level))}
+                        onClick={addReasoningLevel}
+                      >
+                        <Icon name="plus" size={12} /> {t('reasoning.addLevel')}
+                      </Button>
                     </div>
                   </>
-                )}
-                <div className="tce-model-row">
-                  <Field
-                    label="cost in $"
-                    hint={
-                      model.kind === 'image'
-                        ? 'per image'
-                        : model.kind === 'video'
-                          ? 'per second'
-                          : model.kind === 'audio'
-                            ? 'per minute'
-                            : model.kind === 'embedding'
-                              ? 'per 1M tokens'
-                              : 'per call'
-                    }
-                  >
-                    <TextInput
-                      value={model.costInput}
-                      placeholder="0.04"
-                      onValueChange={(v) => { onChange({ ...model, costInput: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                  <Field
-                    label="cost out $"
-                    hint={
-                      model.kind === 'image'
-                        ? 'per image'
-                        : model.kind === 'video'
-                          ? 'per second'
-                          : model.kind === 'audio'
-                            ? 'per minute'
-                            : model.kind === 'embedding'
-                              ? 'per 1M tokens'
-                              : 'per call'
-                    }
-                  >
-                    <TextInput
-                      value={model.costOutput}
-                      placeholder="0.04"
-                      onValueChange={(v) => { onChange({ ...model, costOutput: v }) }}
-                      className="is-mono"
-                    />
-                  </Field>
-                </div>
-              </>
-            )}
-          </>
-        )
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={sc('tce-model-row tce-model-row-full')}>
+                <Field label="URL" hint="generation endpoint · http(s)://">
+                  <TextInput
+                    value={model.url}
+                    placeholder="https://api.example.com/v1/tts"
+                    onValueChange={(v) => { onChange({ ...model, url: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+              {model.kind === 'tts' && (
+                <>
+                  {/* The card's own grid: two columns a row, block controls —
+                        the same shape the modality rows above use. */}
+                  <div className="tce-model-row">
+                    <Field label={t('model.stream')}>
+                      <Dropdown
+                        block
+                        variant="field"
+                        value={model.stream}
+                        items={streamModes}
+                        onValueChange={(v) => { onChange({ ...model, stream: v }) }}
+                      />
+                    </Field>
+                    <Field label={t('model.sampleRate')}>
+                      <TextInput
+                        value={model.rate}
+                        placeholder="24000"
+                        onValueChange={(v) => { onChange({ ...model, rate: v }) }}
+                        className="is-mono"
+                      />
+                    </Field>
+                  </div>
+                  <div className="tce-model-row">
+                    <Field label={t('model.channels')}>
+                      <TextInput
+                        value={model.channels}
+                        placeholder="1"
+                        onValueChange={(v) => { onChange({ ...model, channels: v }) }}
+                        className="is-mono"
+                      />
+                    </Field>
+                  </div>
+                  {/* The template is a document: its way in spans the row. */}
+                  <div className={sc('tce-model-row tce-model-row-full')}>
+                    <Field label={t('model.preset')}>
+                      <Button
+                        variant={presetFields < 0 ? 'danger' : 'outline'}
+                        size="field"
+                        onClick={onEditPreset}
+                      >
+                        {presetFields < 0 ? t('model.presetFix') : t('model.presetEdit')}
+                      </Button>
+                    </Field>
+                  </div>
+                </>
+              )}
+              <div className="tce-model-row">
+                <Field
+                  label="cost in $"
+                  hint={
+                    model.kind === 'image'
+                      ? 'per image'
+                      : model.kind === 'video'
+                        ? 'per second'
+                        : model.kind === 'audio'
+                          ? 'per minute'
+                          : model.kind === 'embedding'
+                            ? 'per 1M tokens'
+                            : 'per call'
+                  }
+                >
+                  <TextInput
+                    value={model.costInput}
+                    placeholder="0.04"
+                    onValueChange={(v) => { onChange({ ...model, costInput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+                <Field
+                  label="cost out $"
+                  hint={
+                    model.kind === 'image'
+                      ? 'per image'
+                      : model.kind === 'video'
+                        ? 'per second'
+                        : model.kind === 'audio'
+                          ? 'per minute'
+                          : model.kind === 'embedding'
+                            ? 'per 1M tokens'
+                            : 'per call'
+                  }
+                >
+                  <TextInput
+                    value={model.costOutput}
+                    placeholder="0.04"
+                    onValueChange={(v) => { onChange({ ...model, costOutput: v }) }}
+                    className="is-mono"
+                  />
+                </Field>
+              </div>
+            </>
+          )}
+        </>
       ) : null}
     </div>
   )

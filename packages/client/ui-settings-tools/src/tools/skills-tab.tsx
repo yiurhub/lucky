@@ -1,7 +1,8 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, AdaptiveGridSkeleton, Modal, TextInput } from '@lucky/ui-primitives'
+import { Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { listSkills, toggleSkill, uninstallSkill } from '@lucky/client-runtime/apis/skills.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
@@ -10,6 +11,8 @@ import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { HubSearch } from './hub-search'
 import { SkillDetailModal } from './skill-detail-modal'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from '@lucky/ui-settings/tools/shared.js'
+import { useT } from '@lucky/client-runtime/i18n.js'
+import { NS } from './locales.js'
 
 const m = makeScoped(css)
 
@@ -28,6 +31,7 @@ interface InstalledSkill {
 const SKILL_PROMPTS = ['pdf', 'github', 'code review', 'sql', 'image', 'aws', 'figma']
 
 export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
+  const t = useT(NS)
   const { toast } = useUIActions()
   const [skills, setSkills] = useState<InstalledSkill[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -40,6 +44,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
   // Detail modal: name = open, null = closed. Lazy-loads on open so
   // the list panel doesn't pay for SKILL.md reads it's not showing.
   const [detailName, setDetailName] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   // True while HubSearch is showing hit rows / the direct-install card —
   // the INSTALLED list below steps aside so the results replace it, and
   // returns once the query is cleared.
@@ -94,6 +99,11 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       return []
     }
   }
+  function refreshNow(): void {
+    setRefreshing(true)
+    void reload().finally(() => { setRefreshing(false) })
+  }
+  useRefreshOnActivate(() => { void reload() })
 
   // Poll the installed list until the just-installed entry appears. The
   // backend writes the skill's sidecar asynchronously, so an immediate
@@ -128,7 +138,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
     } catch (e) {
       setSkills(prev => (prev ?? []).map(s => (s.name === name ? { ...s, enabled: !enabled } : s)))
-      toast(`切换失败：${e instanceof Error ? errorMessage(e) : String(e)}`, 4000)
+      toast(t('common.toggleFailed', { message: e instanceof Error ? errorMessage(e) : String(e) }), 4000)
     } finally {
       // Animation duration — match the 220 ms CSS so the is-toggling
       // class outlives the visible transition.
@@ -179,7 +189,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>Skills</h3>
-          <span className="panel-page-sub">搜索 hub · 一键安装 · 也支持多来源（齿轮里开关/添加）</span>
+          <span className="panel-page-sub">{t('skills.subtitle')}</span>
         </div>
         <div className="panel-page-actions">
           <TextInput
@@ -188,24 +198,21 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             clearable
             value={filter}
             onValueChange={setFilter}
-            placeholder="筛选已安装…"
+            placeholder={t('skills.filterPlaceholder')}
           />
           <span className={m('skills-stat')}>
             <span className={m('skills-stat-dot')} aria-hidden />
             <span className={m('skills-stat-num')}>{(skills ?? []).length}</span>
-            <span className={m('skills-stat-label')}>installed</span>
+            <span className={m('skills-stat-label')}>{t('skills.installedLabel')}</span>
           </span>
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label="刷新"
-            title="刷新"
-            onClick={() => void reload()}
-          >
-            <Icon name="refresh" size={12} />
-          </Button>
+          <RefreshButton
+            label={t('common.refresh')}
+            busyLabel={t('common.refreshing')}
+            busy={refreshing}
+            onClick={refreshNow}
+          />
           <Button variant="primary" onClick={() => { setInstallOpen(true) }}>
-            <Icon name="plus" size={12} /> 安装
+            <Icon name="plus" size={12} /> {t('common.install')}
           </Button>
         </div>
       </header>
@@ -213,15 +220,19 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">INSTALLED</span>
-          <span className="skills-zone-meta">{skills === null ? '加载中…' : `${visibleSkills.length}/${skills.length} 个`}</span>
+          <span className="skills-zone-meta">
+            {skills === null
+              ? t('common.loading')
+              : t('skills.countOfTotal', { visible: visibleSkills.length, total: skills.length })}
+          </span>
         </div>
 
         {loadError ? (
           <EmptyState
             variant="error"
-            title="加载失败"
+            title={t('common.loadFailed')}
             hint={loadError}
-            action={{ label: '重试', onClick: () => void reload() }}
+            action={{ label: t('common.retry'), onClick: () => void reload() }}
           />
         ) : skills === null ? (
           <AdaptiveGridSkeleton
@@ -230,16 +241,16 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             staggerMs={ROW_STAGGER_MS}
             min={2}
             onSkip={() => { setSkills([]) }}
-            skipHint="点击跳过加载"
+            skipHint={t('common.skipLoading')}
           />
         ) : skills.length === 0 ? (
           <EmptyState
             variant="empty"
-            title="还没有安装任何 skill"
-            hint="在上方搜索 hub 关键词（如 pdf, github），或直接粘贴 owner/repo/skill 装一个"
+            title={t('skills.emptyTitle')}
+            hint={t('skills.emptyHint')}
           />
         ) : visibleSkills.length === 0 ? (
-          <EmptyState variant="empty" title="没有匹配的 skill" hint="清空筛选或换一个关键词" />
+          <EmptyState variant="empty" title={t('skills.noMatchTitle')} hint={t('common.clearFilterHint')} />
         ) : (
           <div className="hit-list">
             {visibleSkills.map((s, i) => (
@@ -259,7 +270,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
       </div>
       <Modal
         open={installOpen}
-        title="安装 Skill"
+        title={t('skills.installTitle')}
         size="lg"
         shellClassName={m('install-modal')}
         hideConfirm
@@ -273,7 +284,7 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
             void reloadUntilFound(key)
             setInstallOpen(false)
           }}
-          placeholder="搜索 hub — pdf, code review, github, sql   |   或直接粘贴 owner/repo/skill"
+          placeholder={t('skills.searchPlaceholder')}
           prompts={SKILL_PROMPTS}
         />
       </Modal>
@@ -299,6 +310,7 @@ function InstalledCard({
   removing: boolean
   delay: number
 }): React.JSX.Element {
+  const t = useT(NS)
   // installedAt is read from the per-skill `.skill-source.json` sidecar.
   // Guard against `undefined` (an older backend that didn't write the
   // sidecar) so the card never renders "NaN-NaN-NaN".
@@ -341,10 +353,10 @@ function InstalledCard({
       }
       aria-label={
         readOnly
-          ? `${skill.name}（只读，右键查看详情）`
+          ? t('skills.ariaReadOnly', { name: skill.name })
           : skill.enabled
-            ? `关闭 ${skill.name}（右键查看详情）`
-            : `开启 ${skill.name}（右键查看详情）`
+            ? t('skills.ariaDisable', { name: skill.name })
+            : t('skills.ariaEnable', { name: skill.name })
       }
     >
       <span className="hit-card-icon" aria-hidden>
@@ -360,20 +372,20 @@ function InstalledCard({
             {skill.source}
           </span>
         </div>
-        <div className="hit-card-desc">{skill.description || '（无描述）'}</div>
+        <div className="hit-card-desc">{skill.description || t('common.noDescription')}</div>
         <div className="hit-card-tags">
           <span className={`hit-tag hit-card-status${skill.enabled ? ' hit-tag--ok' : ''}`}>
-            {skill.enabled ? (<><Icon name="check" size={12} /> 启用</>) : '已关闭'}
+            {skill.enabled ? (<><Icon name="check" size={12} /> {t('common.enabled')}</>) : t('common.disabled')}
           </span>
           {readOnly ? (
-            <span className="hit-tag" title={`来源：${skill.provider ?? skill.source}（只读）`}>
-              只读
+            <span className="hit-tag" title={t('skills.readOnlySource', { source: skill.provider ?? skill.source })}>
+              {t('common.readOnly')}
             </span>
           ) : null}
         </div>
       </div>
       <div className="hit-card-actions">
-        <span className="hit-card-source">installed {dateStr}</span>
+        <span className="hit-card-source">{t('skills.installedOn', { date: dateStr })}</span>
         {readOnly ? null : (
           <Button
             variant="ghost"
@@ -383,8 +395,8 @@ function InstalledCard({
               e.stopPropagation()
               onUninstall()
             }}
-            title="卸载"
-            aria-label={`卸载 ${skill.name}`}
+            title={t('common.uninstall')}
+            aria-label={t('common.uninstallNamed', { name: skill.name })}
           >
             <Icon name="trash" size={14} />
           </Button>

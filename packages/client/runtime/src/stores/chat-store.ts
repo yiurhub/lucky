@@ -146,8 +146,9 @@ const LIVE_ACTIONS: ReadonlySet<ChatAction['type']> = new Set([
 
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   // One place ends the hydrated window; every live case would otherwise have
-  // to remember to clear it.
-  if (LIVE_ACTIONS.has(action.type)) state = { ...state, hydrated: false }
+  // to remember to clear it. The spread only runs on the hydrated → live
+  // transition — a per-token spread on an already-live state is dead work.
+  if (state.hydrated && LIVE_ACTIONS.has(action.type)) state = { ...state, hydrated: false }
   switch (action.type) {
     case 'push-user': {
       const msg: ChatMessage = {
@@ -173,6 +174,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
     }
     case 'ai-token': {
+      if (!action.token) return state
       // Streaming text lives in its own field — NOT in messages[].text
       // — so the messages array reference stays stable for the whole
       // stream. The IPC push (app.tsx) injects state.streaming into the
@@ -274,6 +276,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // Reasoning delta — accumulate into the phase bubble's text so it
       // renders dsh-style while the model thinks. Also self-activates the
       // phase (a delta before any start flag still shows the bubble).
+      if (!action.token) return state
       return {
         ...state,
         thinkingPhase: {
@@ -426,6 +429,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: action.messages,
         streaming: '',
         peerStreaming: {},
+        toolBubbles: {},
         thinkingPhase: EMPTY_THINKING,
         hydrated: true,
       }
