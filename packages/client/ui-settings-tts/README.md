@@ -25,7 +25,7 @@ Control how replies are voiced: choose the decoder for streaming playback, manag
 <a id="use-this-package"></a>
 ## Use this package
 
-The page is registered as the console's `tts` page (`order: 90`, icon `nav-tts`) and mounts only in the console window. Decoder cards and engine cards share one calm surface family (layer-1 glass, hairline border, 14px radius, 10px grid gap) above the candy voice grid. Decoder cards offer JS/WASM and FFmpeg; selecting FFmpeg while it is not installed starts the backend download instead of switching, and the card status changes when the backend announces the install finished. Engine cards show a provider icon tile, display name, mono engine ID and one meta line (stream shape plus URL host, or whole-file playback); the selected decoder or active engine gets the primary-tinted frame and a small live equalizer mark, engine switch and delete reveal on hover, and deleting the active engine makes the backend fall back to primary. The voice library has provider chips for providers with at least one TTS engine, voice cards showing name, ID and description, a delete action, and a set-current action for the active engine's provider; clicking a card edits it. Adding a voice picks a provider channel, requires an ID and display name, and previews the card live.
+The page is registered as the console's `tts` page (`order: 90`, icon `nav-tts`) and mounts only in the console window. Above the candy voice grid sit two calm control surfaces: a recessed two-segment decoder tray (JS/WASM and FFmpeg; selecting FFmpeg while it is not installed starts the backend download instead of switching, and the status changes when the backend announces the install finished) and one grouped engine list whose rows carry a provider icon tile, display name, mono engine ID and one meta line (stream shape plus URL host, or whole-file playback). The selected decoder and the active engine row get a soft primary wash and a small live equalizer mark instead of side borders or badges; engine switch and delete reveal on hover, and deleting the active engine makes the backend fall back to primary. The voice library has provider chips for providers with at least one TTS engine, voice cards showing name, ID and description, a delete action, and a set-current action for the active engine's provider; clicking a card edits it. Adding a voice picks a provider channel, requires an ID and display name, and previews the card live.
 
 -----
 
@@ -42,7 +42,7 @@ The page is registered as the console's `tts` page (`order: 90`, icon `nav-tts`)
 | File | Role |
 |---|---|
 | [`src/client.tsx`](src/client.tsx) | Console page registration (`tts`, order 90) |
-| [`src/tts-panel.tsx`](src/tts-panel.tsx) | Decoder and engine cards, voice zone wiring, event socket |
+| [`src/tts-panel.tsx`](src/tts-panel.tsx) | Decoder tray, engine list, voice zone wiring, event socket |
 | [`src/tts/voice-registry.tsx`](src/tts/voice-registry.tsx) | Provider-filtered voice cards, add/edit voice modals |
 | [`src/tts/locales.ts`](src/tts/locales.ts) | `tts` namespace messages (zh/en) |
 

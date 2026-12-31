@@ -26,7 +26,7 @@ describe('LoadingIndicator', () => {
     expect(status.getAttribute('data-loading-indicator')).not.toBeNull()
   })
 
-  it('is used by Button loading while keeping the label and aria-busy', () => {
+  it('leaves Button loading on its own breathing glyph while keeping the label and aria-busy', () => {
     render(
       <Button variant="danger" loading>
         保存
@@ -35,6 +35,7 @@ describe('LoadingIndicator', () => {
     const button = screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(button.getAttribute('aria-busy')).toBe('true')
-    expect(button.querySelector('[data-loading-indicator]')).toBeTruthy()
+    expect(button.querySelector('.ui-loading-glyph')?.textContent).toBe('✶')
+    expect(button.querySelector('[data-loading-indicator]')).toBeNull()
   })
 })

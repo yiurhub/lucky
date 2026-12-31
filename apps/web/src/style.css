@@ -226,8 +226,7 @@ html[data-window='ask'] {
      equal specificity and load AFTER this one. */
   html .compaction-progress-glyph,
   html .ui-loading-glyph,
-  html .manifest-status-dots,
-  html .manifest-confirm-dots { animation: none; }
+  html .manifest-status-dots { animation: none; }
 }
 
 /* Loading placeholder shared by the index.html boot screen and the agents

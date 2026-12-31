@@ -12,7 +12,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from '@lucky/ui-primitives'
-import { Button, LoadingIndicator, ModalShell, useControllableState } from '@lucky/ui-primitives'
+import { Button, ModalShell, useControllableState } from '@lucky/ui-primitives'
 import type { SavePhase } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useT } from '@lucky/client-runtime/i18n.js'
@@ -149,7 +149,7 @@ export function FormModal({
             role={phase === 'error' ? 'alert' : undefined}
           >
             {phase === 'saving'
-              ? <span className="ui-loading-inline"><LoadingIndicator size={12} />{saving}</span>
+              ? saving
               : phase === 'success'
                 ? success
                 : phase === 'error'
