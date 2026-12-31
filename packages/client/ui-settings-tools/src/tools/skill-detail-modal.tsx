@@ -6,8 +6,9 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useEffect, useState } from 'react'
 import { Modal, AsyncContent } from '@lucky/ui-primitives'
+import { useMarkdownLabels } from '@lucky/ui-primitives/markdown-labels.js'
 import { Icon } from '@lucky/ui-primitives'
-import { md } from '@lucky/client-runtime/utils/markdown.js'
+import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { readSkill } from '@lucky/client-runtime/apis/skills.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -36,6 +37,7 @@ interface Props {
 
 export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | null {
   const t = useT(NS)
+  const labels = useMarkdownLabels()
   const [data, setData] = useState<SkillDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -127,13 +129,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
                 <Icon name="file" size={11} />
                 SKILL.md
               </div>
-              <div
-                className={m('skill-detail-md')}
-                // text source: the user's own on-disk SKILL.md, fetched
-                // from their own ~/.lucky/skills/. markdown-it is
-                // configured with html:false so raw HTML is escaped.
-                dangerouslySetInnerHTML={{ __html: md.render(d.body) }}
-              />
+              <MarkdownText text={d.body} labels={labels} variant="compact" />
             </section>
           </div>
         )}

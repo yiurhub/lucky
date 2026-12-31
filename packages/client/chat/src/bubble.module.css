@@ -151,89 +151,7 @@
   -ms-overflow-style: none;
 }
 .text::-webkit-scrollbar { display: none; }
-/* Markdown descendants self-adapt to the bubble. Every child must
-   shrink to fit `max-width: 280px` — overflow scrolls INSIDE the
-   element (pre/code), never expands the bubble. Without these rules
-   a long unbreakable token (URL, hex string) or a wide table would
-   push the bubble wider than its cap. */
 .text > * { max-width: 100%; }
-.text p { margin: 0; }
-.text p + p { margin-top: 0.4em; }
-.text h1, .text h2, .text h3,
-.text h4, .text h5, .text h6 {
-  margin: 0.4em 0 0.2em;
-  font-size: 1em;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.text ul, .text ol {
-  margin: 0.3em 0;
-  padding-left: 1.2em;
-}
-.text li + li { margin-top: 0.15em; }
-.text blockquote {
-  margin: 0.3em 0;
-  padding-left: 0.7em;
-  border-left: 2px solid var(--lucky-alias-border-l3);
-  opacity: 0.85;
-}
-.text a {
-  color: var(--lucky-alias-state-business-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  word-break: break-all;
-}
-.text code {
-  font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-  font-size: 0.92em;
-  padding: 0.05em 0.3em;
-  border-radius: 4px;
-  background: var(--lucky-alias-markdown-inline-code);
-  overflow-wrap: anywhere;
-}
-.text pre {
-  margin: 0.4em 0;
-  padding: 0.6em 0.7em;
-  border-radius: 8px;
-  background: var(--lucky-alias-markdown-code-block);
-  font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-  font-size: 0.88em;
-  line-height: 1.45;
-  /* Scrollbar inside the pre — never expand the bubble. white-space:
-     pre-wrap keeps indentation while letting long lines wrap. */
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.text pre code {
-  padding: 0;
-  background: transparent;
-  border-radius: 0;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-.text table {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92em;
-  /* Horizontal scroll for tables wider than the bubble; the table
-     itself becomes its own scroll container. */
-  overflow-x: auto;
-}
-.text img,
-.text video {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-}
-.text hr {
-  border: 0;
-  border-top: 1px solid var(--lucky-alias-border-l2);
-  margin: 0.5em 0;
-}
 @keyframes text-fade-in {
   from { opacity: 0; transform: translateY(2px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -400,12 +318,6 @@
   -webkit-text-fill-color: transparent;
   color: transparent;
   animation: 2.6s linear infinite tts-text-sweep;
-}
-/* Inline code inside the sweep keeps its own chip background; the inherited
-   transparent text fill would leave the chip a solid dark block. */
-.ttsLiveText code {
-  -webkit-text-fill-color: var(--lucky-alias-label-primary);
-  color: var(--lucky-alias-label-primary);
 }
 @keyframes tts-text-sweep {
   from { background-position: 100% 0; }

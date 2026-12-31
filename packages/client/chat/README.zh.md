@@ -43,15 +43,15 @@ await sendMessage({ message: 'Hello' });
 
 从宠物窗口，或从渲染同一段对话的窗口使用它。它不是通用聊天组件：它假定 Live2D 窗口的布局（固定宽度的透明面、向上生长的气泡栈），并且其输入框驱动 `@lucky/client-runtime` 的聊天 store 而不是把状态作为 props 接收。另一套外观的对话视图应该有自己的包，而不是把这个包参数化。
 
-对外导出的范围刻意保持很小：`bubble.js`、`bubble-stack.js`、`input.js`、`sse-client.js`、`speech-mark.js`、`locales.js` 以及生成式 UI 的类型与样式表——都是*窗口*会导入的部分。这里没有原语——那些在 `@lucky/ui-primitives`。
+对外导出的范围刻意保持很小：`bubble.js`、`bubble-stack.js`、`input.js`、`sse-client.js`、`tts-sweep.js`、`locales.js` 以及生成式 UI 的类型与样式表——都是*窗口*会导入的部分。这里没有原语——那些在 `@lucky/ui-primitives`。
 
 ### `@lucky/chat` 提供什么
 
-- **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：由关闭 HTML 与 linkify 并清除 `javascript:`、`data:` 与 `vbscript:` href 的 markdown-it 实例渲染的正文；dsh 思考行（`kind: 'thinking'`）；动画工具状态 HTML（`anime`）；带朗读高亮的 TTS 同步逐字显示（`speech`）；关闭与退场动画钩子；以及最新气泡的轨迹圆点。`sameBubbleMessage` 与 `areBubblePropsEqual` 实现其 memo 比较器。
+- **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：正文由 dsh 的 `MarkdownText` 渲染（语义化 React 输出、流式解析、KaTeX 与代码块、内置 `html: false` 与安全链接处理），界面文案标签来自 `@lucky/ui-primitives/markdown-labels.js`；dsh 思考行（`kind: 'thinking'`）；动画工具状态 HTML（`anime`）；带朗读高亮的 TTS 同步逐字显示（`speech`，在已渲染文本节点上包朗读高亮 span）；关闭与退场动画钩子；以及最新气泡的轨迹圆点。`sameBubbleMessage` 与 `areBubblePropsEqual` 实现其 memo 比较器。
 - **`bubble-stack.js`** —— `deriveBubbleStack` 与 `bubbleIsSpeaking`：把聊天切片纯投影为浮层可见气泡栈——最后一个用户消息之后的进行中正文、已落定的思考与工具行、各同伴的并行流、实时推理行、加载占位规则，以及每个已朗读正文气泡各自的 TTS 揭示区间（`BubbleSpeechMeta` 映射）。TTS 尚未读完的正文气泡会留在台上，后续正文气泡排队等它读完再显示；`bubbleIsSpeaking` 是浮层延迟退场共用的判断。工具行上限为 `CHAT_LIMITS.maxToolBubbles` 条。
 - **`input.js`** —— `Input()`：输入框，不接收 props，直接读取聊天与 UI store。按 Enter 或语音自动发送会推入用户气泡并发出 `chat:user-sent`；Escape、外部失焦或配置的空闲延迟会关闭它，同时保留草稿；回合进行中的停止按钮调用 `cancelActive`；语音转写结果会替换输入内容。它在 `input-trigger.tsx` 与 `menu-view.tsx` 中接入 `/` 命令及 `@` 文件与会话提及菜单，`Shift+Enter` 插入换行。
 - **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：基于 `chat.send` 与 `chat.cancel` RPC 及 `/ws` 帧通道的回合客户端、其帧规整逻辑，以及宠物窗口审批与提问恢复保护使用的流中断标记。
-- **`speech-mark.js`** —— `markSounding` 与 `SPEECH_OPEN`、`SPEECH_CLOSE` 哨兵字符，把当前正在朗读的正文范围包在 markdown 块内部以实现高亮。
+- **`tts-sweep.js`** —— `wrapSounding`：在已渲染的 markdown DOM 里找到正在朗读句子的纯文本，把对应的文本节点分段包上高亮 span，让朗读高亮直接作用于 React 渲染的 markdown，而不改 markdown 源码。
 - **`generative-ui/`** —— 内部卡片注册表：`info`、`action` 与 `kv` 卡片，未知名称或校验失败时的回退 `UnknownCard`，作为路由的 `GuCard`，以及负责 part 合并的 `mergeGuParts` 与 `removeGuParts`。本包从该目录只导出 `generative-ui/gu.css`（应用导入的样式表）与 `generative-ui/types.js`。
 - **`locales.js`** —— 通过 `@lucky/client-runtime/i18n.js` 注册的 `chat` 中英文消息命名空间。
 
@@ -81,7 +81,7 @@ await sendMessage({ message: 'Hello' });
 | [`src/bubble-stack.ts`](src/bubble-stack.ts) | 聊天状态到浮层可见气泡栈的投影 |
 | [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | 输入框及其 `/` 与 `@` 触发检测与流水线 |
 | [`src/menu-view.tsx`](src/menu-view.tsx) | 输入框上方的命令与提及菜单视图 |
-| [`src/speech-mark.ts`](src/speech-mark.ts) | 不破坏 markdown 的朗读范围哨兵与 `markSounding` |
+| [`src/tts-sweep.ts`](src/tts-sweep.ts) | 正在朗读句子的 DOM 高亮包装（`wrapSounding`） |
 | [`src/sse-client.ts`](src/sse-client.ts) | 回合客户端：发送、取消、帧规整、流中断标记 |
 | [`src/generative-ui/`](src/generative-ui) | 工具卡片注册表、其合并与渲染路径及样式表 |
 | [`src/locales.ts`](src/locales.ts) | `chat` i18n 命名空间 |

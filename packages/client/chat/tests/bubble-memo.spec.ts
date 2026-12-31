@@ -18,6 +18,7 @@ void test('settled bubble messages compare by painted fields, not object identit
   assert.ok(sameBubbleMessage(speaking, { ...base, speech: { revealTo: 1, current: 'h' } }))
   assert.ok(!sameBubbleMessage(speaking, { ...base, speech: { revealTo: 2, current: 'h' } }))
   assert.ok(!sameBubbleMessage(speaking, { ...base }))
+  assert.ok(!sameBubbleMessage(base, { ...base, streaming: true }))
 })
 
 void test('bubble props comparator skips unchanged settled bubbles', () => {

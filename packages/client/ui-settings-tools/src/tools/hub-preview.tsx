@@ -15,11 +15,12 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { AsyncContent, Button, Modal, Skeleton } from '@lucky/ui-primitives'
+import { useMarkdownLabels } from '@lucky/ui-primitives/markdown-labels.js'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
-import { md } from '@lucky/client-runtime/utils/markdown.js'
 import type {
   BackendEnvelope,
   McpPreview,
@@ -371,6 +372,7 @@ function Eyebrow({ icon, children }: { icon: IconName; children: string }): Reac
  *  rendered as markdown (html:false). Contents never render. */
 function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
   const t = useT(NS)
+  const labels = useMarkdownLabels()
   const rows = frontmatterRows(p.frontmatter)
   return (
     <>
@@ -403,12 +405,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
       {p.body.trim() ? (
         <section className={tp('skill-detail-body')}>
           <Eyebrow icon="file">SKILL.md</Eyebrow>
-          <div
-            className={tp('skill-detail-md')}
-            // text source: the source adapter's SKILL.md fetch; markdown-it
-            // is configured with html:false so raw HTML is escaped.
-            dangerouslySetInnerHTML={{ __html: md.render(p.body) }}
-          />
+          <MarkdownText text={p.body} labels={labels} variant="compact" />
         </section>
       ) : null}
     </>
@@ -419,6 +416,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
  *  resolved connection spec (command/url, transport, auth). */
 function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): React.JSX.Element {
   const t = useT(NS)
+  const labels = useMarkdownLabels()
   const cmd = p.installCommand
   const spec = p.spec
   const envKeys = spec && 'command' in spec ? Object.keys(spec.env ?? {}) : []
@@ -437,11 +435,9 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       {p.readme ? (
         <section className={tp('skill-detail-body')}>
           <Eyebrow icon="file">{t('preview.sectionReadme')}</Eyebrow>
-          <div
-            className={`${tp('skill-detail-md')} ${m('pv-readme')}`}
-            // Registry readme text; same html:false markdown instance.
-            dangerouslySetInnerHTML={{ __html: md.render(p.readme) }}
-          />
+          <div className={m('pv-readme')}>
+            <MarkdownText text={p.readme} labels={labels} variant="compact" />
+          </div>
         </section>
       ) : null}
       {p.remotes && p.remotes.length > 0 ? (

@@ -22,7 +22,6 @@
     "@lucky/ui-primitives": "workspace:*",
     "animejs": "^4.5.0",
     "clsx": "^2.0.0",
-    "markdown-it": "^14.2.0",
     "react": "^18.3.1"
   },
   "publishConfig": {
@@ -41,9 +40,9 @@
       "types": "./src/sse-client.ts",
       "default": "./src/sse-client.ts"
     },
-    "./speech-mark.js": {
-      "types": "./src/speech-mark.ts",
-      "default": "./src/speech-mark.ts"
+    "./tts-sweep.js": {
+      "types": "./src/tts-sweep.ts",
+      "default": "./src/tts-sweep.ts"
     },
     "./bubble-stack.js": {
       "types": "./src/bubble-stack.ts",
