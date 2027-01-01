@@ -3,7 +3,7 @@
 // Token-styled from the same vocabulary as every other control so search boxes
 // across panels share one height, radius, padding and focus treatment.
 
-import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Icon } from './icon'
 import { LoadingIndicator } from './loading-indicator'
 import { useControllableState } from './use-controllable-state'
@@ -47,12 +47,15 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     className,
     disabled,
     readOnly,
+    onFocus,
+    onBlur,
     'aria-label': ariaLabel,
     ...rest
   },
   ref,
 ) {
   const t = useT(NS)
+  const [focused, setFocused] = useState(false)
   const [current, setValue] = useControllableState<string>({
     value,
     defaultValue: defaultValue ?? '',
@@ -67,6 +70,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     hasTrailing ? css.hasTrailing : '',
     hasActions ? css.hasActions : '',
     loading ? css.hasLoading : '',
+    focused ? css.focused : '',
     disabled === true ? css.disabled : '',
     className ?? '',
   ].filter(Boolean).join(' ')
@@ -95,6 +99,14 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
         readOnly={readOnly}
         autoComplete="off"
         spellCheck={false}
+        onFocus={(e) => {
+          setFocused(true)
+          onFocus?.(e)
+        }}
+        onBlur={(e) => {
+          setFocused(false)
+          onBlur?.(e)
+        }}
         onChange={(e) => { setValue(e.currentTarget.value) }}
       />
       <span className={css.actions}>

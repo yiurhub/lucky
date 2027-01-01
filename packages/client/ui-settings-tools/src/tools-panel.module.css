@@ -112,7 +112,19 @@
   min-height: 0;
 }
 .skills-search-control { width: 100%; }
-.skills-search-gear:global(.ui-btn.icon-only) { width: 24px; height: 24px; padding: 4px; border-radius: 999px; corner-shape: round; }
+.skills-search-gear:global(.ui-btn.icon-only) {
+  width: 24px; height: 24px; padding: 4px; border-radius: 999px; corner-shape: round;
+  transition:
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    transform var(--lucky-transition-duration) var(--ease-spring);
+}
+.skills-search-gear:global(.ui-btn.ghost):hover:not(:disabled) {
+  background: var(--lucky-alias-state-business-tertiary);
+  color: var(--lucky-alias-state-business-primary);
+}
+.skills-search-gear svg { transition: transform var(--lucky-transition-duration) var(--ease-spring); }
+.skills-search-gear:hover svg { transform: rotate(45deg); }
 .skills-search-live {
   position: absolute;
   width: 1px;
@@ -356,6 +368,9 @@
 @media (prefers-reduced-motion: reduce) {
   .skills-search-stale { transition: none; }
   .skills-search-retry { transition: none; }
+  .skills-search-gear,
+  .skills-search-gear svg { transition: none; }
+  .skills-search-gear:hover svg { transform: none; }
   :global(.toast--success) :global(.toast-icon) { animation: none; }
 }
 /* OAuth entry point — same mini-button shell, its own loading language.
