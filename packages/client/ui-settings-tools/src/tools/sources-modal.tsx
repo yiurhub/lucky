@@ -359,9 +359,6 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   )
 }
 
-/** One source row — name + tag + url on the left, toggle (builtin) or
- *  remove button (custom) on the right. Unified so builtin + custom share
- *  one row style instead of two near-duplicate JSX blocks. */
 /** Adaptive placeholder rows in the real `.sources-row` box, sized to the
  *  list viewport while the catalog read is in flight. */
 function SourceRowsSkeleton(): React.JSX.Element {
@@ -386,9 +383,9 @@ function SourceRowsSkeleton(): React.JSX.Element {
   )
 }
 
-/** One source row — name + tag + url on the left, the enabled toggle and, for
- *  custom sources, the edit/remove actions on the right. Unified so builtin +
- *  custom share one row style instead of two near-duplicate JSX blocks. */
+/** One source row — name + tag + url on the left, the enabled toggle on the
+ *  right. Custom rows edit on left-click; right-click swaps the switch slot
+ *  for the delete button. Unified so builtin + custom share one row style. */
 function SourceRow({
   src,
   onToggle,
@@ -401,8 +398,36 @@ function SourceRow({
   onRemove?: () => void
 }): React.JSX.Element {
   const t = useT(NS)
+  const [armed, setArmed] = useState(false)
+  const editable = onEdit !== undefined
+  const showDelete = armed && onRemove !== undefined
   return (
-    <div className={m(`sources-row${src.enabled ? '' : ' is-off'}`)}>
+    <div
+      className={m(`sources-row${src.enabled ? '' : ' is-off'}${editable ? ' is-editable' : ''}`)}
+      role={editable ? 'button' : undefined}
+      tabIndex={editable ? 0 : undefined}
+      aria-label={editable ? t('sources.ariaEditDelete', { name: src.name }) : undefined}
+      onClick={editable ? onEdit : undefined}
+      onContextMenu={
+        onRemove
+          ? (e) => {
+            e.preventDefault()
+            setArmed(v => !v)
+          }
+          : undefined
+      }
+      onMouseLeave={onRemove ? () => { setArmed(false) } : undefined}
+      onKeyDown={
+        editable
+          ? (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onEdit()
+            }
+          }
+          : undefined
+      }
+    >
       <div className={m('sources-row-main')}>
         <span className={m('sources-row-name')}>
           {src.name}
@@ -414,32 +439,24 @@ function SourceRow({
           {src.baseUrl}
         </span>
       </div>
-      <span className={m('sources-row-actions')}>
-        {onToggle ? (
-          <Toggle checked={src.enabled} onCheckedChange={onToggle} label={src.name} />
-        ) : null}
-        {onEdit ? (
-          <Button
-            variant="ghost"
-            iconOnly
-            onClick={onEdit}
-            title={t('sources.editCustom')}
-            aria-label={t('sources.editNamed', { name: src.name })}
-          >
-            <Icon name="edit" size={14} />
-          </Button>
-        ) : null}
-        {onRemove ? (
+      <span
+        className={m('sources-row-actions')}
+        onClick={(e) => { e.stopPropagation() }}
+        onKeyDown={(e) => { e.stopPropagation() }}
+      >
+        {showDelete ? (
           <Button
             variant="ghost"
             iconOnly
             className="list-del"
-            onClick={onRemove}
+            onClick={() => { onRemove() }}
             title={t('common.delete')}
             aria-label={t('sources.removeNamed', { name: src.name })}
           >
             <Icon name="trash" size={14} />
           </Button>
+        ) : onToggle ? (
+          <Toggle checked={src.enabled} onCheckedChange={onToggle} label={src.name} />
         ) : null}
       </span>
     </div>
