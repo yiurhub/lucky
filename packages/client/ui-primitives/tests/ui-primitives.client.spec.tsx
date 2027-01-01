@@ -751,6 +751,38 @@ describe('Dropdown', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('keeps a single picked row when the button trigger opens and toggles the panel', () => {
+    render(
+      <Dropdown
+        items={[{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }, { value: 'c', label: '丙' }]}
+        defaultValue="b"
+      />,
+    )
+    const trigger = screen.getByRole('button', { name: '乙' })
+    fireEvent.click(trigger)
+    const options = screen.getAllByRole('option')
+    expect(options[1]?.className).toContain('is-active')
+    expect(options[1]?.className).toContain('is-highlight')
+    expect(document.querySelectorAll('.ui-dropdown-item.is-highlight')).toHaveLength(1)
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('seeds the highlight on the selected row for a controlled open panel', () => {
+    render(
+      <Dropdown
+        items={[{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }, { value: 'c', label: '丙' }]}
+        value="c"
+        open
+        onOpenChange={() => {}}
+      />,
+    )
+    const options = screen.getAllByRole('option')
+    expect(options[2]?.className).toContain('is-active')
+    expect(options[2]?.className).toContain('is-highlight')
+    expect(document.querySelectorAll('.ui-dropdown-item.is-highlight')).toHaveLength(1)
+  })
+
   it('keeps controlled multi values fixed when the parent ignores changes', () => {
     const onValuesChange = vi.fn()
     render(

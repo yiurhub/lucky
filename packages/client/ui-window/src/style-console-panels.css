@@ -2397,7 +2397,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--lucky-alias-bg-layer-1);
   color: var(--lucky-alias-state-business-primary);
 }
-.ui-dropdown-item.is-highlight { background: var(--lucky-alias-interactive-bg-hover); }
+.ui-dropdown-item.is-highlight:not(.is-active) { background: var(--lucky-alias-interactive-bg-hover); }
 
 /* Searchable trigger — input lives inside the trigger */
 .ui-dropdown.is-searchable .ui-dropdown-trigger { cursor: text; flex-wrap: wrap; }

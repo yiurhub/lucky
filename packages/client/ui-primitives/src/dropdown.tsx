@@ -257,9 +257,27 @@ export function Dropdown<V extends string = string>({
     }
   }, [open])
 
-  useEffect(() => {
+  // A new filter starts the keyboard walk from the first match. Layout
+  // timing keeps this ahead of the open-seeding effect below.
+  useLayoutEffect(() => {
     setHighlight(0)
   }, [filter])
+
+  // Seed the keyboard highlight on the selected row on every closed → open
+  // transition (button click, controlled open, focus or typing). The stale
+  // highlight and the selected row otherwise both read as picked.
+  const wasOpen = useRef(false)
+  useLayoutEffect(() => {
+    const opening = open && !wasOpen.current
+    wasOpen.current = open
+    if (!opening) return
+    if (multi) {
+      setHighlight(0)
+      return
+    }
+    const idx = items.findIndex(it => it.value === selected)
+    setHighlight(idx >= 0 ? idx : 0)
+  }, [open, multi, items, selected])
 
   // Clamp the highlight when the filtered list shrinks (or empties).
   useEffect(() => {
@@ -315,13 +333,13 @@ export function Dropdown<V extends string = string>({
 
   function openMenu(): void {
     if (disabled) return
-    if (!multi) {
-      const idx = items.findIndex(it => it.value === selected)
-      setHighlight(idx >= 0 ? idx : 0)
-    } else {
-      setHighlight(0)
-    }
     setOpen(true)
+  }
+
+  function toggleMenu(): void {
+    if (disabled) return
+    if (open) setOpen(false)
+    else openMenu()
   }
 
   function closePanel(refocus = false): void {
@@ -620,7 +638,7 @@ export function Dropdown<V extends string = string>({
           aria-describedby={ariaDescribedBy}
           aria-invalid={invalid || undefined}
           aria-required={required || undefined}
-          onClick={() => { if (!disabled) setOpen(o => !o) }}
+          onClick={() => { toggleMenu() }}
           onKeyDown={handleKeyDown}
         >
           {triggerInner}
@@ -631,7 +649,7 @@ export function Dropdown<V extends string = string>({
           id={id}
           type="button"
           className={triggerClass}
-          onClick={() => { if (!disabled) setOpen(o => !o) }}
+          onClick={toggleMenu}
           disabled={disabled}
           aria-haspopup="listbox"
           aria-expanded={open}
