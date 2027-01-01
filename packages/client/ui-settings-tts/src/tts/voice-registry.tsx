@@ -7,7 +7,6 @@
 // provider the user is currently looking at.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
@@ -125,10 +124,16 @@ export function VoiceRegistryCard({
                 const active = pid === activeProvider
                 const count = (allVoices[pid] ?? []).length
                 return (
-                  <Pill key={pid} active={active} onClick={() => { setProviderFilter(pid) }} title={pid}>
+                  <button
+                    key={pid}
+                    type="button"
+                    className={`engine-chip${active ? ' active' : ''}`}
+                    onClick={() => { setProviderFilter(pid) }}
+                    title={pid}
+                  >
                     <span className="engine-chip-name">{pid}</span>
                     <span className="engine-chip-count">{count}</span>
-                  </Pill>
+                  </button>
                 )
               })}
             </div>

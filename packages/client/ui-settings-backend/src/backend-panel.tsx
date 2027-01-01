@@ -11,7 +11,6 @@
 // and on config.changed instead of a retry timer.
 
 import { useEffect, useRef, useState } from 'react'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import type { BackendEnvelope, Settings } from '@lucky/contracts/types.js'
 import { Button, EmptyState, RefreshButton, Skeleton, Tabs } from '@lucky/ui-primitives'
@@ -218,7 +217,7 @@ export function BackendPanel(): React.JSX.Element {
         <div className={m('backend-file-path')}>
           <span className={m('backend-file-path-icon')} aria-hidden />
           <span className={m('backend-file-path-text')}>{meta.path}</span>
-          <Tag tone="info">{t('backend.liveTag')}</Tag>
+          <span className={m('backend-file-path-tag')}>{t('backend.liveTag')}</span>
           <button
             type="button"
             className={m('backend-file-copy')}

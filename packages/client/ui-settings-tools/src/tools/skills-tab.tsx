@@ -1,7 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Badge, Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -323,24 +322,24 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           </span>
           {checkingUpdates ? (
             <span role="status">
-              <Tag tone="outline" className={m('tag-gap')}>
+              <Badge variant="neutral">
                 <span className="ui-loading-dots" aria-hidden="true"><i /><i /><i /></span>
                 {t('skills.checkingUpdates')}
-              </Tag>
+              </Badge>
             </span>
           ) : null}
           {!checkingUpdates && updateCount > 0 ? (
             <span role="status">
-              <Tag tone="info">{t('skills.updatesAvailable', { count: updateCount })}</Tag>
+              <Badge variant="info">{t('skills.updatesAvailable', { count: updateCount })}</Badge>
             </span>
           ) : null}
           {updateErrorText ? (
             <span role="status" title={updateErrorText}>
-              <Tag tone="outline">
+              <Badge variant="neutral">
                 {updateCheckFailed
                   ? t('skills.updateCheckFailedShort')
                   : t('skills.updateCheckFailedCount', { count: updateErrorCount })}
-              </Tag>
+              </Badge>
             </span>
           ) : null}
           {skills !== null && skills.length > 0 ? (
@@ -522,15 +521,15 @@ function InstalledCard({
         <div className="hit-card-desc">{skill.description || t('common.noDescription')}</div>
         <div className="hit-card-tags">
           {skill.enabled ? (
-            <Tag tone="success" className={m('tag-gap')}>
+            <Badge variant="success">
               <Icon name="check" size={12} /> {t('common.enabled')}
-            </Tag>
+            </Badge>
           ) : (
-            <Tag tone="outline">{t('common.disabled')}</Tag>
+            <Badge variant="neutral">{t('common.disabled')}</Badge>
           )}
           {readOnly ? (
             <span title={t('skills.readOnlySource', { source: skill.provider ?? skill.source })}>
-              <Tag tone="outline">{t('common.readOnly')}</Tag>
+              <Badge variant="neutral">{t('common.readOnly')}</Badge>
             </span>
           ) : null}
         </div>

@@ -982,6 +982,15 @@ html[data-window='ask'] .ui-tab.active::after {
 /* dsh "(推荐)" recommendation badge — split off the option label at
    render so the answer value stays the raw label; badge = dsh's own
    accent-tile pairing. */
+.ask-option-badge {
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--lucky-specific-sidebar-nav-item-active-accent);
+  color: var(--lucky-alias-button-info-fill);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
+}
 /* Option description — dsh description: quiet tertiary copy. */
 .ask-option-desc {
   font-size: 12px;

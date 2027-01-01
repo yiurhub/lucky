@@ -695,6 +695,18 @@ span.tce-model-summary:hover {
   font: 400 12px/18px var(--lucky-font-family);
   color: var(--lucky-alias-label-secondary);
 }
+.tce-model-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--lucky-alias-border-l1);
+  border-radius: 999px;
+ corner-shape: round;
+  color: var(--lucky-alias-label-tertiary);
+  font: 500 10px/1 var(--lucky-font-family-code);
+}
 .tce-model-preset-bar {
   display: flex;
   align-items: center;

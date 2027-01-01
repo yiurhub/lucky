@@ -312,6 +312,17 @@
 @media (min-width: 768px) {
   .usage-hero-value { font-size: 30px; }  /* cc-switch md:text-3xl */
 }
+.usage-hero-badge {
+  font-family: var(--lucky-font-family-code);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--lucky-alias-label-tertiary);
+  background: var(--lucky-alias-bg-skeleton);
+  border: 1px solid var(--lucky-alias-border-l1);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
 .usage-hero-sub {
   display: flex;
   align-items: center;

@@ -49,7 +49,7 @@ Installed skills are checked for upstream changes on load, refresh and activatio
 | [`src/tools/skills-tab.tsx`](src/tools/skills-tab.tsx) | Installed skills, update checks, toggle, detail modal |
 | [`src/tools/mcp-tab.tsx`](src/tools/mcp-tab.tsx) | MCP server rows, OAuth wait states, add/amend/inspect |
 | [`src/tools/tools-tab.tsx`](src/tools/tools-tab.tsx) | Source-grouped tool catalog and toggles |
-| [`src/tools/sources-modal.tsx`](src/tools/sources-modal.tsx) | Per-kind install source management: built-in toggle, custom add / edit / remove |
+| [`src/tools/sources-modal.tsx`](src/tools/sources-modal.tsx) | Per-kind install source management: built-in toggle, custom add / edit / remove; no footer, every change saves at once |
 | [`src/tools/hub-preview.tsx`](src/tools/hub-preview.tsx) | Full pre-install preview modal |
 | [`src/tools/mcp-add.tsx`](src/tools/mcp-add.tsx) | MCP manifest form and telemetry panel |
 | [`src/tools/skill-detail-modal.tsx`](src/tools/skill-detail-modal.tsx) | `SKILL.md` detail viewer |

@@ -1,5 +1,4 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 // Sessions — top-level nav tab. Lists every session from
 // `sessions:list`, opens the dsh agents window on row click.
@@ -675,7 +674,7 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
           <div className={m('delete-session-subject-id-block')}>
             <div className={m('delete-session-subject-id-row')}>
               <strong>{s.id}</strong>
-              {s.active ? <Tag tone="warning">{t('delete.liveTag')}</Tag> : null}
+              {s.active ? <span className={m('delete-session-live-tag')}>{t('delete.liveTag')}</span> : null}
             </div>
             <div className={m('delete-session-subject-sub')}>
               <span>{(s.boundPersona ?? s.persona) || t('delete.unboundPersona')}</span>
