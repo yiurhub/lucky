@@ -165,6 +165,10 @@ describe('SearchInput', () => {
     const manageBtn = screen.getByRole('button', { name: '管理' })
     expect(screen.getAllByRole('button').at(-1)).toBe(manageBtn)
     expect(clearBtn.compareDocumentPosition(manageBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.focus(input)
+    expect(input.closest('div')?.className).toMatch(/focused/)
+    fireEvent.blur(input)
+    expect(input.closest('div')?.className).not.toMatch(/focused/)
 
     fireEvent.change(input, { target: { value: 'qwen' } })
     expect(input.value).toBe('qwen')

@@ -50,9 +50,16 @@
   align-items: center;
   pointer-events: none;
   color: var(--lucky-alias-label-tertiary);
+  transition:
+    transform var(--lucky-transition-duration) var(--ease-spring),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .sm .icon {
   left: 8px;
+}
+.field.focused .icon {
+  color: var(--lucky-alias-state-business-primary);
+  transform: translateY(-50%) scale(1.1);
 }
 .actions {
   position: absolute;
@@ -84,11 +91,15 @@
   background: transparent;
   color: var(--lucky-alias-label-tertiary);
   cursor: pointer;
-  transition: color var(--lucky-transition-duration-fast) var(--lucky-ease-in-out);
+  transition:
+    background var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    transform var(--lucky-transition-duration) var(--ease-spring);
 }
 .clear:hover:not(:disabled) {
   color: var(--lucky-alias-label-primary);
   background: var(--lucky-alias-interactive-bg-hover);
+  transform: rotate(90deg);
 }
 .clear:focus-visible {
   outline: 2px solid var(--lucky-alias-state-business-primary);
@@ -107,7 +118,16 @@
   height: 20px;
 }
 @media (prefers-reduced-motion: reduce) {
+  .icon {
+    transition: none;
+  }
+  .field.focused .icon {
+    transform: translateY(-50%);
+  }
   .clear {
     transition: none;
+  }
+  .clear:hover:not(:disabled) {
+    transform: none;
   }
 }
