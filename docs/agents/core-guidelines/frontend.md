@@ -19,7 +19,7 @@ Covers `apps/web`, `packages/client/*`, and the renderer side of `apps/desktop` 
 
 ## UI
 
-- Styling follows [web-styling.md](../web-styling.md): `--lucky-*` tokens, CSS Modules, system components first (dsh `Tag`, `Pill`, `StateDot`, `DisclosureRow`, `MarkdownText`, icons), motion on transform/opacity with `prefers-reduced-motion` branches.
+- Styling follows [web-styling.md](../web-styling.md): `--lucky-*` tokens, CSS Modules, lucky's own kit first (`@lucky/ui-primitives`: `Badge` for every read-only label, `Tabs` capsule for single-choice rows; dsh's `DisclosureRow` / `MarkdownText` only where the kit has no equivalent), motion on transform/opacity with `prefers-reduced-motion` branches.
 - All copy is locale-owned (`useT(NS)` / dictionaries with en + zh-CN entries). No hardcoded product strings, no legacy/placeholder labels.
 - Icons: lucky `Icon` names or dsh glyph components; no emoji icons, no inline SVG strings.
 - Every interactive element has hover/active feedback, visible focus, and an accessible name (`aria-label` for icon-only buttons). Icon-only buttons carry a `title`.
