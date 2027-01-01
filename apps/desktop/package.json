@@ -22,6 +22,10 @@
       "types": "./src/updates/electron-updater/github-providers.ts",
       "default": "./src/updates/electron-updater/github-providers.ts"
     },
+    "./updates/electron-updater/provider.js": {
+      "types": "./src/updates/electron-updater/provider.ts",
+      "default": "./src/updates/electron-updater/provider.ts"
+    },
     "./settings.js": {
       "types": "./src/settings.ts",
       "default": "./src/settings.ts"

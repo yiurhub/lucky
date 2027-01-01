@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { faviconPath, iconPath } from '@lucky/assets'
@@ -23,11 +24,10 @@ import { resolveDesktopBuildVersion } from './scripts/desktop-build-version.mjs'
 import { readInstallerLocales, renderInstallerStrings } from './scripts/installer-locales.mjs'
 import { installWindowsDirectoryInstaller } from './scripts/windows-directory-installer.mjs'
 
-/** The Electron version the staged app runs on — read from this package's own
- *  devDependency, since the packing project dir is the dependency-free staged
- *  app and cannot answer that question itself. */
+/** The Electron version the staged app runs on — the installed package's
+ *  resolved version, not the manifest range floor. */
 const desktopManifest = JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8'))
-const electronVersion = String(desktopManifest.devDependencies.electron).replace(/^[^0-9]*/u, '')
+const electronVersion = String(createRequire(import.meta.url)('electron/package.json').version)
 
 /** Build the electron-builder configuration for one release environment. */
 export function createElectronBuilderConfig(env = process.env, hostPlatform = process.platform, hostArch = process.arch) {
