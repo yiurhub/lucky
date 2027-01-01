@@ -423,6 +423,26 @@
 .ui-badge-error   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 70%, var(--lucky-alias-label-primary)); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 30%, transparent); }
 .ui-badge-info    { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 18%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 30%, transparent); }
 .ui-badge-neutral { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 15%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 30%, transparent); }
+/* Outline badges — hairline box, transparent fill, secondary text; the tinted
+   variants carry only the state colour. */
+.ui-badge-outline,
+.ui-badge-outline-success,
+.ui-badge-outline-error,
+.ui-badge-outline-business {
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border-color: var(--lucky-alias-border-l3);
+  background: transparent;
+  font: 400 11px/16px var(--lucky-font-family);
+  font-variant-numeric: normal;
+  letter-spacing: normal;
+  color: var(--lucky-alias-label-secondary);
+  white-space: nowrap;
+}
+.ui-badge-outline-success { color: var(--lucky-alias-state-success-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-success-primary) 40%, transparent); }
+.ui-badge-outline-error { color: var(--lucky-alias-state-error-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 40%, transparent); }
+.ui-badge-outline-business { color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 40%, transparent); }
 
 /* ---- Modal (dsh Modal primitive) ----
    Copy of the dsh primitives' Modal.module.css: full-viewport mask
@@ -1196,6 +1216,15 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   align-items: center;
   gap: 4px;
 }
+/* The toggle's status annotation — the tint fades between ON and OFF
+   instead of snapping, so the flip reads as one gesture with the row's
+   own pop. */
+.hit-card-status {
+  transition:
+    color var(--lucky-transition-duration) var(--lucky-ease-in-out),
+    border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hit-card { animation: none; transition: none; }
   .hit-card-icon { transition: none; }

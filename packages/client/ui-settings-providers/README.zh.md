@@ -37,7 +37,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-`providers-panel.tsx` 读取 `providers.listProviders` 与 `tts.engines`；默认模型变更走 `providers.setDefaultProvider`（dsh 的全局默认），语音引擎提升走 `tts.updateEngine` 并带 `setActive: true`，两者都从列表应答刷新。`provider-add-modal.tsx` 用同一张表单处理自定义、目录（`catalogPick`）和编辑三种模式：模型携带按 kind 派生的输入/输出模态、费用、上下文与输出上限、生成 URL、流式方式（`off` / `pcm` / `transcode`，TTS 还带采样率与声道）、按 API 协议校验的推理档位（`reasoningEfforts`）以及 JSON 请求体预设。`discoverProviderModels` 从端点填充候选列表（支持搜索与全选）；`provider-preset-selector.tsx` 列出本机 cc-switch 预设（搜索、原始/名称排序），选中后填满整张表单。`template-support.ts` 把 `inspectPreset` 与 `validateTemplateTree` 包装成带字段数和诊断的 `PresetInspection`，`templateDiagnosticText` / `presetDiagnosticText` 本地化位置；用量脚本弹窗对脚本调用 `validateTemplate`，启用且非法时阻止保存。
+`providers-panel.tsx` 读取 `providers.listProviders` 与 `tts.engines`；默认模型变更走 `providers.setDefaultProvider`（dsh 的全局默认），语音引擎提升走 `tts.updateEngine` 并带 `setActive: true`，两者都从列表应答刷新。`provider-add-modal.tsx` 用同一张表单处理自定义、目录（`catalogPick`）和编辑三种模式：模型携带按 kind 派生的输入/输出模态、费用、上下文与输出上限、生成 URL、流式方式（`off` / `pcm` / `transcode`，TTS 还带采样率与声道）、按 API 协议校验的推理档位（`reasoningEfforts`）以及 JSON 请求体预设。`discoverProviderModels` 从端点填充候选列表（支持搜索与全选）；`provider-preset-selector.tsx` 列出本机 cc-switch 预设（搜索、原始/名称排序），选中后填满整张表单。`template-support.ts` 把 `inspectPreset` 与 `validateTemplateTree` 包装成带字段数和诊断的 `PresetInspection`，`templateDiagnosticText` / `presetDiagnosticText` 本地化位置；用量脚本弹窗对脚本调用 `validateTemplate`，启用且非法时阻止保存。API 格式、分类与认证字段的选项列表及标签来自服务商来源的 `providers.providerFormConfig`（`form-config.ts` 中的 `useProviderFormConfig`），没有来源提供时回退到存储契约里的 id。
 
 `usage-query.ts` 是对齐 cc-switch 语义的用量查询数据层：`providerUsageConfig` 返回服务商来源提取的模板、探测表和展示文案；脚本弹窗按已保存值、基于 base URL 的 coding-plan 或 balance 探测、或通用模板来播种脚本；`useProviderUsage` 以后端脚本运行，并发上限为二，瞬时失败保留最后一次成功值十分钟，确定性失败（认证、4xx）则丢弃，并且只有持有默认模型的行按 `autoQueryInterval` 轮询。
 
@@ -49,6 +49,7 @@ kind: "package-reference"
 | [`src/providers-panel.tsx`](src/providers-panel.tsx) | 服务商卡片、默认模型与语音引擎选择、目录弹窗 |
 | [`src/providers/provider-add-modal.tsx`](src/providers/provider-add-modal.tsx) | 添加/编辑/目录表单、模型发现、预设与推理编辑器 |
 | [`src/providers/provider-preset-selector.tsx`](src/providers/provider-preset-selector.tsx) | cc-switch 预设网格（搜索与排序） |
+| [`src/providers/form-config.ts`](src/providers/form-config.ts) | 表单词汇查询钩子（`providerFormConfig`：协议格式、分类、认证字段） |
 | [`src/providers/template-support.ts`](src/providers/template-support.ts) | 预设 JSON/模板检查与本地化诊断 |
 | [`src/providers/usage-query.ts`](src/providers/usage-query.ts) | 用量配置缓存、脚本播种、最后成功值策略、受限并发 |
 | [`src/providers/usage-script-modal.tsx`](src/providers/usage-script-modal.tsx) | 单个服务商的用量查询编辑与模板校验 |
@@ -84,7 +85,7 @@ kind: "package-reference"
 
 - 种子服务商（`source: 'default'`）只读：卡片不可编辑或移除，只有本地服务商可以编辑或删除。
 - 只有对话模型行可选为全局默认模型，只有 TTS 行可选为当前语音引擎；图片、视频、语音与向量嵌入行仅作展示。
-- 服务商预设与用量查询配置来自本机安装的 cc-switch；未安装时预设选择器显示自定义回退，用量弹窗提示缺少配置。
+- 服务商预设、添加表单词汇与用量查询配置来自本机安装的 cc-switch；未安装时预设选择器显示自定义回退，表单回退到存储契约里的 id，用量弹窗提示缺少配置。
 - 模板校验只诊断占位符语法，不校验占位符名称对目标模板类型是否有意义。
 
 <a id="dev-note"></a>

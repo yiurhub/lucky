@@ -841,13 +841,11 @@ export function HubSearch({
               ) : null}
             </span>
             {skillCheckNotice ? (
-              <span role="status" title={skillCheckNotice}>
-                <Badge variant="neutral">
-                  {skillUpdateError
-                    ? t('skills.updateCheckFailedShort')
-                    : t('skills.updateCheckFailedCount', { count: skillCheckErrorCount })}
-                </Badge>
-              </span>
+              <Badge variant="outline" role="status" title={skillCheckNotice}>
+                {skillUpdateError
+                  ? t('skills.updateCheckFailedShort')
+                  : t('skills.updateCheckFailedCount', { count: skillCheckErrorCount })}
+              </Badge>
             ) : null}
           </div>
 
@@ -1035,35 +1033,35 @@ const ProviderHitCard = memo(function ProviderHitCard({
   const pills: React.JSX.Element[] = []
   if (hit.model.contextWindow) {
     pills.push(
-      <Badge key="ctx" variant="neutral">
+      <Badge key="ctx" variant="outline">
         {formatCtx(hit.model.contextWindow)} ctx
       </Badge>,
     )
   }
   if (hit.model.maxTokens) {
     pills.push(
-      <Badge key="out" variant="neutral">
+      <Badge key="out" variant="outline">
         {formatCtx(hit.model.maxTokens)} out
       </Badge>,
     )
   }
   if (hit.model.toolCall) {
     pills.push(
-      <Badge key="tools" variant="info">
+      <Badge key="tools" variant="outline-business">
         tools
       </Badge>,
     )
   }
   if (hit.model.input.includes('image')) {
     pills.push(
-      <Badge key="vision" variant="neutral">
+      <Badge key="vision" variant="outline">
         vision
       </Badge>,
     )
   }
   if (hit.model.input.includes('audio') && !hit.model.input.includes('tts')) {
     pills.push(
-      <Badge key="aud-in" variant="neutral">
+      <Badge key="aud-in" variant="outline">
         audio in
       </Badge>,
     )
@@ -1072,7 +1070,7 @@ const ProviderHitCard = memo(function ProviderHitCard({
     for (const out of hit.model.output) {
       if (out === 'text' || out === 'embedding') continue
       pills.push(
-        <Badge key={`out-${out}`} variant="info">
+        <Badge key={`out-${out}`} variant="outline-business">
           {out}
         </Badge>,
       )
@@ -1218,15 +1216,15 @@ const HubHitCard = memo(function HubHitCard({
         ) : null}
         {hit.transport || hit.trust === 'trusted' || hit.trust === 'builtin' ? (
           <div className="hit-card-tags">
-            {!skill && hit.transport ? <Badge variant="info">{hit.transport}</Badge> : null}
+            {!skill && hit.transport ? <Badge variant="outline-business">{hit.transport}</Badge> : null}
             {hit.trust === 'trusted' ? (
-              <span title={t('hub.trustedSource')}>
-                <Badge variant="neutral"><Icon name="check" size={12} /> {t('hub.trusted')}</Badge>
-              </span>
+              <Badge variant="outline" title={t('hub.trustedSource')}>
+                <Icon name="check" size={12} /> {t('hub.trusted')}
+              </Badge>
             ) : hit.trust === 'builtin' ? (
-              <span title={t('hub.builtinSource')}>
-                <Badge variant="neutral"><Icon name="sparkles" size={12} /> {t('hub.builtin')}</Badge>
-              </span>
+              <Badge variant="outline" title={t('hub.builtinSource')}>
+                <Icon name="sparkles" size={12} /> {t('hub.builtin')}
+              </Badge>
             ) : null}
           </div>
         ) : null}

@@ -5,7 +5,7 @@
 // literal handling, the three settingsConfig shapes, dedupe and secret stripping.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { extractIconMetadataFromJs, extractPresetsFromJs, extractUsageConfigFromJs, mapCcSwitchPresets } from '@lucky/cc-switch/cc-switch.js'
+import { extractFormConfigFromJs, extractIconMetadataFromJs, extractPresetsFromJs, extractUsageConfigFromJs, mapCcSwitchPresets } from '@lucky/cc-switch/cc-switch.js'
 
 const SECRET = 'sk-secret-do-not-leak'
 
@@ -215,4 +215,38 @@ void test('extracts usage templates, detector tables, defaults and display strin
   assert.equal(config.codingPlanTemplate, 'token_plan')
   assert.equal(config.balanceTemplate, 'balance')
   assert.deepEqual(config.tierLabels, { five_hour: '5 小时', weekly_limit: '每周', monthly: '每月' })
+})
+
+void test('extracts the add-provider form labels from the zh bundle and preset categories', () => {
+  const locale = JSON.stringify({
+    apiFormatAnthropic: 'Anthropic Messages (原生)',
+    apiFormatOpenAIChat: 'OpenAI Chat Completions (需开启路由)',
+    apiFormatOpenAIResponses: 'OpenAI Responses API (需开启路由)',
+    apiFormatGeminiNative: 'Gemini Native generateContent (需开启路由)',
+    categoryOfficial: '官方',
+    categoryCnOfficial: '开源官方',
+    categoryAggregation: '聚合服务',
+    categoryThirdParty: '第三方',
+    authFieldAuthToken: 'ANTHROPIC_AUTH_TOKEN（默认）',
+    authFieldApiKey: 'ANTHROPIC_API_KEY',
+  })
+  const presets = mapCcSwitchPresets(extractPresetsFromJs(`
+    const presets=[
+      {name:"LM Studio",category:"local",icon:"lmstudio",settingsConfig:{baseUrl:"http://localhost:1234/v1"}},
+      {name:"Kimi",category:"cn_official",icon:"kimi",settingsConfig:{baseUrl:"https://api.kimi.example/v1"}},
+    ]
+  `))
+  const form = extractFormConfigFromJs(
+    [{ key: '/assets/zh-x.js', text: `const usageScript={};const zh=${JSON.stringify(locale)};` }],
+    presets,
+  )
+  assert.deepEqual(form.apiFormats.map(option => option.value), ['anthropic', 'openai_chat', 'openai_responses', 'gemini_native'])
+  assert.equal(form.apiFormats[0]?.label, 'Anthropic Messages (原生)')
+  assert.deepEqual(form.authFields, [
+    { value: 'ANTHROPIC_AUTH_TOKEN', label: 'ANTHROPIC_AUTH_TOKEN（默认）' },
+    { value: 'ANTHROPIC_API_KEY', label: 'ANTHROPIC_API_KEY' },
+  ])
+  assert.deepEqual(form.categories.map(option => option.value), ['official', 'cn_official', 'aggregator', 'third_party', 'local'])
+  assert.equal(form.categories.find(option => option.value === 'cn_official')?.label, '开源官方')
+  assert.equal(form.categories.find(option => option.value === 'local')?.label, 'local')
 })

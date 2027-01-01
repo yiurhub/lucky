@@ -21,7 +21,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { displayPermissionPreset } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/presentation.ts'
 import { en as permissionEn, zh as permissionZh } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/locales.ts'
-import { Badge, EmptyState, Button, Dropdown, TextInput, Icon, RefreshButton, useAdaptiveCount } from '@lucky/ui-primitives'
+import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, RefreshButton, useAdaptiveCount } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   listPermissionRules,

@@ -1,4 +1,4 @@
-// Sources management modal — toggle the built-in install sources on/off
+// Sources management modal — toggle built-in and custom install sources on/off
 // and add/edit/remove custom ones, scoped to ONE kind (skill | mcp | provider).
 //
 // The backend stores all kinds together in ~/.lucky/registries.json
@@ -250,7 +250,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
                 <SourceRow
                   key={s.id}
                   src={s}
-                  onToggle={s.builtin ? () => { toggle(s) } : undefined}
+                  onToggle={() => { toggle(s) }}
                   onEdit={s.builtin ? undefined : () => { editCustom(s) }}
                   onRemove={s.builtin ? undefined : () => { removeCustom(s) }}
                 />
@@ -385,8 +385,9 @@ function SourceRowsSkeleton(): React.JSX.Element {
   )
 }
 
-/** A custom source's row actions: edit (reopens the add form on its values)
- *  and remove. */
+/** One source row — name + tag + url on the left, the enabled toggle and, for
+ *  custom sources, the edit/remove actions on the right. Unified so builtin +
+ *  custom share one row style instead of two near-duplicate JSX blocks. */
 function SourceRow({
   src,
   onToggle,
@@ -412,10 +413,11 @@ function SourceRow({
           {src.baseUrl}
         </span>
       </div>
-      {onToggle ? (
-        <Toggle checked={src.enabled} onCheckedChange={onToggle} label={src.name} />
-      ) : (
-        <span className={m('hit-card-mini-actions')}>
+      <span className={m('sources-row-actions')}>
+        {onToggle ? (
+          <Toggle checked={src.enabled} onCheckedChange={onToggle} label={src.name} />
+        ) : null}
+        {onEdit ? (
           <Button
             variant="ghost"
             iconOnly
@@ -425,6 +427,8 @@ function SourceRow({
           >
             <Icon name="edit" size={14} />
           </Button>
+        ) : null}
+        {onRemove ? (
           <Button
             variant="ghost"
             iconOnly
@@ -435,8 +439,8 @@ function SourceRow({
           >
             <Icon name="trash" size={14} />
           </Button>
-        </span>
-      )}
+        ) : null}
+      </span>
     </div>
   )
 }
