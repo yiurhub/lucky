@@ -29,6 +29,18 @@
 .field.hasTrailing.sm .input {
   padding-right: 30px;
 }
+.field.hasActions .input {
+  padding-right: 58px;
+}
+.field.hasActions.sm .input {
+  padding-right: 54px;
+}
+.field.hasActions.hasLoading .input {
+  padding-right: 78px;
+}
+.field.hasActions.hasLoading.sm .input {
+  padding-right: 74px;
+}
 .icon {
   position: absolute;
   left: 10px;

@@ -161,6 +161,10 @@ describe('SearchInput', () => {
     expect(input.closest('div')?.className).toMatch(/sm/)
     expect(screen.getByRole('button', { name: '管理' })).toBeTruthy()
     expect(container.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2)
+    const clearBtn = screen.getByRole('button', { name: '清空搜索' })
+    const manageBtn = screen.getByRole('button', { name: '管理' })
+    expect(screen.getAllByRole('button').at(-1)).toBe(manageBtn)
+    expect(clearBtn.compareDocumentPosition(manageBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     fireEvent.change(input, { target: { value: 'qwen' } })
     expect(input.value).toBe('qwen')
@@ -781,6 +785,45 @@ describe('Dropdown', () => {
     expect(options[2]?.className).toContain('is-active')
     expect(options[2]?.className).toContain('is-highlight')
     expect(document.querySelectorAll('.ui-dropdown-item.is-highlight')).toHaveLength(1)
+  })
+
+  it('drops the hover highlight back to the selected row on mouse leave', () => {
+    render(
+      <Dropdown
+        items={[{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }, { value: 'c', label: '丙' }]}
+        defaultValue="b"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '乙' }))
+    const options = screen.getAllByRole('option')
+    fireEvent.mouseEnter(options[2]!)
+    expect(options[2]?.className).toContain('is-highlight')
+    fireEvent.mouseLeave(options[2]!)
+    expect(options[2]?.className).not.toContain('is-highlight')
+    expect(options[1]?.className).toContain('is-active')
+    expect(options[1]?.className).toContain('is-highlight')
+    expect(document.querySelectorAll('.ui-dropdown-item.is-highlight')).toHaveLength(1)
+  })
+
+  it('clears the multi hover highlight on mouse leave and opens without an active row', () => {
+    render(
+      <Dropdown
+        items={[{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }, { value: 'c', label: '丙' }]}
+        multi
+        defaultValues={['a']}
+      />,
+    )
+    const trigger = screen.getByRole('combobox')
+    fireEvent.click(trigger)
+    expect(document.querySelectorAll('.ui-dropdown-item.is-highlight')).toHaveLength(0)
+    const options = screen.getAllByRole('option')
+    fireEvent.mouseEnter(options[2]!)
+    expect(options[2]?.className).toContain('is-highlight')
+    fireEvent.mouseLeave(options[2]!)
+    expect(options[2]?.className).not.toContain('is-highlight')
+    expect(document.querySelectorAll('.ui-dropdown-item.is-highlight')).toHaveLength(0)
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    expect(screen.getAllByRole('option')[0]?.className).toContain('is-highlight')
   })
 
   it('keeps controlled multi values fixed when the parent ignores changes', () => {
