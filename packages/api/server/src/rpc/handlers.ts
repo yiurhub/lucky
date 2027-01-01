@@ -741,6 +741,16 @@ const providers: Record<string, Handler> = {
     }
     return null
   },
+  providerFormConfig() {
+    for (const [, reg] of registeredRegistryAdapters()) {
+      if (reg.meta.kind !== 'provider' || reg.form === undefined) continue
+      try {
+        const config = reg.form()
+        if (config !== undefined) return config
+      } catch { /* skip source */ }
+    }
+    return null
+  },
   async discoverProviderModels(input) {
     const request: AgentProviderDiscoveryRequest = {}
     for (const k of ['provider', 'baseURL', 'api', 'apiKey'] as const) {

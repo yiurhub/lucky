@@ -12,7 +12,7 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
-import { Badge, EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
+import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
@@ -461,14 +461,7 @@ function ProviderCard({
       role={isLocal ? 'button' : undefined}
       tabIndex={isLocal ? 0 : undefined}
       className={cardClass}
-      style={
-        {
-          '--row-delay': rowDelay(delay),
-          // Brand hue drives the resting pill dots — each provider keeps its
-          // own color across cards (falls back to the accent when unset).
-          '--provider-hue': provider.iconColor || 'var(--lucky-alias-state-business-primary)',
-        } as React.CSSProperties
-      }
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
       onClick={handleCardClick}
       onKeyDown={
         isLocal

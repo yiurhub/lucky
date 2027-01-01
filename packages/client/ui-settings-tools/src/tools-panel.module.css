@@ -286,6 +286,11 @@
   transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .sources-row.is-off { opacity: 0.7; }
+.sources-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 /* Row name is the visible label; the Toggle's label span is for AT only. */
 .sources-row :global(.ui-toggle-label) {
   position: absolute;

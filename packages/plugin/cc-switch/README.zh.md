@@ -1,5 +1,5 @@
 ---
-description: "lucky 内置的 cc-switch 插件 —— 在内存中读取本机已安装 cc-switch 应用的提供方预置、模型目录、图标与用量查询表，并把它们作为提供方来源与适配器注册到 lucky 的 provider 层。"
+description: "lucky 内置的 cc-switch 插件 —— 在内存中读取本机已安装 cc-switch 应用的提供方预置、模型目录、图标、添加表单词汇与用量查询表，并把它们作为提供方来源与适配器注册到 lucky 的 provider 层。"
 kind: "package-reference"
 ---
 
@@ -30,7 +30,7 @@ kind: "package-reference"
 lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@lucky/plugin-host` 的 `builtinLuckyPlugins()` 会把它与其他内置包一起列进插件清单；无需配置。其注册由 effect 托管，因此 dsh HMR 可以干净地注销并重新注册。插件注册：
 
 - 通过 `ctx.adapters.registerSource` 注册 provider 来源（`kind: provider`，id `cc-switch`，内置，适配器 `cc-switch`）
-- 通过 `ctx.adapters.register` 注册适配器：`search`（统一 provider 搜索）、`presets`（添加 provider 的快速填充列表）、`icon`（图标字节，经 `/media/providers/:source/:slug` 提供）、`icons`（图标元数据目录，供 `providers.providerIcons` RPC）、`catalog`（`providers.providerCatalog` 模型行）、`detail`（`providers.catalogDetail`）、`usageQuery`（原生 `token_plan` / `balance` 查询）、`usageScriptDefaults`（新添加 provider 时播种的配置）与 `usageConfig`（模板、检测表、默认值与展示文案，供 `providers.providerUsageConfig`）
+- 通过 `ctx.adapters.register` 注册适配器：`search`（统一 provider 搜索）、`presets`（添加 provider 的快速填充列表）、`form`（添加 provider 的协议格式、分类与认证字段选项及其提取标签，供 `providers.providerFormConfig`）、`icon`（图标字节，经 `/media/providers/:source/:slug` 提供）、`icons`（图标元数据目录，供 `providers.providerIcons` RPC）、`catalog`（`providers.providerCatalog` 模型行）、`detail`（`providers.catalogDetail`）、`usageQuery`（原生 `token_plan` / `balance` 查询）、`usageScriptDefaults`（新添加 provider 时播种的配置）与 `usageConfig`（模板、检测表、默认值与展示文案，供 `providers.providerUsageConfig`）
 
 ### 何时选用
 
@@ -52,9 +52,10 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 
 ### 设计理念
 
-- **读已安装的应用，不留副本。** Tauri 把 cc-switch 前端以明文 `/assets/...` 键加 Brotli 数据的形式嵌入；`cc-switch.ts` 定位已安装的可执行文件，按 mtime 每次只读一次，在内存中解压 JS 块，并用 Acorn 的标准 JS 解析器找出预置数组、图标映射与元数据。本地应用更新在下一次读取时自然流入。
+- **读已安装的应用，不留副本。** Tauri 把 cc-switch 前端以明文 `/assets/...` 键加 Brotli 数据的形式嵌入；`cc-switch.ts` 定位已安装的可执行文件，按 mtime 每次只读一次，在内存中解压 JS 块，并用 Acorn 的标准 JS 解析器找出预置数组、图标映射、元数据与 zh 语言 JSON 字面量。本地应用更新在下一次读取时自然流入。
 - **提取有缓存，失败会退避。** 提取结果按可执行文件的 mtime 缓存在操作系统临时目录下；失败的读取记住 30 秒后才重试。
 - **用量查询来自提取出的表。** `coding-plan.ts` 与 `balance.ts` 用提取出的检测表识别 provider，并查询或解析各厂商的原生响应（含 Volcengine SigV4 签名）；`usage-query.ts` 应答模板请求并播种用量脚本。
+- **添加表单词汇来自提取出的语言表。** `extractFormConfig` 从 zh 语言包的 JSON 字面量读取协议格式、分类与 Anthropic 认证字段标签，并追加已标注集合之外的预置分类；这些选项就是 `providers.providerFormConfig` 提供的内容。
 - **预热而非惰性。** `apply` 用 `setImmediate` 调度 `warmCcSwitch()`（已 unref，释放时清除），让首次 provider 或用量调用直接读内存。
 - **注册归 effect。** 来源、适配器与预热都在 `ctx.effect` 内注册，因此释放该行会注销来源与适配器。
 
@@ -62,8 +63,8 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件：来源与适配器注册、search、presets、catalog、detail、icon 与 usage 钩子 |
-| [`src/cc-switch.ts`](src/cc-switch.ts) | 来源定位、资源提取、预置映射、图标元数据与用量配置提取（测试在 `tests/cc-switch.spec.ts`） |
+| [`src/index.ts`](src/index.ts) | 插件：来源与适配器注册、search、presets、form、catalog、detail、icon 与 usage 钩子 |
+| [`src/cc-switch.ts`](src/cc-switch.ts) | 来源定位、资源提取、预置映射、图标元数据、表单词汇与用量配置提取（测试在 `tests/cc-switch.spec.ts`） |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | 基于提取检测表的 coding-plan 识别、按厂商查询/解析与 Volcengine SigV4 签名（测试在 `tests/coding-plan.spec.ts`） |
 | [`src/balance.ts`](src/balance.ts) | 基于提取检测表的余额识别与按厂商响应解析（测试在 `tests/balance.spec.ts`） |
 | [`src/usage-query.ts`](src/usage-query.ts) | 原生用量查询模板应答与用量脚本播种 |
@@ -96,7 +97,7 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **本机必须安装 cc-switch 应用** —— 没有可读的应用时，搜索、预置、图标与目录行返回空，用量钩子回答 `undefined`；失败的读取在 30 秒后重试。
+- **本机必须安装 cc-switch 应用** —— 没有可读的应用时，搜索、预置、图标与目录行返回空，表单与用量钩子回答 `undefined`；失败的读取在 30 秒后重试。
 - **它是只读镜像** —— 仓库里不持久化任何东西；提取缓存在操作系统临时目录下、按可执行文件 mtime 作键，应用更新后在下一次读取时刷新。
 - **搜索与目录只覆盖预置** —— 查询短于两个字符时 `search` 返回全部预置，否则匹配预置 id、名字、base URL 与模型 id；`detail` 的同级模型上限为 50。
 - **预置的协议取 cc-switch 自己的声明** —— `apiFormat`，其次是 `settingsConfig.api` 里的 pi-ai 协议 id，原样保留。cc-switch 自家应用族的预置两者都不带，按其配置的 env 取该族的默认值；提取器不记录来源应用族，这部分行是推断而非声明。

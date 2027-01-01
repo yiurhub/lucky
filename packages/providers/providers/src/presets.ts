@@ -47,6 +47,24 @@ export interface ProviderPresetItem extends Pick<
   source?: 'cc-switch' | 'builtin'
 }
 
+/** The store's wire-protocol vocabulary, in the add-provider form's order. */
+export const WIRE_APIS = ['anthropic', 'openai_chat', 'openai_responses', 'gemini_native'] as const
+
+/** One select option a provider source extracts from the app it mirrors. */
+export interface ProviderFormOption {
+  value: string
+  label: string
+}
+
+/** Add-provider form vocabulary extracted from a provider source: wire
+ *  formats, vendor categories and Anthropic auth slots with the source's own
+ *  display labels. */
+export interface ProviderFormConfig {
+  apiFormats: ProviderFormOption[]
+  categories: ProviderFormOption[]
+  authFields: ProviderFormOption[]
+}
+
 /** Other wire-protocol spellings a source may declare (pi-ai protocol ids,
  *  legacy names) → the `ClaudeApiFormat` vocabulary the store speaks. Applied
  *  at the merged-view choke point so every consumer sees one vocabulary. */
@@ -64,6 +82,6 @@ export const API_ALIASES: Record<string, string> = {
 export function wireApi(declared: string | undefined): Provider['api'] | undefined {
   if (!declared) return undefined
   const value = declared.trim().toLowerCase()
-  if (['anthropic', 'openai_chat', 'openai_responses', 'gemini_native'].includes(value)) return value
+  if ((WIRE_APIS as readonly string[]).includes(value)) return value
   return API_ALIASES[value]
 }

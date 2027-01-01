@@ -10,7 +10,12 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
 import { parse } from 'acorn'
-import { wireApi, type ProviderPresetItem } from '@lucky/providers/presets.js'
+import {
+  wireApi,
+  type ProviderFormConfig,
+  type ProviderFormOption,
+  type ProviderPresetItem,
+} from '@lucky/providers/presets.js'
 import type {
   ProviderIconItem,
   ProviderUsageConfig,
@@ -487,6 +492,93 @@ export function mapCcSwitchPresets(presets: readonly Record<string, unknown>[]):
     models: [...entry.models].slice(0, MAX_MODELS),
     source: 'cc-switch',
   }))
+}
+
+// ── Add-provider form vocabulary (extracted) ────────────────────────────────
+
+/** cc-switch's form enums paired with the locale keys its language bundle
+ *  labels them with. */
+const API_FORMAT_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['anthropic', 'apiFormatAnthropic'],
+  ['openai_chat', 'apiFormatOpenAIChat'],
+  ['openai_responses', 'apiFormatOpenAIResponses'],
+  ['gemini_native', 'apiFormatGeminiNative'],
+]
+const AUTH_FIELD_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['ANTHROPIC_AUTH_TOKEN', 'authFieldAuthToken'],
+  ['ANTHROPIC_API_KEY', 'authFieldApiKey'],
+]
+const CATEGORY_LABEL_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['official', 'categoryOfficial'],
+  ['cn_official', 'categoryCnOfficial'],
+  ['aggregator', 'categoryAggregation'],
+  ['third_party', 'categoryThirdParty'],
+]
+const FORM_LABEL_KEYS = new Set(
+  [...API_FORMAT_LABEL_KEYS, ...AUTH_FIELD_LABEL_KEYS, ...CATEGORY_LABEL_KEYS].map(([, key]) => key),
+)
+
+function collectFormLabels(value: unknown, labels: Record<string, string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectFormLabels(item, labels)
+    return
+  }
+  if (!isRecord(value)) return
+  for (const [key, item] of Object.entries(value)) {
+    if (FORM_LABEL_KEYS.has(key) && typeof item === 'string') labels[key] = item
+    else collectFormLabels(item, labels)
+  }
+}
+
+/** Form vocabulary from the zh locale bundle's JSON literal, plus categories
+ *  the extracted presets declare beyond the labelled set. */
+function extractFormConfig(programs: readonly ParsedChunk[], presets: readonly ProviderPresetItem[]): ProviderFormConfig {
+  const labels: Record<string, string> = {}
+  for (const { key, program } of programs) {
+    if (!isZhAsset(key)) continue
+    visitAst(program, (node) => {
+      if (node.type === 'Literal' && typeof node.value === 'string') {
+        if (!node.value.includes('"apiFormatAnthropic"')) return
+        try {
+          collectFormLabels(JSON.parse(node.value) as unknown, labels)
+        } catch {
+          /* not the locale JSON literal */
+        }
+        return
+      }
+      if (node.type !== 'ObjectExpression') return
+      for (const prop of Array.isArray(node.properties) ? node.properties as AstNode[] : []) {
+        if (prop.type !== 'Property' || prop.computed === true) continue
+        const labelKey = propertyKey(prop)
+        const value = prop.value as AstNode | undefined
+        if (labelKey !== undefined && FORM_LABEL_KEYS.has(labelKey) && value?.type === 'Literal' && typeof value.value === 'string') {
+          labels[labelKey] = value.value
+        }
+      }
+    })
+  }
+  const options = (pairs: ReadonlyArray<readonly [string, string]>): ProviderFormOption[] =>
+    pairs.map(([value, labelKey]) => ({ value, label: labels[labelKey] ?? value }))
+  const categories = options(CATEGORY_LABEL_KEYS)
+  const seen = new Set(categories.map(item => item.value))
+  for (const preset of presets) {
+    if (!preset.category || seen.has(preset.category)) continue
+    seen.add(preset.category)
+    categories.push({ value: preset.category, label: preset.category })
+  }
+  return {
+    apiFormats: options(API_FORMAT_LABEL_KEYS),
+    categories,
+    authFields: options(AUTH_FIELD_LABEL_KEYS),
+  }
+}
+
+/** Extract the add-provider form vocabulary from JS chunk sources. */
+export function extractFormConfigFromJs(
+  sources: ReadonlyArray<{ key: string; text: string }>,
+  presets: readonly ProviderPresetItem[] = [],
+): ProviderFormConfig {
+  return extractFormConfig(parsePrograms(sources), presets)
 }
 
 // ── Icon extraction ──────────────────────────────────────────────────────────
@@ -1165,10 +1257,30 @@ interface Extracted {
   icons: Map<string, CcSwitchIcon>
   iconList: ProviderIconItem[]
   usage: ProviderUsageConfig
+  form: ProviderFormConfig
 }
 
 /** Bumped whenever the cached extract JSON gains a field. */
-const CACHE_VERSION = 4
+const CACHE_VERSION = 5
+
+function parseFormOptions(value: unknown): ProviderFormOption[] | null {
+  if (!Array.isArray(value)) return null
+  const options: ProviderFormOption[] = []
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.value !== 'string' || typeof item.label !== 'string') return null
+    options.push({ value: item.value, label: item.label })
+  }
+  return options
+}
+
+function parseFormConfig(value: unknown): ProviderFormConfig | null {
+  if (!isRecord(value)) return null
+  const apiFormats = parseFormOptions(value.apiFormats)
+  const categories = parseFormOptions(value.categories)
+  const authFields = parseFormOptions(value.authFields)
+  if (apiFormats === null || categories === null || authFields === null) return null
+  return { apiFormats, categories, authFields }
+}
 
 let cached: Extracted | null = null
 let lastFailure: { key: string; at: number } | null = null
@@ -1221,7 +1333,7 @@ function extractFromExe(exePath: string, key: string): Extracted {
     if (!catalog.has(name)) catalog.set(name, { id: name, name })
   }
   const iconList = [...catalog.values()].sort((a, b) => a.name.localeCompare(b.name))
-  return { key, presets, icons, iconList, usage }
+  return { key, presets, icons, iconList, usage, form: extractFormConfig(programs, presets) }
 }
 
 /** Disk cache under the OS temp dir, keyed by the exe's mtime: decompressing
@@ -1240,12 +1352,15 @@ function loadCachedExtract(exePath: string, key: string): Extracted | null {
       iconList?: ProviderIconItem[]
       icons?: Array<{ name: string; contentType: string; base64: string }>
       usage?: ProviderUsageConfig
+      form?: ProviderFormConfig
     }
     if (raw.version !== CACHE_VERSION) return null
     if (!Array.isArray(raw.presets) || !Array.isArray(raw.icons) || !isRecord(raw.usage)) return null
+    const form = parseFormConfig(raw.form)
+    if (form === null) return null
     const icons = new Map<string, CcSwitchIcon>()
     for (const icon of raw.icons) icons.set(icon.name, { bytes: Buffer.from(icon.base64, 'base64'), contentType: icon.contentType })
-    return { key, presets: raw.presets, icons, iconList: raw.iconList ?? [], usage: raw.usage }
+    return { key, presets: raw.presets, icons, iconList: raw.iconList ?? [], usage: raw.usage, form }
   } catch {
     return null
   }
@@ -1263,6 +1378,7 @@ function saveCachedExtract(exePath: string, extracted: Extracted): void {
         base64: icon.bytes.toString('base64'),
       })),
       usage: extracted.usage,
+      form: extracted.form,
     }))
   } catch {
     /* a cache write failure leaves the in-memory extract authoritative */
@@ -1320,6 +1436,12 @@ export function ccSwitchIcons(): ProviderIconItem[] | null {
  *  installed cc-switch app, or null when it is absent or unreadable. */
 export function ccSwitchUsageConfig(): ProviderUsageConfig | null {
   return getExtracted()?.usage ?? null
+}
+
+/** Add-provider form vocabulary and labels extracted from the installed
+ *  cc-switch app, or null when it is absent or unreadable. */
+export function ccSwitchFormConfig(): ProviderFormConfig | null {
+  return getExtracted()?.form ?? null
 }
 
 /** Run the extraction ahead of the first console call; failures stay contained

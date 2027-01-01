@@ -41,7 +41,7 @@ kind: "package-reference"
   | `skillStore` | `listSkills`, `localSearch`, `search`, `sources`, `preview`, `installSkill`, `uninstallSkill`, `skillDetail`, `toggleSkill` |
   | `mcp` | `listServers`, `refresh`, `search`, `sources`, `preview`, `addServer`, `removeServer`, `updateServer`, `toggleServer`, `authorizeServer` |
   | `toolCatalog` | `listTools`, `toggleTool` |
-  | `providers` | `listProviders`, `providerCatalog`, `catalogDetail`, `providerSources`, `searchProviders`, `providerPresets`, `providerIcons`, `discoverProviderModels`, `addProvider`, `updateProvider`, `removeProvider`, `providerUsage`, `testProviderUsage`, `saveProviderUsage`, `setDefaultProvider` |
+  | `providers` | `listProviders`, `providerCatalog`, `catalogDetail`, `providerSources`, `searchProviders`, `providerPresets`, `providerIcons`, `providerUsageConfig`, `providerFormConfig`, `discoverProviderModels`, `addProvider`, `updateProvider`, `removeProvider`, `providerUsage`, `testProviderUsage`, `saveProviderUsage`, `setDefaultProvider` |
   | `config` | `cwd`, `setCwd`, `export` |
   | `registry` | `catalog`, `setSources` |
   | `usage` | `aggregate`, `session`, `requestLogs`, `providerStats`, `modelStats`, `trends` |

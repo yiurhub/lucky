@@ -40,11 +40,12 @@ const fixture = (name: string, seconds: number, note: string): { exe: string; no
   const id = createHash('sha1').update(exe).digest('hex').slice(0, 12)
   const cacheFile = join(tmpdir(), `lucky-cc-switch-${id}-${key}.json`)
   writeFileSync(cacheFile, JSON.stringify({
-    version: 4,
+    version: 5,
     presets: [{ id: `preset-${note}`, name: `Preset ${note}`, baseUrl: 'https://example.com', api: 'openai_chat', models: ['m1'] }],
     iconList: [],
     icons: [],
     usage: { templates: [], defaults: {}, codingPlans: [], balances: [], strings: { bench: note }, tierLabels: {} },
+    form: { apiFormats: [], categories: [], authFields: [] },
   }))
   cacheFiles.push(cacheFile)
   return { exe, note }

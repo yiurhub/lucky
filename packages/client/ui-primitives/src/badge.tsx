@@ -1,15 +1,26 @@
-import type { ReactNode } from 'react'
+import type { HTMLAttributes } from 'react'
 
-export type BadgeVariant = 'success' | 'warn' | 'error' | 'info' | 'neutral'
+/** Tint variants are filled pills; `outline*` variants are the hairline box
+ *  for annotations beside a row title. */
+export type BadgeVariant =
+  | 'success'
+  | 'warn'
+  | 'error'
+  | 'info'
+  | 'neutral'
+  | 'outline'
+  | 'outline-success'
+  | 'outline-error'
+  | 'outline-business'
 
-export interface BadgeProps {
+export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   variant?: BadgeVariant
-  className?: string
-  children: ReactNode
 }
 
-export function Badge({ variant = 'neutral', className, children }: BadgeProps): React.JSX.Element {
+/** Inline label for state, provenance and capability facts. Span attributes
+ *  (title, role, aria-*) land on the rendered span. */
+export function Badge({ variant = 'neutral', className, children, ...rest }: BadgeProps): React.JSX.Element {
   return (
-    <span className={`ui-badge ui-badge-${variant}${className ? ` ${className}` : ''}`}>{children}</span>
+    <span {...rest} className={`ui-badge ui-badge-${variant}${className ? ` ${className}` : ''}`}>{children}</span>
   )
 }

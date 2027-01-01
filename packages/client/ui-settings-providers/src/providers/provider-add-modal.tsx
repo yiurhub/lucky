@@ -13,6 +13,7 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, LoadingIndicator } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
+import { WIRE_APIS } from '@lucky/providers/presets.js'
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon, isCustomIconSource } from '@lucky/ui-components/provider-icon.js'
 import { IconPicker } from '@lucky/ui-components/icon-picker.js'
@@ -26,6 +27,7 @@ import css from '@lucky/ui-settings-providers/providers-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { useT, type Translate } from '@lucky/client-runtime/i18n.js'
 import { categoryHint, ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
+import { useProviderFormConfig } from './form-config'
 import { NS, t } from './locales.js'
 import { inspectPreset, presetDiagnosticText } from './template-support.js'
 import {
@@ -286,7 +288,7 @@ interface ProviderAddModalProps {
 /** cc-switch `ClaudeApiKeyField` — the two Anthropic auth slots. Meaningful for
  *  anthropic-messages providers (which header the API key authenticates); the
  *  selector hides for the other protocols. */
-type ApiKeyField = 'ANTHROPIC_AUTH_TOKEN' | 'ANTHROPIC_API_KEY'
+const DEFAULT_AUTH_FIELD = 'ANTHROPIC_AUTH_TOKEN'
 
 export function ProviderAddModal({
   open,
@@ -297,32 +299,10 @@ export function ProviderAddModal({
   onSaved,
 }: ProviderAddModalProps): React.JSX.Element | null {
   const t = useT(NS)
-  /** cc-switch `ClaudeApiFormat` union verbatim — the four wire formats the
-   *  provider speaks. No invented trio: values mirror cc-switch `types.ts`. */
-  const apiOptions = [
-    { value: 'anthropic', label: 'Anthropic Messages', sub: t('api.native') },
-    { value: 'openai_chat', label: 'OpenAI Chat Completions', sub: t('api.compatGateway') },
-    { value: 'openai_responses', label: 'OpenAI Responses API', sub: t('api.needsTransform') },
-    { value: 'gemini_native', label: 'Gemini Native generateContent', sub: t('api.needsTransform') },
-  ]
-  /** cc-switch `ProviderCategory` union — the eight-way vendor classification
-   *  shared by both frontends. The form exposes it as a manual dropdown; preset /
-   *  catalog picks still derive it (useProviderCategory parity), but the user
-   *  can override right after the fill. Values mirror cc-switch `types.ts`. */
-  const categoryOptions: { value: string; label: string; sub: string }[] = [
-    { value: 'official', label: t('category.official'), sub: t('category.officialSub') },
-    { value: 'cn_official', label: t('category.cnOfficial'), sub: t('category.cnOfficialSub') },
-    { value: 'cloud_provider', label: t('category.cloudProvider'), sub: t('category.cloudProviderSub') },
-    { value: 'aggregator', label: t('category.aggregator'), sub: t('category.aggregatorSub') },
-    { value: 'third_party', label: t('category.thirdParty'), sub: t('category.thirdPartySub') },
-    { value: 'custom', label: t('category.custom'), sub: t('category.customSub') },
-    { value: 'omo', label: 'OMO', sub: 'Oh My OpenCode' },
-    { value: 'omo-slim', label: 'OMO Slim', sub: 'Oh My OpenCode Slim' },
-  ]
-  const apiKeyFieldOptions: { value: ApiKeyField; label: string; sub?: string }[] = [
-    { value: 'ANTHROPIC_AUTH_TOKEN', label: 'ANTHROPIC_AUTH_TOKEN', sub: t('authField.defaultSub') },
-    { value: 'ANTHROPIC_API_KEY', label: 'ANTHROPIC_API_KEY' },
-  ]
+  // Wire formats, vendor categories and auth slots come from the provider
+  // source's extracted form vocabulary; when no source supplies one, the
+  // store's own contract ids stand in.
+  const formConfig = useProviderFormConfig(open)
   const entryMode: EntryMode = editing ? 'edit' : catalogPick ? 'catalog' : 'custom'
   const [name, setName] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -336,7 +316,47 @@ export function ProviderAddModal({
   const [apiKey, setApiKey] = useState('')
   // Anthropic auth slot (cc-switch ClaudeApiKeyField): which header the key
   // authenticates. Only meaningful (and only sent) for anthropic-messages.
-  const [apiKeyField, setApiKeyField] = useState<ApiKeyField>('ANTHROPIC_AUTH_TOKEN')
+  const [apiKeyField, setApiKeyField] = useState(DEFAULT_AUTH_FIELD)
+
+  const apiFormatSubKeys: Partial<Record<string, string>> = {
+    anthropic: 'api.native',
+    openai_chat: 'api.compatGateway',
+    openai_responses: 'api.needsTransform',
+    gemini_native: 'api.needsTransform',
+  }
+  const apiOptions = formConfig !== undefined
+    ? formConfig.apiFormats
+    : WIRE_APIS.map(value => ({
+      value,
+      label: value,
+      ...(apiFormatSubKeys[value] ? { sub: t(apiFormatSubKeys[value] ?? '') } : {}),
+    }))
+  // Category sub-hints are the console's own copy; the option list and labels
+  // are the source's. A stored category the current source doesn't list stays
+  // selectable so an existing row never loses its value.
+  const categorySubKeys: Record<string, string> = {
+    official: 'category.officialSub',
+    cn_official: 'category.cnOfficialSub',
+    cloud_provider: 'category.cloudProviderSub',
+    aggregator: 'category.aggregatorSub',
+    third_party: 'category.thirdPartySub',
+    custom: 'category.customSub',
+  }
+  const baseCategories = formConfig?.categories ?? [{ value: 'custom', label: t('category.custom') }]
+  const categoryItems = category === '' || baseCategories.some(option => option.value === category)
+    ? baseCategories
+    : [...baseCategories, { value: category, label: category === 'custom' ? t('category.custom') : category }]
+  const categoryOptions = categoryItems.map((option) => {
+    const subKey = categorySubKeys[option.value]
+    return subKey ? { ...option, sub: t(subKey) } : option
+  })
+  const apiKeyFieldOptions = (formConfig?.authFields ?? [
+    { value: 'ANTHROPIC_AUTH_TOKEN', label: 'ANTHROPIC_AUTH_TOKEN' },
+    { value: 'ANTHROPIC_API_KEY', label: 'ANTHROPIC_API_KEY' },
+  ]).map(option => ({
+    ...option,
+    ...(option.value === DEFAULT_AUTH_FIELD ? { sub: t('authField.defaultSub') } : {}),
+  }))
   // Vendor-type marker (cc-switch providerType parity) — round-trips through
   // stores that carry it; not surfaced as a field (cc-switch keeps it internal).
   const [providerType, setProviderType] = useState('')
@@ -610,7 +630,7 @@ export function ProviderAddModal({
       setApiKey('')
       // The preset names the header this provider authenticates with; only fall
       // back when upstream does not specify one.
-      setApiKeyField((preset.apiKeyField as ApiKeyField | undefined) ?? 'ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField(preset.apiKeyField ?? DEFAULT_AUTH_FIELD)
       setProviderType('')
       const presetModels = preset.models.length > 0
         ? [{ ...EMPTY_MODEL, id: preset.models[0], name: preset.models[0] }]
@@ -627,7 +647,7 @@ export function ProviderAddModal({
       setBaseUrl('')
       setApi('openai_chat')
       setApiKey('')
-      setApiKeyField('ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField(DEFAULT_AUTH_FIELD)
       setProviderType('')
       setCategory('custom')
       setModels([{ ...EMPTY_MODEL }])
@@ -658,7 +678,7 @@ export function ProviderAddModal({
       setIconUrl(editing.iconUrl ?? '')
       setIconColor(editing.iconColor ?? '')
       setCategory(editing.category ?? 'custom')
-      setApiKeyField((editing.apiKeyField as ApiKeyField | undefined) ?? 'ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField(editing.apiKeyField ?? DEFAULT_AUTH_FIELD)
       setProviderType(editing.providerType ?? '')
       setWebsiteUrl(editing.websiteUrl ?? '')
       setBaseUrl(editing.baseUrl)
@@ -693,7 +713,7 @@ export function ProviderAddModal({
       setIconUrl(catalogPick.iconUrl ?? '')
       setIconColor(catalogPick.iconColor ?? '')
       setCategory(catalogPick.category ?? 'custom')
-      setApiKeyField('ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField(DEFAULT_AUTH_FIELD)
       setProviderType('')
       setWebsiteUrl(catalogPick.websiteUrl ?? '')
       setBaseUrl(catalogPick.baseUrl)
@@ -735,7 +755,7 @@ export function ProviderAddModal({
       setBaseUrl('')
       setApi('openai_chat')
       setApiKey('')
-      setApiKeyField('ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField(DEFAULT_AUTH_FIELD)
       setProviderType('')
       setModels([{ ...EMPTY_MODEL }])
       setExpandedModels(new Set([0]))

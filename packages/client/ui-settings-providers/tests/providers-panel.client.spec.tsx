@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
     providerSources: vi.fn<() => Promise<never[]>>(),
     providerCatalogDetail: vi.fn<() => Promise<null>>(),
     providerUsageConfig: vi.fn<() => Promise<null>>(),
+    providerFormConfig: vi.fn<() => Promise<null>>(),
     queryProviderUsage: vi.fn<() => Promise<{ error: string }>>(),
     saveProviderUsage: vi.fn<() => Promise<{ ok: boolean }>>(),
     addProvider: vi.fn<() => Promise<{ ok: boolean }>>(),

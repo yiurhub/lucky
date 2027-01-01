@@ -5,6 +5,7 @@ import { t } from '@lucky/client-runtime/locales.js'
 import type { UsageResult } from '@lucky/api-types'
 import type {
   BackendEnvelope,
+  ProviderFormConfig,
   ProviderIconOption,
   ProviderPreview,
   ProviderUsageConfig,
@@ -299,4 +300,11 @@ export function testProviderUsage(name: string, body: UsageScript) {
  *  the provider source; null when no source supplies them. */
 export async function providerUsageConfig(): Promise<ProviderUsageConfig | null> {
   return await invokeOrNull<ProviderUsageConfig>('providers.providerUsageConfig')
+}
+
+/** Add-provider form vocabulary (wire formats, vendor categories, auth slots)
+ *  and display labels extracted by the provider source; null when no source
+ *  supplies them. */
+export async function providerFormConfig(): Promise<ProviderFormConfig | null> {
+  return await invokeOrNull<ProviderFormConfig>('providers.providerFormConfig')
 }

@@ -541,7 +541,7 @@ function McpCard({
   // affordance stays: it opens the inspect modal so the user can
   // still see the manifest. Click + keyboard remain inert.
   const readOnly = server.source === 'plugin'
-  const statusVariant = enabledAndOk ? 'success' : enabledAndErr ? 'error' : 'neutral'
+  const statusVariant = enabledAndOk ? 'outline-success' : enabledAndErr ? 'outline-error' : 'outline'
   return (
     <div
       role={readOnly ? undefined : 'button'}
@@ -602,24 +602,22 @@ function McpCard({
           )}
         </div>
         <div className="hit-card-tags">
-          <Badge variant={statusVariant}>{stateLabel}</Badge>
+          <Badge variant={statusVariant} className={m('hit-card-status')}>{stateLabel}</Badge>
           {authorizing ? (
-            <span title={t('mcp.oauthWaitingHint')}>
-              <Badge variant="info">
-                <LoadingIndicator size={11} />
-                {t('mcp.authorizing')}
-              </Badge>
-            </span>
+            <Badge variant="outline-business" title={t('mcp.oauthWaitingHint')}>
+              <LoadingIndicator size={11} />
+              {t('mcp.authorizing')}
+            </Badge>
           ) : null}
           {readOnly ? (
-            <span title={t('mcp.pluginReadOnlyHint')}>
-              <Badge variant="neutral">{t('mcp.pluginRegistered')}</Badge>
-            </span>
+            <Badge variant="outline" title={t('mcp.pluginReadOnlyHint')}>
+              {t('mcp.pluginRegistered')}
+            </Badge>
           ) : null}
           {server.lastError ? (
-            <span title={server.lastError}>
-              <Badge variant="error">!</Badge>
-            </span>
+            <Badge variant="outline-error" title={server.lastError}>
+              !
+            </Badge>
           ) : null}
         </div>
       </div>

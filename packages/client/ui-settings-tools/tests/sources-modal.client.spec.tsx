@@ -52,6 +52,19 @@ describe('SourcesModal custom sources', () => {
     ])
   })
 
+  it('toggles a custom source off, writing the enabled flag for that row only', async () => {
+    openWith([BUILTIN, MIRROR, OTHER_KIND])
+    const toggle = await screen.findByRole('switch', { name: '旧名' })
+    expect((toggle as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(toggle)
+    await waitFor(() => { expect(api.setRegistries).toHaveBeenCalled() })
+    expect(api.setRegistries.mock.calls[0]?.[0]).toEqual([
+      OTHER_KIND,
+      BUILTIN,
+      expect.objectContaining({ id: 'my-mirror', kind: 'skill', enabled: false }),
+    ])
+  })
+
   it('names an adapter the catalog no longer lists instead of swapping in a default', async () => {
     openWith([BUILTIN, { ...MIRROR, adapter: 'ghost-adapter' }])
     await press('编辑 旧名', () => screen.queryByText('编辑自定义来源') !== null)

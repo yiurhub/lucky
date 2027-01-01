@@ -12,10 +12,15 @@ import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import type { McpServerSpec, UsageScript } from '@lucky/settings'
 import type { SkillAdapter, SkillSourceAdapter } from '@lucky/skill/sources/types.js'
-import type { ProviderPresetItem } from '@lucky/providers/presets.js'
+import type { ProviderFormConfig, ProviderPresetItem } from '@lucky/providers/presets.js'
 import type { ProviderUsageConfig, UsageProvider, UsageResult } from '@lucky/providers/usage-types.js'
 import logger from '@lucky/util-core/logger.js'
 
+export type {
+  ProviderFormConfig,
+  ProviderFormOption,
+  ProviderPresetItem,
+} from '@lucky/providers/presets.js'
 export type {
   ProviderUsageConfig,
   UsageData,
@@ -205,6 +210,8 @@ export interface RegistryAdapterRegistration {
   skill?: SkillSourceAdapter
   /** Provider quick-fill preset rows (the add-dialog template list). */
   presets?: () => Promise<readonly ProviderPresetItem[]> | readonly ProviderPresetItem[]
+  /** Client-facing add-provider form vocabulary and display labels. */
+  form?: () => ProviderFormConfig | undefined
   /** Provider icon bytes for one preset slug. */
   icon?: (slug: string) => { bytes: Uint8Array; contentType: string } | null
   /** Icons the adapter's local source offers to the picker. */
@@ -457,8 +464,9 @@ interface RegistriesDisk {
   /** Built-in ids the user has turned off. */
   disabled?: string[]
   /** User-added sources. `builtin` is never persisted — custom entries are
-   *  by definition not built-ins, so it's forced to false on read. */
-  custom?: Array<Omit<RegistrySource, 'builtin'>>
+   *  by definition not built-ins, so it's forced to false on read. An absent
+   *  `enabled` means on; `false` is a custom source the user turned off. */
+  custom?: Array<Omit<RegistrySource, 'builtin'> & { enabled?: boolean }>
 }
 
 let diskCache: { mtimeMs: number; data: RegistriesDisk } | undefined
@@ -482,15 +490,22 @@ async function saveDisk(d: RegistriesDisk): Promise<void> {
   diskCache = undefined
 }
 
-/** Effective sources for a kind = enabled built-ins + custom sources of that kind. */
+/** Effective sources for a kind = enabled built-ins + enabled custom sources of that kind. */
 export async function effectiveSources(kind: RegistryKind): Promise<RegistrySource[]> {
   const d = await loadDisk()
   const disabled = new Set(d.disabled ?? [])
   const builtins = [...BUILTIN_SOURCES, ...registeredSources.values()]
     .filter(s => s.kind === kind && !disabled.has(s.id))
   const customs = (d.custom ?? [])
-    .filter(s => s.kind === kind && s.id && s.baseUrl)
-    .map(s => ({ ...s, builtin: false }))
+    .filter(s => s.kind === kind && s.id && s.baseUrl && s.enabled !== false)
+    .map((s): RegistrySource => ({
+      id: s.id,
+      kind: s.kind,
+      name: s.name,
+      baseUrl: s.baseUrl,
+      builtin: false,
+      ...(s.adapter ? { adapter: s.adapter } : {}),
+    }))
   return [...builtins, ...customs]
 }
 
@@ -501,7 +516,15 @@ export async function listManageableSources(): Promise<Array<RegistrySource & { 
   const builtins = [...BUILTIN_SOURCES, ...registeredSources.values()].map(s => ({ ...s, enabled: !disabled.has(s.id) }))
   const customs = (d.custom ?? [])
     .filter(s => s.id && s.baseUrl)
-    .map(s => ({ ...s, builtin: false, enabled: true }))
+    .map((s): RegistrySource & { enabled: boolean } => ({
+      id: s.id,
+      kind: s.kind,
+      name: s.name,
+      baseUrl: s.baseUrl,
+      builtin: false,
+      ...(s.adapter ? { adapter: s.adapter } : {}),
+      enabled: s.enabled !== false,
+    }))
   return [...builtins, ...customs]
 }
 
@@ -512,8 +535,15 @@ export async function setManageableSources(sources: Array<RegistrySource & { ena
   const custom = sources
     .filter(s => !s.builtin)
     .map((s) => {
-      const { id, kind, name, baseUrl, adapter } = s
-      return adapter ? { id, kind, name, baseUrl, adapter } : { id, kind, name, baseUrl }
+      const { id, kind, name, baseUrl, adapter, enabled } = s
+      return {
+        id,
+        kind,
+        name,
+        baseUrl,
+        ...(adapter ? { adapter } : {}),
+        ...(enabled ? {} : { enabled: false }),
+      }
     })
   await saveDisk({ disabled, custom })
 }

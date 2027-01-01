@@ -8,7 +8,7 @@
 // progress ticks re-render only this subtree — the home page used to rebuild
 // the whole panel on every tick.
 import { useCallback, useEffect, useState } from 'react'
-import { Badge, DataRow, Button, Skeleton } from '@lucky/ui-primitives'
+import { DataRow, Badge, Button, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'

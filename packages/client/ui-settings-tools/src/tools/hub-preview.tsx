@@ -164,27 +164,27 @@ export function PreviewModal({
   if (reg) {
     if (reg.transport) {
       badges.push(
-        <Badge key="tp" variant="info">
+        <Badge key="tp" variant="outline-business">
           {reg.transport}
         </Badge>,
       )
     }
     if (reg.trust === 'trusted') {
       badges.push(
-        <span key="tr" title={t('preview.trustedTitle')}>
-          <Badge variant="neutral"><Icon name="check" size={12} /> {t('preview.trusted')}</Badge>
-        </span>,
+        <Badge key="tr" variant="outline" title={t('preview.trustedTitle')}>
+          <Icon name="check" size={12} /> {t('preview.trusted')}
+        </Badge>,
       )
     } else if (reg.trust === 'builtin') {
       badges.push(
-        <span key="tr" title={t('preview.builtinTitle')}>
-          <Badge variant="neutral"><Icon name="sparkles" size={12} /> {t('preview.builtin')}</Badge>
-        </span>,
+        <Badge key="tr" variant="outline" title={t('preview.builtinTitle')}>
+          <Icon name="sparkles" size={12} /> {t('preview.builtin')}
+        </Badge>,
       )
     }
   } else if (cat?.category) {
     badges.push(
-      <Badge key="ct" variant="neutral">
+      <Badge key="ct" variant="outline">
         {cat.category}
       </Badge>,
     )
@@ -536,35 +536,35 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
   if (model) {
     if (model.contextWindow) {
       pills.push(
-        <Badge key="ctx" variant="neutral">
+        <Badge key="ctx" variant="outline">
           {t('preview.pillCtx', { value: formatCtx(model.contextWindow) })}
         </Badge>,
       )
     }
     if (model.maxTokens) {
       pills.push(
-        <Badge key="out" variant="neutral">
+        <Badge key="out" variant="outline">
           {t('preview.pillOut', { value: formatCtx(model.maxTokens) })}
         </Badge>,
       )
     }
     if (model.toolCall) {
       pills.push(
-        <Badge key="tools" variant="info">
+        <Badge key="tools" variant="outline-business">
           {t('preview.pillTools')}
         </Badge>,
       )
     }
     if (model.input?.includes('image')) {
       pills.push(
-        <Badge key="vision" variant="neutral">
+        <Badge key="vision" variant="outline">
           {t('preview.pillVision')}
         </Badge>,
       )
     }
     if (model.input?.includes('audio') && !model.input.includes('tts')) {
       pills.push(
-        <Badge key="aud-in" variant="neutral">
+        <Badge key="aud-in" variant="outline">
           {t('preview.pillAudioIn')}
         </Badge>,
       )
@@ -572,18 +572,16 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
     for (const out of model.output ?? []) {
       if (out === 'text' || out === 'embedding') continue
       pills.push(
-        <Badge key={`out-${out}`} variant="info">
+        <Badge key={`out-${out}`} variant="outline-business">
           {out}
         </Badge>,
       )
     }
     if (model.cost) {
       pills.push(
-        <span key="cost" title={t('preview.pillCostTitle')}>
-          <Badge variant="neutral">
-            {money(model.cost.input)} / {money(model.cost.output)} $/M
-          </Badge>
-        </span>,
+        <Badge key="cost" variant="outline" title={t('preview.pillCostTitle')}>
+          {money(model.cost.input)} / {money(model.cost.output)} $/M
+        </Badge>,
       )
     }
   }
@@ -634,7 +632,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
               <li key={s.id}>
                 <code>{s.id}</code>
                 {s.name && s.name !== s.id ? <span className={m('pv-sib-name')}>{s.name}</span> : null}
-                {s.contextWindow ? <Badge variant="neutral">{t('preview.pillCtx', { value: formatCtx(s.contextWindow) })}</Badge> : null}
+                {s.contextWindow ? <Badge variant="outline">{t('preview.pillCtx', { value: formatCtx(s.contextWindow) })}</Badge> : null}
               </li>
             ))}
           </ul>

@@ -520,17 +520,13 @@ function InstalledCard({
         </div>
         <div className="hit-card-desc">{skill.description || t('common.noDescription')}</div>
         <div className="hit-card-tags">
-          {skill.enabled ? (
-            <Badge variant="success">
-              <Icon name="check" size={12} /> {t('common.enabled')}
-            </Badge>
-          ) : (
-            <Badge variant="neutral">{t('common.disabled')}</Badge>
-          )}
+          <Badge variant={skill.enabled ? 'outline-success' : 'outline'} className={m('hit-card-status')}>
+            {skill.enabled ? (<><Icon name="check" size={12} /> {t('common.enabled')}</>) : t('common.disabled')}
+          </Badge>
           {readOnly ? (
-            <span title={t('skills.readOnlySource', { source: skill.provider ?? skill.source })}>
-              <Badge variant="neutral">{t('common.readOnly')}</Badge>
-            </span>
+            <Badge variant="outline" title={t('skills.readOnlySource', { source: skill.provider ?? skill.source })}>
+              {t('common.readOnly')}
+            </Badge>
           ) : null}
         </div>
       </div>

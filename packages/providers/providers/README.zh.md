@@ -51,7 +51,7 @@ kind: "package-reference"
 - **写透 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 用 `ProvidersRecordSchema` 校验（坏输入抛 `ZodError`，重名抛 `Provider "x" already exists`），先 await 接缝写入，再提交快照并通知监听者。`deleteProvider(name)` 先 await 接缝的 `remove`，再删除该行，由它 unset 引擎的 section 条目。
 - **变更通知。** `providersVersion()` 是单调的变更计数器，API 缓存把它折进 key；`onStoreChange(cb)` 订阅程序化写入与引擎接缝刷新。
 - **目录。** `fetchCatalog(baseUrl, adapter, signal)` 把 OpenAI、Anthropic 的 `/v1/models` 自定义来源归一为同一形状；`fetchCatalogCached` 加 1 小时内存 TTL 与 single-flight（失败永不缓存）；`searchCatalog(catalog, query)` 本地过滤；`catalogToProvider(providerId, provider, modelId)` 构造添加表单预填（modalities、cost、context window、tool-call 标记）；`catalogDetail(source, providerId, modelId?)` 组装单 provider 预览（`presets` 读已注册 provider 预置；openai/anthropic 读缓存转储），兄弟模型上限 50。
-- **预置形状。** `presets.ts` 只保留 `ProviderPreset` / `ProviderPresetItem` 类型，以及把来源声明的协议映射到该词汇表的 `API_ALIASES` / `wireApi`。预置、模型列表与图标目录由已注册的 provider 来源通过 registry 适配器钩子提供。
+- **预置形状。** `presets.ts` 只保留 `ProviderPreset` / `ProviderPresetItem` 类型、把来源声明的协议映射到该词汇表的 `API_ALIASES` / `wireApi` / `WIRE_APIS`，以及来源侧的表单词汇形状（`ProviderFormConfig` / `ProviderFormOption`）。预置、模型列表、图标目录与添加表单词汇由已注册的 provider 来源通过 registry 适配器钩子提供。
 - **用量查询分派。** `queryProviderUsage(provider, script, signal)` 先询问已注册 provider 来源适配器的 `usageQuery` 钩子；实现了原生模板的来源（例如 cc-switch 的 `token_plan` 与 `balance` 查询）负责回答，没有任何适配器认领的原生模板会给出明确错误而不是静默回退。其余模板通过 `executeUsageScript` 运行 provider 自己的 JS，带 URL 校验（`validateBaseUrl`、`validateRequestUrl`、`isLoopbackHost`）与 `UsageTransientError`，把可重试的传输失败与屏幕上的确定性失败分开。
 - **用量契约形状。** `usage-types.ts` 携带共享的 `UsageData` / `UsageResult` / `UsageProvider` 形状，以及来源侧的 `UsageDetector`、`UsageTemplate`、`ProviderUsageConfig` 表形状；核心不保留自己的 coding-plan、余额或模板表。
 
@@ -89,7 +89,7 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 快照、引擎桥（`initProvidersBridge`）、合并视图、CRUD、`/models` 探针、自定义 `/v1/models` 目录及其缓存 |
 | [`src/key-ref.ts`](src/key-ref.ts) | credential-ref 约定（`deriveKeyRef`），本包与适配器共用 |
-| [`src/presets.ts`](src/presets.ts) | 来源接缝与添加弹窗共用的 provider 预置形状与协议词汇解析 |
+| [`src/presets.ts`](src/presets.ts) | 来源接缝与添加弹窗共用的 provider 预置与表单词汇形状及协议词汇解析 |
 | [`src/usage-types.ts`](src/usage-types.ts) | 用量行 / 结果形状，以及来源侧的检测表、模板与配置形状 |
 | [`src/usage-query.ts`](src/usage-query.ts) | 分派器——provider 来源适配器钩子 vs provider 自己的脚本 |
 | [`src/usage-script.ts`](src/usage-script.ts) | 脚本执行器：共享模板替换、URL 校验、worker + `node:vm` 沙箱、结果校验 |
