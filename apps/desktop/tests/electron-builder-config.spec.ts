@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import { createRequire } from 'node:module'
 
 vi.stubEnv('LUCKY_DESKTOP_UNSIGNED', '1')
 vi.stubEnv('LUCKY_DESKTOP_TARGET_PLATFORM', 'win32')
@@ -16,6 +17,7 @@ describe('createElectronBuilderConfig', () => {
   it('builds the unsigned Windows NSIS configuration with no remote install variant', () => {
     const config = createElectronBuilderConfig({ LUCKY_DESKTOP_UNSIGNED: '1' }, 'win32', 'x64')
     expect(config.productName).toBe('Lucky')
+    expect(config.electronVersion).toBe(String(createRequire(import.meta.url)('electron/package.json').version))
     expect(config.appId).toBe('com.lucky.desktop')
     expect(config.artifactName).toBe('lucky-${version}-${os}-${arch}.${ext}')
     expect(config.publish).toBeNull()
