@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '@lucky/client-runtime/i18n.js'
 import type { BackendEnvelope, Settings } from '@lucky/contracts/types.js'
-import { Button, EmptyState, RefreshButton, Skeleton, Tabs } from '@lucky/ui-primitives'
+import { Badge, Button, EmptyState, RefreshButton, Skeleton, Tabs } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { FrontendSettings, FormSection, FormRow } from './frontend-settings.js'
@@ -217,7 +217,7 @@ export function BackendPanel(): React.JSX.Element {
         <div className={m('backend-file-path')}>
           <span className={m('backend-file-path-icon')} aria-hidden />
           <span className={m('backend-file-path-text')}>{meta.path}</span>
-          <span className={m('backend-file-path-tag')}>{t('backend.liveTag')}</span>
+          <Badge variant="accent">{t('backend.liveTag')}</Badge>
           <button
             type="button"
             className={m('backend-file-copy')}

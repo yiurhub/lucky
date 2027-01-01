@@ -8,7 +8,7 @@ import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/persona
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
-import { EmptyState, AdaptiveGridSkeleton, RefreshButton } from '@lucky/ui-primitives'
+import { Badge, EmptyState, AdaptiveGridSkeleton, RefreshButton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { Persona } from '@lucky/contracts/types.js'
 import { PersonaCreateModal } from './persona-create-modal'
@@ -283,10 +283,7 @@ function PersonaCard({
           <span className={m('persona-card-id')}>{persona.id}</span>
         </div>
         {active ? (
-          <span className={m('persona-card-active-pill')}>
-            <span className={m('persona-card-active-dot')} />
-            {t('persona.active')}
-          </span>
+          <Badge variant="accent" dot>{t('persona.active')}</Badge>
         ) : (
           // Activate is its own button — stop-bubbles so the card
           // click (which opens edit) doesn't fire.
@@ -308,11 +305,11 @@ function PersonaCard({
       {traits.length > 0 ? (
         <div className={m('persona-card-traits')}>
           {traits.slice(0, 2).map(trait => (
-            <span key={trait} className={m('persona-card-trait')}>
+            <Badge key={trait} variant="neutral" className={m('persona-card-trait')}>
               {trait}
-            </span>
+            </Badge>
           ))}
-          {traits.length > 2 ? <span className={m('persona-card-trait more')}>+{traits.length - 2}</span> : null}
+          {traits.length > 2 ? <Badge variant="neutral" mono className={m('persona-card-trait more')}>+{traits.length - 2}</Badge> : null}
         </div>
       ) : null}
     </div>

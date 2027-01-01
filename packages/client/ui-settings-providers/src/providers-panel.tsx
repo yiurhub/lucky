@@ -11,7 +11,7 @@ import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 // currently holds the default model gets a blue highlight.
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import type { ProviderMeta } from '@lucky/settings'
+import type { Modality, ProviderMeta } from '@lucky/settings'
 import { EmptyState, Button, RefreshButton, AdaptiveGridSkeleton, Badge, Modal, SearchInput, LoadingIndicator } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
@@ -45,8 +45,8 @@ function toastError(text: string): void {
 interface ProviderModel {
   id: string
   name: string
-  input: ('text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding')[]
-  output?: ('text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding')[]
+  input: Modality[]
+  output?: Modality[]
   contextWindow?: number
   maxTokens?: number
   url?: string
@@ -661,9 +661,9 @@ function ProviderCard({
             is the only destructive affordance and lives in the corner. */}
         <span className="hit-card-mini-actions">
           {isDefault ? (
-            <span className="hit-card-installed">
-              <Icon name="check" size={13} /> {t('card.defaultBadge')}
-            </span>
+            <Badge variant="outline-success">
+              <Icon name="check" size={12} /> {t('card.defaultBadge')}
+            </Badge>
           ) : null}
           <Button
             variant="ghost"

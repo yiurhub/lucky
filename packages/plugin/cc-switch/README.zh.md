@@ -55,7 +55,7 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 - **读已安装的应用，不留副本。** Tauri 把 cc-switch 前端以明文 `/assets/...` 键加 Brotli 数据的形式嵌入；`cc-switch.ts` 定位已安装的可执行文件，按 mtime 每次只读一次，在内存中解压 JS 块，并用 Acorn 的标准 JS 解析器找出预置数组、图标映射、元数据与 zh 语言 JSON 字面量。本地应用更新在下一次读取时自然流入。
 - **提取有缓存，失败会退避。** 提取结果按可执行文件的 mtime 缓存在操作系统临时目录下；失败的读取记住 30 秒后才重试。
 - **用量查询来自提取出的表。** `coding-plan.ts` 与 `balance.ts` 用提取出的检测表识别 provider，并查询或解析各厂商的原生响应（含 Volcengine SigV4 签名）；`usage-query.ts` 应答模板请求并播种用量脚本。
-- **添加表单词汇来自提取出的语言表。** `extractFormConfig` 从 zh 语言包的 JSON 字面量读取协议格式、分类与 Anthropic 认证字段标签，并追加已标注集合之外的预置分类；这些选项就是 `providers.providerFormConfig` 提供的内容。
+- **添加表单词汇来自提取出的语言表。** `extractFormConfig` 从 zh 语言包的 JSON 字面量读取协议格式、分类与 Anthropic 认证字段标签，并用提取出的预置声明的分类补全分类列表，再通过 `providers.providerFormConfig` 提供。
 - **预热而非惰性。** `apply` 用 `setImmediate` 调度 `warmCcSwitch()`（已 unref，释放时清除），让首次 provider 或用量调用直接读内存。
 - **注册归 effect。** 来源、适配器与预热都在 `ctx.effect` 内注册，因此释放该行会注销来源与适配器。
 
@@ -64,7 +64,7 @@ lucky bundle 把本插件挂载为宿主树上的 `lucky-cc-switch` 行，`@luck
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件：来源与适配器注册、search、presets、form、catalog、detail、icon 与 usage 钩子 |
-| [`src/cc-switch.ts`](src/cc-switch.ts) | 来源定位、资源提取、预置映射、图标元数据、表单词汇与用量配置提取（测试在 `tests/cc-switch.spec.ts`） |
+| [`src/cc-switch.ts`](src/cc-switch.ts) | 来源定位、资源提取、预置映射、图标元数据、添加表单词汇与用量配置提取（测试在 `tests/cc-switch.spec.ts`） |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | 基于提取检测表的 coding-plan 识别、按厂商查询/解析与 Volcengine SigV4 签名（测试在 `tests/coding-plan.spec.ts`） |
 | [`src/balance.ts`](src/balance.ts) | 基于提取检测表的余额识别与按厂商响应解析（测试在 `tests/balance.spec.ts`） |
 | [`src/usage-query.ts`](src/usage-query.ts) | 原生用量查询模板应答与用量脚本播种 |

@@ -1,6 +1,6 @@
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { EmptyState, AdaptiveGridSkeleton, RefreshButton, TextInput } from '@lucky/ui-primitives'
+import { Badge, EmptyState, AdaptiveGridSkeleton, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -300,16 +300,14 @@ function ToolCard({
           </span>
         </div>
         <div className="hit-card-desc">{tool.description || t('common.noDescription')}</div>
+        <div className="hit-card-tags">
+          <Badge variant={tool.enabled ? 'outline-success' : 'outline'} className={m('hit-card-status')}>
+            {tool.enabled ? (<><Icon name="check" size={12} /> {t('common.enabled')}</>) : t('common.disabled')}
+          </Badge>
+        </div>
       </div>
       <div className="hit-card-actions">
         <span className="hit-card-source">{tool.source}</span>
-        {tool.enabled ? (
-          <span className="hit-card-installed hit-card-status">
-            <Icon name="check" size={13} /> {t('common.enabled')}
-          </span>
-        ) : (
-          <span className="hit-card-source hit-card-status">{t('common.disabled')}</span>
-        )}
       </div>
     </div>
   )

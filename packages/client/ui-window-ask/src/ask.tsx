@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import appIcon from '@lucky/assets/favicon.ico'
-import { Icon, Tabs, TextInput } from '@lucky/ui-primitives'
+import { Badge, Icon, Tabs, TextInput } from '@lucky/ui-primitives'
 import {
   ASK_DEFAULTS,
   AskAnyRequestSchema,
@@ -197,7 +197,7 @@ function MultiQuestionView({
                     <span className="ask-option-text">
                       <span className="ask-option-line">
                         <span className="ask-option-label">{display.label}</span>
-                        {display.recommended && <span className="ask-option-badge">{t('recommended')}</span>}
+                        {display.recommended && <Badge variant="accent">{t('recommended')}</Badge>}
                         {opt.description && <span className="ask-option-desc">{opt.description}</span>}
                         {checked && currentQuestion.multiSelect && (
                           <span className="ask-option-check" aria-hidden>

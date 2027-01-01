@@ -979,18 +979,6 @@ html[data-window='ask'] .ui-tab.active::after {
   color: var(--lucky-alias-label-primary);
   word-break: break-word;
 }
-/* dsh "(推荐)" recommendation badge — split off the option label at
-   render so the answer value stays the raw label; badge = dsh's own
-   accent-tile pairing. */
-.ask-option-badge {
-  padding: 0 4px;
-  border-radius: 6px;
-  background: var(--lucky-specific-sidebar-nav-item-active-accent);
-  color: var(--lucky-alias-button-info-fill);
-  font-size: 11px;
-  line-height: 18px;
-  font-weight: 600;
-}
 /* Option description — dsh description: quiet tertiary copy. */
 .ask-option-desc {
   font-size: 12px;
@@ -1331,11 +1319,18 @@ html[data-window='ask'] .ui-tab.active::after {
 .dsh-field-wrap:has(.dsh-field--sm) { max-height: 28px; }
 .dsh-field.is-invalid { border-color: var(--lucky-alias-state-error-primary); }
 .dsh-field.is-invalid:focus { border-color: var(--lucky-alias-state-error-primary); }
-.dsh-field-eye {
+.dsh-field--double-action { padding-right: 58px; }
+.dsh-field-actions {
   position: absolute;
   top: 50%;
   right: 5px;
   transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.dsh-field-actions:empty { display: none; }
+.dsh-field-eye {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1360,6 +1355,91 @@ html[data-window='ask'] .ui-tab.active::after {
   font-size: 12px;
   line-height: 1.55;
   resize: vertical;
+}
+
+/* ---- Badge (shared by every window) ---- */
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+ corner-shape: round;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  flex-shrink: 0;
+}
+.ui-badge-success { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent); color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, transparent); }
+.ui-badge-warn    { background: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 18%, transparent); color: var(--lucky-alias-state-warn-label); border-color: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 30%, transparent); }
+.ui-badge-error   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 70%, var(--lucky-alias-label-primary)); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 30%, transparent); }
+.ui-badge-info    { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 18%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 30%, transparent); }
+.ui-badge-neutral { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 15%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 30%, transparent); }
+.ui-badge-accent  { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent); color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 25%, transparent); }
+/* Outline badges — hairline box, transparent fill, secondary text; the tinted
+   variants carry only the state colour. */
+.ui-badge-outline,
+.ui-badge-outline-success,
+.ui-badge-outline-warn,
+.ui-badge-outline-error,
+.ui-badge-outline-business {
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border-color: var(--lucky-alias-border-l3);
+  background: transparent;
+  font: 400 11px/16px var(--lucky-font-family);
+  font-variant-numeric: normal;
+  letter-spacing: normal;
+  color: var(--lucky-alias-label-secondary);
+  white-space: nowrap;
+}
+.ui-badge-outline-success { color: var(--lucky-alias-state-success-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-success-primary) 40%, transparent); }
+.ui-badge-outline-warn { color: var(--lucky-alias-state-warn-label); border-color: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 45%, transparent); }
+.ui-badge-outline-error { color: var(--lucky-alias-state-error-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 40%, transparent); }
+.ui-badge-outline-business { color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 40%, transparent); }
+.ui-badge-solid-error {
+  background: var(--lucky-alias-state-error-primary);
+  color: var(--lucky-alias-label-primary-foreground);
+  border-color: transparent;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+}
+.ui-badge-code {
+  padding: 1px 7px;
+  border-radius: 6px;
+  border-color: var(--lucky-alias-border-l1);
+  background: var(--lucky-alias-markdown-inline-code);
+  font: 400 11px/18px var(--lucky-font-family-code);
+  color: var(--lucky-alias-label-secondary);
+  font-variant-numeric: normal;
+  letter-spacing: normal;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-badge-overlay {
+  padding: 1px 9px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 56%, transparent);
+  color: color-mix(in srgb, var(--lucky-static-neutral-00) 86%, transparent);
+  font-size: 11px;
+}
+.ui-badge--mono { font-family: var(--lucky-font-family-code); letter-spacing: 0; }
+.ui-badge--pill { border-radius: 999px; corner-shape: round; padding: 1px 9px; }
+.ui-badge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+ corner-shape: round;
+  flex: none;
+  background: currentColor;
 }
 
 /* Fallback paint (before the lazy dsh module resolves) — same capsule

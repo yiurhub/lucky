@@ -12,7 +12,7 @@ Lucky's web surfaces follow dsh's styling approach: semantic design tokens on `b
 
 ## System components first
 
-- Read-only labels (tags, badges): `Badge` from `@lucky/ui-primitives` (`variant`: `success` / `warn` / `error` / `info` / `neutral`). Lucky's surfaces use lucky's own kit for them, never dsh's `Tag` / `Pill` / `StateDot`; a `Badge` may hold an icon or dot (its own gap spaces them). A new label is a `Badge`; move an existing bespoke label onto it only when that surface is named.
+- Read-only labels (tags, badges): `Badge` from `@lucky/ui-primitives`. Its variants cover filled tones (`success` / `warn` / `error` / `info` / `neutral` / `accent`), hairline outlines (`outline`, `outline-success`, `outline-warn`, `outline-error`, `outline-business`), `solid-error`, monospace `code` and media `overlay`; `dot`, `mono` and `pill` adjust the leading dot, typeface and outline shape, and span attributes pass through. Lucky's surfaces use lucky's own kit for labels, never dsh's `Tag` / `Pill` / `StateDot`. Add a variant or modifier to `Badge` when a treatment is missing instead of writing tag CSS in a module, and move existing bespoke labels onto it.
 - Single-choice rows (filters, switchers): `Tabs variant="capsule"`.
 - Think rows: `DisclosureRow` + icons from dsh primitives (`ThinkRow` in `@lucky/chat/src/bubble.tsx` mirrors dsh's ReasoningRow and must stay in sync with dsh).
 - Icons: `Icon` from `@lucky/ui-primitives` (lucky's sprite) or dsh's published glyph components; no emoji-as-icon, no ad-hoc SVG strings in components.
@@ -20,7 +20,7 @@ Lucky's web surfaces follow dsh's styling approach: semantic design tokens on `b
 
 ## CSS Modules
 
-- Component styles live in `*.module.css` beside the component. Console panels share `packages/client/ui-settings-tools/src/tools-panel.module.css` and `@lucky/ui-window/src/style-console-panels.css`.
+- Component styles live in `*.module.css` beside the component. Console panels share `packages/client/ui-settings-tools/src/tools-panel.module.css` and `@lucky/ui-window/src/style-console-panels.css`; the shared window primitives (fields, `Button`, `Toggle`, `Badge`) live in `@lucky/ui-window/src/style-console.css`, loaded by the shell and the console, ask, approval, flyout and agents windows.
 - **Global-owned class names must be `:global(...)` in a module.** A plain `className="ui-loading-dots"` in TSX is NOT matched by a module rule `.ui-loading-dots { … }` — the class is hashed and the TSX string stays literal, so the styles silently vanish. Either `:global(.ui-loading-dots)` in the module or use the `makeScoped(css)` `m('…')` helper that maps module tokens to hashed names.
 - Modules generated with `makeScoped(css)`: write `className={m('foo bar')}` for module-defined classes; global classes (`hit-card-*` layout classes in `style-console-panels.css`) go in as literals. A module-scoped modifier must be mapped through `m(...)`; dynamic state tokens appended as plain strings (`is-updating`, `is-on`) are hashed and never match a plain CSS rule — use a `data-*` attribute or a mapped class instead.
 - `.a13` tooling keeps original class text and `makeScoped` maps tokens at runtime — do not rename tokens casually.

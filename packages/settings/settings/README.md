@@ -87,7 +87,7 @@ The env snapshot exists because mtime and size cannot see a change that matters:
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Barrel — the browser-safe contract: the schemas and the defaults. The node-side half (`store`, `engine`, `env`) is importable by subpath only |
-| [`src/schemas.ts`](src/schemas.ts) | Every Zod schema and inferred type: model, provider, usage script, persona, Live2D config, MCP servers, the top-level config |
+| [`src/schemas.ts`](src/schemas.ts) | Every Zod schema and inferred type: model, provider, usage script, persona, Live2D config, MCP servers, the top-level config; also exports the shared modality vocabulary (`MODALITIES`, `Modality`, `isModality`) |
 | [`src/defaults.ts`](src/defaults.ts) | The `createDefaultConfig()` factory — the only source of default values |
 | [`src/store.ts`](src/store.ts) | The loaded singleton, the load and save pipelines, the `fs.watch` hot-reload, the corrupt-file recovery, and the small config derivations |
 | [`src/engine.ts`](src/engine.ts) | Pure config transformations (merge, expand, env snapshot, explicit paths, default strip, env-ref restore, `cfgGet`) plus `atomicWriteJson` and `backupCorruptConfig` |

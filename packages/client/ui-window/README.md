@@ -20,4 +20,4 @@ const Settings = lazy(() => import('./console.js').then(m => ({ default: m.Setti
 ctx.windows.register('console', { render: () => <Suspense fallback={null}><Settings /></Suspense> })
 ```
 
-`frame.js` is the default chrome an installed plugin's window gets; its titlebar shows the window's declared title, which the shell passes in the document URL (`?title=`). `style-console.css` and `style-console-panels.css` are the global console styles a console/blob window loads with its document.
+`frame.js` is the default chrome an installed plugin's window gets; its titlebar shows the window's declared title, which the shell passes in the document URL (`?title=`). `style-console.css` carries the shared window primitives — form fields, `Button`, `Toggle` and `Badge` — and is loaded by the shell, console, ask, approval, flyout and agents windows; `style-console-panels.css` carries the console-only panel layout loaded by the console window.

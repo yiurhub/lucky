@@ -23,7 +23,7 @@ import type {
   AgentProviderRow,
   AgentProvidersService,
 } from '@lucky/agent-contract'
-import { ProvidersRecordSchema, type Model, type Provider } from '@lucky/settings'
+import { isModality, ProvidersRecordSchema, type Modality, type Model, type Provider } from '@lucky/settings'
 import type { RegistrySource } from '@lucky/registry'
 import logger from '@lucky/util-core/logger.js'
 import { API_ALIASES } from './presets.js'
@@ -499,19 +499,13 @@ export function catalogToProvider(
 ): { providerPayload: Record<string, unknown>; model: Model } | null {
   const m = p.models[modelId]
   if (!m) return null
-  const rawInput = (m.modalities?.input ?? []).filter(
-    (s): s is 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding' =>
-      s === 'text' || s === 'tts' || s === 'image' || s === 'audio' || s === 'video' || s === 'embedding',
-  )
-  const input = rawInput.length > 0 ? rawInput : ['text']
-  const rawOutput = (m.modalities?.output ?? []).filter(
-    (s): s is 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding' =>
-      s === 'text' || s === 'tts' || s === 'image' || s === 'audio' || s === 'video' || s === 'embedding',
-  )
+  const rawInput = (m.modalities?.input ?? []).filter(isModality)
+  const input: Modality[] = rawInput.length > 0 ? rawInput : ['text']
+  const rawOutput = (m.modalities?.output ?? []).filter(isModality)
   const model: Model = {
     id: m.id,
     name: m.name ?? m.id,
-    input: input as Model['input'],
+    input,
     effort: true,
     ...(rawOutput.length > 0 ? { output: rawOutput } : {}),
     ...(m.cost
