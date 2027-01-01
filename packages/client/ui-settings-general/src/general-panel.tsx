@@ -13,7 +13,11 @@ import {
 } from '@lucky/client-runtime/core/api-client.js'
 import { TextInput, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconDarkOutlineMedium,
+  IconFollowsystemOutlineMedium,
+  IconLightOutlineMedium,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
@@ -707,7 +711,7 @@ function SystemPromptCard({
           </span>
           <div className={m('prompt-runtime-tags')}>
             {RUNTIME_BLOCKS.map(v => (
-              <Tag key={v} tone="info">{t(v)}</Tag>
+              <code key={v} className={m('cfg-template-tag')}>{t(v)}</code>
             ))}
           </div>
         </div>

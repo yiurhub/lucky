@@ -9,9 +9,8 @@
 // single Provider can mix kinds.
 
 import { useEffect, useRef, useState } from 'react'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
-import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, StripStatusPill, LoadingIndicator } from '@lucky/ui-primitives'
+import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, LoadingIndicator } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
 import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
 import { Icon } from '@lucky/ui-primitives'
@@ -1033,7 +1032,10 @@ export function ProviderAddModal({
                         }}>
                           <Icon name="plus" size={12} /> {t('form.addModel')}
                         </Button>
-                        <StripStatusPill status={modelsStatus} />
+                        <span className={`tce-strip-pill is-${modelsStatus}`}>
+                          <span className="tce-strip-pill-dot" aria-hidden />
+                          {modelsStatus === 'ok' ? 'READY' : modelsStatus === 'err' ? 'INVALID' : 'PENDING'}
+                        </span>
                       </span>
                     </div>
                     {discovering && discoveredModels === null ? (
@@ -1481,7 +1483,7 @@ function ModelEditor({
               {summaryId || t('model.unnamed')}
             </span>
             {summaryName ? <span className={sc('tce-model-summary-name')}>{summaryName}</span> : null}
-            <Tag tone="neutral">{kindLabel(t, model.kind)}</Tag>
+            <span className={sc('tce-model-kind-chip')}>{kindLabel(t, model.kind)}</span>
           </button>
         )}
         <span className={sc('tce-model-head-spacer')} />

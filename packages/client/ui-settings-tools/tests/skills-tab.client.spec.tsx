@@ -206,7 +206,7 @@ describe('SkillsTab', () => {
     const updateBtn = await screen.findByRole('button', { name: '更新 pdf' })
     expect(updateBtn.querySelector('svg')).toBeTruthy()
     expect(api.checkSkillUpdates).toHaveBeenNthCalledWith(1, ['pdf'], false)
-    expect(screen.getByText('1 个可用更新').getAttribute('data-tone')).toBe('info')
+    expect(screen.getByText('1 个可用更新').className).toContain('ui-badge-info')
 
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => {
@@ -220,7 +220,7 @@ describe('SkillsTab', () => {
     render(<SkillsTab />)
     const status = await screen.findByText('更新检查失败')
     expect(status.parentElement?.getAttribute('title')).toContain('network down')
-    expect(status.getAttribute('data-tone')).toBe('outline')
+    expect(status.className).toContain('ui-badge-neutral')
     expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
   })
 })

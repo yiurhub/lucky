@@ -12,9 +12,8 @@ Lucky's web surfaces follow dsh's styling approach: semantic design tokens on `b
 
 ## System components first
 
-- Read-only labels (tags, status chips, badges): `Tag` from `@deepseek-ai/dsh-client-ui-primitives/client` with its tones (`outline`, `solid`, `neutral`, `quiet`, `success`, `info`, `warning`, `danger`). `Tag` takes `tone` and `className` only — put tooltips/roles on a wrapper span, and give a Tag that holds an icon or dot a per-site module class with `gap: 4px` (dsh's own `.warningTag` does the same).
-- Selectable capsule buttons (filters, view switchers): dsh `Pill` with `active` and `onClick`. Status dots: dsh `StateDot` (`done` / `warning` / `error` / `idle` / `ongoing`).
-- Never hand-roll tag, badge, chip or pill CSS: a read-only label is a `Tag`, whatever its class is named.
+- Read-only labels (tags, badges): `Badge` from `@lucky/ui-primitives` (`variant`: `success` / `warn` / `error` / `info` / `neutral`). Lucky's surfaces use lucky's own kit for them, never dsh's `Tag` / `Pill` / `StateDot`; a `Badge` may hold an icon or dot (its own gap spaces them). A new label is a `Badge`; move an existing bespoke label onto it only when that surface is named.
+- Single-choice rows (filters, switchers): `Tabs variant="capsule"`.
 - Think rows: `DisclosureRow` + icons from dsh primitives (`ThinkRow` in `@lucky/chat/src/bubble.tsx` mirrors dsh's ReasoningRow and must stay in sync with dsh).
 - Icons: `Icon` from `@lucky/ui-primitives` (lucky's sprite) or dsh's published glyph components; no emoji-as-icon, no ad-hoc SVG strings in components.
 - Lucky's kit (`@lucky/ui-primitives`: `Button`, `TextInput`, `TextArea`, `Toggle`, `Slider`, `Dropdown`, `Modal`, `Tabs`, `NavTabs`, `SearchInput`, `Skeleton`, `EmptyState`, `AsyncContent`, `DataRow`, `Card`, `RefreshButton`, `LoadingIndicator`, `ChipInput`) and composed widgets (`@lucky/ui-components`) exist where dsh has no published equivalent or where lucky needs its frame; prefer them over new local controls.

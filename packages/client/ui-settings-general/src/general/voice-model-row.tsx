@@ -8,8 +8,7 @@
 // progress ticks re-render only this subtree — the home page used to rebuild
 // the whole panel on every tick.
 import { useCallback, useEffect, useState } from 'react'
-import { DataRow, Button, Skeleton } from '@lucky/ui-primitives'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Badge, DataRow, Button, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -184,7 +183,7 @@ export function VoiceModelRow({
       }
       trailing={
         <>
-          {isActive ? <Tag tone="success">{t('voiceModels.defaultBadge')}</Tag> : null}
+          {isActive ? <Badge variant="success">{t('voiceModels.defaultBadge')}</Badge> : null}
           {trailing}
         </>
       }

@@ -21,8 +21,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { displayPermissionPreset } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/presentation.ts'
 import { en as permissionEn, zh as permissionZh } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/locales.ts'
-import { EmptyState, Button, Dropdown, TextInput, Icon, RefreshButton, useAdaptiveCount } from '@lucky/ui-primitives'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Badge, EmptyState, Button, Dropdown, TextInput, Icon, RefreshButton, useAdaptiveCount } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   listPermissionRules,
@@ -312,7 +311,7 @@ export function PermissionsPanel(): React.JSX.Element {
           disabled={modeBusy || presetItems.length === 0}
         />
         {bypass ? (
-          <Tag tone="danger">{t('preset.bypass')}</Tag>
+          <Badge variant="error">{t('preset.bypass')}</Badge>
         ) : (
           <span className="perm-mode-hint">
             {t('preset.hint', { session: pm?.session ?? 'main' })}
@@ -489,7 +488,7 @@ function RuleGroup({
               <code className={sc('perm-row-pattern')} title={label}>
                 {label}
               </code>
-              <Tag tone="neutral">{r.layer}</Tag>
+              <Badge variant="neutral">{r.layer}</Badge>
               <Button
                 variant="ghost"
                 iconOnly

@@ -8,8 +8,7 @@
 // dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
+import { Badge, Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -206,9 +205,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           <span className={m('sources-title-meta')}>{t('sources.title')}</span>
         </span>
       }
-      confirmLabel={t('sources.done')}
-      confirmVariant="primary"
-      onConfirm={onClose}
+      hideConfirm
       onOpenChange={onClose}
     >
       <div className={m('sources-modal')}>
@@ -407,9 +404,9 @@ function SourceRow({
       <div className={m('sources-row-main')}>
         <span className={m('sources-row-name')}>
           {src.name}
-          <Tag tone={src.builtin ? 'info' : 'neutral'}>
+          <Badge variant={src.builtin ? 'info' : 'neutral'}>
             {t(src.builtin ? 'sources.tagBuiltin' : 'sources.tagCustom')}
-          </Tag>
+          </Badge>
         </span>
         <span className={m('sources-row-url')} title={src.baseUrl}>
           {src.baseUrl}

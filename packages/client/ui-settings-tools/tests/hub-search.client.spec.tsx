@@ -461,7 +461,7 @@ describe('HubSearch', () => {
     await flush()
     const status = screen.getByText('更新检查失败')
     expect(status.parentElement?.getAttribute('title')).toContain('network down')
-    expect(status.getAttribute('data-tone')).toBe('outline')
+    expect(status.className).toContain('ui-badge-neutral')
     expect(screen.getByText('已安装')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '更新 pdf' })).toBeNull()
   })

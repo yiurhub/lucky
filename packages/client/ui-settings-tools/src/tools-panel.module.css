@@ -901,9 +901,6 @@ aside.manifest-aside {
 /* Update buttons: the download glyph itself is the progress cue. Hover dips
    the arrow into its tray once; while updating the dip repeats as a download
    loop in the brand tone. Transform/opacity only. */
-.tag-gap {
-  gap: 4px;
-}
 .skills-update-glyph {
   display: inline-flex;
   transform-origin: 50% 60%;

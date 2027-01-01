@@ -1,8 +1,7 @@
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, Button, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput, LoadingIndicator } from '@lucky/ui-primitives'
+import { Badge, EmptyState, Button, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput, LoadingIndicator } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
@@ -542,7 +541,7 @@ function McpCard({
   // affordance stays: it opens the inspect modal so the user can
   // still see the manifest. Click + keyboard remain inert.
   const readOnly = server.source === 'plugin'
-  const statusTone = enabledAndOk ? 'success' : enabledAndErr ? 'danger' : 'outline'
+  const statusVariant = enabledAndOk ? 'success' : enabledAndErr ? 'error' : 'neutral'
   return (
     <div
       role={readOnly ? undefined : 'button'}
@@ -603,23 +602,23 @@ function McpCard({
           )}
         </div>
         <div className="hit-card-tags">
-          <Tag tone={statusTone}>{stateLabel}</Tag>
+          <Badge variant={statusVariant}>{stateLabel}</Badge>
           {authorizing ? (
             <span title={t('mcp.oauthWaitingHint')}>
-              <Tag tone="info" className={m('tag-gap')}>
+              <Badge variant="info">
                 <LoadingIndicator size={11} />
                 {t('mcp.authorizing')}
-              </Tag>
+              </Badge>
             </span>
           ) : null}
           {readOnly ? (
             <span title={t('mcp.pluginReadOnlyHint')}>
-              <Tag tone="outline">{t('mcp.pluginRegistered')}</Tag>
+              <Badge variant="neutral">{t('mcp.pluginRegistered')}</Badge>
             </span>
           ) : null}
           {server.lastError ? (
             <span title={server.lastError}>
-              <Tag tone="danger">!</Tag>
+              <Badge variant="error">!</Badge>
             </span>
           ) : null}
         </div>

@@ -27,6 +27,17 @@
   color: var(--lucky-alias-label-primary);
   letter-spacing: 0.2px;
 }
+.backend-file-path-tag {
+  font-family: var(--lucky-font-family);
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--lucky-alias-state-business-primary);
+  font-weight: 700;
+  padding: 2px 6px;
+  background: var(--lucky-alias-state-business-tertiary);
+  border-radius: var(--r-sm);
+}
 /* dsh settings-row anatomy (its settings plugins' own rows): flat section
    on the page, 16px vertical row padding, 0.5px l2 hairline separators,
    last row unbordered. No card chrome and no hover — static rows. */

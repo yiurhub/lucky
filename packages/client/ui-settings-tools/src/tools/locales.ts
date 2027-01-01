@@ -30,7 +30,6 @@ export const zh = {
   'common.uninstallNamed': '卸载 {name}',
 
   'sources.title': '安装来源管理',
-  'sources.done': '完成',
   'sources.eyebrow': '来源登记 · {kind}',
   'sources.kindSkill': '技能',
   'sources.kindMcp': 'MCP',
@@ -403,7 +402,6 @@ export const en = {
   'common.uninstallNamed': 'Uninstall {name}',
 
   'sources.title': 'Install Sources',
-  'sources.done': 'Done',
   'sources.eyebrow': 'REGISTRIES · {kind}',
   'sources.kindSkill': 'Skill',
   'sources.kindMcp': 'MCP',
