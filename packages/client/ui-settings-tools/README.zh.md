@@ -49,7 +49,7 @@ kind: "package-reference"
 | [`src/tools/skills-tab.tsx`](src/tools/skills-tab.tsx) | 已安装技能、更新检查、切换、详情弹窗 |
 | [`src/tools/mcp-tab.tsx`](src/tools/mcp-tab.tsx) | MCP 服务行、OAuth 等待状态、新增/修订/查看 |
 | [`src/tools/tools-tab.tsx`](src/tools/tools-tab.tsx) | 按来源分组的工具目录，显示每个工具的启用状态与开关 |
-| [`src/tools/sources-modal.tsx`](src/tools/sources-modal.tsx) | 按类型的安装来源管理：启停内置与自定义来源，新增 / 编辑 / 删除自定义来源；无底部按钮区，每项改动即时保存 |
+| [`src/tools/sources-modal.tsx`](src/tools/sources-modal.tsx) | 按类型的安装来源管理：启停内置与自定义来源，左键点击自定义来源编辑、右键切换删除按钮；无底部按钮区，每项改动即时保存 |
 | [`src/tools/hub-preview.tsx`](src/tools/hub-preview.tsx) | 安装前完整预览弹窗 |
 | [`src/tools/mcp-add.tsx`](src/tools/mcp-add.tsx) | MCP manifest 表单与遥测面板 |
 | [`src/tools/skill-detail-modal.tsx`](src/tools/skill-detail-modal.tsx) | `SKILL.md` 详情查看器 |
