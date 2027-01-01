@@ -317,16 +317,6 @@
   bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 0 9px;
-  border-radius: 999px;
-  corner-shape: round;
-  background: color-mix(in srgb, var(--lucky-static-neutral-bluish-1000) 56%, transparent);
-  color: color-mix(in srgb, var(--lucky-static-neutral-00) 86%, transparent);
-  font-family: var(--lucky-font-family-code);
-  font-size: 9.5px;
-  line-height: 19px;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
 }
 .psn-capture-dock {
   position: relative;
@@ -597,26 +587,6 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 3px;
-}
-.psn-hero-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
- corner-shape: round;
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 10%, transparent);
-  color: var(--lucky-alias-state-business-primary);
-  font-family: var(--lucky-font-family-code);
-  font-size: 11px;
-  line-height: 20px;
-  letter-spacing: 0;
-  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 25%, transparent);
-}
-.psn-hero-tag.is-accent {
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent);
-  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 50%, transparent);
-  font-weight: 600;
 }
 .psn-rail {
   display: grid;
@@ -1209,7 +1179,6 @@
   overflow: hidden;
   transition: border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
-.persona-card:hover .persona-card-trait { border-color: var(--lucky-alias-border-l2); }
 .persona-card:hover .persona-card-avatar { border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 35%, transparent); }
 .persona-card.active .persona-card-avatar { border-color: var(--lucky-alias-state-business-primary); }
 @media (prefers-reduced-motion: reduce) {
@@ -1217,29 +1186,6 @@
   .persona-card:hover, .psn-rail-step:hover:not(:disabled) { transform: none; }
   .psn-rail-step { transition: none; }
   .personas-current-eyebrow-dot { animation: none; }
-}
-.persona-card-active-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--lucky-font-family-code);
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--lucky-alias-state-business-primary);
-  padding: 2px 8px 2px 7px;
-  border-radius: 999px;
- corner-shape: round;
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, transparent);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.persona-card-active-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
- corner-shape: round;
-  background: var(--lucky-alias-state-business-primary);
 }
 .persona-card-cta {
   display: inline-flex;
@@ -1306,19 +1252,8 @@
   min-height: 22px;
 }
 .persona-card-trait {
-  font-size: 10.5px;
-  color: var(--lucky-alias-label-secondary);
-  padding: 2px 8px;
-  border-radius: 999px;
- corner-shape: round;
-  background: var(--lucky-alias-button-elevated-fill);
-  border: 1px solid var(--lucky-alias-border-l1);
-  letter-spacing: 0.02em;
-  transition: background var(--lucky-transition-duration) var(--lucky-ease-in-out),
-              border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
   min-width: 0;
   max-width: calc((100% - 39px) / 2);
-  line-height: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1326,10 +1261,6 @@
 .persona-card-trait.more {
   flex: 0 0 auto;
   max-width: none;
-  font-family: var(--lucky-font-family-code);
-  font-size: 10px;
-  color: var(--lucky-alias-label-tertiary);
-  padding: 2px 7px;
 }
 .persona-card-new-glyph {
   width: 48px;

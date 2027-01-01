@@ -403,46 +403,6 @@
    no rotating border, no giant circle, no flashing text. The
    colour reads from --lucky-alias-label-secondary so it harmonises with every
    surface that mounts an EmptyState. */
-/* ---- Badge ---- */
-.ui-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 500;
-  padding: 1px 7px;
-  border-radius: 999px;
- corner-shape: round;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  border: 1px solid transparent;
-  flex-shrink: 0;
-}
-.ui-badge-success { background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent); color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 30%, transparent); }
-.ui-badge-warn    { background: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 18%, transparent); color: var(--lucky-alias-state-warn-label); border-color: color-mix(in srgb, var(--lucky-alias-state-warn-primary) 30%, transparent); }
-.ui-badge-error   { background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 70%, var(--lucky-alias-label-primary)); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 30%, transparent); }
-.ui-badge-info    { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 18%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-400) 30%, transparent); }
-.ui-badge-neutral { background: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 15%, transparent); color: var(--lucky-alias-label-secondary); border-color: color-mix(in srgb, var(--lucky-static-neutral-bluish-500) 30%, transparent); }
-/* Outline badges — hairline box, transparent fill, secondary text; the tinted
-   variants carry only the state colour. */
-.ui-badge-outline,
-.ui-badge-outline-success,
-.ui-badge-outline-error,
-.ui-badge-outline-business {
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border-color: var(--lucky-alias-border-l3);
-  background: transparent;
-  font: 400 11px/16px var(--lucky-font-family);
-  font-variant-numeric: normal;
-  letter-spacing: normal;
-  color: var(--lucky-alias-label-secondary);
-  white-space: nowrap;
-}
-.ui-badge-outline-success { color: var(--lucky-alias-state-success-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-success-primary) 40%, transparent); }
-.ui-badge-outline-error { color: var(--lucky-alias-state-error-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 40%, transparent); }
-.ui-badge-outline-business { color: var(--lucky-alias-state-business-primary); border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 40%, transparent); }
 
 /* ---- Modal (dsh Modal primitive) ----
    Copy of the dsh primitives' Modal.module.css: full-viewport mask
@@ -1114,17 +1074,6 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   white-space: nowrap;
 }
 /* Install — the single dark pill (the row's one loud CTA). */
-
-/* Installed — quiet green check, no fill (the loud slot goes quiet once
-   there's nothing to do). */
-.hit-card-installed {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: 500 13px/1.4 var(--lucky-font-family);
-  color: var(--lucky-alias-state-success-primary);
-  flex-shrink: 0;
-}
 
 /* Saved-but-unreachable note — rides the bottom padding band under the
    actions rail so it never reflows the row. */
@@ -2890,47 +2839,7 @@ input[type='number'] { -moz-appearance: textfield; }
   color: var(--lucky-alias-label-primary);
   letter-spacing: 0.005em;
 }
-/* status pill on the right side of each strip head */
-.tce-strip-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px 2px 7px;
-  border-radius: var(--r-pill);
- corner-shape: round;
-  font-family: var(--lucky-font-family);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  background: color-mix(in srgb, var(--lucky-alias-label-tertiary) 10%, transparent);
-  color: var(--lucky-alias-label-tertiary);
-  border: 1px solid var(--lucky-alias-border-l1);
-}
-.tce-strip-pill-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
- corner-shape: round;
-  background: var(--lucky-alias-label-tertiary);
-}
-.tce-strip-pill.is-ok {
-  background: color-mix(in srgb, var(--lucky-alias-state-business-primary) 14%, transparent);
-  color: var(--lucky-alias-state-business-primary);
-  border-color: color-mix(in srgb, var(--lucky-alias-state-business-primary) 45%, transparent);
-}
-.tce-strip-pill.is-ok .tce-strip-pill-dot {
-  background: var(--lucky-alias-state-business-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lucky-alias-state-business-primary) 18%, transparent);
-}
-.tce-strip-pill.is-err {
-  background: color-mix(in srgb, var(--lucky-alias-state-error-primary) 12%, transparent);
-  color: var(--lucky-alias-state-error-primary);
-  border-color: color-mix(in srgb, var(--lucky-alias-state-error-primary) 35%, transparent);
-}
-.tce-strip-pill.is-err .tce-strip-pill-dot {
-  background: var(--lucky-alias-state-error-primary);
-}
+/* status pill on the right side of each strip head (rendered through Badge) */
 
 .tce-strip-control { display: flex; flex-direction: column; }
 .tce-strip-hint {

@@ -25,7 +25,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WindowShell } from '@lucky/ui-window/window-shell.js'
 import appIcon from '@lucky/assets/favicon.ico'
-import { Icon, LoadingIndicator } from '@lucky/ui-primitives'
+import { Badge, Icon, LoadingIndicator } from '@lucky/ui-primitives'
 import { useDragWindow } from '@lucky/ui-primitives'
 
 // The diff preview (and its heavy deps: diff2html + jsdiff) loads only when
@@ -116,9 +116,9 @@ function ArgRow({ label, value, depth }: { label: string; value: unknown; depth:
           <>
             <span className="approval-row-value approval-chips">
               {rows.map((v, i) => (
-                <span key={i} className="approval-chip">
+                <Badge key={i} variant="code">
                   {v as string}
-                </span>
+                </Badge>
               ))}
             </span>
             {value.length > MAX_LIST_ROWS && (
@@ -367,14 +367,14 @@ export function ApprovalWindow(): React.JSX.Element {
                 {(req.sandbox || req.preset) && (
                   <span className="approval-ctx">
                     {req.sandbox && (
-                      <span className="approval-chip" title={t('sandbox')}>
+                      <Badge variant="outline-warn" mono title={t('sandbox')}>
                         {req.sandbox}
-                      </span>
+                      </Badge>
                     )}
                     {req.preset && (
-                      <span className="approval-chip" title={t('preset')}>
+                      <Badge variant="outline-warn" mono title={t('preset')}>
                         {req.preset}
-                      </span>
+                      </Badge>
                     )}
                   </span>
                 )}

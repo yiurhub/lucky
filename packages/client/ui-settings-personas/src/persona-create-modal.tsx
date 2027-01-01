@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, TextInput, ChipInput, Dropdown, Icon } from '@lucky/ui-primitives'
+import { Badge, Button, TextInput, ChipInput, Dropdown, Icon } from '@lucky/ui-primitives'
 import { MenuSeparator } from '@lucky/ui-primitives/menu.js'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
@@ -544,9 +544,9 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               {name.trim() || <span className={sc('psn-hero-name-empty')}>{t('hero.unnamed')}</span>}
             </h2>
             <div className={sc('psn-hero-tags')}>
-              <span className={sc('psn-hero-tag')}>{id || t('hero.noId')}</span>
-              {live2d ? <span className={sc('psn-hero-tag is-accent')}>Live2D · {live2dLabel}</span> : null}
-              {traits.length > 0 ? <span className={sc('psn-hero-tag')}>{t('hero.traitsCount', { count: traits.length })}</span> : null}
+              <Badge variant="accent" mono>{id || t('hero.noId')}</Badge>
+              {live2d ? <Badge variant="accent" mono>Live2D · {live2dLabel}</Badge> : null}
+              {traits.length > 0 ? <Badge variant="accent" mono>{t('hero.traitsCount', { count: traits.length })}</Badge> : null}
             </div>
             {avatarError ? <p className={sc('psn-hero-avatar-error')} role="alert">{avatarError}</p> : null}
           </div>
@@ -759,7 +759,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
 
           <div className={sc('psn-preview-stage')}>
             <div ref={captureFrameRef} className={sc('psn-capture-frame')}>
-              <span className={sc('psn-capture-tag')}>{t('preview.frameTag')}</span>
+              <Badge variant="overlay" className={sc('psn-capture-tag')}>{t('preview.frameTag')}</Badge>
             </div>
           </div>
 

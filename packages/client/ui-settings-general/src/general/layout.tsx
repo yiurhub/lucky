@@ -5,7 +5,7 @@
 // rows stack instead — label on top, control spanning both columns (the
 // 离线模型 download rows). Presentational only — all state lives in the
 // orchestrator (../general-panel.tsx).
-import { Icon } from '@lucky/ui-primitives'
+import { Badge, Icon } from '@lucky/ui-primitives'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import css from '@lucky/ui-settings-general/general-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
@@ -77,10 +77,13 @@ export function GroupRow({
       </div>
       <div className={m('command-row-right')}>
         {status ? (
-          <span className={m(`command-row-pill is-${statusTone ?? 'muted'}`)}>
-            <HeartbeatDot className={m('command-row-pill-dot')} />
+          <Badge
+            variant={statusTone === 'live' ? 'accent' : statusTone === 'tech' ? 'outline' : 'neutral'}
+            pill
+          >
+            <HeartbeatDot />
             {status}
-          </span>
+          </Badge>
         ) : null}
         <div className={m('command-row-control')}>{children}</div>
       </div>

@@ -53,7 +53,7 @@ const rows = await listManageableSources();                 // 管理来源 UI�
 | `disabled` | 用户关闭的内置来源 id |
 | `custom` | 用户添加的来源——`id` 与 `baseUrl` 必填，`adapter` 按类别取默认值，`enabled: false` 表示被关闭的自定义来源 |
 
-内置定义从不落盘，因此代码中随附的来源始终保留当前的 `name` 与 `baseUrl`；同 `id` 的自定义条目不会覆盖它，而是与它并列出现在有效来源列表中。`setManageableSources` 从 UI 的行数据反推文件内容：内置来源只贡献启用标志，自定义条目不保存 `builtin` 字段（读取时强制为 `false`），用户关闭时保留 `enabled: false`（缺省视为开启），`effectiveSources` 与过滤关闭的内置来源一样不返回关闭的自定义来源。
+内置定义从不落盘，因此代码中随附的来源始终保留当前的 `name` 与 `baseUrl`；同 `id` 的自定义条目不会覆盖它，而是与它并列出现在有效来源列表中。`setManageableSources` 从 UI 的行数据反推文件内容：内置来源只贡献启用标志；自定义条目不保存 `builtin` 字段（读取时强制为 `false`），被关闭时写入 `enabled: false`（缺省视为开启）；`effectiveSources` 会和跳过已关闭内置来源一样跳过已关闭的自定义来源。
 
 ### @lucky/registry 提供什么
 

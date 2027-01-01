@@ -87,7 +87,7 @@ writeConfig(cfg);                  // 剥离默认值、保留 env 模板、原�
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 汇总出口——浏览器安全的契约：schema 与默认值。Node 侧的一半（`store`、`engine`、`env`）只能按子路径 import |
-| [`src/schemas.ts`](src/schemas.ts) | 全部 Zod schema 与推断类型：模型、provider、用量脚本、persona、Live2D 配置、MCP server、顶层配置 |
+| [`src/schemas.ts`](src/schemas.ts) | 全部 Zod schema 与推断类型：模型、provider、用量脚本、persona、Live2D 配置、MCP server、顶层配置；并导出共享的模态词汇（`MODALITIES`、`Modality`、`isModality`） |
 | [`src/defaults.ts`](src/defaults.ts) | `createDefaultConfig()` 工厂——默认值的唯一来源 |
 | [`src/store.ts`](src/store.ts) | 已加载单例、加载与保存流水线、`fs.watch` 热重载、损坏文件恢复，以及小型配置派生函数 |
 | [`src/engine.ts`](src/engine.ts) | 纯配置变换（合并、展开、环境快照、显式路径、默认值剥离、env 模板还原、`cfgGet`）以及 `atomicWriteJson` 与 `backupCorruptConfig` |

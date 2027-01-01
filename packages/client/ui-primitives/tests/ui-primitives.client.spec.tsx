@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import {
   AdaptiveGridSkeleton,
+  Badge,
   Button,
   ChipInput,
   Dropdown,
@@ -245,6 +246,28 @@ describe('Button', () => {
   })
 })
 
+describe('Badge', () => {
+  it('renders the variant class and forwards span attributes', () => {
+    render(<Badge variant="outline-success" title="状态">已启用</Badge>)
+    const badge = screen.getByText('已启用')
+    expect(badge.className).toContain('ui-badge')
+    expect(badge.className).toContain('ui-badge-outline-success')
+    expect(badge.getAttribute('title')).toBe('状态')
+  })
+
+  it('adds the leading status dot and the mono / pill modifiers when asked', () => {
+    const { container } = render(
+      <Badge variant="accent" dot mono pill role="status">就绪</Badge>,
+    )
+    const badge = screen.getByRole('status')
+    expect(badge.className).toContain('ui-badge-accent')
+    expect(badge.className).toContain('ui-badge--mono')
+    expect(badge.className).toContain('ui-badge--pill')
+    const dot = container.querySelector('.ui-badge-dot')
+    expect(dot?.getAttribute('aria-hidden')).toBe('true')
+  })
+})
+
 describe('TextInput', () => {
   it('supports uncontrolled and controlled usage, refs and string changes', () => {
     const onValueChange = vi.fn()
@@ -294,6 +317,20 @@ describe('TextInput', () => {
     expect(screen.queryByRole('button', { name: '清空' })).toBeNull()
     rerender(<TextInput value="abc" clearable readOnly onValueChange={() => {}} aria-label="名称" />)
     expect(screen.queryByRole('button', { name: '清空' })).toBeNull()
+  })
+
+  it('keeps clear and reveal side by side on a clearable password field', () => {
+    const onValueChange = vi.fn()
+    render(
+      <TextInput type="password" value="secret" clearable onValueChange={onValueChange} aria-label="密钥" />,
+    )
+    const input = screen.getByLabelText('密钥') as HTMLInputElement
+    expect(input.className).toContain('dsh-field--double-action')
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }))
+    expect(input.type).toBe('text')
+    expect(screen.getByRole('button', { name: '清空' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '清空' }))
+    expect(onValueChange).toHaveBeenLastCalledWith('')
   })
 })
 

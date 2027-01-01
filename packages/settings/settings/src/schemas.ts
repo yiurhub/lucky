@@ -20,6 +20,16 @@ import { z } from 'zod'
 /** pi-ai thinking levels, in escalation order (dsh-llm-pi-ai's vocabulary). */
 export const REASONING_EFFORT_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
+/** Model input/output modality vocabulary shared by the schema, the provider
+ *  store and the provider form. */
+export const MODALITIES = ['text', 'tts', 'image', 'audio', 'video', 'embedding'] as const
+export type Modality = (typeof MODALITIES)[number]
+
+/** Narrow an arbitrary string to the modality vocabulary. */
+export function isModality(value: string): value is Modality {
+  return (MODALITIES as readonly string[]).includes(value)
+}
+
 const ReasoningEffortsSchema = z.union([
   z.literal(false),
   z.record(z.enum(REASONING_EFFORT_LEVELS), z.union([z.string(), z.null()])),
@@ -32,12 +42,12 @@ const ModelSchema = z.object({
   name: z.string(),
   /** Input kinds this model accepts. Multimodal in; output is
    *  expressed via the parallel `output` field. */
-  input: z.array(z.enum(['text', 'tts', 'image', 'audio', 'video', 'embedding'])),
+  input: z.array(z.enum(MODALITIES)),
   /** Output kinds this model produces. Informational — the runtime
    *  uses it to assert that the agent's expected output modality
    *  matches the chosen model (e.g. a TTS request will fail-fast if
    *  the picked model has output: ["text"] only). */
-  output: z.array(z.enum(['text', 'tts', 'image', 'audio', 'video', 'embedding'])).optional(),
+  output: z.array(z.enum(MODALITIES)).optional(),
   /** Per-token / per-image / per-second cost in USD. Interpretation
    *  depends on the generator kind — LLM uses token cost, image
    *  uses per-image cost (storing as `input` cost with metadata), audio

@@ -1252,9 +1252,9 @@ const HubHitCard = memo(function HubHitCard({
               </span>
             </Button>
           ) : (
-            <span className="hit-card-installed">
-              <Icon name="check" size={13} /> {t('preview.installed')}
-            </span>
+            <Badge variant="outline-success" className="hit-card-installed">
+              <Icon name="check" size={12} /> {t('preview.installed')}
+            </Badge>
           )
         ) : installable ? (
           <button

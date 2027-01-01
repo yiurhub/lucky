@@ -10,9 +10,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { localizedError } from '@lucky/client-runtime/utils/error-text.js'
-import { Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, LoadingIndicator } from '@lucky/ui-primitives'
+import { Badge, Button, Field, TextInput, SearchInput, Skeleton, Dropdown, Toggle, ChannelStrip, ChannelStatusTag, LoadingIndicator } from '@lucky/ui-primitives'
 import type { ProviderIconOption } from '@lucky/contracts/types.js'
-import { REASONING_EFFORT_LEVELS } from '@lucky/settings'
+import { isModality, MODALITIES, REASONING_EFFORT_LEVELS, type Modality } from '@lucky/settings'
 import { WIRE_APIS } from '@lucky/providers/presets.js'
 import { Icon } from '@lucky/ui-primitives'
 import { ProviderIcon, isCustomIconSource } from '@lucky/ui-components/provider-icon.js'
@@ -41,12 +41,6 @@ import {
 const sc = makeScoped(css)
 
 type EntryMode = 'custom' | 'catalog' | 'edit'
-
-/** Modality union — kept in lock-step with the backend Zod enum. Adding
- *  a new generator kind = adding the modality here, on the backend
- *  enum, and to KIND_OPTIONS below. */
-export type Modality = 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding'
-export const ALL_MODALITIES: readonly Modality[] = ['text', 'tts', 'image', 'audio', 'video', 'embedding']
 
 /** High-level generator kind — every Model in a Provider pins ONE
  *  kind. The kind drives the field set AND the input/output
@@ -86,13 +80,13 @@ const KIND_BY_VALUE: Record<ModelKind, (typeof KIND_OPTIONS)[number]> = Object.f
 ) as Record<ModelKind, (typeof KIND_OPTIONS)[number]>
 
 /** Modality picker items for the input/output multi-selects. */
-const MODALITY_ITEMS: Array<{ value: string; label: string }> = ALL_MODALITIES.map(m => ({ value: m, label: m }))
+const MODALITY_ITEMS: Array<{ value: string; label: string }> = MODALITIES.map(m => ({ value: m, label: m }))
 
 /** Coerce a catalog/edit source's string[] to a validated Modality[],
  *  falling back when empty/absent so a row never lands without input. */
 function toModalities(arr: readonly string[] | undefined, fallback: Modality[]): Modality[] {
   if (!arr || arr.length === 0) return fallback
-  const valid = arr.filter((s): s is Modality => (ALL_MODALITIES as readonly string[]).includes(s))
+  const valid = arr.filter(isModality)
   return valid.length > 0 ? valid : fallback
 }
 
@@ -983,6 +977,7 @@ export function ProviderAddModal({
                     value={baseUrl}
                     placeholder="https://api.anthropic.com"
                     onValueChange={setBaseUrl}
+                    clearable
                     className="is-mono"
                   />
                 </ChannelStrip>
@@ -1014,7 +1009,7 @@ export function ProviderAddModal({
                   }
                   status={apiKeyStatus}
                 >
-                  <TextInput type="password" value={apiKey} placeholder="sk-..." onValueChange={setApiKey} className="is-mono" />
+                  <TextInput type="password" value={apiKey} placeholder="sk-..." onValueChange={setApiKey} clearable className="is-mono" />
                 </ChannelStrip>
 
                 {api === 'anthropic' ? (
@@ -1052,10 +1047,7 @@ export function ProviderAddModal({
                         }}>
                           <Icon name="plus" size={12} /> {t('form.addModel')}
                         </Button>
-                        <span className={`tce-strip-pill is-${modelsStatus}`}>
-                          <span className="tce-strip-pill-dot" aria-hidden />
-                          {modelsStatus === 'ok' ? 'READY' : modelsStatus === 'err' ? 'INVALID' : 'PENDING'}
-                        </span>
+                        <ChannelStatusTag status={modelsStatus} />
                       </span>
                     </div>
                     {discovering && discoveredModels === null ? (
@@ -1503,7 +1495,7 @@ function ModelEditor({
               {summaryId || t('model.unnamed')}
             </span>
             {summaryName ? <span className={sc('tce-model-summary-name')}>{summaryName}</span> : null}
-            <span className={sc('tce-model-kind-chip')}>{kindLabel(t, model.kind)}</span>
+            <Badge variant="outline" pill mono>{kindLabel(t, model.kind)}</Badge>
           </button>
         )}
         <span className={sc('tce-model-head-spacer')} />

@@ -6,7 +6,7 @@ import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/ind
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '@lucky/client-runtime/i18n.js'
-import { AsyncContent, Button, RefreshButton, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
+import { AsyncContent, Badge, Button, RefreshButton, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { openSessionInDsh } from '@lucky/client-runtime/apis/sessions.js'
@@ -674,7 +674,7 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
           <div className={m('delete-session-subject-id-block')}>
             <div className={m('delete-session-subject-id-row')}>
               <strong>{s.id}</strong>
-              {s.active ? <span className={m('delete-session-live-tag')}>{t('delete.liveTag')}</span> : null}
+              {s.active ? <Badge variant="solid-error" dot>{t('delete.liveTag')}</Badge> : null}
             </div>
             <div className={m('delete-session-subject-sub')}>
               <span>{(s.boundPersona ?? s.persona) || t('delete.unboundPersona')}</span>

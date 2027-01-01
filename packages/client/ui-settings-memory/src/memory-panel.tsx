@@ -12,7 +12,7 @@ import { getLocaleSnapshot, useT } from '@lucky/client-runtime/i18n.js'
 import { invoke } from '@lucky/client-runtime/remote/index.js'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
-import { Button, EmptyState, Icon, NavTabs, RefreshButton, Skeleton, type NavItem } from '@lucky/ui-primitives'
+import { Badge, Button, EmptyState, Icon, NavTabs, RefreshButton, Skeleton, type NavItem } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import {
   buildGraph,
@@ -121,11 +121,10 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
   return (
     <aside className={m('memory-side')}>
       <div className={m('memory-side-head')}>
-        <span className={m(`memory-side-badge is-l${detail.layer}`)}>
-          <i className={m('memory-side-badge-dot')} aria-hidden />
+        <Badge variant={detail.layer === 3 ? 'outline-business' : 'outline'} pill dot>
           <Icon name={KIND_ICON[detail.kind] ?? 'info'} size={11} />
           {LAYER_META[detail.layer].label} · {KIND_LABEL[detail.kind]}
-        </span>
+        </Badge>
         <button type="button" className="ui-modal-close" onClick={onClose} aria-label={t('detail.close')}>
           <Icon name="close" size={14} />
         </button>
@@ -134,7 +133,7 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
       {detail.meta && <p className={m('memory-side-meta')}>{detail.meta}</p>}
       {detail.traits && detail.traits.length > 0 && (
         <div className={m('memory-traits')}>
-          {detail.traits.map(t => <span key={t} className={m('memory-trait')}>{t}</span>)}
+          {detail.traits.map(t => <Badge key={t} variant="neutral">{t}</Badge>)}
         </div>
       )}
       {typeof detail.charCount === 'number' && (detail.charLimit ?? 0) > 0 && (

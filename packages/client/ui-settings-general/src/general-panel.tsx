@@ -11,7 +11,7 @@ import {
   setLive2dPrompt,
   type WorkspaceOption,
 } from '@lucky/client-runtime/core/api-client.js'
-import { TextInput, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
+import { Badge, TextInput, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import {
   IconDarkOutlineMedium,
@@ -711,7 +711,7 @@ function SystemPromptCard({
           </span>
           <div className={m('prompt-runtime-tags')}>
             {RUNTIME_BLOCKS.map(v => (
-              <code key={v} className={m('cfg-template-tag')}>{t(v)}</code>
+              <Badge key={v} variant="accent" mono>{t(v)}</Badge>
             ))}
           </div>
         </div>

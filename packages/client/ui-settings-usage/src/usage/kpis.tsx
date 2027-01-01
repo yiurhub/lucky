@@ -4,7 +4,7 @@
 // `UsageFetchHandle` (./shared): no fetch, no polled refresh. The filter row
 // (范围 / Session) lives in the page header (../usage-panel.tsx).
 import { useMemo } from 'react'
-import { EmptyState, Skeleton } from '@lucky/ui-primitives'
+import { Badge, EmptyState, Skeleton } from '@lucky/ui-primitives'
 import css from '@lucky/ui-settings-usage/usage-panel.module.css'
 import { makeScoped } from '@lucky/ui-settings/scoped.js'
 import { fmtCost, fmtTokens, type UsageFetchHandle } from './shared'
@@ -57,7 +57,7 @@ export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.E
               </div>
               <div className={m('usage-hero-number')}>
                 <span className={m('usage-hero-value')}>{stats.tokens.toLocaleString()}</span>
-                <span className={m('usage-hero-badge')}>≈ {fmtTokens(stats.tokens)}</span>
+                <Badge variant="code">≈ {fmtTokens(stats.tokens)}</Badge>
               </div>
             </div>
             <div className={m('usage-hero-sub')}>

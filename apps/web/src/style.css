@@ -32,15 +32,12 @@ summary,
 label[for],
 .clickable,
 .ui-btn,
-.shell-chip,
-.shell-chip-icon-btn,
 .session-card,
 .session-card-switch,
 .list-del,
 .list-row,
 .task-row,
 .cron-row,
-.status-tile,
 .voice-card,
 .persona-card,
 .ui-card,
@@ -49,8 +46,7 @@ label[for],
 [data-clickable] { cursor: pointer; }
 button:disabled,
 [role="button"][aria-disabled="true"],
-.ui-btn:disabled,
-.shell-chip[aria-disabled="true"] { cursor: not-allowed; }
+.ui-btn:disabled { cursor: not-allowed; }
 button { font: inherit; color: inherit; background: none; border: none; padding: 0; }
 
 
@@ -634,11 +630,6 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 6px;
   flex-shrink: 0;
 }
-.approval-ctx .approval-chip {
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--lucky-alias-state-warn-primary) 45%, transparent);
-  color: var(--lucky-alias-state-warn-label);
-}
 .approval-reason {
   font-size: 15px;
   line-height: 24px;
@@ -878,20 +869,6 @@ html[data-window='approval'] .approval-root.is-closing {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-.approval-chip {
-  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--lucky-alias-label-secondary);
-  background: var(--lucky-alias-markdown-inline-code);
-  border: 1px solid var(--lucky-alias-border-l1);
-  border-radius: 6px;
-  padding: 0 7px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* Actions — dsh approval-card action row: right-aligned capsule row.
    The footer is a flex-pinned sibling of the scroll region (see

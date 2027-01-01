@@ -53,7 +53,7 @@ Nothing to mount; the sources are configured through the file the package owns, 
 | `disabled` | Built-in source ids the user turned off |
 | `custom` | User-added sources — `id` and `baseUrl` are required, `adapter` defaults per kind, `enabled: false` persists a disabled custom source |
 
-Built-in definitions are never persisted, so a source shipped in code always keeps its current `name` and `baseUrl`; a custom entry with the same `id` overrides nothing but sits alongside it in the effective list. `setManageableSources` reconciles the file from the UI's rows: built-ins only contribute their enabled flag, custom entries are stored without the `builtin` field (forced `false` on read) and keep `enabled: false` when the user turns them off (an absent flag reads as on), and `effectiveSources` leaves disabled customs out just like disabled built-ins.
+Built-in definitions are never persisted, so a source shipped in code always keeps its current `name` and `baseUrl`; a custom entry with the same `id` overrides nothing but sits alongside it in the effective list. `setManageableSources` reconciles the file from the UI's rows: built-ins contribute only their enabled flag; custom entries are stored without the `builtin` field (forced `false` on read) and keep `enabled: false` when disabled, with an absent flag meaning on. `effectiveSources` omits disabled custom entries as it does disabled built-ins.
 
 ### What @lucky/registry gives you
 

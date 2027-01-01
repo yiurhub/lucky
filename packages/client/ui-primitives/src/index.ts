@@ -56,4 +56,5 @@ export { SearchableSelect, type SearchableSelectOption, type SearchableSelectPro
 export { AsyncContent } from './async-content'
 export type { AsyncContentProps } from './async-content'
 export { AdaptiveGridSkeleton, useAdaptiveCount } from './adaptive-grid-skeleton'
-export { ChannelStrip } from './channel-strip'
+export { ChannelStrip, ChannelStatusTag } from './channel-strip'
+export type { ChannelStripStatus } from './channel-strip'

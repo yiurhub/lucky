@@ -77,6 +77,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
   const canClear = clearable && hasValue && !disabled && !readOnly
   const canReveal = type === 'password' && !disabled && !readOnly
   const needsWrap = type === 'password' || clearable
+  const doubleAction = type === 'password' && clearable
   const ariaInvalid = invalid || rest['aria-invalid'] || undefined
   const field = (
     <input
@@ -92,6 +93,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
         size === 'sm' ? 'dsh-field--sm' : '',
         invalid ? 'is-invalid' : '',
         needsWrap ? 'dsh-field--reveal' : '',
+        doubleAction ? 'dsh-field--double-action' : '',
         className ?? '',
       ].filter(Boolean).join(' ')}
       onChange={(e) => { setValue(e.currentTarget.value) }}
@@ -101,29 +103,33 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
   return (
     <span className="dsh-field-wrap">
       {field}
-      {canClear ? (
-        <button
-          type="button"
-          className="dsh-field-eye"
-          aria-label={t('input.clear')}
-          title={t('input.clear')}
-          onMouseDown={(e) => { e.preventDefault() }}
-          onClick={() => { setValue('') }}
-        >
-          <Icon name="close" size={14} />
-        </button>
-      ) : null}
-      {canReveal ? (
-        <button
-          type="button"
-          className="dsh-field-eye"
-          aria-label={revealed ? t('input.hidePassword') : t('input.showPassword')}
-          aria-pressed={revealed}
-          onMouseDown={(e) => { e.preventDefault() }}
-          onClick={() => { setRevealed(v => !v) }}
-        >
-          <Icon name={revealed ? 'eye-off' : 'eye'} size={16} />
-        </button>
+      {canClear || canReveal ? (
+        <span className="dsh-field-actions">
+          {canClear ? (
+            <button
+              type="button"
+              className="dsh-field-eye"
+              aria-label={t('input.clear')}
+              title={t('input.clear')}
+              onMouseDown={(e) => { e.preventDefault() }}
+              onClick={() => { setValue('') }}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          ) : null}
+          {canReveal ? (
+            <button
+              type="button"
+              className="dsh-field-eye"
+              aria-label={revealed ? t('input.hidePassword') : t('input.showPassword')}
+              aria-pressed={revealed}
+              onMouseDown={(e) => { e.preventDefault() }}
+              onClick={() => { setRevealed(v => !v) }}
+            >
+              <Icon name={revealed ? 'eye-off' : 'eye'} size={16} />
+            </button>
+          ) : null}
+        </span>
       ) : null}
     </span>
   )
