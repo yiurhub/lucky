@@ -28,7 +28,7 @@ export interface SearchInputProps extends Omit<
   invalid?: boolean
   /** Called after the clear button empties the field. */
   onClear?: () => void
-  /** Extra trailing controls rendered before the clear button. */
+  /** Extra trailing controls pinned to the right edge, after the clear button. */
   actions?: ReactNode
 }
 
@@ -59,11 +59,14 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
     onChange: onValueChange,
   })
   const showClear = current !== '' && disabled !== true && readOnly !== true
-  const hasTrailing = loading || actions !== undefined || showClear
+  const hasActions = actions !== undefined
+  const hasTrailing = loading || hasActions || showClear
   const rootClass = [
     css.field,
     size === 'sm' ? css.sm : '',
     hasTrailing ? css.hasTrailing : '',
+    hasActions ? css.hasActions : '',
+    loading ? css.hasLoading : '',
     disabled === true ? css.disabled : '',
     className ?? '',
   ].filter(Boolean).join(' ')
@@ -100,7 +103,6 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
             <LoadingIndicator size={13} />
           </span>
         ) : null}
-        {actions}
         {showClear ? (
           <button
             type="button"
@@ -117,6 +119,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
             <Icon name="close" size={14} />
           </button>
         ) : null}
+        {actions}
       </span>
     </div>
   )

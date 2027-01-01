@@ -977,7 +977,6 @@ export function ProviderAddModal({
                     value={baseUrl}
                     placeholder="https://api.anthropic.com"
                     onValueChange={setBaseUrl}
-                    clearable
                     className="is-mono"
                   />
                 </ChannelStrip>
@@ -1009,7 +1008,7 @@ export function ProviderAddModal({
                   }
                   status={apiKeyStatus}
                 >
-                  <TextInput type="password" value={apiKey} placeholder="sk-..." onValueChange={setApiKey} clearable className="is-mono" />
+                  <TextInput type="password" value={apiKey} placeholder="sk-..." onValueChange={setApiKey} className="is-mono" />
                 </ChannelStrip>
 
                 {api === 'anthropic' ? (

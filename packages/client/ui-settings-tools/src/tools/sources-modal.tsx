@@ -8,7 +8,7 @@
 // dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react'
-import { Badge, Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
+import { Badge, AdaptiveGridSkeleton, Modal, TextInput, Button, Link, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '@lucky/ui-settings-tools/tools-panel.module.css'
@@ -35,6 +35,7 @@ const KIND_KEY: Record<'skill' | 'mcp' | 'provider', string> = {
 
 const EMPTY_DRAFT = { id: '', name: '', baseUrl: '', adapter: '' }
 const CUSTOM_ADAPTER = '__custom__'
+const SOURCE_ROW_PX = 57
 
 function msg(e: unknown): string {
   return localizedError(e)
@@ -361,27 +362,27 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
 /** One source row — name + tag + url on the left, toggle (builtin) or
  *  remove button (custom) on the right. Unified so builtin + custom share
  *  one row style instead of two near-duplicate JSX blocks. */
-/** Two placeholder rows in the real `.sources-row` box, so the list keeps
- *  its height and the row anatomy while the catalog read is in flight. */
+/** Adaptive placeholder rows in the real `.sources-row` box, sized to the
+ *  list viewport while the catalog read is in flight. */
 function SourceRowsSkeleton(): React.JSX.Element {
   const t = useT(NS)
   return (
-    <div
-      role="status"
-      aria-label={t('sources.loadingCatalog')}
-      // Mirrors `.sources-section`'s own flex column so the placeholder rows
-      // keep the list's 8px rhythm.
-      style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-    >
-      {[0, 1].map(i => (
-        <div key={i} className={m('sources-row')} aria-hidden>
-          <div className={m('sources-row-main')}>
-            <Skeleton height={13} width="42%" delay={i * 60} />
-            <Skeleton height={11} width="68%" delay={i * 60 + 40} />
-          </div>
+    <AdaptiveGridSkeleton
+      variant="row"
+      className={m('sources-skeleton')}
+      itemClassName={m('sources-row')}
+      rowHeight={SOURCE_ROW_PX}
+      min={2}
+      max={8}
+      staggerMs={60}
+      label={t('sources.loadingCatalog')}
+      renderItem={i => (
+        <div className={m('sources-row-main')}>
+          <Skeleton height={13} width="42%" delay={i * 60} />
+          <Skeleton height={11} width="68%" delay={i * 60 + 40} />
         </div>
-      ))}
-    </div>
+      )}
+    />
   )
 }
 

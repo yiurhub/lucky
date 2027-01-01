@@ -286,6 +286,10 @@
   transition: opacity var(--lucky-transition-duration) var(--lucky-ease-in-out), border-color var(--lucky-transition-duration) var(--lucky-ease-in-out);
 }
 .sources-row.is-off { opacity: 0.7; }
+.sources-skeleton {
+  display: flex; flex-direction: column; gap: 8px;
+  height: min(40vh, 320px);
+}
 .sources-row-actions {
   display: inline-flex;
   align-items: center;

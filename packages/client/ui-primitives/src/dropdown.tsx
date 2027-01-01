@@ -173,7 +173,10 @@ export function Dropdown<V extends string = string>({
       )
       : items
   const filteredCount = filtered.length
-  const clampedHighlight = Math.min(Math.max(highlight, 0), Math.max(filteredCount - 1, 0))
+  const clampedHighlight =
+    highlight < 0 || filteredCount === 0
+      ? -1
+      : Math.min(highlight, filteredCount - 1)
 
   function recompute(): void {
     const el = triggerRef.current
@@ -272,7 +275,7 @@ export function Dropdown<V extends string = string>({
     wasOpen.current = open
     if (!opening) return
     if (multi) {
-      setHighlight(0)
+      setHighlight(-1)
       return
     }
     const idx = items.findIndex(it => it.value === selected)
@@ -281,7 +284,7 @@ export function Dropdown<V extends string = string>({
 
   // Clamp the highlight when the filtered list shrinks (or empties).
   useEffect(() => {
-    setHighlight(h => Math.min(Math.max(h, 0), Math.max(filteredCount - 1, 0)))
+    setHighlight(h => (h < 0 ? -1 : Math.min(h, Math.max(filteredCount - 1, 0))))
   }, [filteredCount])
 
   // Reset the transient search text when the panel closes.
@@ -302,7 +305,7 @@ export function Dropdown<V extends string = string>({
   useEffect(() => {
     if (!open) return
     const panel = panelRef.current
-    if (!panel) return
+    if (!panel || clampedHighlight < 0) return
     const el = panel.querySelectorAll<HTMLElement>('[role="option"]').item(clampedHighlight) as HTMLElement | null
     if (el) el.scrollIntoView({ block: 'nearest' })
   }, [open, clampedHighlight, filteredCount])
@@ -342,6 +345,13 @@ export function Dropdown<V extends string = string>({
     else openMenu()
   }
 
+  /** Resting highlight: the selected row for single-select, none for multi. */
+  function baseHighlight(): number {
+    if (multi) return -1
+    const idx = filtered.findIndex(it => it.value === selected)
+    return idx >= 0 ? idx : 0
+  }
+
   function closePanel(refocus = false): void {
     setOpen(false)
     if (!refocus) return
@@ -371,15 +381,17 @@ export function Dropdown<V extends string = string>({
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       e.stopPropagation()
+      if (filteredCount === 0) return
       setHighlight(Math.max(0, Math.min(clampedHighlight + 1, filteredCount - 1)))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       e.stopPropagation()
-      setHighlight(Math.max(0, Math.min(clampedHighlight - 1, filteredCount - 1)))
+      if (filteredCount === 0) return
+      setHighlight(clampedHighlight < 0 ? filteredCount - 1 : Math.max(clampedHighlight - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
       e.stopPropagation()
-      const pick = filtered.at(clampedHighlight)
+      const pick = clampedHighlight >= 0 ? filtered.at(clampedHighlight) : undefined
       if (pick) {
         if (multi) {
           toggleValue(pick.value)
@@ -447,6 +459,7 @@ export function Dropdown<V extends string = string>({
                     }
                   }}
                   onMouseEnter={() => { setHighlight(i) }}
+                  onMouseLeave={() => { setHighlight(baseHighlight()) }}
                   role="option"
                   aria-selected={isActive}
                 >
@@ -549,7 +562,7 @@ export function Dropdown<V extends string = string>({
           aria-haspopup="listbox"
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={open && filtered[clampedHighlight] ? optionId(clampedHighlight) : undefined}
+          aria-activedescendant={open && clampedHighlight >= 0 && filtered[clampedHighlight] ? optionId(clampedHighlight) : undefined}
           aria-labelledby={label ? labelId : undefined}
           aria-describedby={ariaDescribedBy}
           aria-invalid={invalid || undefined}
