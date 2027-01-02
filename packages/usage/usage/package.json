@@ -1,6 +1,6 @@
 {
   "name": "@lucky/usage",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/usage — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "exports": {

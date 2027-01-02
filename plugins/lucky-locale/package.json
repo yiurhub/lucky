@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-locale",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "dsh adapter for the engine-neutral locale mirror: publishes dsh's locale setting as AgentLocaleService (ctx.localeSync)",
   "type": "module",
   "main": "./lib/index.js",

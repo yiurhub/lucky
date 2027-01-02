@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-usage",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Console page plugin: the Usage page for token, cache-hit, cost and request statistics.",
 
   "type": "module",

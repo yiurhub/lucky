@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-providers",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Console page plugin: the Models page for managing LLM and TTS providers, model definitions, templates and the default model.",
 
   "type": "module",

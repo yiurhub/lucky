@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window-pet",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The pet window plugin: the Live2D companion window, its chat composer, action menu, bubble synchronization and tray rows.",
   "type": "module",
   "private": true,

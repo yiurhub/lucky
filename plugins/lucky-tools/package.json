@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-tools",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Projects lucky's builtin tool pool into the dsh ctx.tools registry",
   "type": "module",
   "main": "./lib/index.js",

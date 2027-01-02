@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window-console",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The console window plugin: the shared settings sidebar, page host and tray row that opens the settings window.",
   "type": "module",
   "private": true,

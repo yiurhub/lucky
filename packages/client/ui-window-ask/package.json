@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window-ask",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Ask window client plugin: question popup rendering dsh-shaped AskUserQuestion requests with options, free-text answers, review, and cancel.",
   "type": "module",
   "private": true,

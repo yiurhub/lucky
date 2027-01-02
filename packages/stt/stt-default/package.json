@@ -1,6 +1,6 @@
 {
   "name": "@lucky/stt-default",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lucky's builtin STT provider plugin — offline sherpa-onnx recognizers, model catalog, downloads and dictation",
   "type": "module",
   "main": "./lib/index.js",

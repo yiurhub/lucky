@@ -1,6 +1,6 @@
 {
   "name": "@lucky/memory",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/memory — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "main": "./lib/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/tts",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/tts — the tts Cordis service: TTS provider channels, JSON engine routing, voice resolution and streaming synthesis",
   "type": "module",
   "main": "./lib/index.js",

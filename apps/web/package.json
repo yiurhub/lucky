@@ -1,6 +1,6 @@
 {
   "name": "@lucky/web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "The Lucky web application: one browser build over packages/client/*, served by the backend and by the desktop shell",
   "files": [

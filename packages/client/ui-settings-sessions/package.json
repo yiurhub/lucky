@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-sessions",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Console page plugin: the Sessions page for listing, binding, creating, switching and deleting sessions.",
 
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/locale-sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Built-in client plugin that syncs the shared UI locale preference between Lucky windows and the backend locale RPC.",
   "type": "module",
   "private": true,

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-tts",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Console page plugin: the Speech page for the audio decoder, TTS engines and the per-provider voice library.",
 
   "type": "module",

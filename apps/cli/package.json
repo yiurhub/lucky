@@ -1,6 +1,6 @@
 {
   "name": "lucky",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"

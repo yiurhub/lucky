@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/ui-settings — shared console registry, appearance, scoped-style and page helpers; each page plugin owns its panel",
   "type": "module",
   "files": [

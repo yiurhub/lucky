@@ -1,6 +1,6 @@
 {
   "name": "@lucky/client-plugins-hmr",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Hot reload of served client artifacts: reconciles installed client plugins and reloads the web document from backend graph and rebuilt events.",
   "type": "module",
   "private": true,

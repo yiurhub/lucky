@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-knowledge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Injects lucky's knowledge base into the dsh system prompt",
   "type": "module",
   "main": "./lib/index.js",

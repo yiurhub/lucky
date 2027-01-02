@@ -1,6 +1,6 @@
 {
   "name": "@lucky/agent-sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/agent-sdk — the lucky-agent plugin authoring contract: the host service tree and the browser client plugin surfaces",
   "type": "module",
   "exports": {

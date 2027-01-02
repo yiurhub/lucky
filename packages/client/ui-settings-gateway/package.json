@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-gateway",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The console's Gateway page: multi-platform messaging gateway status, traffic metrics, instance configuration and in-memory logs from the gateway plugin.",
   "type": "module",
   "private": true,

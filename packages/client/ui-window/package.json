@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/ui-window — shared window frame, dialog shell, providers and console styles; each window plugin owns its document",
   "type": "module",
   "private": true,

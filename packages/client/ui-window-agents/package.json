@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window-agents",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Agents window client plugin: titlebar and waiting shell above the embedded dsh web app, plus its tray row.",
   "type": "module",
   "private": true,

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-about",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The console's About page: client version and runtime facts, a hotkey reference, and a confirmed reset of client preferences.",
   "type": "module",
   "private": true,

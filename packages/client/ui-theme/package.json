@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-theme",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Global dsh-based design-token stylesheet, light/dark/system theme runtime behind ctx.theme, and the bridge that mirrors dsh page token overrides.",
   "type": "module",
   "files": [

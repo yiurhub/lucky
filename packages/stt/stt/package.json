@@ -1,6 +1,6 @@
 {
   "name": "@lucky/stt",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "@lucky/stt — the stt Cordis service: STT provider channels, model management and dictation routing",
   "type": "module",
   "main": "./lib/index.js",

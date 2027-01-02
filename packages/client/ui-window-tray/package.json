@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-window-tray",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The tray popup window plugin: the desktop tray's right-click menu merged from window-plugin and host-plugin rows.",
   "type": "module",
   "private": true,

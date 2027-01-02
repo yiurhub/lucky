@@ -1,6 +1,6 @@
 {
   "name": "@lucky/tts-default",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lucky's builtin TTS provider plugin — Edge and generic HTTP engines, JSON request/response channels and built-in voice tables",
   "type": "module",
   "main": "./lib/index.js",

@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-docs",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The console's Plugin Dev page: embeds the VitePress plugin guide built from docs/ and served at /plugin-docs/ inside the settings frame.",
   "type": "module",
   "private": true,

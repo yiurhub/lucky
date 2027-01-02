@@ -1,6 +1,6 @@
 {
   "name": "@lucky/ui-settings-permissions",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The console's Permission rules page: dsh approval presets and allow/ask/deny permission-rule CRUD across policy layers.",
   "type": "module",
   "private": true,

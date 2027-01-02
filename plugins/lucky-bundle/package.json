@@ -1,6 +1,6 @@
 {
   "name": "@lucky/dsh-bundle",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lucky's dsh composition bundle: the official --patch overlay mounting lucky's host services, built-in provider plugins, prompt sections, seams, tools, commands and session bridge.",
   "type": "module",
   "license": "MIT",
