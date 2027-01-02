@@ -296,6 +296,10 @@ async function main(): Promise<void> {
   await runPnpm(['exec', 'tsx', 'scripts/prepare-package.ts'], targetEnv)
   if (invocation.prepareOnly) return
 
+  const outputDir = invocation.unsigned
+    ? join(buildPaths.root, 'unsigned-artifacts')
+    : buildPaths.artifacts
+  rmSync(outputDir, { recursive: true, force: true })
   const entry = process.env.npm_execpath
   if (entry === undefined || entry === '') throw new Error('desktop package: invoke this script through pnpm')
   const args = electronBuilderArguments(target, invocation.directory)
@@ -314,9 +318,6 @@ async function main(): Promise<void> {
   if (!invocation.directory && !invocation.unsigned) {
     writeReleaseRecord(target, targetEnv, buildPaths.artifacts)
   }
-  const outputDir = invocation.unsigned
-    ? join(buildPaths.root, 'unsigned-artifacts')
-    : buildPaths.artifacts
   console.log(`desktop package: ${target.name} written to ${outputDir}`)
 }
 
