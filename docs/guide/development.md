@@ -90,10 +90,10 @@ pnpm release:lucky patch             # 写 manifest + pnpm-lock.yaml 并提交 r
 
 ## Desktop 发版
 
-- Desktop 版本跟随 Lucky 统一版本；测试与每日构建用 `--build-version`（或 `LUCKY_DESKTOP_BUILD_VERSION`）扩展产品版本，不改 manifest：
+- Desktop 版本跟随 Lucky 统一版本；测试与每日构建用 `--build-version`（或 `LUCKY_DESKTOP_BUILD_VERSION`）扩展产品版本，不改 manifest；日期用实际创建时的 Asia/Shanghai 日期，序号按基准和日期从 1 递增：
   - 默认服务器 feed：`<version>-test.<date>.<seq>`（例如 `1.0.0-test.20261230.1`）。
   - GitHub Releases 的 nightly：`<version>-nightly.<date>.<seq>`（例如 `1.0.0-nightly.20261230.1`），因为 electron-updater 的 GitHubProvider 用 semver 预发布标识 `nightly` 选择通道。
-- 生产发布使用 manifest 版本。生产 artifact 上传成功后记录 `desktop-v<version>` tag；GitHub Releases 更新来源的 stable 发布也用 `desktop-v<version>` 作为正式 Release tag，nightly 发布用 `v<version>`（semver 预发布标识 `nightly`）并标记 prerelease。
+- 生产发布使用 manifest 版本。生产 artifact 上传成功后记录 `lucky-v<version>` tag；GitHub Releases 更新来源的正式 Release 也用 `lucky-v<version>` 作为 tag（标题 `v<version>`），nightly 发布用 `v<version>`（semver 预发布标识 `nightly`）并标记 prerelease。
 - 更新来源在打包时通过 `LUCKY_DESKTOP_UPDATE_SOURCE=default|github` 选择；仓库用 `LUCKY_DESKTOP_UPDATE_GITHUB_REPO`（默认 `yiurhub/lucky`）覆盖。细节见 `apps/desktop/README.md`。
 
 ## 发版前检查单

@@ -58,7 +58,7 @@ pnpm --filter lucky-live2d upload:latest:win:x64   # 生产固定安装包 /desk
 pnpm --filter lucky-live2d purge:latest            # 通过 EdgeOne 刷新生产固定安装包缓存
 ```
 
-`--build-version`（或 `LUCKY_DESKTOP_BUILD_VERSION`）允许发布扩展自 manifest 版本的测试构建而不改 manifest；生产发布使用 manifest 版本。上传命令覆盖 `win-x64`、`mac-arm64`、`mac-x64`；生产 `--latest` 要求 stable 通道与 `DOWNLOAD_PROD_EO_ZONE_ID`（用于 EdgeOne 缓存刷新）。
+`--build-version`（或 `LUCKY_DESKTOP_BUILD_VERSION`）允许发布扩展自 manifest 版本的测试构建而不改 manifest；生产发布使用 manifest 版本。测试与 nightly 标识使用实际创建时的 Asia/Shanghai 日期，并按基准和日期从 1 递增序号。上传命令覆盖 `win-x64`、`mac-arm64`、`mac-x64`；生产 `--latest` 要求 stable 通道与 `DOWNLOAD_PROD_EO_ZONE_ID`（用于 EdgeOne 缓存刷新）。
 
 ### GitHub Releases 更新来源
 
@@ -69,19 +69,19 @@ LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm pa
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1   pnpm package:desktop:win:x64
 ```
 
-打包刻意以 `--publish never` 运行 electron-builder；把生成的安装包、`.blockmap` 和通道元数据（stable 用 `latest.yml`，nightly 用 `nightly.yml`）发布到该仓库的 GitHub Release。electron-updater 从仓库最新正式 Release 发现 stable 通道（`latest.yml`，tag 示例 `desktop-v1.0.0`），从 semver 预发布标识为 `nightly` 的预发布 tag 发现 nightly 通道（`nightly.yml`，tag 示例 `v1.0.0-nightly.20261230.1`，发布为 prerelease）。因此 GitHub nightly 构建使用 `nightly` 构建版本前缀，stable 与服务器 feed 构建继续使用 `test` 前缀。
+打包刻意以 `--publish never` 运行 electron-builder；把生成的安装包、`.blockmap` 和通道元数据（stable 用 `latest.yml`，nightly 用 `nightly.yml`）发布到该仓库的 GitHub Release。electron-updater 从仓库最新正式 Release 发现 stable 通道（`latest.yml`，tag `lucky-v1.0.0`，标题 `v1.0.0`），从 semver 预发布标识为 `nightly` 的预发布 tag 发现 nightly 通道（`nightly.yml`，tag `v1.0.0-nightly.20261230.1`，标题 `v1.0.0-nightly.20261230.1`，发布为 prerelease）。因此 GitHub nightly 构建使用 `nightly` 构建版本前缀，stable 与服务器 feed 构建继续使用 `test` 前缀。
 
 ```bash
 # Stable 发布（不传 build-version，使用 manifest 中的产品版本）
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable pnpm package:desktop:win:x64
-gh release create desktop-v1.0.0 --latest --title "Lucky Desktop 1.0.0" \
+gh release create lucky-v1.0.0 --latest --title "v1.0.0" \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe.blockmap \
   apps/desktop/.build/targets/win-x64/artifacts/latest.yml
 
 # Nightly 预发布（semver 预发布标识必须是 nightly）
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1 pnpm package:desktop:win:x64
-gh release create v1.0.0-nightly.20261230.1 --prerelease --title "Lucky Desktop 1.0.0-nightly.20261230.1" \
+gh release create v1.0.0-nightly.20261230.1 --prerelease --title "v1.0.0-nightly.20261230.1" \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe.blockmap \
   apps/desktop/.build/targets/win-x64/artifacts/nightly.yml

@@ -2,7 +2,7 @@
 export const DESKTOP_BUILD_VERSION_ENV: 'LUCKY_DESKTOP_BUILD_VERSION'
 
 /**
- * Validate a build version against the product version it extends.
+ * Validate a product build or a dated nightly derived from a same-core prerelease anchor.
  * @param buildVersion - Version this build publishes.
  * @param productVersion - Version the manifests declare.
  * @param options - Update source and channel; GitHub nightly builds carry the `nightly` prerelease field.

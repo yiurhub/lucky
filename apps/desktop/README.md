@@ -58,7 +58,7 @@ pnpm --filter lucky-live2d upload:latest:win:x64   # production fixed installer 
 pnpm --filter lucky-live2d purge:latest            # refresh production fixed installer through EdgeOne
 ```
 
-`--build-version` (or `LUCKY_DESKTOP_BUILD_VERSION`) publishes a test build extending the manifest version without editing manifests; production releases use the manifest version. Upload commands exist for `win-x64`, `mac-arm64` and `mac-x64`; production `--latest` requires the stable channel and `DOWNLOAD_PROD_EO_ZONE_ID` for the EdgeOne cache purge.
+`--build-version` (or `LUCKY_DESKTOP_BUILD_VERSION`) publishes a test build extending the manifest version without editing manifests; production releases use the manifest version. Test and nightly identifiers use the actual Asia/Shanghai creation date and a sequence starting at 1 for each base and date. Upload commands exist for `win-x64`, `mac-arm64` and `mac-x64`; production `--latest` requires the stable channel and `DOWNLOAD_PROD_EO_ZONE_ID` for the EdgeOne cache purge.
 
 ### GitHub Releases update source
 
@@ -69,19 +69,19 @@ LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable   pnpm pa
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1   pnpm package:desktop:win:x64
 ```
 
-Packaging deliberately runs electron-builder with `--publish never`; publish the generated installer, its `.blockmap`, and the channel metadata (`latest.yml` for stable, `nightly.yml` for nightly) to a GitHub Release in that repository. electron-updater discovers the stable channel from the repository's latest release (`latest.yml`; tag example `desktop-v1.0.0`) and the nightly channel from prerelease tags whose semver prerelease identifier is `nightly` (`nightly.yml`; tag example `v1.0.0-nightly.20261230.1`, marked as a prerelease). GitHub nightly builds therefore use the `nightly` build-version prefix, while stable and server-feed builds keep the `test` prefix.
+Packaging deliberately runs electron-builder with `--publish never`; publish the generated installer, its `.blockmap`, and the channel metadata (`latest.yml` for stable, `nightly.yml` for nightly) to a GitHub Release in that repository. electron-updater discovers the stable channel from the repository's latest release (`latest.yml`; tag `lucky-v1.0.0`, title `v1.0.0`) and the nightly channel from prerelease tags whose semver prerelease identifier is `nightly` (`nightly.yml`; tag `v1.0.0-nightly.20261230.1`, title `v1.0.0-nightly.20261230.1`, marked as a prerelease). GitHub nightly builds therefore use the `nightly` build-version prefix, while stable and server-feed builds keep the `test` prefix.
 
 ```bash
 # Stable release (no build-version override; product version from the manifests)
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=stable pnpm package:desktop:win:x64
-gh release create desktop-v1.0.0 --latest --title "Lucky Desktop 1.0.0" \
+gh release create lucky-v1.0.0 --latest --title "v1.0.0" \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-win-x64.exe.blockmap \
   apps/desktop/.build/targets/win-x64/artifacts/latest.yml
 
 # Nightly prerelease (semver prerelease identifier must be `nightly`)
 LUCKY_DESKTOP_UPDATE_SOURCE=github LUCKY_DESKTOP_UPDATE_CHANNEL=nightly LUCKY_DESKTOP_BUILD_VERSION=1.0.0-nightly.20261230.1 pnpm package:desktop:win:x64
-gh release create v1.0.0-nightly.20261230.1 --prerelease --title "Lucky Desktop 1.0.0-nightly.20261230.1" \
+gh release create v1.0.0-nightly.20261230.1 --prerelease --title "v1.0.0-nightly.20261230.1" \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe \
   apps/desktop/.build/targets/win-x64/artifacts/lucky-1.0.0-nightly.20261230.1-win-x64.exe.blockmap \
   apps/desktop/.build/targets/win-x64/artifacts/nightly.yml

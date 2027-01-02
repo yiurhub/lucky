@@ -26,10 +26,10 @@ export interface DesktopReleaseTagResult {
 /**
  * Name the tag one published version carries.
  * @param version - Version the release published.
- * @returns The tag name, distinct from the `lucky-v*` tags the npm family publishes from.
+ * @returns The release-family tag name, matching the `lucky-v*` convention.
  */
 export function desktopReleaseTag(version: string): string {
-  return `desktop-v${version}`
+  return `lucky-v${version}`
 }
 
 /**

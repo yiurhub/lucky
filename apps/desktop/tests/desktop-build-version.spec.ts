@@ -21,4 +21,11 @@ describe('desktop build version', () => {
       LUCKY_DESKTOP_BUILD_VERSION: '1.0.0-test.20261230.1',
     }, '1.0.0')).toBe('1.0.0-test.20261230.1')
   })
+
+  it('extends a prerelease base with a dated sequence', () => {
+    expect(validateDesktopBuildVersion('0.1.6-alpha.1.20260916.1', '0.1.6-alpha.1'))
+      .toBe('0.1.6-alpha.1.20260916.1')
+    expect(() => validateDesktopBuildVersion('0.1.6-alpha.1.20260230.1', '0.1.6-alpha.1'))
+      .toThrow('must extend')
+  })
 })
