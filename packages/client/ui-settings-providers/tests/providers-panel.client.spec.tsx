@@ -172,6 +172,10 @@ describe('ProvidersPanel', () => {
     const status = screen.getByRole('status', { name: '加载中' })
     expect(status.className).toBe('hit-list is-providers')
     expect(status.getAttribute('aria-busy')).toBe('true')
+    const meta = view.container.querySelector('.skills-zone-meta')
+    const indicator = meta?.querySelector('.ui-loading-inline [data-loading-indicator]') as HTMLElement | null
+    expect(indicator).toBeTruthy()
+    expect(indicator?.style.getPropertyValue('--ui-loading-size')).toBe('')
     const bones = status.querySelectorAll('.hit-card.is-skeleton')
     expect(bones.length).toBeGreaterThan(0)
     expect(bones[0].closest('.hit-list.is-providers')).toBe(status)

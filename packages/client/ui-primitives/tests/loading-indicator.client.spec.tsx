@@ -9,6 +9,12 @@ afterEach(() => {
 })
 
 describe('LoadingIndicator', () => {
+  it('uses the primitive default size when size is omitted', () => {
+    const { container } = render(<LoadingIndicator />)
+    const ring = container.querySelector('[data-loading-indicator]') as HTMLElement
+    expect(ring.style.getPropertyValue('--ui-loading-size')).toBe('')
+  })
+
   it('renders a decorative ring sized by the size prop', () => {
     const { container } = render(<LoadingIndicator size={20} className="extra" />)
     const ring = container.querySelector('[data-loading-indicator]') as HTMLElement

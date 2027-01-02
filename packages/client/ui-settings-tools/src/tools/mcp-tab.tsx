@@ -385,7 +385,12 @@ export function McpTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           <span className="skills-zone-eyebrow">{t('mcp.eyebrow')}</span>
           <span className="skills-zone-meta">
             {servers === null
-              ? t('common.loading')
+              ? (
+                <span className="ui-loading-inline">
+                  <LoadingIndicator />
+                  {t('common.loading')}
+                </span>
+              )
               : t('mcp.countOfTotal', { visible: visibleServers.length, total: servers.length })}
           </span>
         </div>

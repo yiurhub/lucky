@@ -22,6 +22,10 @@
       "types": "./src/tools/skills-tab.tsx",
       "default": "./src/tools/skills-tab.tsx"
     },
+    "./tools/mcp-tab.js": {
+      "types": "./src/tools/mcp-tab.tsx",
+      "default": "./src/tools/mcp-tab.tsx"
+    },
     "./tools/tools-tab.js": {
       "types": "./src/tools/tools-tab.tsx",
       "default": "./src/tools/tools-tab.tsx"

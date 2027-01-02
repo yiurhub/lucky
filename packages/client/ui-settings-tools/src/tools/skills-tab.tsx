@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, Button, EmptyState, AdaptiveGridSkeleton, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
+import { Badge, Button, EmptyState, AdaptiveGridSkeleton, LoadingIndicator, Modal, RefreshButton, TextInput } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { useRefreshOnActivate } from '@lucky/ui-settings/panels.js'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
@@ -317,7 +317,12 @@ export function SkillsTab({ hidden }: { hidden?: boolean }): React.JSX.Element {
           <span className="skills-zone-eyebrow">{t('skills.installedEyebrow')}</span>
           <span className="skills-zone-meta">
             {skills === null
-              ? t('common.loading')
+              ? (
+                <span className="ui-loading-inline">
+                  <LoadingIndicator />
+                  {t('common.loading')}
+                </span>
+              )
               : t('skills.countOfTotal', { visible: visibleSkills.length, total: skills.length })}
           </span>
           {checkingUpdates ? (

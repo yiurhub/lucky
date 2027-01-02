@@ -67,6 +67,10 @@ describe('SkillsTab', () => {
     api.toggleSkill.mockResolvedValue({ ok: true })
     const view = render(<SkillsTab />)
     expect(screen.getByText('加载中')).toBeTruthy()
+    const meta = view.container.querySelector('.skills-zone-meta')
+    const indicator = meta?.querySelector('.ui-loading-inline [data-loading-indicator]') as HTMLElement | null
+    expect(indicator).toBeTruthy()
+    expect(indicator?.style.getPropertyValue('--ui-loading-size')).toBe('')
     const bones = view.container.querySelectorAll('.hit-card.is-skeleton')
     expect(bones).toHaveLength(2)
     expect(bones[0]?.getAttribute('role')).toBe('button')

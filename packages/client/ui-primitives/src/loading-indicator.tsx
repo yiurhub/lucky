@@ -7,7 +7,7 @@ import type { CSSProperties } from 'react'
 import css from './loading-indicator.module.css'
 
 export interface LoadingIndicatorProps {
-  /** Outer diameter in px; defaults to 14. */
+  /** Outer diameter in px; omit for the kit default defined by the primitive stylesheet. */
   size?: number
   /** Accessible name when the indicator stands alone; omit when a neighbouring label already says what is loading. */
   label?: string
@@ -15,7 +15,7 @@ export interface LoadingIndicatorProps {
 }
 
 export function LoadingIndicator({
-  size = 14,
+  size,
   label,
   className,
 }: LoadingIndicatorProps): React.JSX.Element {
@@ -26,7 +26,7 @@ export function LoadingIndicator({
       role={label === undefined ? undefined : 'status'}
       aria-label={label}
       aria-hidden={label === undefined ? true : undefined}
-      style={{ '--ui-loading-size': `${size}px` } as CSSProperties}
+      style={size === undefined ? undefined : { '--ui-loading-size': `${size}px` } as CSSProperties}
     />
   )
 }

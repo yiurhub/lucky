@@ -242,7 +242,7 @@ export function ProvidersPanel(): React.JSX.Element {
       <div className="skills-installed">
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">{t('panel.eyebrow')}</span>
-          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><LoadingIndicator size={12} /> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
+          <span className="skills-zone-meta">{rows === null ? <span className="ui-loading-inline"><LoadingIndicator /> {t('common.loading')}</span> : t('panel.count', { shown: visibleRows.length, total: rows.length })}</span>
           <span className="skills-zone-meta">
             {rows
               ? t('panel.sourceCounts', {
