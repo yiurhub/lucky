@@ -39,8 +39,6 @@
     "package:desktop:linux:x64": "pnpm --filter lucky-live2d package:linux:x64",
     "web": "node scripts/build-docs.mjs && pnpm --filter @lucky/web build && pnpm --filter lucky web",
     "build:web": "pnpm --filter @lucky/web build",
-    "docs:dev": "npm --prefix docs run dev",
-    "docs:preview": "npm --prefix docs run preview",
     "build:docs": "node scripts/build-docs.mjs",
     "publish:npm": "pnpm build && pnpm -r --filter '!@lucky/ui-*' --filter '!@lucky/theme-sync' --filter '!@lucky/locale-sync' --filter '!@lucky/client-plugins-hmr' publish --access public --no-git-checks",
     "sync:dsh-input": "node scripts/sync-dsh-chat-input.mjs --write",

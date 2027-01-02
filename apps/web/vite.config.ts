@@ -71,6 +71,7 @@ function clientPlugins(): Plugin {
       const root = join(repo, 'packages/client')
       const entries: string[] = []
       const info: string[] = []
+      const shellWindows = new Set<string>()
       builtinRows = []
       for (const entry of readdirSync(root, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue
@@ -81,12 +82,21 @@ function clientPlugins(): Plugin {
           name?: unknown
           version?: unknown
           description?: unknown
-          lucky?: { client?: { platform?: unknown; windows?: unknown } }
+          lucky?: { client?: { platform?: unknown; windows?: unknown; shellWindows?: unknown } }
         }
         if (typeof manifest.name !== 'string' || manifest.lucky?.client?.platform !== 'web') continue
         const windows = Array.isArray(manifest.lucky?.client?.windows)
           ? manifest.lucky.client.windows.filter((w): w is string => typeof w === 'string')
           : ['*']
+        const declaredShellWindows = Array.isArray(manifest.lucky?.client?.shellWindows)
+          ? manifest.lucky.client.shellWindows.filter((w): w is string => typeof w === 'string')
+          : []
+        for (const shellWindow of declaredShellWindows) {
+          if (!windows.includes('*') && !windows.includes(shellWindow)) {
+            throw new Error(`${manifest.name}: shellWindows entry ${JSON.stringify(shellWindow)} is not declared in lucky.client.windows`)
+          }
+          shellWindows.add(shellWindow)
+        }
         entries.push(`  { id: ${JSON.stringify(manifest.name)}, windows: ${JSON.stringify(windows)}, load: () => import('${manifest.name}/client') }`)
         const packageDir = join(root, entry.name)
         const detail: Record<string, string> = {}
@@ -121,6 +131,7 @@ function clientPlugins(): Plugin {
       })
       return `export const BUILTIN_PLUGINS = [\n${entries.sort().join(',\n')}\n]\n`
         + `export const BUILTIN_PLUGIN_INFO = [\n${info.sort().join(',\n')}\n]\n`
+        + `export const SHELL_WINDOWS = ${JSON.stringify([...shellWindows].sort())}\n`
     },
   }
 }

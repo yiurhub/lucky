@@ -19,7 +19,7 @@
 | `tts` | 语音 | TTS 引擎/音色、试听、播放参数 |
 | `tools` | 工具 | 工具 / 技能 / MCP 的 hub 搜索与安装，共享搜索栏与来源管理 |
 | `plugins` | 插件 | lucky-agent 插件的安装、更新、移除 |
-| `docs` | 插件开发 | 内置的 VitePress 插件开发文档 |
+| `docs` | 插件开发 | 内置的原生插件开发文档 |
 | `memory` | 记忆 | 知识库、用户档案、会话笔记 |
 | `usage` | 用量 | 模型调用用量与成本 |
 | `gateway` | 网关 | 消息网关实例、连接状态/日志、会话绑定、审批与 ask 的聊天 relay |
@@ -69,7 +69,8 @@ ctx.effect(() => ctx.windows.register('example', {
 - 桌面 shell 从 `/client-plugins/manifest.json` 取得 `windows` 并创建 OS 窗口；web 模式只渲染文档。
 - `chrome: 'standard'` 使用共享标题栏/provider；`none` 只建议内置窗口使用。
 - 窗口 body 仍然只能使用固定的 require 表模块。
+- 内置窗口的 `lucky.client.shellWindows` 声明 shell 自有窗口：这些文档不加载已安装插件 bundle，由共享 window entry 统一启动。
 
 ## 内置 vs 已安装窗口
 
-内置窗口插件在自己的 `apply` 里用 `mountWindow` 自挂载，不再由 `main.tsx` 渲染。已安装插件的窗口仍通过 `ctx.windows.register` + `main.tsx` 兜底渲染。两者对外都表现为 Cordis 插件，但挂载路径不同；写插件时用 `ctx.windows.register` 即可。
+内置窗口插件在自己的 `apply` 里用 `mountWindow` 自挂载，不再由 `main.tsx` 渲染。已安装插件的窗口仍通过 `ctx.windows.register`，由 `@lucky/ui-window/window-entry.js` 统一兜底渲染。两者对外都表现为 Cordis 插件，但挂载路径不同；写插件时用 `ctx.windows.register` 即可。

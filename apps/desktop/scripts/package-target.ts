@@ -207,6 +207,7 @@ function runPnpm(args: readonly string[], env: NodeJS.ProcessEnv, cwd = APP_ROOT
 function builderEnvironment(environment: NodeJS.ProcessEnv, unsigned: boolean): NodeJS.ProcessEnv {
   return {
     ...desktopElectronBuilderEnvironment(environment, unsigned),
+    ELECTRON_MIRROR: 'https://npmmirror.com/mirrors/electron/',
     ELECTRON_BUILDER_BINARIES_MIRROR: 'https://npmmirror.com/mirrors/electron-builder-binaries/',
     // rc.4's dependency closure is large enough that electron-builder's
     // node-module scan exhausts V8's default ~4GB heap while resolving the

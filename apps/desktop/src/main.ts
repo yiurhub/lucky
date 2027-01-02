@@ -1308,29 +1308,14 @@ app
       "frame-src 'self'",
     ].join('; ')
 
-    // The VitePress guide is a static, first-party document but ships inline
-    // theme/site-data scripts; relax only its inline-script rule.
-    const docsCsp = [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: https:",
-      "font-src 'self' data:",
-      "media-src 'self' data: blob:",
-      "frame-src 'self'",
-    ].join('; ')
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       if (!ownsDocument(details.url)) {
         callback({ responseHeaders: details.responseHeaders })
         return
       }
-      const docs = new URL(details.url).pathname.startsWith('/plugin-docs/')
-      callback({
-        responseHeaders: {
-          ...details.responseHeaders,
-          'Content-Security-Policy': [docs ? docsCsp : csp],
-        },
-      })
+      const headers: Record<string, string[]> = { ...details.responseHeaders }
+      headers['Content-Security-Policy'] = [csp]
+      callback({ responseHeaders: headers })
     })
 
     // Hide the OS-drawn application menu 鈥?Electron's default on Windows puts

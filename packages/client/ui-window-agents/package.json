@@ -20,6 +20,9 @@
       "windows": [
         "agents",
         "tray"
+      ],
+      "shellWindows": [
+        "agents"
       ]
     }
   },

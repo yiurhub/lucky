@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-settings-docs",
   "version": "1.0.0",
-  "description": "The console's Plugin Dev page: embeds the VitePress plugin guide built from docs/ and served at /plugin-docs/ inside the settings frame.",
+  "description": "The console's Plugin Dev page: renders the markdown plugin guide natively from the build manifest inside the settings frame.",
   "type": "module",
   "private": true,
   "files": [
@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-client-ui-primitives": "catalog:",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
     "@lucky/ui-settings": "workspace:*",

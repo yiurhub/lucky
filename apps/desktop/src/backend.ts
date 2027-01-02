@@ -34,7 +34,7 @@ function publishAgentHostState(state: AgentHostState | null): void {
   }
 }
 
-/** The backend child, shell side (dsh desktop's `host-process`): the web head
+/** The backend child, shell side (dsh desktop's `host-process`): the API head
  *  is spawned with an IPC channel and speaks the lifecycle protocol in
  *  `@lucky/contracts/host.js` — readiness and fatal failures arrive as events
  *  instead of being polled, teardown is a shutdown → shutdown-complete
@@ -333,12 +333,12 @@ class BackendHost {
 
   private spawn(): void {
     const node = resolveNodeBinary()
-    // The web head, not the API-only one: this desktop is a shell around the
-    // same application, so the backend it starts is the one a browser reaches at
-    // the web head's URL — one instance, one address, one set of state. It opens
-    // no browser of its own (`--no-open`); the shell is the surface here. The
-    // IPC stdio is the lifecycle channel.
-    const spawned = spawn(node, [...this.plan.nodeFlags, this.plan.entry, 'web', '--no-open'], {
+    // The API head, not the web head: the desktop shell serves the application
+    // document itself over `lucky-app://` (or the configured remote origin), so
+    // the backend binds only its own port and never opens a second web listener.
+    // It opens no browser of its own; the shell is the surface here. The IPC
+    // stdio is the lifecycle channel.
+    const spawned = spawn(node, [...this.plan.nodeFlags, this.plan.entry, 'serve'], {
       cwd: this.plan.cwd,
       // Packaged installs carry immutable sources; the composition overlay
       // turns dsh's source watcher off from this flag instead of polling a
