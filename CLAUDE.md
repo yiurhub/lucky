@@ -37,7 +37,7 @@ pnpm web            # the web head: build apps/web, then serve the app + its API
 pnpm dev:web        # the dev loop: watch-build apps/web + every lib; the backend's client-artifact watch announces dsh-shaped rebuilt frames
 pnpm serve          # backend: node --import tsx src/bin.ts serve  (cwd apps/cli)
 pnpm desktop        # builds every lib + apps/web once, then runs both watch builds beside the desktop: tsx scripts/dev.ts  (cwd apps/desktop)
-pnpm build          # CLI tsc + tsdown (→ apps/cli/lib/bin.js) + plugins libs + docs manifest + web dist + desktop shell (lib/)
+pnpm build          # CLI tsc + tsdown (→ apps/cli/lib/bin.js) + plugins libs + web dist + desktop shell (lib/)
 pnpm build:plugins  # plugins + shared packages libs only (scripts/build-plugins.mjs)
 pnpm build:desktop  # desktop build (cwd apps/desktop, no launch)
 pnpm package:desktop:win:x64  # one command: build + stage the runtime trees + NSIS installer
