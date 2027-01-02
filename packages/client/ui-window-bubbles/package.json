@@ -19,6 +19,9 @@
       "platform": "web",
       "windows": [
         "bubbles"
+      ],
+      "shellWindows": [
+        "bubbles"
       ]
     }
   },

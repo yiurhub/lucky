@@ -28,6 +28,14 @@
       "types": "./src/mount.tsx",
       "default": "./src/mount.tsx"
     },
+    "./window-boot.js": {
+      "types": "./src/window-boot.ts",
+      "default": "./src/window-boot.ts"
+    },
+    "./window-entry.js": {
+      "types": "./src/window-entry.tsx",
+      "default": "./src/window-entry.tsx"
+    },
     "./window-title.js": {
       "types": "./src/window-title.ts",
       "default": "./src/window-title.ts"
@@ -37,6 +45,7 @@
     "@lucky/assets": "workspace:*",
     "@lucky/client-runtime": "workspace:*",
     "@lucky/ui-primitives": "workspace:*",
+    "@lucky/ui-theme": "workspace:*",
     "@tanstack/react-query": "^5.101.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

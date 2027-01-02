@@ -37,7 +37,7 @@ The `agent` phase is load-bearing: `startAgentRuntime({ bootHook: bootAgentRunti
 `apps/cli/src/bin.ts` dispatches on argv:
 
 - **serve** (default, or explicit `serve`) — backend on `config.api.port` (14521) plus the embedded dsh web host.
-- **web** — the same backend bound to both the configured port and the web application's port (`WEB_PORT`, 5173), document mounted at `/`, optional browser hand-off (`--no-open` suppresses). The desktop shell spawns this head, so a browser tab and the desktop windows reach one instance.
+- **web** — the same backend bound to both the configured port and the web application's port (`WEB_PORT`, 5173), document mounted at `/`, optional browser hand-off (`--no-open` suppresses). This is the browser web head; the desktop shell spawns `serve` instead (its windows load the same built tree over `lucky-app://` and reach the API on the configured port).
 - **desktop** — workspace Electron launcher (`apps/desktop/scripts/dev.ts`).
 - **agent command head** (any other args) — hands argv to the configured agent adapter's own CLI head (`runAgentCliHead` in `@lucky/agent-runtime`; dsh's delegates to dsh's CLI launcher with lucky's profile).
 

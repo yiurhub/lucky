@@ -1,24 +1,15 @@
-/** Build the VitePress plugin guide and place it inside the web application's
- *  static tree, under /plugin-docs/. The settings 插件开发 page embeds it; the
- *  backend and the desktop serve the same web dist. */
-import { execSync } from 'node:child_process'
-import { cpSync, existsSync, rmSync } from 'node:fs'
+/** Build the native plugin guide manifest into the web application's static dist. */
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { buildDocsManifest } from './docs-manifest.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const docs = resolve(root, 'docs')
-// The guide has its own npm dependency tree (VitePress); a fresh checkout has
-// not installed it yet, and the settings page embeds the built site, so the
-// install is part of the build rather than a documented prerequisite.
-if (!existsSync(resolve(docs, 'node_modules/vitepress'))) {
-  console.log('docs: installing VitePress dependencies')
-  execSync('npm install', { cwd: docs, stdio: 'inherit' })
-}
-execSync('npm run build', { cwd: docs, stdio: 'inherit' })
-const source = resolve(root, 'docs/.vitepress/dist')
+const docsRoot = resolve(root, 'docs')
+const site = JSON.parse(readFileSync(resolve(docsRoot, 'site.json'), 'utf8'))
 const target = resolve(root, 'apps/web/public/plugin-docs')
-if (!existsSync(source)) throw new Error('docs build produced no output')
+const manifest = buildDocsManifest(site, docsRoot)
 
 rmSync(target, { recursive: true, force: true })
-cpSync(source, target, { recursive: true })
-console.log(`docs: ${target}`)
+mkdirSync(target, { recursive: true })
+writeFileSync(resolve(target, 'manifest.json'), `${JSON.stringify(manifest)}\n`)
+console.log(`docs: ${target}/manifest.json (${manifest.pages.length} pages)`)

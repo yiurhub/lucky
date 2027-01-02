@@ -1,27 +1,16 @@
-// Dedicated entry for the ask popup. It still loads only the ask window's
-// CSS/theme, but the window itself is mounted by its Cordis plugin (the same
-// plugin the main document uses), not by a direct React root here.
-import { bootClientPlugins } from '@lucky/client-runtime/plugins/host.js'
-import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
+// Dedicated entry for the ask popup: the shared window boot loads only the
+// theme and ask window plugins, keeping the popup off the full console graph.
 import '@lucky/ui-theme/dsh-theme.css'
 import '@lucky/ui-theme/system.css'
 import '@lucky/web/style.css'
 import '@lucky/ui-window/style-console.css'
-import { resolveWindowTitle } from '@lucky/ui-window/window-title.js'
-document.title = resolveWindowTitle(window.location.search, 'ask')
+import { bootWindowDocument } from '@lucky/ui-window/window-entry.js'
 
-document.documentElement.dataset.window = 'ask'
-// Paint the persisted theme before the plugin fiber settles; the theme plugin
-// then owns the document listeners for the window's lifetime.
-applyDshTheme()
-connectDshThemeBridge()
-
-void bootClientPlugins({}, 'ask', {
-  plugins: [
-    import('@lucky/ui-theme/client'),
-    import('@lucky/ui-window-ask/client'),
-  ],
+void bootWindowDocument({
+  windowName: 'ask',
   thirdParty: false,
-}).catch((error: unknown) => {
-  console.error('[lucky] ask window plugin boot failed', error)
-})
+  builtinPlugins: [
+    { id: '@lucky/ui-theme', windows: ['*'], load: () => import('@lucky/ui-theme/client') },
+    { id: '@lucky/ui-window-ask', windows: ['ask'], load: () => import('@lucky/ui-window-ask/client') },
+  ],
+}).ready

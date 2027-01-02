@@ -12,6 +12,10 @@
 - Node `^24.22.3 || >=26.13.1`
 - pnpm
 
+## 插件开发文档
+
+插件开发指南在设置窗口的 **插件开发** 页（插件上方）原生渲染。内容源是 `docs/` 下的 markdown 与 `docs/site.json`；`pnpm build:docs` 把它打成 web 应用的静态 manifest，与应用同源提供，不启动独立文档服务。
+
 ## 快速开始
 
 ```bash

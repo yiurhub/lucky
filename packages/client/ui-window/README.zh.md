@@ -20,4 +20,4 @@ const Settings = lazy(() => import('@lucky/ui-window/console.js').then(m => ({ d
 ctx.windows.register('console', { render: () => <Suspense fallback={null}><Settings /></Suspense> })
 ```
 
-`frame.js` 是已安装插件窗口得到的默认窗口框，标题栏显示窗口声明的标题（桌面壳经文档 URL 的 `?title=` 传入）。`style-console.css` 提供共享的窗口基础控件（表单字段、`Button`、`Toggle` 与 `Badge`），由 shell、控制台、ask、approval、flyout 和 agents 窗口加载；`style-console-panels.css` 提供由控制台窗口加载的面板布局样式。
+`frame.js` 是已安装插件窗口得到的默认窗口框，标题栏显示窗口声明的标题（桌面壳经文档 URL 的 `?title=` 传入）。`window-boot.js` 从构建组合的插件行与 manifest 声明的 `shellWindows` 解析 Cordis 启动策略；`window-entry.js` 是 `main.tsx` 与 ask/approval/tray 入口共用的唯一文档启动路径（主题、标题、图标 sprite、插件内核与插件窗口兜底）。`style-console.css` 提供共享的窗口基础控件（表单字段、`Button`、`Toggle` 与 `Badge`），由 shell、控制台、ask、approval、flyout 和 agents 窗口加载；`style-console-panels.css` 提供由控制台窗口加载的面板布局样式。

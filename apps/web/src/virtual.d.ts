@@ -8,5 +8,6 @@ declare module 'virtual:lucky-client-plugins' {
   }
   export const BUILTIN_PLUGINS: ReadonlyArray<BuiltinPluginRow>
   export const BUILTIN_PLUGIN_INFO: ReadonlyArray<BuiltinPluginInfo>
+  /** Window documents owned by the shell; installed bundles do not boot there. */
+  export const SHELL_WINDOWS: ReadonlyArray<string>
 }
-
