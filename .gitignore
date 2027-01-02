@@ -57,5 +57,7 @@ apps/desktop/lib/
 
 
 docs/node_modules
+docs/.vitepress/dist
+docs/.vitepress/cache
 
 apps/web/public/plugin-docs

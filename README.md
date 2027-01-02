@@ -14,7 +14,7 @@ The application is `apps/web` — the pet window, the settings console, the ask/
 
 ## Plugin development docs
 
-The plugin development guide renders natively in the settings window under **插件开发** (directly above **插件**). Source lives in `docs/` as markdown plus `docs/site.json`; `pnpm build:docs` packages it into the web app's static manifest, served from the same origin as the app with no separate docs server.
+The plugin development guide is a VitePress site embedded in the settings window under **插件开发** (directly above **插件**). Source lives in `docs/`; `pnpm build:docs` builds it into the web app, or `pnpm docs:dev` previews it at http://127.0.0.1:5174/.
 
 ## Quick start
 

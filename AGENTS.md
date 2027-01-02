@@ -23,7 +23,7 @@ packages/
   session, settings, persona, memory, skill, mcp, providers, tts, stt, gateway, usage, live2d, registry
   util/{assets,core,events,home-paths}
 plugins/         built-in dsh rows (@lucky/dsh-*), composed by plugins/lucky-bundle/cordis.patch.yml
-docs/            plugin developer docs markdown + site.json (rendered natively in console) + docs/agents/ (agent-facing docs)
+docs/            plugin developer docs site (VitePress, zh-CN) + docs/agents/ (agent-facing docs, excluded from the site)
 scripts/         build-plugins.mjs, build-docs.mjs, release/, verify-version-sync.ts, run-oxlint.ts
 .agents/skills/  product workflows (lucky-character, lucky-gateway, ...)
 ```
@@ -38,7 +38,7 @@ pnpm desktop              # build plugins/docs/web once, then watch + Electron
 pnpm build                # CLI tsc+tsdown, plugin libs, docs, web dist, desktop shell
 pnpm build:plugins        # rebuild packages/*/* and plugins/* lib/ (node-side consumers resolve lib/)
 pnpm build:web            # rebuild apps/web/dist only
-pnpm build:docs           # plugin docs manifest -> apps/web/public/plugin-docs
+pnpm build:docs           # VitePress plugin docs -> apps/web/public/plugin-docs
 pnpm typecheck            # pnpm -r typecheck (server tsc + plugins + desktop)
 pnpm lint                 # oxlint + tsgolint (single root .oxlintrc.json)
 pnpm test                 # vitest run

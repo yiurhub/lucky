@@ -6,11 +6,11 @@ This file defines lucky's documentation structure, writing rules, and maintenanc
 
 | Tree | Audience | Language | Built? |
 |---|---|---|---|
-| `docs/guide`, `docs/api`, `docs/examples`, `docs/reference` | plugin authors (inside the console's 插件开发 page) | zh-CN | yes — native manifest (`pnpm build:docs`) |
-| `docs/agents/` + root `AGENTS.md` | coding agents and maintainers working on the repository itself | English | no — outside `docs/site.json` |
+| `docs/guide`, `docs/api`, `docs/examples`, `docs/reference` | plugin authors (inside the console's 插件开发 page) | zh-CN | yes — VitePress (`pnpm build:docs`) |
+| `docs/agents/` + root `AGENTS.md` | coding agents and maintainers working on the repository itself | English | no — excluded from VitePress via `srcExclude` |
 | `README.md` + `README.zh.md` in every package/app/domain | package consumers and maintainers | en + zh pair | no |
 
-Do not mix the trees: plugin-author content goes in the markdown docs tree (`docs/site.json` defines its navigation); repository-internal design and process material goes in `docs/agents/`; package-specific facts live in that package's README pair and are linked, never restated.
+Do not mix the trees: plugin-author content goes in the VitePress tree; repository-internal design and process material goes in `docs/agents/`; package-specific facts live in that package's README pair and are linked, never restated.
 
 ## Document structure
 
@@ -40,7 +40,7 @@ Put the two hashes into the `README.md:` and `README.zh.md:` lines of `README.i1
 
 ## Docs accompany code
 
-A surface change updates, in the same change: the owning README pair (+ hashes), JSDoc on changed exports, and — when architecture, a plugin contract, or a user-visible behavior changed — the owning `docs/agents/*.md` or plugin-author markdown page. Mechanical or local edits need no extra document.
+A surface change updates, in the same change: the owning README pair (+ hashes), JSDoc on changed exports, and — when architecture, a plugin contract, or a user-visible behavior changed — the owning `docs/agents/*.md` or VitePress page. Mechanical or local edits need no extra document.
 
 ## Where to put what
 

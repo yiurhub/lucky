@@ -41,7 +41,7 @@ Setup, daily workflow, build pipeline, and release process for the lucky reposit
 
 1. `pnpm --filter lucky build` — CLI `tsc -p tsconfig.build.json` then `tsdown` (emits `apps/cli/lib/bin.js` with no `@*` specifiers, plus the desktop launcher entries).
 2. `node scripts/build-plugins.mjs` — builds every `packages/*/*` and `plugins/*` `lib/` (skips browser-source client packages). Supports `--watch`.
-3. `node scripts/build-docs.mjs` — markdown pages + `docs/site.json` → `apps/web/public/plugin-docs/manifest.json` for the console's native Plugin Dev page (no docs server, no iframe).
+3. `node scripts/build-docs.mjs` — VitePress build of `docs/` → `apps/web/public/plugin-docs/` (installs `docs/node_modules` on first run).
 4. `pnpm --filter @lucky/web build` — vite build over `packages/client/*` → `apps/web/dist/` (reads each package's `lucky.client` manifest into a virtual composition).
 5. `pnpm --filter lucky-live2d build` — desktop shell main/preload bundle → `apps/desktop/lib/`.
 

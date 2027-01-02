@@ -48,7 +48,7 @@ Use targeted runs while iterating; run the full suite for cross-cutting changes 
 | Browser package `src/` | targeted vitest + `pnpm build:web` |
 | `@lucky/contracts` | targeted vitest + `pnpm build:plugins` (contracts are built) |
 | Cross-cutting state/stores/projection | `pnpm test` |
-| Docs | `pnpm build:docs` when editing `docs/*.md` or `docs/site.json`; README pairs: refresh `README.i18n.yaml` hashes with `git hash-object` |
+| Docs | `pnpm build:docs` when editing the VitePress tree; README pairs: refresh `README.i18n.yaml` hashes with `git hash-object` |
 | Release/packaging scripts | `pnpm release:verify` / the matching packaging dry-run |
 
 Report only the commands actually run, with their outcomes. A passing targeted run does not prove untouched subsystems; state what was not verified (for example packaged-app install/update or real TTS playback) explicitly.
